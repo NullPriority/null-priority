@@ -4429,7 +4429,17 @@ cumulative-upkeep grammar. It lowers one fixed positive ordinary-mana cost or
 one em-dash-delimited fixed positive life cost to a source-spanned upkeep
 trigger. Both forms place the age counter before calculating the optional
 payment and require the shared replacement-aware counter owner; unsupported
-costs and additional cumulative-upkeep instances remain material residuals.
+costs remain material residuals. Separately represented cumulative-upkeep
+instances retain their own triggered instructions and cost descriptors.
+
+Fixed mana and life cumulative-upkeep nodes and fixed mana or discard Echo
+nodes reuse `compiler/gated_node.py` for capability gating, dependency residuals
+and battlefield triggered-node construction. Their family compilers retain
+grammar recognition, conditions, effects, source identity and template IDs.
+Cumulative upkeep explicitly retains empty runtime coverage; Echo retains its
+intervening-condition coverage. Variable Echo keeps its separate construction
+because its lowerability follows capability closure, unlike represented fixed
+costs whose blocked nodes remain lowerable but not exact.
 
 `compiler/spell_additional_cost_templates.py` owns one closed binary
 additional-cost expression. Each side must independently lower to a positive

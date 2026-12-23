@@ -95,6 +95,7 @@ define rules authority or become a production runtime dependency.
 - [Testing strategy](testing/strategy.md)
 - [CI pipeline and local workflow](development/ci-pipeline.md)
 - [Audit duplication and behavior ownership](development/code-health.md)
+- [Card family consolidation skill](../.agents/skills/null-priority-card-family-consolidation/SKILL.md)
 - [Native rules build](../rust/rules-runtime/README.md)
 - [Batch Rust migration tools](../rust/migration/README.md)
 - [Interaction coverage](testing/interaction-coverage.md)

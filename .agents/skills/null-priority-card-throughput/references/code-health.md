@@ -6,6 +6,12 @@ for commands and output limits. Load [tool choices](code-health-tools.md) only
 when choosing or operating a detector. Do not send the detector catalog or
 whole reports to every implementation worker.
 
+Use the [family consolidation skill](../../null-priority-card-family-consolidation/SKILL.md)
+when the task is to make related cards consume an existing semantic owner. It
+adds focused mapping and migration references while reusing this campaign's
+operations and acceptance. Explicit standalone consolidation scope takes
+precedence over the campaign priority order below.
+
 ## Ground the work
 
 Use the existing reusable-rules-piece inventory, architecture policy, change-impact

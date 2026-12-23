@@ -35,6 +35,46 @@
   ],
   "path_rules": [
     {
+      "id": "shared-gated-triggered-node-construction",
+      "patterns": [
+        "quorune/compiler/gated_node.py",
+        "quorune/compiler/cumulative_upkeep_nodes.py",
+        "quorune/compiler/echo_nodes.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "tests/test_cumulative_upkeep_counter_placement.py",
+        "tests/test_echo_rules.py",
+        "tests/test_discard_echo.py",
+        "tests/test_fixed_counter_event_triggers.py"
+      ],
+      "test_modules": [
+        "test_cumulative_upkeep_counter_placement",
+        "test_echo_rules",
+        "test_discard_echo",
+        "test_fixed_counter_event_triggers",
+        "test_rules_b3w11_613_7h_702_singles",
+        "test_rules_b4w8_702_1",
+        "test_rules_b4w9_echo_fb_wire",
+        "test_rules_b4w10_echo_route"
+      ]
+    },
+    {
+      "id": "shared-small-cardinal-compiler-grammar",
+      "patterns": [
+        "rust/rules-runtime/src/small_cardinal.rs",
+        "rust/rules-runtime/src/cast_amass.rs",
+        "rust/rules-runtime/src/impulse_access_templates.rs",
+        "rust/rules-runtime/src/paired_counter_sets.rs",
+        "rust/rules-runtime/src/python_cast_amass.rs",
+        "rust/rules-runtime/src/python_impulse_access_templates.rs",
+        "rust/rules-runtime/src/python_paired_counter_sets.rs"
+      ],
+      "test_modules": [
+        "test_amass_rules",
+        "test_fixed_impulse_access",
+        "test_midnight_banshee"
+      ]
+    },
+    {
       "id": "code-health-audit-contract",
       "patterns": [
         "scripts/code_health_audit.py",

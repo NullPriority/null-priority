@@ -258,6 +258,7 @@ mod ring_legendary_color_search;
 mod sacrifice_lesser_return;
 mod sacrifice_source_power;
 mod selected_draw_life_rules;
+mod small_cardinal;
 mod source_attack_power_stats;
 mod source_counter_cast;
 #[cfg(feature = "python")]

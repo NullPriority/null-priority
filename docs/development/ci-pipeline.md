@@ -731,8 +731,8 @@ Query-characteristic probes also reject lines lacking their required `for each`,
 `as long as`, or `equal to` grammar marker before constructing source-specific
 regular expressions. The original named parser, unsupported grammar boundaries
 and whole-card binding still decide every retained candidate.
-The rules-scheduler owner also maintains
-`coverage/harvest-outcome-history.json`. Existing historical rows retain their
+The `harvest-outcome-history` owner maintains the tracked
+`coverage/harvest-outcome-history.json` ledger. Existing historical rows retain their
 immutable Git provenance, while new semantic transitions use base and head
 content-receipt fingerprints over the Commander CardProgram corpus, Oracle
 coverage, card-unlock frontier, interaction inventory, and architecture audit.
@@ -745,12 +745,28 @@ fingerprint. Transition receipts likewise compare a canonical frontier payload,
 so identical pinned content has one identity on Windows and Linux.
 The transition declaration carries the bundle, candidate, family, capability,
 generated-measurement, and compiler identities before corpus generation. Once
-the generated head receipts exist, the same feature fixed point appends the
-measured lower bound and actual outcome automatically. Base and head semantic
+the generated head reports are current, the history generator derives the
+measured lower bound and actual outcome from those reports. The history ledger
+is a tracked, manual, noncacheable owner. Materialize it explicitly with the
+worktree interpreter and `scripts/update_rules_scheduler.py --update-history`,
+review the ledger diff, and run the full `--check-history`. The ordinary scheduler
+`--write` reads the existing ledger and writes its queue; it does not refresh
+history. Generated CI checks the tracked history without rewriting it.
+
+An unchanged support outcome can still require this explicit refresh when the
+architecture audit or interaction assurance report changes. Retain the current
+unpublished transition identity when the history owner accepts that refresh;
+do not relabel the delivery or edit receipt fingerprints manually. Use reports
+for the final integrated source. An artifact from the prior head can explain a
+failure but cannot certify later source edits. `--check-history --tracked-only`
+is a pre-corpus source-identity check and does not replace the full assembled
+history comparison. Refresh downstream scheduler outputs after the ledger.
+
+Base and head semantic
 receipts plus the transition-measurement receipt are content identities with no
 feature-commit field. They survive squash, so review, merge, and the next
-selector pass require neither a merge-commit association nor a bookkeeping
-follow-up.
+selector pass require no merge-commit association. Required report and ledger
+refreshes still follow the owner policy.
 A compiler correction within the same unpublished delivery keeps its bundle,
 candidate, and measurement identities. Update the compiler and transition
 identities to describe the corrected source. The history owner authenticates

@@ -3,12 +3,22 @@ from dataclasses import replace
 import hashlib
 
 from . import regex_working_set as re
-from .closed_effect_programs import ClosedEffectProgramTemplate,_candidate_partitions
+from .closed_effect_programs import CLOSED_EFFECT_PROGRAM_MECHANIC, ClosedEffectProgramTemplate, _candidate_partitions
 from .counter_placement_templates import fixed_counter_placement_effect_template
 from .scalar_effect_amounts import scalar_effect_amount_template
 from ..fixed_token_production import FIXED_DISTRIBUTED_TOKEN_OPERATION
 from ..scalar_effect_amount_model import scalar_amount_specs,ScalarAmountOrigin
 
+
+def _counter_program(prefix, component_ids, effects, mechanics):
+    """Prepend the source placement to admitted, single-effect components."""
+    return ClosedEffectProgramTemplate(
+        component_template_ids=(prefix[0], *component_ids),
+        component_effect_counts=(1,) * (1 + len(component_ids)),
+        _effects=(*prefix[1], *effects),
+        _target_schema=None,
+        mechanic_ids=tuple(dict.fromkeys((CLOSED_EFFECT_PROGRAM_MECHANIC, *prefix[3], *mechanics))),
+    ).compiled()
 
 
 def _shared_source_counter_results(body, prefix, *, card_name, compile_fixed, event):
@@ -39,13 +49,12 @@ def _shared_source_counter_results(body, prefix, *, card_name, compile_fixed, ev
         return None
     binding = "scalar:x:" + hashlib.sha256(body.encode("utf-8")).hexdigest()[:24]
     amount = replace(token_amount, binding_id=binding).to_dict()
-    return ClosedEffectProgramTemplate(
-        component_template_ids=(prefix[0], token_result[0], damage_result[0]),
-        component_effect_counts=(1, 1, 1),
-        _effects=(*prefix[1], {**token, "token": {**token["token"], "quantity": amount}}, {**damage, "amount": amount}),
-        _target_schema=None,
-        mechanic_ids=tuple(dict.fromkeys(("closed-effect-program", *prefix[3], *token_result[3], *damage_result[3]))),
-    ).compiled()
+    return _counter_program(
+        prefix, (token_result[0], damage_result[0]),
+        ({**token, "token": {**token["token"], "quantity": amount}}, {**damage, "amount": amount}),
+        (*token_result[3], *damage_result[3]),
+    )
+
 
 def _printed_all_player_results(body, *, counter, card_name, compile_fixed):
     match = re.fullmatch(
@@ -86,14 +95,7 @@ def _shared_all_player_results(body, normalized, prefix, *, preceded_by_then, ca
     if preceded_by_then and (shared := _printed_all_player_results(
         body, counter=prefix[1][0]["counter"], card_name=card_name, compile_fixed=compile_fixed,
     )) is not None:
-        component_ids, effects, mechanics = shared
-        return ClosedEffectProgramTemplate(
-            component_template_ids=(prefix[0], *component_ids),
-            component_effect_counts=(1, 1, 1),
-            _effects=(*prefix[1], *effects),
-            _target_schema=None,
-            mechanic_ids=tuple(dict.fromkeys(("closed-effect-program", *prefix[3], *mechanics))),
-        ).compiled()
+        return _counter_program(prefix, *shared)
     return _shared_source_counter_results(
         normalized, prefix, card_name=card_name, compile_fixed=compile_fixed, event=event,
     )
@@ -119,9 +121,7 @@ def source_counter_quantity_sequence(text,*,card_name,compile_fixed,allow_pronou
         if scalar is None or scalar[2] is not None or len(scalar[1])!=1:continue
         if any(spec.origin is not ScalarAmountOrigin.SOURCE for spec in scalar_amount_specs(scalar[1])):continue
         if scalar[1][0].get('op') not in {'draw','create_token','life','lose_life','damage','damage_fixed_set'}:continue
-        return ClosedEffectProgramTemplate(component_template_ids=(prefix[0],scalar[0]),component_effect_counts=(1,1),
-            _effects=(*prefix[1],*scalar[1]),_target_schema=None,
-            mechanic_ids=tuple(dict.fromkeys(('closed-effect-program',*prefix[3],*scalar[3])))).compiled()
+        return _counter_program(prefix, (scalar[0],), scalar[1], scalar[3])
     return None
 
 

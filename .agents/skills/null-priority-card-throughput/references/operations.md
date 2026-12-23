@@ -47,11 +47,11 @@ Refill when capacity and useful disjoint work are available. Hold expansion and 
 
 When available, the existing `scripts/governor.py` is an advisory sampler, not an agent launcher, queue controller or authorization source. Read its actual interface and supply measured inputs. A script should collect periodic samples and wake the coordinator on a decision, completion or material failure. Do not spend model turns polling unchanged process state. Missing token metering means unknown cost, not zero cost and not a permanent two-worker policy. Use available provider/runtime limits and observed retries while preserving the user's actual budget. Missing safety-critical resource measurements require measurement or a documented conservative capacity, not invented readings.
 
-Each fresh worker gets an isolated brief: source and patch identities, priority, exact paths/IDs, owner claim, full relevant Oracle clauses/rulings, expected behavior, matched dependencies, check selectors, submission format and acceptance requirements. Do not inherit the full conversation. Include this instruction verbatim:
+Each fresh worker gets an isolated brief: source and patch identities, priority, exact paths/IDs, owner claim, full relevant Oracle clauses/rulings, expected behavior, matched dependencies, check selectors, submission format, execution mode and acceptance requirements. Do not inherit the full conversation. Include this instruction:
 
-> Do NOT run pytest/unittest/Playwright yourself — run the `<3s` pre-flight (syntax/import/spec/fragment/secret check) and hand off your commit SHA + target test paths to the Dedicated Test-Executor Hub.
+> Send the exact commit or complete patch identity and affected selectors to the test hub. Do not independently run pytest, unittest or Playwright. Run only the bounded preflight explicitly assigned by the hub and allowed by the current user scope. In source-authoring mode, do not execute imports, syntax checks, builds, generators, gates or other verification; hand off those obligations as deferred.
 
-The time is a budget, never permission to skip checks. Move slow imports, compiler checks and other over-budget work to the hub. Record an exact patch identity for any uncommitted submission. Ordinary workers do not claim acceptance from their local preflight.
+Batch overlapping preflight and behavioral obligations through the hub on a coherent candidate, preserving every required check and its input identities. Move slow imports, compiler checks and other shared setup to the hub rather than repeating them per worker. Record an exact patch identity for any uncommitted submission. Ordinary workers do not claim acceptance from their local preflight. An explicit no-verification scope is temporary and never changes the acceptance contract.
 
 ## Integration and asynchronous verification
 

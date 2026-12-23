@@ -124,6 +124,18 @@ def _controller_end_step_hand_refill_result(binding, body):
     return None
 
 
+def _occurrence_stats_result(template_id: str, power: int, toughness: int):
+    from .fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
+
+    stats = FixedSourceCharacteristicsTemplate(
+        source_kind="creature", power=power, toughness=toughness
+    )
+    # The creature in the triggering event can differ from the ability source.
+    effect = {**stats.effects[0], "card": "$event.permanent_object"}
+    mechanics = (*stats.mechanics, "trigger-event-normalized-public-action")
+    return (template_id, (effect,), None, mechanics), False
+
+
 def bound_trigger_effect_template(binding, body, *, card_name, effect_template, source_counter_variants):
     from ..rules.legend_of_yangchen import yangchen_second_spell_airbend_result
     from ..rules.liliana_heretical_healer import liliana_front_result
@@ -159,24 +171,9 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         if pump is not None:
             power, toughness = int(pump["power"]), int(pump["toughness"])
             if power or toughness:
-                return (
-                    "source-or-equipped-attack-stats-v1",
-                    ({
-                        "op": "apply_source_characteristics_until_end_of_turn",
-                        "card": "$event.permanent_object",
-                        "power": power,
-                        "toughness": toughness,
-                        "keywords": [],
-                        "set_card_types": None,
-                        "set_subtypes": None,
-                        "set_colors": None,
-                        "base_power": None,
-                        "base_toughness": None,
-                    },),
-                    None,
-                    ("cr-611-continuous-effects", "fixed-source-characteristics-until-end-of-turn",
-                     "trigger-event-normalized-public-action"),
-                ), False
+                return _occurrence_stats_result(
+                    "source-or-equipped-attack-stats-v1", power, toughness
+                )
     if (binding.event.value == "creature.becomes_blocked"
             and binding.variant == "a_creature_you_control_becomes_blocked"
             and body == binding.body):
@@ -187,24 +184,9 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         if pump is not None:
             power, toughness = int(pump["power"]), int(pump["toughness"])
             if power or toughness:
-                return (
-                    "controlled-blocked-creature-stats-v1",
-                    ({
-                        "op": "apply_source_characteristics_until_end_of_turn",
-                        "card": "$event.permanent_object",
-                        "power": power,
-                        "toughness": toughness,
-                        "keywords": [],
-                        "set_card_types": None,
-                        "set_subtypes": None,
-                        "set_colors": None,
-                        "base_power": None,
-                        "base_toughness": None,
-                    },),
-                    None,
-                    ("cr-611-continuous-effects", "fixed-source-characteristics-until-end-of-turn",
-                     "trigger-event-normalized-public-action"),
-                ), False
+                return _occurrence_stats_result(
+                    "controlled-blocked-creature-stats-v1", power, toughness
+                )
     if (_is_binding(binding, body, "damage.dealt", "source_combat_damage_player_or_planeswalker")
             and _norm_quote(body) == (
                 "you may discard any number of cards. if you do, draw that many cards and add that much {r}. "

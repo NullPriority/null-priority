@@ -470,48 +470,33 @@ fn canonical_price_payments(
         payment[c] += take;
         need -= take;
     }
-    if need == 0 {
+    let mut record_payment = |payment: Pool| {
         let mut post = pool;
         for i in 0..6 {
             post[i] -= payment[i];
         }
-        seen_post.push(post);
-        results.push(payment);
+        if !seen_post.contains(&post) {
+            seen_post.push(post);
+            results.push(payment);
+        }
+    };
+    if need == 0 {
+        record_payment(payment);
     }
 
     // Also include single-color and distinct two-color alternatives for small prices
     // (e.g., Signet `{1}` spending `{W}` vs `{C}` vs `{B}`, or `{2}` across `{W, B, U}`
     // when distinct colors exist and could affect follow-ups).
-    if generic == 1 {
+    if matches!(generic, 1 | 2) {
         for &c in &order {
-            if base_rem[c] >= 1 {
+            if base_rem[c] >= generic {
                 let mut alt = fixed;
-                alt[c] += 1;
-                let mut post = pool;
-                for i in 0..6 {
-                    post[i] -= alt[i];
-                }
-                if !seen_post.contains(&post) {
-                    seen_post.push(post);
-                    results.push(alt);
-                }
+                alt[c] += generic;
+                record_payment(alt);
             }
         }
-    } else if generic == 2 {
-        for &c in &order {
-            if base_rem[c] >= 2 {
-                let mut alt = fixed;
-                alt[c] += 2;
-                let mut post = pool;
-                for i in 0..6 {
-                    post[i] -= alt[i];
-                }
-                if !seen_post.contains(&post) {
-                    seen_post.push(post);
-                    results.push(alt);
-                }
-            }
-        }
+    }
+    if generic == 2 {
         for i in 0..order.len() {
             let c1 = order[i];
             if base_rem[c1] < 1 {
@@ -524,14 +509,7 @@ fn canonical_price_payments(
                 let mut alt = fixed;
                 alt[c1] += 1;
                 alt[c2] += 1;
-                let mut post = pool;
-                for k in 0..6 {
-                    post[k] -= alt[k];
-                }
-                if !seen_post.contains(&post) {
-                    seen_post.push(post);
-                    results.push(alt);
-                }
+                record_payment(alt);
             }
         }
     }
@@ -1888,6 +1866,30 @@ mod tests {
             "missing U+B in {payments:?}"
         );
         assert_eq!(payments.len(), 3);
+        assert_eq!(
+            payments,
+            [[1, 1, 0, 0, 0, 0], [1, 0, 1, 0, 0, 0], [0, 1, 1, 0, 0, 0]]
+        );
+    }
+
+    #[test]
+    fn canonical_price_payments_keep_protected_greedy_pick_before_alternatives() {
+        let pool = [2, 1, 0, 0, 0, 1];
+        let protect = [0, 0, 0, 0, 0, 1];
+        let scarcity = [2, 1, 0, 0, 0, 0];
+        assert_eq!(
+            canonical_price_payments(pool, [0; 6], 1, protect, scarcity),
+            [[0, 1, 0, 0, 0, 0], [0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 0]]
+        );
+        assert_eq!(
+            canonical_price_payments(pool, [0; 6], 2, protect, scarcity),
+            [
+                [1, 1, 0, 0, 0, 0],
+                [2, 0, 0, 0, 0, 0],
+                [0, 1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 0, 1],
+            ]
+        );
     }
 
     #[test]

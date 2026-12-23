@@ -6,7 +6,7 @@ from ..cumulative_upkeep import (
     compile_fixed_mana_cumulative_upkeep,
 )
 from ..rules.capabilities import CapabilityRegistry
-from .dependency_gate import explicit_capability_gate
+from .gated_node import build_gated_triggered_node
 from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
 
 
@@ -55,27 +55,15 @@ def fixed_mana_cumulative_upkeep_node(
             mechanics=mechanics,
             residual_ids=(residual_id,),
         )
-    gate = explicit_capability_gate(
-        "counter.producer.cumulative_upkeep_fixed_mana",
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=("counter.producer.cumulative_upkeep_fixed_mana",),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason=(
-                "fixed-mana cumulative upkeep lacks a trusted capability closure"
-            ),
-        )
-    )
-    return OracleNode(
-        node_id=node_id,
-        kind="triggered_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
+        residuals=residuals,
+        reason="fixed-mana cumulative upkeep lacks a trusted capability closure",
         event="step.begin",
         event_condition={
             "all": [
@@ -87,13 +75,10 @@ def fixed_mana_cumulative_upkeep_node(
                 {"field": "step", "op": "eq", "value": "upkeep"},
             ]
         },
-        lowerable=True,
-        exact=not residual_ids,
         template_id="fixed-mana-cumulative-upkeep-v1",
         effects=(spec.effect_descriptor(),),
         mechanics=mechanics,
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        runtime_coverage=(),
     )
 
 
@@ -115,27 +100,15 @@ def fixed_life_cumulative_upkeep_node(
     spec = compile_fixed_life_cumulative_upkeep(material_line)
     if spec is None:
         return None
-    gate = explicit_capability_gate(
-        "counter.producer.cumulative_upkeep_fixed_life",
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=("counter.producer.cumulative_upkeep_fixed_life",),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason=(
-                "fixed-life cumulative upkeep lacks a trusted capability closure"
-            ),
-        )
-    )
-    return OracleNode(
-        node_id=node_id,
-        kind="triggered_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
+        residuals=residuals,
+        reason="fixed-life cumulative upkeep lacks a trusted capability closure",
         event="step.begin",
         event_condition={
             "all": [
@@ -147,13 +120,10 @@ def fixed_life_cumulative_upkeep_node(
                 {"field": "step", "op": "eq", "value": "upkeep"},
             ]
         },
-        lowerable=True,
-        exact=not residual_ids,
         template_id="fixed-life-cumulative-upkeep-v1",
         effects=(spec.effect_descriptor(),),
         mechanics=mechanics,
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        runtime_coverage=(),
     )
 
 

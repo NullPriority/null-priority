@@ -26,6 +26,7 @@ from ..rules.keyword_meta import (
 )
 from ..util import mana_cost_to_vector
 from .dependency_gate import explicit_capability_gate
+from .gated_node import build_gated_triggered_node
 from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
 
 
@@ -372,36 +373,22 @@ def fixed_mana_echo_node(
             mechanics=mechanics,
             residual_ids=(residual_id,),
         )
-    gate = explicit_capability_gate(
-        DISCARD_ECHO_CAPABILITY if discard is not None else "trigger.keyword.echo.fixed_mana",
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=(DISCARD_ECHO_CAPABILITY if discard is not None else "trigger.keyword.echo.fixed_mana",),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason=("discard Echo lacks a trusted capability closure" if discard is not None
-                    else "fixed-mana Echo lacks a trusted capability closure"),
-        )
-    )
-    return OracleNode(
-        node_id=node_id,
-        kind="triggered_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
+        residuals=residuals,
+        reason=("discard Echo lacks a trusted capability closure" if discard is not None
+                else "fixed-mana Echo lacks a trusted capability closure"),
         event="step.begin",
         event_condition=echo_upkeep_condition(),
-        lowerable=True,
-        exact=not residual_ids,
         template_id=DISCARD_ECHO_TEMPLATE if discard is not None else "fixed-mana-echo-v1",
         effects=(discard if discard is not None else spec.effect_descriptor(),),
         runtime_coverage=("intervening_condition",),
         mechanics=mechanics,
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

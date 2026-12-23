@@ -22,6 +22,17 @@ class SelfCounterKeywordAction(str, Enum):
     MONSTROSITY = "monstrosity"
 
 
+def _self_counter_effect(
+    action: SelfCounterKeywordAction, amount: int | str
+) -> Mapping[str, Any]:
+    return {
+        "op": "fixed_self_counter_keyword_action",
+        "action": action.value,
+        "amount": amount,
+        "source": "$source",
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class FixedSelfCounterKeywordActionTemplate:
     action: SelfCounterKeywordAction
@@ -41,14 +52,7 @@ class FixedSelfCounterKeywordActionTemplate:
 
     @property
     def effects(self) -> tuple[Mapping[str, Any], ...]:
-        return (
-            {
-                "op": "fixed_self_counter_keyword_action",
-                "action": self.action.value,
-                "amount": self.amount,
-                "source": "$source",
-            },
-        )
+        return (_self_counter_effect(self.action, self.amount),)
 
     @property
     def mechanics(self) -> tuple[str, ...]:
@@ -91,14 +95,7 @@ def zero_monstrosity_effect_template(
         return None
     return (
         "keyword-action-monstrosity-zero-v1",
-        (
-            {
-                "op": "fixed_self_counter_keyword_action",
-                "action": SelfCounterKeywordAction.MONSTROSITY.value,
-                "amount": 0,
-                "source": "$source",
-            },
-        ),
+        (_self_counter_effect(SelfCounterKeywordAction.MONSTROSITY, 0),),
         None,
         (SelfCounterKeywordAction.MONSTROSITY.value, "cr-122-counters"),
     )
@@ -113,14 +110,7 @@ def zero_adapt_effect_template(
         return None
     return (
         "keyword-action-adapt-zero-v1",
-        (
-            {
-                "op": "fixed_self_counter_keyword_action",
-                "action": SelfCounterKeywordAction.ADAPT.value,
-                "amount": 0,
-                "source": "$source",
-            },
-        ),
+        (_self_counter_effect(SelfCounterKeywordAction.ADAPT, 0),),
         None,
         (SelfCounterKeywordAction.ADAPT.value, "cr-122-counters"),
     )
@@ -164,16 +154,11 @@ def variable_self_counter_keyword_action_template(
         return None
     action = SelfCounterKeywordAction(match.group("action").casefold())
     amount = _parse_self_counter_amount("X", resolved_x=resolved_x)
+    if amount is None:
+        return None
     return (
         f"keyword-action-{action.value}-variable-v1",
-        (
-            {
-                "op": "fixed_self_counter_keyword_action",
-                "action": action.value,
-                "amount": amount,
-                "source": "$source",
-            },
-        ),
+        (_self_counter_effect(action, amount),),
         None,
         (action.value, "cr-122-counters"),
     )
@@ -200,12 +185,7 @@ def compound_self_counter_keyword_action_template(
     return (
         f"keyword-action-{action.value}-compound-draw-v1",
         (
-            {
-                "op": "fixed_self_counter_keyword_action",
-                "action": action.value,
-                "amount": amount,
-                "source": "$source",
-            },
+            _self_counter_effect(action, amount),
             {
                 "op": "draw",
                 "player": "$controller",

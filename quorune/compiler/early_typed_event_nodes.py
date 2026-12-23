@@ -530,19 +530,8 @@ def _exact_one_damage_followup_node(*, node_id, line, material_line, span, card_
     dealer = match.group("dealer").strip()
     if dealer.casefold() not in {"this creature", "it"} and not SourceReferenceSpec(card_name).matches(dealer):
         return None
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(
-        _EXACT_ONE_DAMAGE_DEPENDENCIES,
-        capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="Exact-one damage followup requires normalized damage and fixed damage results",
-    )
-    closure = gate.closure
     condition = {
         "all": [
             {"field": "source_controller", "op": "eq", "value": "$source.controller"},
@@ -560,13 +549,13 @@ def _exact_one_damage_followup_node(*, node_id, line, material_line, span, card_
         "exact_damage_recipient_v1": 1,
         "amount": 2,
     }
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="damage.dealt", event_condition=condition, lowerable=True, exact=not blocked,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=_EXACT_ONE_DAMAGE_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="damage.dealt", event_condition=condition,
+        reason="Exact-one damage followup requires normalized damage and fixed damage results",
         template_id="controlled-other-exact-one-damage-followup-v1", effects=(effect,),
         mechanics=("cr-603-handling-triggered-abilities", "cr-120-damage"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blocked, **gate.node_capabilities(),
     )
 
 
@@ -698,9 +687,7 @@ def _curse_of_shaken_faith_node(*, node_id, line, material_line, span,
                                 capability_registry, capability_profile, residuals):
     if _CURSE_OF_SHAKEN_FAITH.fullmatch(" ".join(material_line.split())) is None:
         return None
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
     needs = (
         "trigger.event.normalized_spell_cast",
@@ -712,14 +699,6 @@ def _curse_of_shaken_faith_node(*, node_id, line, material_line, span,
         "damage.amount.positive",
         "damage.result.player_life",
     )
-    gate = explicit_capabilities_gate(
-        needs, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="Enchanted-player repeated cast/copy damage requires spell action and attachment facts",
-    )
-    closure = gate.closure
     condition = {
         "all": [
             {"field": "source_attached_player", "op": "eq", "value": "$context.controller"},
@@ -739,13 +718,13 @@ def _curse_of_shaken_faith_node(*, node_id, line, material_line, span,
         "exact_damage_recipient_v1": 1,
         "amount": 2,
     }
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="spell.cast_or_copy", event_condition=condition, lowerable=True, exact=not blocked,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=needs,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="spell.cast_or_copy", event_condition=condition,
+        reason="Enchanted-player repeated cast/copy damage requires spell action and attachment facts",
         template_id="enchanted-player-repeat-cast-or-copy-damage-v1", effects=(effect,),
         mechanics=("cr-603-handling-triggered-abilities", "cr-120-damage"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blocked, **gate.node_capabilities(),
     )
 
 
@@ -769,10 +748,8 @@ def _mindblade_render_node(*, node_id, line, material_line, span,
     expected_article = "an" if subtype[0] in "aeiou" else "a"
     if match.group("article").casefold() != expected_article:
         return None
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.controlled_subtype_damage_batch import OPPONENT_COMBAT_SUBTYPE_EVENT
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
     needs = (
         "trigger.event.normalized_damage",
@@ -781,14 +758,6 @@ def _mindblade_render_node(*, node_id, line, material_line, span,
         "zone.draw.library_to_hand",
         "life.change.effect",
     )
-    gate = explicit_capabilities_gate(
-        needs, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="Opponent combat subtype batch trigger requires damage, draw, and life-loss capabilities",
-    )
-    closure = gate.closure
     condition = {
         "all": [
             {"field": "source_controller", "op": "eq", "value": "$source.controller"},
@@ -800,13 +769,13 @@ def _mindblade_render_node(*, node_id, line, material_line, span,
         {"op": "draw", "player": "$controller", "count": 1, "private": True},
         {"op": "lose_life", "player": "$controller", "amount": 1},
     )
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=OPPONENT_COMBAT_SUBTYPE_EVENT, event_condition=condition, lowerable=True, exact=not blocked,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=needs,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=OPPONENT_COMBAT_SUBTYPE_EVENT, event_condition=condition,
+        reason="Opponent combat subtype batch trigger requires damage, draw, and life-loss capabilities",
         template_id="opponent-combat-damage-subtype-draw-loss-v1", effects=effects,
         mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card", "cr-119-life"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blocked, **gate.node_capabilities(),
     )
 
 

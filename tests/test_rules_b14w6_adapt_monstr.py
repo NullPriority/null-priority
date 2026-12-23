@@ -149,6 +149,8 @@ class RulesB14w6AdaptMonstrosityTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             variable_self_counter_keyword_action_template("Adapt X.", resolved_x=-1)
+        with self.assertRaises(ValueError):
+            variable_self_counter_keyword_action_template("Adapt X.", resolved_x=True)
 
         compound = compound_self_counter_keyword_action_template("Adapt 2, then draw a card.")
         self.assertIsNotNone(compound)

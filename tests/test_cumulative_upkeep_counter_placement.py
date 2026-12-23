@@ -89,6 +89,9 @@ class CumulativeUpkeepCompilerTests(unittest.TestCase):
         self.assertEqual("exact", ir.status)
         self.assertEqual("triggered_ability", node.kind)
         self.assertEqual("step.begin", node.event)
+        self.assertTrue(node.lowerable)
+        self.assertIsNone(node.target_schema)
+        self.assertEqual((), node.runtime_coverage)
         self.assertEqual(
             ("counter.producer.cumulative_upkeep_fixed_mana",),
             node.capability_dependencies,
@@ -157,6 +160,9 @@ class CumulativeUpkeepCompilerTests(unittest.TestCase):
         self.assertEqual("exact", ir.status)
         self.assertEqual("triggered_ability", node.kind)
         self.assertEqual("step.begin", node.event)
+        self.assertTrue(node.lowerable)
+        self.assertIsNone(node.target_schema)
+        self.assertEqual((), node.runtime_coverage)
         self.assertEqual(
             ("counter.producer.cumulative_upkeep_fixed_life",),
             node.capability_dependencies,
@@ -323,6 +329,10 @@ class CumulativeUpkeepCompilerTests(unittest.TestCase):
             capability_profile="commander_review",
         )
         self.assertNotEqual("exact", ir.status)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable)
+        self.assertFalse(node.exact)
+        self.assertEqual((), node.runtime_coverage)
         self.assertTrue(
             any(
                 "counter.placement.quantity_replacement" in blocker
@@ -357,6 +367,10 @@ class CumulativeUpkeepCompilerTests(unittest.TestCase):
             capability_profile="commander_review",
         )
         self.assertNotEqual("exact", ir.status)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable)
+        self.assertFalse(node.exact)
+        self.assertEqual((), node.runtime_coverage)
         self.assertTrue(
             any(
                 "counter.placement.quantity_replacement" in blocker

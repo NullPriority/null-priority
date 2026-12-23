@@ -1,26 +1,10 @@
 //! Closed, versioned recipient rules for paired creature and planeswalker counters.
 
-fn counter_count_word(word: &str) -> Option<i64> {
-    match word {
-        "a" | "one" => Some(1),
-        "two" => Some(2),
-        "three" => Some(3),
-        "four" => Some(4),
-        "five" => Some(5),
-        "six" => Some(6),
-        "seven" => Some(7),
-        "eight" => Some(8),
-        "nine" => Some(9),
-        "ten" => Some(10),
-        _ => None,
-    }
-}
-
 pub(crate) fn paired_loyalty_grammar_with_amount(normalized: &str) -> Option<(i64, i64)> {
     let trimmed = normalized.strip_suffix('.').unwrap_or(normalized);
     let rest = trimmed.strip_prefix("put ")?;
     let (creature_count_raw, after_creature_count) = rest.split_once(" +1/+1 counter")?;
-    let creature_amount = counter_count_word(creature_count_raw)?;
+    let creature_amount = crate::small_cardinal::parse(creature_count_raw)?;
     let mid = if creature_amount == 1 {
         " on each creature you control and "
     } else {
@@ -28,7 +12,7 @@ pub(crate) fn paired_loyalty_grammar_with_amount(normalized: &str) -> Option<(i6
     };
     let after_mid = after_creature_count.strip_prefix(mid)?;
     let (loyalty_count_raw, after_loyalty_count) = after_mid.split_once(" loyalty counter")?;
-    let loyalty_amount = counter_count_word(loyalty_count_raw)?;
+    let loyalty_amount = crate::small_cardinal::parse(loyalty_count_raw)?;
     if loyalty_amount != creature_amount {
         return None;
     }

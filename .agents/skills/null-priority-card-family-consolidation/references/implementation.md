@@ -1,0 +1,86 @@
+# Consolidate through an existing owner
+
+Use this spoke for the shared-contract writer and consumer migration workers.
+Read the actual scoped instructions and canonical code. The
+[card implementation guide](../../../../docs/extension/card-implementation.md),
+[dependency rules](../../../../docs/architecture/dependency-rules.md) and
+[rules assurance model](../../../../docs/rules/assurance-model.md) own the
+architecture and independent expected-behavior requirements.
+
+## Define a closed contract
+
+Write the input/output and supported-variant contract before editing. Identify
+the common operation, parameters that are real rules values, and relationships
+between targets, results, choices, events and lifetimes. Keep full relevant Oracle
+clauses and rulings with independent expected outcomes.
+
+Prefer an established typed template, handler, choice frame, intent or mutation
+port. Add a new owner only when no cohesive owner exists and the architecture
+policy supports it. Keep compiler recognition, capability closure, live legality
+and independent oracles as separate authorities even when they share structural
+value types.
+
+Avoid card-name dispatch in generic owners, parallel registries, arbitrary
+callbacks, runtime Oracle parsing and broad helpers with independent flags.
+A growing set of unrelated switches is evidence to split the proposed family.
+
+## Author the migration
+
+1. Read all proposed members with their bindings and meaningful differences.
+   Preserve signatures, defaults, errors, import-time effects and public symbols.
+2. Extend the existing owner for the smallest demonstrated relationship. Keep
+   deterministic ordering and fail-closed handling of malformed or unsupported
+   variants. Use named types or narrow adapters for actual semantic differences.
+3. Migrate each consumer explicitly. Preserve source identities, template
+   selection precedence, discovery order, handler/operation IDs and serialized
+   fields unless the reviewed migration explicitly versions them.
+4. Remove the superseded implementation and redundant wrapper chain when its
+   callers and entry points are covered. Keep necessary compatibility readers;
+   do not describe retained old behavior as removed.
+5. Update hand-maintained imports, ownership declarations, packaging and impact
+   mappings. Identify registered generated outputs for the hub; do not fabricate
+   them or edit their fingerprints.
+6. Review the complete resulting diff, including every migrated member and new
+   file. A mechanical codemod must be bounded by an observed pattern and preserve
+   original bindings/literals. Keep exploratory scripts outside the patch.
+
+Read size thresholds from `platform/architecture-policy.json`. Leave cohesive
+owners below the applicable limits and avoid growth in ratcheted debt. Moving a
+large function or changing formatting without removing repeated implementation
+is not substantive reduction.
+
+## Treat temporal and private behavior as explicit contracts
+
+A sequence of effects does not itself bind a later reference to an earlier
+object. Preserve logical incarnations, capture time, announced targets, live
+revalidation and action order. Keep delayed triggers on the normal occurrence,
+stacking and resolution path. A cleanup callback is not automatically equivalent
+to a triggered ability.
+
+For private choices retain controller/principal scope, hidden projections,
+cardinality, permitted response values, suspended program position, cancellation
+and rollback. Share existing selection and movement owners before inventing a new
+choice protocol.
+
+Changing a mutation owner may change event order or replacement participation.
+Follow the repository ADR path when ownership or cross-layer dependencies change.
+An operation alias does not by itself preserve an old replay. Make execution or
+record version changes explicit and preserve old readers and historical fixtures.
+
+## Preserve the assurance surface
+
+Keep ordinary named tests and independent expected values. Consolidate setup,
+resource cleanup or driver mechanics only when fixture contents and dependency
+discovery remain explicit. Retain distinct negative and interaction scenarios.
+Do not generate expected results from the implementation under test or make an
+independent Python/Rust oracle call it.
+
+Author focused characterization and boundary witnesses when the change needs
+them. During a source-only session leave all such witnesses unexecuted. In normal
+execution send the union to the hub instead of running overlapping suites in each
+worker.
+
+Return changed paths/symbols, migrated consumers, remaining exceptions, actual
+additions/deletions, public and historical contracts retained, focused selectors,
+generated obligations and unresolved risks. Use `authored_unverified` until the
+existing acceptance process establishes more.

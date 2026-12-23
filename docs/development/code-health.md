@@ -13,6 +13,13 @@ Use this guide to establish a source baseline and choose a bounded refactor.
 The goal is fewer competing behavior owners and safer changes. A large source
 count or similar syntax alone does not establish unnecessary code.
 
+For a bounded migration of related card implementations, use the
+[card family consolidation skill](../../.agents/skills/null-priority-card-family-consolidation/SKILL.md).
+Its hub routes mapping, implementation, native-boundary decisions and verification
+planning to focused references. It reuses this guide's analysis infrastructure,
+the existing candidate template and the campaign's acceptance authority. Keep
+changing refactor catalogues and receipts in the external evidence directory.
+
 ## Inspect existing evidence
 
 Start with [reusable rules pieces](../architecture/reusable-rules-pieces.md),
@@ -145,7 +152,9 @@ conflicting behavior paths, cycles across a reviewed boundary, or direct benefit
 to the current mechanic wave. Rank within the campaign's P1, then P2, then P3
 order. Review the actual behavior and callers before proposing an abstraction.
 Choose the correct existing owner, record meaningful differences, and preserve
-independent Python/Rust oracles, validators and compatibility surfaces.
+independent Python/Rust oracles, validators and compatibility surfaces. A
+separately authorized consolidation session follows the current user's scope;
+it does not implicitly start the campaign or inherit its numeric targets.
 
 Start with one behavior family. Add meaningful characterization and boundary
 tests where behavior risk requires them, establish the shared primitive, migrate

@@ -1,6 +1,6 @@
 ---
 name: null-priority-card-throughput
-description: Implement, verify, repair and deliver prioritized Commander cards and complete decks in Null Priority. Use for throughput campaigns, dependency mapping, queue reconciliation, code health and associated CI work.
+description: Implement, verify, repair and deliver prioritized Commander cards and complete decks in Null Priority. Use for throughput campaigns, dependency mapping, queue reconciliation, campaign-scoped code health and associated CI work.
 ---
 
 # Null Priority card throughput
@@ -9,9 +9,11 @@ Optimize net accepted Oracle IDs per hour and token, and fully playable decks. P
 
 ## Load only what the role needs
 
-Select **one** provider reference: [OpenAI](references/providers/openai.md), the default for the current request, or [Gemini](references/providers/gemini.md) when selected. Resolve its actual model settings before dispatch. Do not load both or create another routing skill.
+Select **one** provider reference: [OpenAI](references/providers/openai.md), the default for the current request, or [Gemini](references/providers/gemini.md) when selected. Resolve its actual model settings before dispatch. Keep provider routing here; do not duplicate it in a task-specific skill.
 
 The coordinator and hub load [operations](references/operations.md). Reviewers and the hub load [acceptance](references/acceptance.md); workers receive the applicable gates and matched evidence. For structural changes, load [code health](references/code-health.md) and the [repository guide](../../../docs/development/code-health.md). Use scoped repository instructions, the agent workflow, card implementation guide and CI policy as needed. References are demand loaded, not every worker's startup payload.
+
+For a shared card-family refactor, use the [family consolidation skill](../null-priority-card-family-consolidation/SKILL.md) for its bounded mapping and migration procedure. It reuses this campaign's hub, provider routing and acceptance contract. A separately authorized architecture session follows its current scope rather than starting a card campaign.
 
 ## Establish the run
 
