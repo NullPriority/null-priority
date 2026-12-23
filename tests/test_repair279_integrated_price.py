@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -38,8 +39,7 @@ class PriceTests(InheritedNativeFixture, unittest.TestCase):
     def test_activation_retry(self):
         game = self.session(118600)
         land = self.add(game.engine, "Plains")
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         row = next(r for r in actions if r.get("mana_ability") and land.ref in r["id"])
@@ -67,9 +67,7 @@ class PriceTests(InheritedNativeFixture, unittest.TestCase):
     def test_life_x_entry(self):
         game = self.session(1073279)
         card = self.add(game.engine, "Price Witness", zone="hand")
-        self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, card, mana={"C": 1, "G": 1})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         row = next(r for r in actions if r.get("card") == card.ref)

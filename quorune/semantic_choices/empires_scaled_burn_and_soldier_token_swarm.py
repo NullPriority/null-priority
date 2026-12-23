@@ -33,6 +33,7 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 def _optional_int(raw: Any) -> int | None:
@@ -100,8 +101,7 @@ class ScepterOfEmpiresBurnChoiceHandler:
         else:
             reason = "scepter_of_empires_base_damage_no_choice_required"
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": SCEPTER_OF_EMPIRES_OP,
@@ -115,19 +115,17 @@ class ScepterOfEmpiresBurnChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-            preparation_intents=(
-                ScepterOfEmpiresBurnIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    target_kind=target_kind,
-                    target_legal=target_legal,
-                    damage_amount=damage_amount,
-                    empires_complete=empires_complete,
-                    turn_sequence=turn_seq,
-                ),
+            intent=ScepterOfEmpiresBurnIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                target_kind=target_kind,
+                target_legal=target_legal,
+                damage_amount=damage_amount,
+                empires_complete=empires_complete,
+                turn_sequence=turn_seq,
             ),
-            auto_continue=AutoContinue(reason=reason),
+            reason=reason,
         )
 
     def complete(
@@ -192,8 +190,7 @@ class ThroneOfEmpiresTokenSwarmChoiceHandler:
             else "throne_of_empires_base_token_no_choice_required"
         )
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": THRONE_OF_EMPIRES_OP,
@@ -204,16 +201,14 @@ class ThroneOfEmpiresTokenSwarmChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-            preparation_intents=(
-                ThroneOfEmpiresTokenSwarmIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    token_count=token_count,
-                    empires_complete=empires_complete,
-                    turn_sequence=turn_seq,
-                ),
+            intent=ThroneOfEmpiresTokenSwarmIntent(
+                controller=controller,
+                source_ref=source_ref,
+                token_count=token_count,
+                empires_complete=empires_complete,
+                turn_sequence=turn_seq,
             ),
-            auto_continue=AutoContinue(reason=reason),
+            reason=reason,
         )
 
     def complete(

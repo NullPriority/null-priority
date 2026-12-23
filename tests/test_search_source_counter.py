@@ -1,4 +1,6 @@
 """Mandatory private search, shuffle, then type-dependent source counter."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,20 +22,17 @@ class SearchSourceCounterTests(InheritedNativeFixture, unittest.TestCase):
     put_on_top = searches.DragonGraveyardSearchCopyTests.put_on_top
     reject_choice = searches.DragonGraveyardSearchCopyTests.reject_choice
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "search.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / filename for filename in (
-            "bound-effect-program-cards.json", "search-source-counter-cards.json",
-            "ability-label-composition-cards.json", "targeted-library-exile-cards.json",
-        )], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Search", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='search.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'search-source-counter-cards.json',
+            'ability-label-composition-cards.json',
+            'targeted-library-exile-cards.json',
+        ),
+        deck_name='Search',
+        land='Generic Bound Plains',
+    )
 
     def test_private_graveyard_search_checks_card_type_after_shuffle(self):
         for index, name in enumerate(("Unsummon", "Generic Bound Plains")):
@@ -42,8 +41,7 @@ class SearchSourceCounterTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, "Oriq Loremage")
                 self.assert_closed(game, source)
                 card = self.put_on_top(game, name, "private-search-result")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 ctx = self.search(game, source)
                 self.assertIn(card.ref, [row["id"] for row in ctx["search_cards"]])
                 self.assertNotIn(card.ref, json.dumps(game.packet("spectator", full=True)))

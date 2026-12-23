@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -25,20 +26,16 @@ PROFILE = "commander_review"
 
 
 class LoyaltyLandAnimationForestSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "loyalty-land-results.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/loyalty-land-animation-forest-search-cards.json",
-        ], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Retained land form and Forest search", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="loyalty-land-results.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "loyalty-land-animation-forest-search-cards.json",
+        ),
+        deck_name="Retained land form and Forest search",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def ready(self, game, source, *, mana=None):
         game.state.config.semantic_policy = "trusted_only"

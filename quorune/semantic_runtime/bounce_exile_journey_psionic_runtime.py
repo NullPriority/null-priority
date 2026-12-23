@@ -28,6 +28,7 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -577,14 +578,9 @@ def _execute_psionic_ritual_replicate_copies(
 ) -> tuple[str, ...]:
     from ..entity_models import CardInstance, StackItem
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Psionic Ritual replicate requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Psionic Ritual replicate requires its current resolving stack trigger'
+    )
 
     template = item.context.get("copy_template")
     if not isinstance(template, Mapping):
@@ -691,14 +687,9 @@ def _execute_psionic_ritual_resolve(
 ) -> dict[str, Any]:
     from ..entity_models import CardInstance, StackItem
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Psionic Ritual resolve requires its current resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'Psionic Ritual resolve requires its current resolving stack item'
+    )
 
     target_card = _card_by_ref(sink, intent.target_ref) if intent.target_ref else None
     target_legal = bool(
@@ -830,14 +821,9 @@ def _execute_psionic_ritual_exile_self(
     sink: Any,
     intent: PsionicRitualExileSelfIntent,
 ) -> dict[str, Any]:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Psionic Ritual exile-self requires its current resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'Psionic Ritual exile-self requires its current resolving stack item'
+    )
 
     if item.context.get("p2_b3_41_fizzled") is True:
         return {"exiled_self": False, "reason": "fizzled"}

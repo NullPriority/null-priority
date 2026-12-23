@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import os
 from pathlib import Path
 import unittest
@@ -101,8 +102,7 @@ class P1Wave28AuditAndE2ETests(InheritedNativeFixture, unittest.TestCase):
         }
         if x is not None:
             payload["x"] = x
-        res = game.act(f"pilot:{seat}", payload)
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, f"pilot:{seat}", payload)
         return res
 
     def _fractal_sizes(self, state) -> list[int]:
@@ -139,8 +139,7 @@ class P1Wave28AuditAndE2ETests(InheritedNativeFixture, unittest.TestCase):
             fs_first = self._add_card(engine, rec_fs, ref="FS-FIRST")
             fs_second = self._add_card(engine, rec_fs, ref="FS-SECOND")
 
-            self.prepare(game, mana={"G": 20, "U": 20})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, mana={"G": 20, "U": 20})
 
             # Turn 1: Cast Lattice Library for X=3 -> enters with 3 study counters,
             # ETB creates a 0/0 Fractal Token with 3 +1/+1 counters.
@@ -245,16 +244,14 @@ class P1Wave28AuditAndE2ETests(InheritedNativeFixture, unittest.TestCase):
             if pending.kind == "combat.blockers" and not blockers_sent:
                 blockers_sent = True
                 actor = pending.actors[0]
-                act = game.act(
+                act = scenario.accepted_action(self, game.act,
                     f"pilot:{actor}",
                     {"action_id": "block", "blocks": dict(blockers or {})},
                 )
-                self.assertTrue(act.ok, act.summary)
                 continue
             if pending.kind == "priority":
                 actor = pending.actors[0]
-                act = game.act(f"pilot:{actor}", {"action_id": "pass"})
-                self.assertTrue(act.ok, act.summary)
+                act = scenario.accepted_action(self, game.act, f"pilot:{actor}", {"action_id": "pass"})
                 continue
             if pending.kind == "combat.order_blockers":
                 break

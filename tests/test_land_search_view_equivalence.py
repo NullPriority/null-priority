@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -70,8 +71,7 @@ class LandSearchViewEquivalenceTests(unittest.TestCase):
     def activate(self, s, source, *, costs=(), seat='A', targets=()):
         command = self.activation_command(s, source, costs=costs, seat=seat, targets=targets)
         self.reject(s, command, seat='D')
-        result = s.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:'+seat, command)
 
     def resume(self, s):
         with tempfile.TemporaryDirectory() as directory:
@@ -102,8 +102,7 @@ class LandSearchViewEquivalenceTests(unittest.TestCase):
         before = tuple(s.state.players[seat].zones['library'])
         command = {'action_id': 'choose', 'search_cards': [] if fail else [land.ref]}
         self.reject(s, command, seat='D')
-        result = s.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:'+seat, command)
         self.assertIsNone(self.resolve(s))
         after = tuple(s.state.players[seat].zones['library'])
         self.assertEqual(set(before) if fail else set(before)-{land.object_id}, set(after))
@@ -187,8 +186,7 @@ class LandSearchViewEquivalenceTests(unittest.TestCase):
         foreign_land = self.hidden(s, 'Island', seat='B', ref='wight-foreign-private-land')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         s.state.players['B'].mana_pool['U'] = 1
-        self.prepare(s, mana={'B': 1, 'G': 1, 'R': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'B': 1, 'G': 1, 'R': 1})
         self.cast(s, source, payment={'B': 1, 'G': 1})
         self.assertIsNone(self.resolve(s))
         self.assertEqual(2, s.engine._numeric_stat(source.object_id, 'power'))
@@ -216,8 +214,7 @@ class LandSearchViewEquivalenceTests(unittest.TestCase):
         land = self.hidden(s, 'Forest', ref='countered-wight-private-land')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         s.state.players['B'].mana_pool['U'] = 1
-        self.prepare(s, mana={'B': 1, 'G': 1, 'R': 1, 'C': 1, 'W': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'B': 1, 'G': 1, 'R': 1, 'C': 1, 'W': 1})
         self.cast(s, source, payment={'B': 1, 'G': 1}); self.assertIsNone(self.resolve(s))
         self.cast(s, haste, [source.ref], payment={'R': 1}); self.assertIsNone(self.resolve(s))
         self.cast(s, alarm, payment={'C': 1, 'W': 1}); self.assertIsNone(self.resolve(s))
@@ -246,8 +243,7 @@ class LandSearchViewEquivalenceTests(unittest.TestCase):
         crypt = self.add(s.engine, "Tormod's Crypt", seat='B')
         land = self.hidden(s, 'Island', ref='reclaimer-private-result')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'G': 1, 'R': 1, 'C': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'G': 1, 'R': 1, 'C': 2})
         self.cast(s, source, payment={'G': 1}); self.assertIsNone(self.resolve(s))
         self.cast(s, haste, [source.ref], payment={'R': 1}); self.assertIsNone(self.resolve(s))
         self.assertEqual(1, s.engine._numeric_stat(source.object_id, 'power'))
@@ -271,8 +267,7 @@ class LandSearchViewEquivalenceTests(unittest.TestCase):
         price = self.add(s.engine, 'Forest', ref='failed-reclaimer-price')
         land = self.hidden(s, 'Island', ref='failed-reclaimer-eligible-land')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'G': 1, 'R': 1, 'C': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'G': 1, 'R': 1, 'C': 2})
         self.cast(s, source, payment={'G': 1}); self.assertIsNone(self.resolve(s))
         self.cast(s, haste, [source.ref], payment={'R': 1}); self.assertIsNone(self.resolve(s))
         self.activate(s, source, costs=[price])
@@ -294,8 +289,7 @@ class LandSearchViewEquivalenceTests(unittest.TestCase):
         land = self.hidden(s, 'Island', seat='B', ref='wight-controller-private-land')
         foreign = self.hidden(s, 'Forest', ref='wight-owner-private-land')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, actor='B', active='B', mana={'C': 2, 'U': 2, 'R': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B', mana={'C': 2, 'U': 2, 'R': 1})
         self.assertEqual(4, s.engine._numeric_stat(source.object_id, 'power'))
         self.cast(s, steal, [source.ref], seat='B', payment={'C': 2, 'U': 2}); self.assertIsNone(self.resolve(s))
         self.assertEqual(('A', 'B'), (source.owner, source.controller))

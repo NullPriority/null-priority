@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from fixture_event_log import append_fallback_state_event
 import json
 from pathlib import Path
 import unittest
@@ -85,19 +86,8 @@ class _FakeSink:
         self.card_db = card_db
 
     def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(self.state, "active_player", actor) or actor),
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
+        append_fallback_state_event(
+            self, actor, code, summary, details, lambda: Event,
         )
 
 

@@ -1,5 +1,6 @@
 """Keyword boundaries exercised through existing multiplayer fixtures."""
 
+import scenario_protocol_fixture as scenario
 from contextlib import contextmanager
 from dataclasses import replace
 from hashlib import sha256
@@ -47,8 +48,7 @@ def witness(case):
 class KeywordBoundaryTests(unittest.TestCase):
     def reject_unchanged(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_fuse_partial_payment_cannot_silently_choose_a_half(self):
@@ -141,8 +141,7 @@ class KeywordBoundaryTests(unittest.TestCase):
                     scene.prepare_priority(game)
                     self.assertIn(command["action_id"], scene.action_ids(game))
                     self.reject_unchanged(game, "B", command)
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     current = game.state.cards[source.object_id]
                     if zone == "graveyard":
                         self.assertEqual("exile", current.zone)
@@ -255,8 +254,7 @@ class KeywordBoundaryTests(unittest.TestCase):
                 self.assertEqual("semantic.choice", scene.resolve(game).kind)
                 command = {"action_id": "choose", "attacking": {"myriad:C": option, "myriad:D": option}}
                 self.reject_unchanged(game, "B", command)
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 if option == "decline":
                     self.assertFalse(game.state.delayed_triggers)
                     self.assertFalse(any(c.is_token for c in game.state.cards.values()))
@@ -267,8 +265,7 @@ class KeywordBoundaryTests(unittest.TestCase):
                 "action_id": "choose", "attacking": {"myriad:C:0": "D", "myriad:D:0": "C"},
             })
             targets = {"myriad:C:0": "C", "myriad:D:0": "D"}
-            result = game.act("pilot:A", {"action_id": "choose", "attacking": targets})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "attacking": targets})
             self.assertIsNone(scene.resolve(game))
             copies = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
             self.assertEqual(["C", "D"], sorted(c.attacking for c in copies))
@@ -326,8 +323,7 @@ class KeywordBoundaryTests(unittest.TestCase):
                 ):
                     command = {"action_id": "choose", "attacking": choices}
                     self.reject_unchanged(game, "D", command)
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(index + 1, len(game.state.delayed_triggers))
                 cleanup = game.state.delayed_triggers[-1]
                 self.assertNotIn(cleanup.ref, batches)
@@ -600,8 +596,7 @@ class RepeatedTriggerTests(unittest.TestCase):
                 self.assertEqual(2, len(items))
                 self.assertEqual(2, len({item.semantic_key for item in items}))
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
-                result = game.act("pilot:A", {"action_id": "choose", "pay": "W"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": "W"})
                 if not game.state.pending_decision or game.state.pending_decision.kind != "semantic.choice":
                     self.resolve(game)
                 self.assertEqual("semantic.choice", game.state.pending_decision.kind)
@@ -609,8 +604,7 @@ class RepeatedTriggerTests(unittest.TestCase):
                 self.assertEqual(43, game.state.players["A"].life)
                 self.assertEqual(0, game.state.players["A"].mana_pool["W"])
                 self.assertEqual(1, game.state.players["A"].mana_pool["B"])
-                result = game.act("pilot:A", {"action_id": "choose", "pay": second})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": second})
                 self.assertIsNone(self.resolve(game))
                 transfers = 1 if second == "decline" else 2
                 self.assertEqual([40 + transfers * 3] + [40 - transfers] * 3,

@@ -8,6 +8,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _instruction(effect):
@@ -36,16 +37,15 @@ class VoyageExileChoiceHandler:
         zone = "battlefield" if phase == "depart" else "exile"
         source = context.query.object(context.source_ref, zones=(zone,)) if context.source_ref is not None else None
         if source is None or source.phased_out or source.logical_object_id != context.source_logical_object_id:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The original voyage object is no longer available"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The original voyage object is no longer available",
             )
         prompt = "Exile this permanent for a voyage?" if phase == "depart" else "Place a voyage counter or return this card?"
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt, choice=ScalarChoice("choice", ("apply", "decline")),
-                public_context=FrozenMap({"stack": context.stack_ref, "source": source.ref, "operation": OFFER}),
-            ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=ScalarChoice("choice", ("apply", "decline")),
+            public_context=FrozenMap({"stack": context.stack_ref, "source": source.ref, "operation": OFFER}),
             continuation_effect=FrozenMap({**effect, "source": source.ref, "incarnation": source.logical_object_id}),
         )
 

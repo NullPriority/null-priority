@@ -1,4 +1,5 @@
 """CR 603.9 and 603.10f through native transform and player departure."""
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -27,8 +28,7 @@ class PlayerLossLookbackTests(InheritedNativeFixture, unittest.TestCase):
     pick_opponent = transform.ZenosTransformWinTests.pick_opponent
 
     def transform_and_designate(self, game, source, moonmist):
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
         self.cast_paid(game, "A", moonmist, {"C": 1, "G": 1})
         return self.pick_opponent(game, "A", source, "B")
 

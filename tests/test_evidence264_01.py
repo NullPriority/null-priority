@@ -1,4 +1,5 @@
 """Cross-check physical spell cards, damage dealers and suspended turn actions."""
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -74,9 +75,8 @@ class DealerEvidenceTests(unittest.TestCase):
         mana = {"C": 1, "G": 1}
         spell, action = self.ready_spell(game, name, mana)
         game.initial_checkpoint = checkpoint_envelope(game.state)
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "manual",
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "manual",
                                       "payment": mana, "targets": [source.ref, target.ref]})
-        self.assertTrue(result.ok, result.summary)
         with patch.object(engine, "_dispatch_semantic_event",
                           wraps=engine._dispatch_semantic_event) as dispatch:
             self.assertIsNone(self.resolve_all(game))
@@ -109,8 +109,7 @@ class PriorityEvidenceTests(unittest.TestCase):
         game.state.players["A"].mana_pool["C"] = 1
         self.priority(game)
         self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": f"cast:{ring.ref}", "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"cast:{ring.ref}", "pay": "auto"})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = (a["id"] for a in actions if a["id"].startswith(f"activate:{rubinia.ref}:"))
         result = game.act("pilot:A", {"action_id": activation, "targets": [target.ref], "pay": "auto"})
@@ -149,8 +148,7 @@ class PriorityEvidenceTests(unittest.TestCase):
                 payload.update(targets=[target.ref], pay="auto")
             self.assertFalse(game.act("pilot:A", payload).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "refs": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "refs": []})
         self.assertEqual(("upkeep", "A"), (game.state.step, game.state.priority_player))
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertFalse(game.state.stack)
@@ -164,9 +162,8 @@ class PriorityEvidenceTests(unittest.TestCase):
         game.state.players["A"].mana_pool["R"] = 1
         self.priority(game)
         self.checkpoint(game)
-        cast = game.act("pilot:A", {"action_id": f"cast:{bolt.ref}",
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"cast:{bolt.ref}",
                                     "targets": [target.ref], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
         incarnation = bolt.logical_object_id
         self.assertEqual("stack", bolt.zone)
         with patch.object(engine, "_dispatch_semantic_event",

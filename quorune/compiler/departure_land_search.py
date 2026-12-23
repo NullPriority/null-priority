@@ -22,14 +22,11 @@ def departure_search_node(*, node_id, line, material_line, span, card_name,
     gate = dependency_gate(mechanics=mechanics, effects=effects, target_schema=None,
         trusted_mechanics=frozenset(), capability_registry=capability_registry,
         capability_profile=capability_profile, explicit_capabilities=DEPS)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Departure search requires land comparison and ordered placement",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Departure search requires land comparison and ordered placement",)
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event="permanent.leave.self", effects=effects,
         lowerable=True, exact=not blocked, template_id="departure-land-surplus-search-v1",
         residual_ids=blocked, mechanics=mechanics, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        **gate.node_capabilities(),)

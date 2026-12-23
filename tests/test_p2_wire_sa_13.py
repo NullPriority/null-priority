@@ -1,6 +1,7 @@
 """Tests for ``sa-13`` Commander precon batch wiring and rulings."""
 
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -124,8 +125,7 @@ class AngelTimingTests(InheritedNativeFixture, unittest.TestCase):
                 if flash:
                     self.add(game.engine, "Vedalken Orrery", ref="orrery")
                 game.state.players["A"].turns_begun = count
-                self.prepare(game, actor="A", active=active, mana={"W": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="A", active=active, mana={"W": 2})
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 command = {"action_id": "cast:avenger", "pay": "auto"}
                 self.assertEqual(allowed, any(r["id"] == command["action_id"] for r in actions))
@@ -145,8 +145,7 @@ class AngelTimingTests(InheritedNativeFixture, unittest.TestCase):
         avenger = self.add(game.engine, "Serra Avenger", ref="avenger")
         investigator = self.add(game.engine, "Wojek Investigator", ref="investigator")
         self.add(game.engine, "Grizzly Bears", seat="B", ref="ground")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(avenger, "B"), (investigator, "B")])
         for angel in (avenger, investigator):
             self.assertFalse(angel.tapped)
@@ -179,8 +178,7 @@ class AngelTimingTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, "Island", seat="C", ref="blue")
                 self.add(game.engine, "Plains", ref="payment-one")
                 self.add(game.engine, "Plains", ref="payment-two")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 # Each other player takes a real turn. No opponent upkeep triggers this ability.
                 for _ in range(9):
                     self.until(game, lambda s: s.state.step == "upkeep" or

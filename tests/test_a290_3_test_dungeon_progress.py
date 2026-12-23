@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import unittest
@@ -244,8 +245,7 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
                                                         DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
 
     def _choose(self, session, **response):
-        result = session.act("pilot:A", {"action_id": "choose", **response})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", **response})
 
     def _room_options(self, session):
         self.assertEqual("semantic.choice", session.state.pending_decision.kind)
@@ -261,16 +261,14 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = session.state.to_dict()
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, session.state.to_dict())
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def _activate_map(self, session, card):
         self.priority(session, "A")
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [action for action in actions if action["id"].startswith(f"activate:{card.ref}:")
                    and not action.get("mana_ability")]
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
 
     def _reach_last_room(self, seed, *, reenter=False, status_watch=False, room_multiplier=False, completion_watch=False):
         from quorune.card_programs import bind_semantic_program_runtime
@@ -316,8 +314,7 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
         binding = bind_semantic_program_runtime(forged, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(binding["strict"])
         self.assertIn("capability:undeclared_runtime_dependency:" + DUNGEON_VENTURE_CAPABILITY, binding["blockers"])
-        self.prepare(session, mana=mana)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana=mana)
         self.cast_for(session, "A", veteran)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertEqual(("lost_mine:0", "mad_mage:0", "tomb:0"), self._room_options(session))

@@ -30,11 +30,10 @@ def paired_kicker_trigger_node(*, node_id, line, material_line, span, capability
     gate = explicit_capabilities_gate(
         required, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="An independently paid kicker trigger requires its source cast receipt and original target",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, event="spell.cast", active_zone="stack",
@@ -42,7 +41,5 @@ def paired_kicker_trigger_node(*, node_id, line, material_line, span, capability
         effects=effects, target_schema=target_schema, template_id=TEMPLATE,
         mechanics=("cr-603-handling-triggered-abilities", *mechanics),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"), residual_ids=blocked,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

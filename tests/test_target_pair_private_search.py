@@ -1,5 +1,7 @@
 """Actual targeted private searching, APNAP commits and Game Record v3."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -45,11 +47,7 @@ class TargetPairPrivateLibrarySearchTests(InheritedNativeFixture, unittest.TestC
         database = folder / "target-pair-search.sqlite3"
         build_fixture_database([support, effects, fixtures / "target-pair-private-search-cards.json",
                                 fixtures / "entry-x-result-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private library search targets", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Private library search targets')
 
     def scene(self, seed, *, markers="ABCD"):
         game = self.session(seed)
@@ -63,8 +61,7 @@ class TargetPairPrivateLibrarySearchTests(InheritedNativeFixture, unittest.TestC
         return game, source, found
 
     def prepare_cast(self, game):
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1})
 
     def snapshot(self, game):
         return {

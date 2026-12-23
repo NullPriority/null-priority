@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Closed instructions and recorded grants for CR 614.10."""
 
@@ -108,10 +109,7 @@ class ScheduledTurnSkip:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "grant_id": self.grant_id, "player": self.player, "spec": self.spec.to_dict(),
-            "turn_sequence": self.turn_sequence,
-        }
+        return _value_record_to_dict(self, __class__, convert={'spec': 'record'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ScheduledTurnSkip:

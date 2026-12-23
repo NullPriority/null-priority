@@ -1,4 +1,5 @@
 """Recovered regression cases from test_batch_b_attachment_reassignment."""
+import scenario_protocol_fixture as scenario
 from tests.test_batch_b_attachment_reassignment import (
     CardDatabase,
     DeckDefinition,
@@ -46,8 +47,7 @@ class AttachmentReassignmentWitnesses(InheritedNativeFixture, unittest.TestCase)
         equipment = self.add(game.engine, "Workshop Hammer", zone="hand")
         own = self.add(game.engine, "Workshop Guard", ref="OWN")
         foreign = self.add(game.engine, "Workshop Guard", seat="B", ref="FOREIGN")
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         self.cast(game, "A", equipment)
         self.assertEqual("stack", game.state.cards[equipment.object_id].zone)
         self.assertEqual("A", game.state.stack[-1].controller)
@@ -62,11 +62,9 @@ class AttachmentReassignmentWitnesses(InheritedNativeFixture, unittest.TestCase)
                    "targets": [own.ref], "pay": "auto"}
         for seat, ref in (("B", own.ref), ("A", foreign.ref), ("A", live.ref)):
             before = authoritative_state_hash(game.state)
-            denied = game.act("pilot:" + seat, {**command, "targets": [ref]})
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, game.act, "pilot:" + seat, {**command, "targets": [ref]})
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(game.state.cards[equipment.object_id].attached_to)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))

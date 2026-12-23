@@ -1,6 +1,7 @@
 """Focused F3 Pass #3 tests for Battle Screech and Return Upon the Tide."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -61,8 +62,7 @@ class F3Pass3CardsTests(InheritedNativeFixture, unittest.TestCase):
                 return
             decision = game.state.pending_decision
             seat = decision.actors[0]
-            result = game.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
         raise AssertionError("Stack did not empty within 40 passes")
 
     def test_battle_screech_compiles_strict_and_rejects_mutations(self) -> None:
@@ -129,13 +129,7 @@ class F3Pass3CardsTests(InheritedNativeFixture, unittest.TestCase):
         w3 = self.add(game.engine, "Elite Vanguard", seat="A", ref="w3")
         green = self.add(game.engine, "Grizzly Bears", seat="A", ref="g1")
 
-        self.assert_closed(game, screech)
-        self.assert_closed(game, w1)
-        self.assert_closed(game, w2)
-        self.assert_closed(game, w3)
-        self.assert_closed(game, green)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, screech, w1, w2, w3, green, mana={}, active="A")
 
         self.priority(game, "A")
         offer = self.action(game, "A", screech)
@@ -145,7 +139,7 @@ class F3Pass3CardsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({w1.ref, w2.ref, w3.ref}, set(legal_refs))
         self.assertNotIn(green.ref, legal_refs)
 
-        rejected = game.act(
+        rejected = scenario.rejected_action(self, game.act,
             "pilot:A",
             {
                 "action_id": offer["id"],
@@ -154,9 +148,8 @@ class F3Pass3CardsTests(InheritedNativeFixture, unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertFalse(rejected.ok, rejected.summary)
 
-        cast = game.act(
+        cast = scenario.accepted_action(self, game.act,
             "pilot:A",
             {
                 "action_id": offer["id"],
@@ -165,7 +158,6 @@ class F3Pass3CardsTests(InheritedNativeFixture, unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.pass_stack(game)
 
         for ref in (w1.ref, w2.ref, w3.ref):
@@ -233,10 +225,7 @@ class F3Pass3CardsTests(InheritedNativeFixture, unittest.TestCase):
         game = self.playing(61605002)
         spell = self.add(game.engine, "Return Upon the Tide", seat="A", zone="hand", ref="tide-elf")
         elf = self.add(game.engine, "Llanowar Elves", seat="A", zone="graveyard", ref="gy-elf")
-        self.assert_closed(game, spell)
-        self.assert_closed(game, elf)
-        self.prepare(game, mana={"C": 4, "B": 1}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, elf, mana={"C": 4, "B": 1}, active="A")
 
         cast = game.act("pilot:A", {"action_id": f"cast:{spell.ref}", "targets": [elf.ref], "pay": "auto"})
         self.assertTrue(cast.ok, cast.summary)
@@ -254,10 +243,7 @@ class F3Pass3CardsTests(InheritedNativeFixture, unittest.TestCase):
         game2 = self.playing(61605003)
         spell2 = self.add(game2.engine, "Return Upon the Tide", seat="A", zone="hand", ref="tide-bear")
         bear = self.add(game2.engine, "Grizzly Bears", seat="A", zone="graveyard", ref="gy-bear")
-        self.assert_closed(game2, spell2)
-        self.assert_closed(game2, bear)
-        self.prepare(game2, mana={"C": 4, "B": 1}, active="A")
-        self.checkpoint(game2)
+        scenario.prepare_checkpoint(self, game2, spell2, bear, mana={"C": 4, "B": 1}, active="A")
 
         cast2 = game2.act("pilot:A", {"action_id": f"cast:{spell2.ref}", "targets": [bear.ref], "pay": "auto"})
         self.assertTrue(cast2.ok, cast2.summary)

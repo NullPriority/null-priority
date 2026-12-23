@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from dataclasses import replace
@@ -260,7 +261,7 @@ class RulesRW509BlockerTests(unittest.TestCase):
         engine._issue_next_blocker()
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -268,7 +269,6 @@ class RulesRW509BlockerTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, sum(1 for land in (land1, land2) if land.tapped))
         event = next(e for e in reversed(engine.state.events) if e.code == "combat.block")
         self.assertEqual({"GENERIC": 1}, event.details["requirements"])
@@ -292,10 +292,9 @@ class RulesRW509BlockerTests(unittest.TestCase):
         )
         attacker.attacking = "B"
         engine._issue_next_blocker()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B", {"a": "block", "blocks": {blocker.ref: attacker.ref}}
         )
-        self.assertTrue(result.ok, result.summary)
         attacker.temporary_keywords.append("Flying")
         self.assertEqual([blocker.object_id], engine.state.combat.blockers[attacker.object_id])
         self.assertEqual(attacker.object_id, blocker.blocking)
@@ -333,15 +332,13 @@ class RulesRW509BlockerTests(unittest.TestCase):
         engine._issue_next_blocker()
 
         # Omitting the free requirement must be rejected.
-        rejected = session.act("pilot:B", {"a": "block", "blocks": {}})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"a": "block", "blocks": {}})
 
         # Satisfying only the free requirement without paying for costed_blocker succeeds.
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "block", "blocks": {free_blocker.ref: free_attacker.ref}},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         # Read live state cards after the earlier rejected command rolled back state.
         self.assertIsNone(engine.state.cards[costed_blocker.object_id].blocking)
         self.assertEqual(

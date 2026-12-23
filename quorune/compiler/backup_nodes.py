@@ -73,7 +73,7 @@ def compile_backup_faces(record,faces,*,material_line_for,capability_registry,ca
                 template_id='printed-backup-ability-bundle-v1',effects=({'op':'place_counters','card':'$target.0','counter':'+1/+1','amount':amount,'source':'$source'},grant),
                 target_schema={'zones':['battlefield'],'categories':['permanent'],'types_any':['creature'],'count':1},event_condition={'field':'card','op':'eq','value':'$source.ref'},
                 mechanics=('backup','cr-603-handling-triggered-abilities','cr-115-targets','cr-122-counters','cr-611-continuous-effects'),runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,BACKUP_COVERAGE),
-                residual_ids=ids,capability_dependencies=gate.capabilities,capability_closure=gate.closure.reachable if gate.closure else (),capability_profile=gate.closure.profile if gate.closure else None,capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+                residual_ids=ids,**gate.node_capabilities(),)
                 for i,amount in enumerate(amounts,1))
             children.update({n.node_id:n for n in child_nodes})
         result.append(replace(face,nodes=tuple(n for old in nodes for n in replacements.get(old.node_id,(old,)))+tuple(children.values()),residuals=tuple(residuals)))

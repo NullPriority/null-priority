@@ -1,4 +1,5 @@
 """P1 unlock tests for Return to the Ranks (mana-announced X graveyard reanimation)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -180,27 +181,23 @@ class FamP1ReturnToTheRanksTests(InheritedNativeFixture, unittest.TestCase):
         own_lions = self.add(game.engine, "Savannah Lions", seat="A", zone="graveyard", ref="own-lions")
         own_giant = self.add(game.engine, "Hill Giant", seat="A", zone="graveyard", ref="own-giant")
         opp_bear = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="opp-bear")
-        self.prepare(game, actor="A", active="A", mana={"W": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"W": 4})
 
         # Illegal targets: MV 4 creature and opponent's graveyard creature must be rejected.
-        bad = game.act(
+        bad = scenario.rejected_action_without_message(self, game.act,
             "pilot:A",
             {"action": "cast", "card": spell.ref, "x": 2, "targets": [own_bear.ref, own_giant.ref]},
         )
-        self.assertFalse(bad.ok)
-        bad_opp = game.act(
+        bad_opp = scenario.rejected_action_without_message(self, game.act,
             "pilot:A",
             {"action": "cast", "card": spell.ref, "x": 2, "targets": [own_bear.ref, opp_bear.ref]},
         )
-        self.assertFalse(bad_opp.ok)
 
         # Positive: cast with X=2 returning both own MV<=2 creatures untapped.
-        cast = game.act(
+        cast = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action": "cast", "card": spell.ref, "x": 2, "targets": [own_bear.ref, own_lions.ref]},
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve(game)
 
         for card in (own_bear, own_lions):
@@ -220,10 +217,9 @@ class FamP1ReturnToTheRanksTests(InheritedNativeFixture, unittest.TestCase):
         helper.entered_battlefield_turn_sequence = -1
         own_bear = self.add(game.engine, "Grizzly Bears", seat="A", zone="graveyard", ref="convoke-bear")
         # Only {W}{1} in pool; Convoke taps white creature helper to pay the second {W}.
-        self.prepare(game, actor="A", active="A", mana={"W": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"W": 1, "C": 1})
 
-        cast = game.act(
+        cast = scenario.accepted_action(self, game.act,
             "pilot:A",
             {
                 "action": "cast",
@@ -233,7 +229,6 @@ class FamP1ReturnToTheRanksTests(InheritedNativeFixture, unittest.TestCase):
                 "convoke_cards": [helper.ref],
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve(game)
         self.assertEqual("battlefield", game.state.cards[own_bear.object_id].zone)
         self.assertTrue(game.state.cards[helper.object_id].tapped)

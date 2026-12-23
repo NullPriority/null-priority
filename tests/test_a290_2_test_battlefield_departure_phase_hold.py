@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 from tests.test_battlefield_departure_phase_hold import (
     CARD,
@@ -67,8 +68,7 @@ class BattlefieldDeparturePhaseHoldTests(InheritedNativeFixture, unittest.TestCa
         for card in (king, source, response, *([warp] if warp is not None else [])):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 6, "U": 4, "B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "U": 4, "B": 3})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self.target(game, "A", [king.ref])

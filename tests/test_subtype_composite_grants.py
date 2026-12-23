@@ -1,4 +1,6 @@
 """Pinned CR205.3d and 613.6: subtype additions coupled to exact quote children."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -133,9 +135,7 @@ class SubtypeCompositeGrantNativeTests(unittest.TestCase):
         supplement.write_text(json.dumps(extra), encoding="utf-8")
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/subtype-composite-grant-cards.json', supplement], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Subtype grants', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+        native_fixture.finish_native_database(cls, path, deck_name='Subtype grants', land='Generic Bound Plains')
 
     @classmethod
     def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
@@ -210,8 +210,7 @@ class SubtypeCompositeGrantNativeTests(unittest.TestCase):
         clone = self.add(engine, "Clone", zone="hand", ref="FOOD-COPY")
         for card in (source, root_maze, clone):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 3, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "U": 1})
 
         self.cast(session, "A", clone)
         decision = self.resolve(session)
@@ -238,9 +237,7 @@ class SubtypeCompositeGrantNativeTests(unittest.TestCase):
                 food = self.add(engine, "Trial Cooked Meal", ref="FOOD-WARD-ARTIFACT")
                 enemy = self.add(engine, "Grizzly Bears", seat="C", ref="FOOD-WARD-ENEMY")
                 spell = self.add(engine, "Trial Ward Mark", zone="hand", ref="FOOD-WARD-SPELL")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"G": 1})
 
                 self.cast(session, "A", spell, [source.ref])
                 self.assertIsNotNone(self.resolve(session))

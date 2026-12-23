@@ -24,6 +24,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _validate_bound_effect(effect: Mapping, actor: str, active_seats) -> tuple[str, int, int]:
@@ -72,10 +73,9 @@ class PlayerDrawManaTaxChoiceHandler:
     def prepare(self, effect, context):
         drawing_player = effect.get("drawing_player") if isinstance(effect, Mapping) else None
         if isinstance(drawing_player, str) and drawing_player not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Drawing player has already left the game."),
+                reason="Drawing player has already left the game.",
             )
         drawing_player, cost_generic, life_loss = _validate_bound_effect(
             effect, context.actor, context.query.active_seats
@@ -83,20 +83,18 @@ class PlayerDrawManaTaxChoiceHandler:
         cost = tax_cost_vector(cost_generic)
         payable = bool(context.query.cost_is_affordable(drawing_player, cost))
         legal_values = ("decline", "pay") if payable else ("decline",)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Pay {{{cost_generic}}} or lose {life_loss} life.",
-                choice=ScalarChoice(field_name="pay", legal_values=legal_values),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "operation": self.operation,
-                    "payable": payable,
-                    "allow_automatic_decline": not payable,
-                    "cost_generic": cost_generic,
-                    "life_loss": life_loss,
-                    "drawing_player": drawing_player,
-                }),
-            ),
+        return requested_preparation(
+            prompt=f"Pay {{{cost_generic}}} or lose {life_loss} life.",
+            choice=ScalarChoice(field_name="pay", legal_values=legal_values),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "operation": self.operation,
+                "payable": payable,
+                "allow_automatic_decline": not payable,
+                "cost_generic": cost_generic,
+                "life_loss": life_loss,
+                "drawing_player": drawing_player,
+            }),
             continuation_effect=FrozenMap(effect),
         )
 
@@ -128,7 +126,7 @@ class PlayerDrawManaTaxChoiceHandler:
                 message=f"{drawing_player} paid {{{cost_generic}}} for draw tax.",
                 details=FrozenMap({"cost_generic": cost_generic, "stack": continuation.stack_ref}),
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
         if decision == "decline":
             intent = LifeLossBatchIntent(
                 actor=continuation.semantic_frame.controller,
@@ -137,5 +135,5 @@ class PlayerDrawManaTaxChoiceHandler:
                 reason=continuation.note or "Declined draw mana tax",
                 source_ref=continuation.stack_ref,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
         raise SemanticChoiceError("Draw mana tax response must choose 'pay' or 'decline'")

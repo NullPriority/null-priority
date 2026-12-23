@@ -1,3 +1,4 @@
+import native_database_fixture as native_fixture
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -61,19 +62,13 @@ class SourceEventPlayerDamageRuntimeTests(unittest.TestCase):
     cast = native.CompiledReviewedTriggerConsumerTests.cast
     advance = native.CompiledReviewedTriggerConsumerTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-event-player-damage.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/source-event-player-damage-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source event-player damage", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-event-player-damage.sqlite3',
+        sources=('bound-effect-program-cards.json', 'source-event-player-damage-cards.json'),
+        deck_name='Source event-player damage',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

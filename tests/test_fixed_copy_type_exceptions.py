@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -78,8 +79,7 @@ class FixedCopyTypeExceptionRuntimeTests(unittest.TestCase):
         clone=self.add(engine,'Clone',zone='hand')
         humble=self.add(engine,'Humble',zone='hand')
         private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='copy-type-private')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':3,'U':2});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':3,'U':2})
         self.cast(session,'A',source);session=self.choose_copy(session,target)
         current=session.state.cards[source.object_id]
         data=session.engine._effective_card_data(current)
@@ -212,13 +212,11 @@ class NamedAdditiveArtifactCopyNativeTests(unittest.TestCase):
         self.assertEqual("create_token", trigger.effects[0]["op"])
         self.assertEqual(9, trigger.effects[0]["copy_spec"]["schema_version"])
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
         return trigger
 
     def act_ok(self, game, seat, command):
-        outcome = game.act("pilot:" + seat, command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def until(self, game, predicate):
         commands = {
@@ -232,8 +230,7 @@ class NamedAdditiveArtifactCopyNativeTests(unittest.TestCase):
             pending = game.state.pending_decision
             self.assertIsNotNone(pending)
             self.assertIn(pending.kind, commands)
-            result = game.act(game.pending_principals()[0], commands[pending.kind])
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], commands[pending.kind])
         self.fail("Did not reach the expected decision")
 
     def resolve_top(self, game):

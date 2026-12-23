@@ -4,6 +4,7 @@ from _quorune_rules_native import native_targeted_damage_choices
 from ..replacement.immutable import FrozenMap
 from ..rules.damage_discard_sacrifice import OPERATION,CAPABILITY,discard,sacrifice
 from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)
 class DamageDiscardSacrificeHandler:
@@ -25,6 +26,6 @@ class DamageDiscardSacrificeHandler:
         target, recipient = selected
         damage=FrozenMap({'op':'damage','source':effect['source'],'source_snapshot':effect['source_snapshot'],'target':target,'amount':7})
         children=(damage,FrozenMap(discard(context.actor,recipient)),FrozenMap(sacrifice(context.actor,recipient)))
-        return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('Resolve the damage and affected player choices in order.',children))
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Resolve the damage and affected player choices in order.', prepend_effects=children)
     def complete(self,continuation,response,query):
         raise SemanticChoiceError('The original result has no separate choice')

@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b2_19_runtime ===
@@ -247,14 +248,9 @@ def execute_mesmerist_grant_skulk_and_goad_intent(
     from ..entity_models import GoadDesignation
     from .combat_metadata import active_goading_players
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("The Master, Mesmerist activation requires its resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'The Master, Mesmerist activation requires its resolving stack item'
+    )
 
     target = next(
         (c for c in sink.state.cards.values() if c.ref == intent.target_ref),
@@ -420,14 +416,9 @@ def execute_mesmerist_skulk_damage_intent(
 ) -> dict[str, Any]:
     from ..counter_placement import CounterPlacementRequest, place_counters
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("The Master, Mesmerist trigger requires its resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'The Master, Mesmerist trigger requires its resolving stack item'
+    )
 
     # 1. Put a +1/+1 counter on The Master if still on the battlefield (CR 400.7).
     counters_added = 0

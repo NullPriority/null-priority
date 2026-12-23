@@ -17,6 +17,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 ATTACKING_TOKEN_DESTINATION_OPERATION = "choose_attacking_token_destinations"
@@ -228,31 +229,28 @@ class MyriadTokenDestinationChoiceHandler:
             }
         )
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                auto_continue=AutoContinue(reason="no other opponent"),
+                reason="no other opponent",
             )
         token_ids = tuple(f"myriad:{opponent}" for opponent in opponents)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "For each other opponent, choose whether to create a "
-                    "Myriad copy."
-                ),
-                choice=DecisionMapChoice(
-                    field_name="attacking",
-                    legal_refs=token_ids,
-                    required=len(token_ids),
-                    legal_values=("create", "decline"),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "opponents": opponents,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "For each other opponent, choose whether to create a "
+                "Myriad copy."
+            ),
+            choice=DecisionMapChoice(
+                field_name="attacking",
+                legal_refs=token_ids,
+                required=len(token_ids),
+                legal_values=("create", "decline"),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "opponents": opponents,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -321,22 +319,20 @@ class MyriadTokenDestinationChoiceHandler:
                 for destination in destinations[opponent]
             )
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose what each replacement-expanded Myriad copy attacks.",
-                choice=DecisionMapChoice(
-                    field_name="attacking",
-                    legal_refs=tuple(token_ids),
-                    required=len(token_ids),
-                    legal_values=legal_values,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "destinations": destinations,
-                    }
-                ),
+        return requested_preparation(
+            prompt="Choose what each replacement-expanded Myriad copy attacks.",
+            choice=DecisionMapChoice(
+                field_name="attacking",
+                legal_refs=tuple(token_ids),
+                required=len(token_ids),
+                legal_values=legal_values,
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "destinations": destinations,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -456,27 +452,25 @@ class MyriadTokenDestinationChoiceHandler:
                 "Myriad assignments are stale, illegal, or incomplete"
             )
         actor = str(effect.get("player") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                CreateTokenIntent(
-                    actor=actor,
-                    controller=actor,
-                    name="",
-                    quantity=len(opponents),
-                    copy_of=str(effect.get("copy_of") or ""),
-                    copy_snapshot=FrozenMap(effect["copy_snapshot"]),
-                    tapped=True,
-                    attacking_assignments=tuple(
-                        decisions[token_id] for token_id in token_ids
-                    ),
-                    attacking_groups=opponents,
-                    exile_at_end_of_combat=True,
-                    reason=str(effect.get("_stack_label") or "Myriad"),
-                    replacement_selections=tuple(
-                        effect.get("_replacement_selections", ())
-                    ),
+        return intent_completion(
+            intent=CreateTokenIntent(
+                actor=actor,
+                controller=actor,
+                name="",
+                quantity=len(opponents),
+                copy_of=str(effect.get("copy_of") or ""),
+                copy_snapshot=FrozenMap(effect["copy_snapshot"]),
+                tapped=True,
+                attacking_assignments=tuple(
+                    decisions[token_id] for token_id in token_ids
                 ),
-            )
+                attacking_groups=opponents,
+                exile_at_end_of_combat=True,
+                reason=str(effect.get("_stack_label") or "Myriad"),
+                replacement_selections=tuple(
+                    effect.get("_replacement_selections", ())
+                ),
+            ),
         )
 
     def _complete_legacy(

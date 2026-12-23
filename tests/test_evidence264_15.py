@@ -1,4 +1,5 @@
 """Mana domains, paid stack objects, and the owner of a permitted card copy."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from unittest import TestCase
 from unittest.mock import patch
@@ -68,8 +69,7 @@ class CopyAndManaTests(InheritedNativeFixture, TestCase):
         game, source = self.scene(2641501)
         transfer = self.add(game.engine, "Donate", zone="hand")
         self.add(game.engine, "Fervor", seat="B")
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
         self.cast(game, "A", transfer, ["B", source.ref])
         self.resolve_top(game)
         self.activate(game, source, actor="B")
@@ -100,8 +100,7 @@ class PaidStackTests(InheritedNativeFixture, TestCase):
     def test_announcement_then_paid_activation_and_priority_rejection(self):
         game = self.session(2641502)
         source = self.add(game.engine, protected.SHALAI, zone="hand")
-        self.prepare(game, mana={"C": 7, "W": 1, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "W": 1, "G": 2})
         observe = commit.observe_cast_source_placement
         seen = []
 

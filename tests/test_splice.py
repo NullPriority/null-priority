@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -169,8 +170,7 @@ class SpliceRuntimeTests(unittest.TestCase):
     def add_splice(self, session, card):
         action_id = f"add:{card.ref}"
         self.assertIn(action_id, self.splice_actions(session))
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
 
     def test_splice_filters_zone_ownership_and_host_quality(self):
         session = self.session(7024715)
@@ -307,9 +307,8 @@ class SpliceRuntimeTests(unittest.TestCase):
                 self.add_splice(session, ray)
                 self.add_splice(session, dream)
                 added_target = "C" if surviving else knight.ref
-                result = session.act("pilot:A", {"action_id": "cast",
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast",
                     "targets": [knight.ref, added_target], "pay": "auto"})
-                self.assertTrue(result.ok, result.summary)
                 spell, = session.state.stack
                 self.assertEqual([knight.ref, added_target], list(spell.targets))
                 self.cast(session, "B", response, [knight.ref])
@@ -395,8 +394,7 @@ class SpliceRuntimeTests(unittest.TestCase):
         self.fund(session, {"U": 2, "R": 1, "C": 3})
         self.reject(session, action_id=f"cast:{source.ref}", splice_sources=[ray.ref], pay="auto")
         self.start_splice(session, source)
-        cancelled = session.act("pilot:A", {"action_id": "cancel"})
-        self.assertTrue(cancelled.ok, cancelled.summary)
+        cancelled = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cancel"})
         self.assertEqual("priority", session.state.pending_decision.kind)
         self.start_splice(session, source)
         self.add_splice(session, dream)
@@ -482,8 +480,7 @@ class SpliceRuntimeTests(unittest.TestCase):
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
         self.assertEqual("semantic.storm", decision.kind)
-        result = session.act("pilot:A", {"action_id": "choose"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(hand + 1, len(session.state.players["A"].zones["hand"]))
         self.assertEqual(library - 3, len(session.state.players["B"].zones["library"]))
@@ -585,8 +582,7 @@ class SpliceRuntimeTests(unittest.TestCase):
         self.assertEqual((6, 2), (option["requirements"]["GENERIC"], option["requirements"]["W"]))
         command = {"action_id": cast["id"], "targets": [target.ref], "pay": "auto", "assist_helper": "B"}
         self.reject(session, "D", **command)
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("cast.assist", session.state.pending_decision.kind)
         self.assertEqual(["B"], session.state.pending_decision.actors)
         expected = [{"id": spliced.ref, "name": spliced.printed_name}]
@@ -606,8 +602,7 @@ class SpliceRuntimeTests(unittest.TestCase):
         self.reject(session, "B", action_id="assist:contribute", assist_amount=6)
         accepted = session.act("pilot:B", {"action_id": "assist:contribute", "assist_amount": 5})
         self.assertTrue(accepted.ok, accepted.summary)
-        accepted = session.act("pilot:A", {"action_id": "assist:pay"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "assist:pay"})
         self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
         self.assertEqual(0, sum(session.state.players["B"].mana_pool.values()))
         self.assertEqual("hand", session.state.cards[spliced.object_id].zone)

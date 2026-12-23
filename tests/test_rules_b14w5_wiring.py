@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.amass import (
     FixedAmassSpec,
     amassed_army_result_binding,
@@ -108,25 +109,13 @@ class RulesB14W5AdaptZeroTests(unittest.TestCase):
 class RulesB14W5AmassBindingTests(InheritedNativeFixture, unittest.TestCase):
     register_fixture_cards_on_add = False
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b14w5_rules.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json"],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Rules B14-w5",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="b14w5_rules.sqlite3",
+        sources=("bound-effect-program-cards.json",),
+        deck_name="Rules B14-w5",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     @classmethod
     def tearDownClass(cls):

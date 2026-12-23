@@ -16,6 +16,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_644054e1 as _card_by_object_id_or_ref
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 
 
 # === p2_b3_43_runtime ===
@@ -1137,20 +1138,7 @@ def bind_p2_b6_37_effect(
     op = raw_effect.get("op")
     if op not in P2_B6_37_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    source_object_id = str(
-        raw_effect.get("source_object_id")
-        or getattr(item, "source_object_id", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
-    if source_object_id:
-        bound["source_object_id"] = source_object_id
+    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
     return bound
 
 

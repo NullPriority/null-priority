@@ -1,4 +1,6 @@
 """CR707.10: copied stack objects retain their source and paid choices."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from copy import deepcopy
@@ -11,6 +13,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -307,10 +310,7 @@ class QualifiedStackCopyNativeTests(InheritedNativeFixture, unittest.TestCase):
                 second = self.add(game.engine, "Vampire Nighthawk", seat="C", ref="rings-second-flying-target")
                 self.add(game.engine, "Fervor")
                 private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="rings-private")
-                self.assert_closed(game, rings)
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 3, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, rings, source, mana={"C": 3, "G": 1})
                 self.activate_target(game, source, first.ref, x=1, reserve={"C": 2})
                 original, trigger = game.state.stack
                 self.assertEqual(rings.object_id, trigger.source_object_id)
@@ -320,8 +320,7 @@ class QualifiedStackCopyNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:B", {"action_id": "choose", "pay": True}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                paid = game.act("pilot:A", {"action_id": "choose", "pay": True})
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
                 self.assertEqual(["pilot:A"], game.pending_principals())
                 for seat in "BCD":
                     self.assertIsNone(game.packet("pilot:"+seat, full=True)["decision"])
@@ -329,8 +328,7 @@ class QualifiedStackCopyNativeTests(InheritedNativeFixture, unittest.TestCase):
                 choice = {"action_id": "choose"}
                 if retarget:
                     choice["targets"] = [second.ref]
-                accepted = game.act("pilot:A", choice)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", choice)
                 still_original, copied = game.state.stack
                 self.assertEqual(original.ref, still_original.ref)
                 self.assertEqual((1, source.object_id, original.semantic_key),
@@ -359,12 +357,10 @@ class QualifiedStackCopyNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([trigger.ref], [row.ref for row in game.state.stack])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        paid = game.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertEqual("semantic.choice", game.state.pending_decision.kind)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": ["D"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["D"]})
         copied, = game.state.stack
         self.assertEqual(dealer.object_id, copied.source_object_id)
         self.assertEqual(["D"], copied.targets)
@@ -380,13 +376,11 @@ class QualifiedStackCopyNativeTests(InheritedNativeFixture, unittest.TestCase):
         opponent = self.add(game.engine, "Prodigal Sorcerer", seat="B", ref="rings-opposing-activation-source")
         self.add(game.engine, "Fervor")
         self.add(game.engine, "Fervor", seat="B", ref="rings-opposing-haste")
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row["id"].startswith("activate:" + mana.ref + ":"))
-        accepted = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertFalse(game.state.stack)
         self.priority(game, "B")
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -398,8 +392,7 @@ class QualifiedStackCopyNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.activate_target(game, dealer, "B")
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        declined = game.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertEqual(1, len(game.state.stack))
         self.assertEqual({"C": 2, "G": 1}, {color: count for color, count in game.state.players["A"].mana_pool.items() if count})
         self.assertIsNone(self.resolve(game))
@@ -479,9 +472,7 @@ class QualifiedStackCopyNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Plains", seat="B")
         self.add(session.engine, "Wastes", seat="B")
         private = self.add(session.engine, "Counterspell", seat="C", zone="hand", ref="scientist-private")
-        self.assert_closed(session, scientist)
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, scientist, mana={"C": 3})
         self.activate_target(session, nonartifact, "D")
         wrong_source = session.state.stack[-1]
         self.activate_target(session, rod, "B")
@@ -489,8 +480,7 @@ class QualifiedStackCopyNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(session, "A")
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         mana = next(a for a in actions if a["id"].startswith("activate:" + mana_rock.ref + ":"))
-        result = session.act("pilot:A", {"action_id": mana["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": mana["id"], "pay": "auto"})
         self.assertEqual([wrong_source.ref, original.ref], [item.ref for item in session.state.stack])
         self.cast(session, "B", remove, [rod.ref])
         self.resolve_top(session)
@@ -570,9 +560,7 @@ class QualifiedStackCopyNativeTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, "Drafna, Founder of Lat-Nam")
                 source.acquired_control_turn_count = -1
                 spell = self.add(game.engine, name, zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 4, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "G": 1})
                 self.cast(game, "A", spell)
                 original = game.state.stack[-1]
                 if i:
@@ -752,16 +740,13 @@ class PeregrineDynamoNativeTests(InheritedNativeFixture, unittest.TestCase):
     activate_target = QualifiedStackCopyNativeTests.activate_target
     choose_targets = QualifiedStackCopyNativeTests.choose_targets
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "peregrine-dynamo.sqlite3"
-        build_fixture_database([*FIXTURES, ROOT / "tests/fixtures/peregrine-dynamo-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Dynamo", [
-            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='peregrine-dynamo.sqlite3',
+        sources=('fixed-qualified-stack-copy-cards.json', 'scryfall-exact-lists.json', 'peregrine-dynamo-cards.json'),
+        deck_name='Dynamo',
+        commander='Sliver Hivelord',
+        land='Generic Bound Plains',
+    )
 
     def offers(self, game, source):
         self.priority(game, "A")
@@ -833,8 +818,7 @@ class PeregrineDynamoNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.cast(game, "B", untap, [dynamo.ref])
         decision = self.resolve(game)
         self.assertEqual("semantic.choice", decision.kind)
-        result = game.act("pilot:B", {"action_id": "choose", "choice": "untap"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "untap"})
         (offer,) = self.offers(game, dynamo)
         self.assertEqual([legend_ability], offer["target_schema"]["legal_refs"])
         self.reject(game, "A", {"action_id": offer["id"], "targets": [own_ability], "pay": "auto"})
@@ -877,8 +861,7 @@ class PeregrineDynamoNativeTests(InheritedNativeFixture, unittest.TestCase):
                 game.state.config.semantic_policy = "trusted_only"
                 self.checkpoint(game)
                 (offer,) = self.offers(game, cycling)
-                paid = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
                 self.assertEqual("graveyard", game.state.cards[cycling.object_id].zone)
                 original = game.state.stack[-1]
                 binding = original.context[TARGETING_SOURCE_CONTEXT]
@@ -1015,13 +998,11 @@ class PowerAdjustedStackTargetTests(InheritedNativeFixture, unittest.TestCase):
 
                 game = self.replay(game, load=True)
                 command = {"action_id": "choose", "targets": ["D"]} if expected == 15 else {"action_id": "choose"}
-                outcome = game.act("pilot:A", command)
-                self.assertTrue(outcome.ok, outcome.summary)
+                outcome = scenario.accepted_action(self, game.act, "pilot:A", command)
                 if expected == 15:
                     self.assertEqual("semantic.choice", game.state.pending_decision.kind)
                     game = self.replay(game, load=True)
-                    outcome = game.act("pilot:A", {"action_id": "choose"})
-                    self.assertTrue(outcome.ok, outcome.summary)
+                    outcome = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose"})
                     retained, copied = game.state.stack
                     self.assertEqual((original.ref, "B", ["D"]), (retained.ref, retained.controller, retained.targets))
                     self.assertEqual(("spell_copy", "A", ["D"]), (copied.kind, copied.controller, copied.targets))
@@ -1150,8 +1131,7 @@ class QualifiedNonmanaActivationNativeTests(InheritedNativeFixture, unittest.Tes
             state = authoritative_state_hash(session.state)
             self.assertFalse(session.act("pilot:D", request).ok)
             self.assertEqual(state, authoritative_state_hash(session.state))
-        result = session.act("pilot:" + seat, request)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, request)
 
     def test_only_committed_own_nonmana_permanent_activation_pumps_once_after_source_sacrifice(self):
         for name in dict.fromkeys((self.artifact_name, self.creature_artifact_name)):
@@ -1187,19 +1167,15 @@ class QualifiedNonmanaActivationNativeTests(InheritedNativeFixture, unittest.Tes
 class WeaverEnchantmentSourceCopyTests(InheritedNativeFixture, unittest.TestCase):
     source_name = "Weaver of Harmony"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-enchantment-source-copy.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/weaver-enchantment-stack-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Enchantment source copy", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controlled-enchantment-source-copy.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "weaver-enchantment-stack-copy-cards.json",
+        ),
+        deck_name="Enchantment source copy",
+        land="Generic Bound Plains",
+    )
 
     def rejects(self, game, seat, response):
         before = authoritative_state_hash(game.state)
@@ -1208,8 +1184,7 @@ class WeaverEnchantmentSourceCopyTests(InheritedNativeFixture, unittest.TestCase
 
     def command(self, game, seat, response):
         self.rejects(game, "D", response)
-        result = game.act("pilot:" + seat, response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, response)
 
     def activation(self, game, seat, source):
         self.priority(game, seat)
@@ -1237,8 +1212,7 @@ class WeaverEnchantmentSourceCopyTests(InheritedNativeFixture, unittest.TestCase
         private = self.add(game.engine, "Grizzly Bears", seat="C", zone="hand", ref="weaver-hidden-hand")
         for card in (weaver, seal, rod):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C":3, "G":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":3, "G":1})
         power = lambda card: game.engine._numeric_stat(card.object_id,"power")
         self.assertEqual((2,3,2,2), tuple(power(card) for card in (weaver,friendly,hostile,vanilla)))
         rival = self.activate(game, opposing, seat="B", targets=["A"])
@@ -1285,8 +1259,7 @@ class WeaverEnchantmentSourceCopyTests(InheritedNativeFixture, unittest.TestCase
         orrery = self.add(game.engine,"Vedalken Orrery")
         for card in (weaver,bombardment,song,orrery):
             self.assert_closed(game,card)
-        self.prepare(game,mana={"C":3,"G":2,"R":1,"U":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":3,"G":2,"R":1,"U":2})
         old_identity = bombardment.logical_object_id
         original = self.activate(game,bombardment,targets=["B"],cost_cards=[creature.ref])
         self.activate(game,weaver,targets=[original.ref])
@@ -1318,10 +1291,7 @@ class WeaverEnchantmentSourceCopyTests(InheritedNativeFixture, unittest.TestCase
         first = self.add(game.engine,"Generic Bound Plains",zone="library",ref="weaver-channel-first")
         second = self.add(game.engine,"Generic Bound Plains",zone="library",ref="weaver-channel-second")
         self.add(game.engine,"Fervor")
-        self.assert_closed(game,weaver)
-        self.assert_closed(game,tanuki)
-        self.prepare(game,mana={"C":2,"G":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, weaver, tanuki, mana={"C":2,"G":2})
         original = self.activate(game,tanuki,reserve={"G":1})
         fact = original.context[TARGETING_SOURCE_CONTEXT]
         self.assertEqual(("hand","graveyard"),(fact["zone"],game.state.cards[tanuki.object_id].zone))
@@ -1351,8 +1321,7 @@ class WeaverEnchantmentSourceCopyTests(InheritedNativeFixture, unittest.TestCase
         self.add(game.engine,"Fervor")
         for card in (weaver,helix,companion):
             self.assert_closed(game,card)
-        self.prepare(game,mana={"C":4,"G":2,"W":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":4,"G":2,"W":1})
         original = self.activate(game,helix,x=3,reserve={"G":2,"W":1})
         self.activate(game,weaver,targets=[original.ref])
         self.resolve_top(game)
@@ -1413,20 +1382,16 @@ class WeaverEnchantmentSourceCopyTests(InheritedNativeFixture, unittest.TestCase
 
 
 class RunicArmasaurNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "runic-armasaur.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/runic-armasaur-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Opposing nonmana activation", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="runic-armasaur.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "runic-armasaur-cards.json",
+        ),
+        deck_name="Opposing nonmana activation",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def activate(self, game, seat, source, *, mana=False, targets=()):
         self.priority(game, seat)
@@ -1457,8 +1422,7 @@ class RunicArmasaurNativeTests(InheritedNativeFixture, unittest.TestCase):
                 for card in (observer, source, mana, artifact, own_creature):
                     self.assert_closed(game, card)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, active=player, actor=player, mana={"C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, active=player, actor=player, mana={"C": 1})
                 self.activate(game, player, mana, mana=True)
                 self.assertEqual(0, self.trigger_count(game, observer))
                 self.activate(game, player, artifact)
@@ -1515,20 +1479,13 @@ class RunicArmasaurNativeTests(InheritedNativeFixture, unittest.TestCase):
 class HarshMentorNativeTests(InheritedNativeFixture, unittest.TestCase):
     activate = RunicArmasaurNativeTests.activate
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "harsh-mentor.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "runic-armasaur-cards.json", "harsh-mentor-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Committed opposing activations", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='harsh-mentor.sqlite3',
+        sources=('bound-effect-program-cards.json', 'runic-armasaur-cards.json', 'harsh-mentor-cards.json'),
+        deck_name='Committed opposing activations',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_harsh_mentor_uses_pre_payment_source_types_and_the_committed_opponent(self):
         from quorune.native_rules import native
@@ -1547,9 +1504,7 @@ class HarshMentorNativeTests(InheritedNativeFixture, unittest.TestCase):
                 own = self.add(game.engine, "Prodigal Pyromancer")
                 for card in (source, mana, own):
                     card.acquired_control_turn_count = -1
-                self.assert_closed(game, mentor)
-                self.prepare(game, active=player, actor=player, mana={"C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mentor, active=player, actor=player, mana={"C": 1})
                 self.activate(game, player, mana, mana=True)
                 self.assertEqual(0, self.trigger_count(game, mentor))
                 self.activate(game, "A", own, targets=["B"])
@@ -1731,8 +1686,7 @@ class HarshMentorNativeTests(InheritedNativeFixture, unittest.TestCase):
                     own = self.add(game.engine, "Prodigal Pyromancer", seat="A", ref="shaman-own")
                     for card in (source, mana, own):
                         card.acquired_control_turn_count = -1
-                    self.prepare(game, active="B", actor="B", mana={"C": 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C": 1})
                     self.activate(game, "B", mana, mana=True)
                     self.assertEqual(0, self.trigger_count(game, shaman))
                     self.activate(game, "A", own, targets=["B"])
@@ -1758,8 +1712,7 @@ class HarshMentorNativeTests(InheritedNativeFixture, unittest.TestCase):
                     free_card = self.add(mg.engine, "Fixture Zero Relic", seat="B", zone="hand", ref="zero-relic")
                     colorless_card = self.add(mg.engine, "Fixture Zero Relic", seat="B", zone="hand", ref="colorless-relic")
                     colored_card = self.add(mg.engine, "Fixture Red Relic", seat="B", zone="hand", ref="red-relic")
-                    self.prepare(mg, active="B", actor="B", mana={"R": 1})
-                    self.checkpoint(mg)
+                    scenario.prepare_checkpoint(self, mg, active="B", actor="B", mana={"R": 1})
                     def cast_card(session, seat, card_obj):
                         actions = session.state.pending_decision.payload_by_actor[seat]["legal"]["actions"]
                         entry = next(
@@ -1783,8 +1736,7 @@ class HarshMentorNativeTests(InheritedNativeFixture, unittest.TestCase):
                     mg = self.replay(mg, load=True)
                     # Mind Stone ({2}) cast with {C}{C} (no colored mana) triggers Void Mirror and is countered.
                     mind_stone = self.add(mg.engine, "Mind Stone", seat="B", zone="hand", ref="mind-stone-cast")
-                    self.prepare(mg, active="B", actor="B", mana={"C": 2})
-                    self.checkpoint(mg)
+                    scenario.prepare_checkpoint(self, mg, active="B", actor="B", mana={"C": 2})
                     cast_card(mg, "B", mind_stone)
                     self.assertEqual(1, self.trigger_count(mg, mirror))
                     self.resolve_top(mg)

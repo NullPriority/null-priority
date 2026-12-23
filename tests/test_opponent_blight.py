@@ -1,4 +1,5 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -32,21 +33,17 @@ SOURCE = "High Perfect Morcant"
 
 
 class OpponentBlightTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        path = Path(cls.temporary.name) / "opponent-blight.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "affected-opponent-blight-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "counter-replacement-cards.json",
-            fixtures / "counter-prohibition-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(
+        filename='opponent-blight.sqlite3',
+        sources=(
+            'affected-opponent-blight-cards.json',
+            'bound-effect-program-cards.json',
+            'counter-replacement-cards.json',
+            'counter-prohibition-cards.json',
+        ),
+        cleanup_temporary=True,
+        cleanup_database=True,
+    )
 
     def test_original_opponent_blight_binds_with_capability_and_keeps_activation(self):
         card = self.db.lookup(SOURCE, fuzzy=False)

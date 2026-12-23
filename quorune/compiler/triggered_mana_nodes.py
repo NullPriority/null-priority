@@ -122,14 +122,13 @@ def fixed_triggered_mana_node(*, node_id, line, material_line, span, capability_
         return None
     gate = explicit_capabilities_gate((spec.capability,), capability_registry=capability_registry,
                                      capability_profile=capability_profile)
-    residual_ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Fixed triggered mana requires its production and funding owner", blockers=gate.blockers),) if gate.blockers else ()
+    residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Fixed triggered mana requires its production and funding owner",)
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event=FIXED_TRIGGERED_MANA_EVENT, event_condition={FIXED_TRIGGERED_MANA_FIELD: spec.to_dict()},
         lowerable=True, exact=not residual_ids, template_id=_triggered_mana_template(spec),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

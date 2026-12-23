@@ -1,4 +1,5 @@
 """A separate reflexive stat result reads its public count at resolution."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -101,9 +102,7 @@ class ReflexiveLiveCountStatNativeTests(InheritedNativeFixture, unittest.TestCas
         recipe, = recipes
         game.engine.create_token('B', name=recipe['name'], characteristics=recipe['characteristics'],
             quantity=recipe['quantity'])
-        self.assert_closed(game, provider)
-        self.prepare(game, mana={'C': 4, 'W': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, provider, mana={'C': 4, 'W': 1})
         self.cast(game, 'A', provider)
         self.resolve_top(game)
         parent, = game.state.stack

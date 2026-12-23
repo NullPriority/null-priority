@@ -1,4 +1,5 @@
 """Independent printed ripple instances and hand-only reinforce descriptors."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -58,9 +59,7 @@ class DualRipple(RippleNativeFixture, unittest.TestCase):
         s.state.players['B'].mana_pool.update({'U': 1})
         cards = [self.add(s.engine, name, zone='library', ref='twin-' + str(i))
                  for i, name in enumerate(('Wastes', 'Island', 'Grizzly Bears', 'Forest'))]
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 1, 'R': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 1, 'R': 1})
         self.cast_for(s, 'A', source, ['C'])
         if s.state.pending_decision.kind == 'trigger.order':
             rows = s.packet('pilot:A', full=True)['decision']['ctx']['triggers']

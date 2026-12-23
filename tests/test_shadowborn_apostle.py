@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.activation_cost_choice import CostChoice
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -31,24 +33,19 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ShadowbornApostleTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        path = Path(cls.temporary.name) / "apostle.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "ripple-cards.json",
-            fixtures / "committed-land-sacrifice-mana-cards.json",
-            fixtures / "external-entry-tapped-cards.json",
-            fixtures / "shadowborn-apostle-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Shadowborn Apostle witnesses", [
-            DeckEntry("Sliver Hivelord", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_database_setup(
+        filename="apostle.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "ripple-cards.json",
+            "committed-land-sacrifice-mana-cards.json",
+            "external-entry-tapped-cards.json",
+            "shadowborn-apostle-cards.json",
+        ),
+        deck_name="Shadowborn Apostle witnesses",
+        commander="Sliver Hivelord",
+        land="Generic Bound Plains",
+    )
 
     def _offer(self, session, source):
         packet = session.packet("pilot:A", full=True)
@@ -85,10 +82,7 @@ class ShadowbornApostleTests(InheritedNativeFixture, unittest.TestCase):
         demon = self.add(session.engine, "Bloodgift Demon", zone="library", ref="apostle-private-demon")
         decoy = self.add(session.engine, "Darksteel Colossus", zone="library", ref="apostle-private-nondemon")
         replacement = self.add(session.engine, "Authority of the Consuls", seat="B")
-        self.assert_closed(session, source)
-        self.assert_closed(session, replacement)
-        self.prepare(session, mana={"B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, replacement, mana={"B": 1})
 
         action = self._offer(session, source)
         choice, = action["cost_summary"]["choose_cost"]
@@ -134,9 +128,7 @@ class ShadowbornApostleTests(InheritedNativeFixture, unittest.TestCase):
         replacement = self.add(session.engine, "Rest in Peace", seat="B")
         demon = self.add(session.engine, "Bloodgift Demon", zone="library", ref="apostle-declined-demon")
         decoy = self.add(session.engine, "Darksteel Colossus", zone="library", ref="apostle-declined-decoy")
-        self.assert_closed(session, replacement)
-        self.prepare(session, mana={"B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, replacement, mana={"B": 1})
 
         selection = [card.ref for card in (source, *others)]
         action = self._offer(session, source)

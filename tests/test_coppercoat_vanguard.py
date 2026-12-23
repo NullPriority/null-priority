@@ -1,5 +1,6 @@
 """Coppercoat's same-recipient anthem and Ward through normal actions."""
 
+import native_database_fixture as native_fixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -20,22 +21,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class CoppercoatVanguardTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "coppercoat.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "coppercoat-vanguard-cards.json"],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Coppercoat Vanguard",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='coppercoat.sqlite3',
+        sources=('bound-effect-program-cards.json', 'coppercoat-vanguard-cards.json'),
+        deck_name='Coppercoat Vanguard',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -117,21 +118,18 @@ class UpkeepParticipantHandConditionTests(unittest.TestCase):
 class UpkeepParticipantHandActionTests(InheritedNativeFixture, unittest.TestCase):
     enter_upkeep = scheduled.ScheduledPlayerTriggerRuntimeTests.enter_upkeep_from_untap
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / 'upkeep-hand-count.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/draw-rules-cards.json',
-            ROOT / 'tests/fixtures/upkeep-participant-hand-cards.json',
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Upkeep hand-count originals', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20),
-        ], ['Generic Bound Commander'])
+    setUpClass = native_database_setup(
+        filename="upkeep-hand-count.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "draw-rules-cards.json",
+            "upkeep-participant-hand-cards.json",
+        ),
+        deck_name="Upkeep hand-count originals",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+        land_count=20,
+    )
 
     def test_original_asylum_visitor_uses_current_and_last_known_upkeep_hand_count(self):
         cases = ((False, True), (True, False), (True, True))

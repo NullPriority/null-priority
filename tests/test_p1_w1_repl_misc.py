@@ -1,4 +1,5 @@
 """P1-3 slice tests: Olivia, Crimson Bride & Cosmic Intervention."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ import unittest
 
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -33,16 +35,11 @@ PINNED_DB = resolve_pinned_card_db()
 class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "olivia.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/p1-olivia-crimson-bride-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Olivia", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="olivia.sqlite3",
+        sources=("p1-olivia-crimson-bride-cards.json",),
+        deck_name="Olivia",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -116,8 +113,7 @@ class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Plains", seat="B", ref="b-plains-1")
         for card in (olivia, bear, removal):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
         self.attack_player(game, olivia, "B")
         self.target(game, "A", [bear.ref])
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "semantic.choice")
@@ -145,8 +141,7 @@ class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Plains", seat="B", ref="b-plains-2")
         for card in (olivia, backup, bear, removal):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
         self.attack_player(game, olivia, "B")
         self.target(game, "A", [bear.ref])
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "semantic.choice")
@@ -240,8 +235,7 @@ class CosmicInterventionP1Tests(InheritedNativeFixture, unittest.TestCase):
         opp_perm = self.add(game.engine, "Grizzly Bears", seat="B", ref="opp-bear")
         for card in (cosmic, own_perm, opp_perm):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"W": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"W": 1, "C": 3})
         self.cast_for(game, "A", cosmic)
         self.assertIsNone(self.resolve(game))
         # Destroy own permanent -> exiled instead of graveyard.

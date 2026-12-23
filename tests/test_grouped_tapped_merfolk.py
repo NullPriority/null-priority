@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -14,20 +16,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class GroupedTappedMerfolkTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "grouped-tapped-merfolk.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/grouped-tapped-merfolk-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Grouped Merfolk taps", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="grouped-tapped-merfolk.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "grouped-tapped-merfolk-cards.json",
+        ),
+        deck_name="Grouped Merfolk taps",
+        land="Generic Bound Plains",
+    )
 
     def test_native_grouped_tap_text_is_required_for_the_original_ability(self):
         card = self.db.lookup("Deeproot Pilgrimage", fuzzy=False)
@@ -54,10 +51,7 @@ class GroupedTappedMerfolkTests(InheritedNativeFixture, unittest.TestCase):
                 existing.object_kind = "token"
                 for card in (coral, pearl, existing):
                     card.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.assert_closed(game, foreign)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, foreign)
                 attacks = [(existing, "D")]
                 if mode != "token_only":
                     attacks.append((coral, "B"))

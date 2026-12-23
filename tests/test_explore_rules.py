@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 import json
 from pathlib import Path
@@ -445,14 +446,13 @@ class ExploreEngineTests(unittest.TestCase):
             self.database, session.engine.state
         )._decision(f"pilot:{seat}")
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_nonland_explore_uses_current_controller_and_completes(self):
         session = self._session(7014401)
@@ -466,7 +466,7 @@ class ExploreEngineTests(unittest.TestCase):
         engine._prepare_stack_resolution()
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         self.assertEqual(1, explorer.counters.get("+1/+1"))
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -475,7 +475,6 @@ class ExploreEngineTests(unittest.TestCase):
                 "reason": "Keep the nonland card on top.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("library", top.zone)
         self.assertTrue(
             any(event.code == "explore.complete" for event in engine.state.events)
@@ -506,7 +505,7 @@ class ExploreEngineTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -515,7 +514,6 @@ class ExploreEngineTests(unittest.TestCase):
                 "reason": "Complete the LKI Explore instruction.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "explore-source-lki-replay"
@@ -668,7 +666,7 @@ class ExploreEngineTests(unittest.TestCase):
         session.decisions.clear()
 
         self._select_replacement(session, "A")
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -677,7 +675,6 @@ class ExploreEngineTests(unittest.TestCase):
                 "reason": "Keep the revealed nonland on top.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "explore-preparation-replay"
@@ -709,7 +706,7 @@ class ExploreEngineTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -718,7 +715,6 @@ class ExploreEngineTests(unittest.TestCase):
                 "reason": "Move the revealed nonland to the graveyard.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         decision = engine.state.pending_decision
         self.assertEqual("replacement.order", decision.kind)
         self.assertEqual(
@@ -756,13 +752,12 @@ class ExploreEngineTests(unittest.TestCase):
         selected = packet["ctx"]["options"][0]["id"]
         before = authoritative_state_hash(engine.state)
         capability = engine.permissions.capability_for("pilot:A")
-        rejected = engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": selected},
         )
-        self.assertFalse(rejected.ok)
         self.assertIn("changed before replacement resume", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertNotIn("+1/+1", explorer.counters)
@@ -772,13 +767,12 @@ class ExploreEngineTests(unittest.TestCase):
         decision.continuation["semantic_intent_kind"] = "future_intent"
         before = authoritative_state_hash(engine.state)
         capability = engine.permissions.capability_for("pilot:A")
-        rejected = engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": selected},
         )
-        self.assertFalse(rejected.ok)
         self.assertIn("fields are malformed", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertNotIn("+1/+1", explorer.counters)

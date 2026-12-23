@@ -1,4 +1,5 @@
 """Native price, privacy, rollback, and replay for colored hand-exile credit."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -65,8 +66,7 @@ class ColoredHandCreditTests(unittest.TestCase):
         target = self.add(session.engine,"Generic Bound Body",seat="B",ref="colored-credit-target")
         if tax:
             self.add(session.engine,TAX,ref="colored-credit-tax")
-        self.prepare(session, mana={"B":1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B":1})
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row["id"]=="cast:"+spell.ref)
         return session, spell, cards, foreign, white, target, action

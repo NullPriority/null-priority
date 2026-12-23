@@ -6,6 +6,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_provenance import ManaProvenanceError, add_mana, clear_step_mana, lose_all_unspent_mana, mana_provenance_lots
@@ -25,19 +26,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FamTailP1ManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-tail-p1-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-tail-p1-mana.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "fam-tail-p1-mana fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="fam-tail-p1-mana.sqlite3",
+        sources=("fam-tail-p1-mana.json",),
+        deck_name="fam-tail-p1-mana fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):

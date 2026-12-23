@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.direct_target import (
     DirectPermanentTargetSpec,
@@ -58,7 +59,7 @@ def record(
     suffix: int,
     type_line: str = "Instant",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"Fixed Mana Value Target {suffix}",
         mana_cost="{1}{B}",
@@ -67,17 +68,8 @@ def record(
         type_line=type_line,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

@@ -48,6 +48,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -92,13 +93,9 @@ class HeroicTeamworkKeywordChoiceHandler:
     replay_fixture: str = "heroic_teamwork_keyword"
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            auto_continue=AutoContinue(
-                reason="teamwork_keyword_cast_time_cost",
-                prepend_effects=(),
-            ),
+            reason="teamwork_keyword_cast_time_cost",
         )
 
     def complete(
@@ -107,7 +104,7 @@ class HeroicTeamworkKeywordChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,13 +119,9 @@ class BeastModeKeywordChoiceHandler:
     replay_fixture: str = "beast_mode_keyword"
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            auto_continue=AutoContinue(
-                reason="teamwork_keyword_cast_time_cost",
-                prepend_effects=(),
-            ),
+            reason="teamwork_keyword_cast_time_cost",
         )
 
     def complete(
@@ -137,7 +130,7 @@ class BeastModeKeywordChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -206,14 +199,10 @@ class HeroicTeamworkChoiceHandler:
                 teamwork_already_paid=already_paid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         max_targets = min(2, len(legal))
@@ -223,9 +212,7 @@ class HeroicTeamworkChoiceHandler:
                 field_name="target_refs",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=max_targets,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -241,7 +228,6 @@ class HeroicTeamworkChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -287,7 +273,7 @@ class HeroicTeamworkChoiceHandler:
             teamwork_already_paid=already_paid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -352,14 +338,10 @@ class BeastModeChoiceHandler:
                 teamwork_already_paid=already_paid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -368,9 +350,6 @@ class BeastModeChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -386,7 +365,6 @@ class BeastModeChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -428,7 +406,7 @@ class BeastModeChoiceHandler:
             teamwork_already_paid=already_paid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_14_CHOICE_HANDLERS = (

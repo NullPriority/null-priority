@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -184,8 +185,7 @@ class AdditionalCombatAndMainTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def end_combat(self, game):
         self.until(game, lambda s: (s.state.phase, s.state.step) == ("combat", "end_combat"))

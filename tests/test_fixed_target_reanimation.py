@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -10,7 +11,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import CommanderSession
 from quorune.carddb import CardDatabase, CardRecord
@@ -51,7 +54,7 @@ def card_record(
     type_line: str = "Sorcery",
     name: str = "Fixed Reanimation Fixture",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000000395",
         name=name,
         mana_cost="{2}{B}",
@@ -60,17 +63,8 @@ def card_record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -377,14 +371,7 @@ class _RuntimeBase(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, seat: str, *, name: str | None = None, creature=None, exclude=()):
@@ -442,7 +429,7 @@ class _RuntimeBase(unittest.TestCase):
         return source, action
 
     def cast(self, session, action, target_ref: str, payment: dict[str, int]):
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -451,7 +438,6 @@ class _RuntimeBase(unittest.TestCase):
                 "payment": payment,
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
     def resolve_until_nonpriority(self, session):
         for _ in range(64):
@@ -461,8 +447,7 @@ class _RuntimeBase(unittest.TestCase):
             if not session.state.stack:
                 return None
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.fail("Resolution did not reach a stable choice")
 
     def resolve_all(self, session):
@@ -472,19 +457,17 @@ class _RuntimeBase(unittest.TestCase):
                 item = session.state.stack[-1]
                 program = session.engine.semantics.get(item.semantic_key)
                 assert program is not None
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "arbiter",
                     {"action_id": "resolve", "effects": program.effects},
                 )
-                self.assertTrue(result.ok, result.summary)
                 continue
             if decision is not None and decision.kind != "priority":
                 return decision
             if not session.state.stack:
                 return None
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.fail("Resolution did not stabilize")
 
     def assert_replays(self, session, label: str):
@@ -543,7 +526,7 @@ class FixedTargetReanimationRuntimeTests(_RuntimeBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -552,7 +535,6 @@ class FixedTargetReanimationRuntimeTests(_RuntimeBase):
                 "payment": {"C": 3, "B": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(source.tapped)
         self.assertIsNone(self.resolve_all(session))
         self.assertEqual("battlefield", target.zone)
@@ -795,11 +777,10 @@ class FixedTargetReanimationRuntimeTests(_RuntimeBase):
             packet = loaded.packet("pilot:B", full=True)
             legal_refs = packet["decision"]["ctx"]["target_schema"]["legal_refs"]
             self.assertIn(recipient.ref, legal_refs)
-            result = loaded.act(
+            result = scenario.accepted_action(self, loaded.act,
                 "pilot:B",
                 {"action_id": "choose", "aura_target": recipient.ref},
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertIsNone(self.resolve_all(loaded))
             loaded_aura = loaded.state.cards[aura.object_id]
             self.assertEqual("battlefield", loaded_aura.zone)
@@ -1004,8 +985,7 @@ class FixedTargetReanimationSetNativeTests(unittest.TestCase):
                     self.assertFalse(session.act('pilot:B', command).ok)
                     self.assertFalse(session.act('pilot:A', {**command, 'targets': [enemy.ref]}).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
-                    accepted = session.act('pilot:A', command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
                     if respond:
                         for _ in range(4):
                             if session.state.priority_player == 'B':
@@ -1017,10 +997,9 @@ class FixedTargetReanimationSetNativeTests(unittest.TestCase):
                         actions = session.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']
                         exile = next(row for row in actions if row['id'] == 'cast:' + response.ref)
                         self.assertIn(first.ref, exile['target_schema']['legal_refs'])
-                        accepted = session.act('pilot:B', {
+                        accepted = scenario.accepted_action(self, session.act, 'pilot:B', {
                             'action_id': exile['id'], 'targets': [first.ref], 'pay': 'auto',
                         })
-                        self.assertTrue(accepted.ok, accepted.summary)
                         F.resolve_top(self, session)
                         self.assertEqual('exile', session.state.cards[first.object_id].zone)
                         self.assertEqual('graveyard', session.state.cards[second.object_id].zone)
@@ -1156,9 +1135,7 @@ class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCas
                 human = self.add(engine, "Narset, Enlightened Exile", zone="graveyard")
                 bear = self.add(engine, "Grizzly Bears", zone="graveyard")
                 foreign = self.add(engine, "Serra Angel", seat="B", zone="graveyard", ref="bruna-foreign-angel")
-                self.assert_closed(session, bruna)
-                self.prepare(session, mana={"C": 5, "W": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, bruna, mana={"C": 5, "W": 2})
 
                 self.cast(session, "A", bruna)
                 decision = session.packet("pilot:A", full=True)["decision"]
@@ -1201,8 +1178,7 @@ class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCas
             controls.append(exile)
         for card in (smile, observer, warp, *controls):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 3, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "U": 2})
         self.cast(session, "A", warp, ["A"])
         self.assertIsNone(self.resolve(session))
         QualifiedPublicHistoryNativeTests.until(
@@ -1222,8 +1198,7 @@ class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCas
 
     def reject_smile_choice(self, session, targets, *, principal="pilot:A"):
         before = authoritative_state_hash(session.state)
-        result = session.act(principal, {"action_id": "choose", "targets": targets})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, principal, {"action_id": "choose", "targets": targets})
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_smile_at_death_places_both_counters_after_the_actual_entries(self):
@@ -1335,9 +1310,7 @@ class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCas
                 self.add(engine, "Grizzly Bears", seat="B", zone="graveyard", ref="foreign-bear")
                 artifact = self.add(engine, "Sol Ring", zone="graveyard") if eligible else None
                 equal = self.add(engine, "Grizzly Bears", zone="graveyard") if eligible else None
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.attack(session, [(source, "C")])
                 self._target_offer(session, source, [artifact.ref, equal.ref] if eligible else [], minimum=0)
                 self.target(session, "A", [artifact.ref] if eligible else [])
@@ -1361,9 +1334,7 @@ class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCas
                 self.add(engine, "Fervor")
                 self.add(engine, "Swamp", seat="B")
                 shrink = self.add(engine, "Disfigure", seat="B", zone="hand")
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.attack(session, [] if outcome == "no_attack" else [(source, "C")])
                 self.until(session, lambda value: value.state.step == "end_step" and value.state.pending_decision is not None)
                 if outcome == "no_attack":
@@ -1398,9 +1369,7 @@ class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCas
                 bear = self.add(engine, "Grizzly Bears", zone="graveyard")
                 self.add(engine, equal, seat="B", zone="graveyard", ref="foreign-equal")
                 sweep = self.add(engine, "Day of Judgment", zone="hand")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 2, "W": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "W": 2})
                 self.assertEqual(3 + index, engine._numeric_stat(source.object_id, "power"))
                 self.cast(session, "A", sweep)
                 self.assertEqual("semantic.target", self.resolve(session).kind)
@@ -1494,8 +1463,7 @@ class OwnEndStepLifeGainManaTargetTests(InheritedNativeFixture, unittest.TestCas
                           for i in range(gain_count)]
                 for card in (source, *spells):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"W": gain_count})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": gain_count})
                 for spell in spells:
                     self.cast(game, "A", spell)
                     self.assertIsNone(self.resolve(game))
@@ -1532,8 +1500,7 @@ class OwnEndStepLifeGainManaTargetTests(InheritedNativeFixture, unittest.TestCas
                 gain = self.add(game.engine, self.GAIN, zone="hand", ref="celestine-real-lifegain") if mode == "positive" else None
                 self.assert_closed(game, source)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": 1})
                 if gain is not None:
                     self.assert_closed(game, gain)
                     self.cast(game, "A", gain)

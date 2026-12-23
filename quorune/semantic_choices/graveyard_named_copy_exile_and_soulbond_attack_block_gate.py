@@ -44,6 +44,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_refs_list(response: Any, field_name: str) -> tuple[str, ...]:
@@ -166,19 +167,14 @@ class SurgicalExtractionChoiceHandler:
                         "phyrexian_payment_mode": payment_mode,
                     }
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=cont,
-                    preparation_intents=(),
-                    auto_continue=AutoContinue(reason="no_legal_target"),
+                    reason="no_legal_target",
                 )
             choice = ObjectChoice(
                 field_name="target_ref",
                 legal_refs=legal_targets,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
             )
             request = SemanticChoiceRequest(
                 prompt=f"{SURGICAL_EXTRACTION_NAME}: choose target card in a graveyard other than a basic land card.",
@@ -191,7 +187,6 @@ class SurgicalExtractionChoiceHandler:
                         "step": "choose_target",
                     }
                 ),
-                simultaneous_actors=(),
             )
             cont = FrozenMap(
                 {
@@ -205,8 +200,6 @@ class SurgicalExtractionChoiceHandler:
             return SemanticChoicePreparation(
                 request=request,
                 continuation_effect=cont,
-                preparation_intents=(),
-                auto_continue=None,
             )
 
         # Target was specified: verify it is still legal (in a graveyard & not a basic land).
@@ -230,11 +223,9 @@ class SurgicalExtractionChoiceHandler:
                     "fizzle_reason": reason,
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason=reason),
+                reason=reason,
             )
 
         target_card = _card_by_ref(host, target_ref)
@@ -268,7 +259,6 @@ class SurgicalExtractionChoiceHandler:
                     "step": "select_copies",
                 }
             ),
-            simultaneous_actors=(),
         )
         cont = FrozenMap(
             {
@@ -286,8 +276,6 @@ class SurgicalExtractionChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=cont,
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -316,7 +304,7 @@ class SurgicalExtractionChoiceHandler:
                 fizzled=True,
                 phyrexian_payment_mode=payment_mode,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(), repeat_effect=None)
+            return intent_completion(intent=intent)
 
         if step == "choose_target":
             chosen_target = _extract_single_ref(response, "target_ref")
@@ -336,9 +324,7 @@ class SurgicalExtractionChoiceHandler:
                 }
             )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(next_effect,),
-                repeat_effect=None,
             )
 
         # select_copies step
@@ -370,7 +356,7 @@ class SurgicalExtractionChoiceHandler:
             fizzled=False,
             phyrexian_payment_mode=payment_mode,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(), repeat_effect=None)
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -436,11 +422,10 @@ class FloweringLumberknotGateChoiceHandler:
                 "reason": reason,
             }
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=cont,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(reason=reason),
+            intent=intent,
+            reason=reason,
         )
 
     def complete(
@@ -463,7 +448,7 @@ class FloweringLumberknotGateChoiceHandler:
             allowed=bool(cont.get("allowed", False)),
             reason=str(cont.get("reason") or ""),
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(), repeat_effect=None)
+        return intent_completion(intent=intent)
 
 
 GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_CHOICE_HANDLERS: tuple[Any, ...] = (

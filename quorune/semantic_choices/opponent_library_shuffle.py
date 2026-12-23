@@ -16,6 +16,7 @@ from .model import (
     AutoContinue, LibraryPartitionChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _authorized_owner(effect, actor, stack_ref, query, *, extra=()):
@@ -42,13 +43,11 @@ def _partition_preparation(effect, context, owner):
             "exile": {"order": "selection_order", "label": "Exile", "minimum": 0, "maximum": 1},
         }), legacy_destination=None,
     )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            "Exile up to one card and order the rest on top.",
-            choice,
-            FrozenMap({"stack": context.stack_ref, "operation": OPPONENT_SHUFFLE_TOP_PARTITION_OPERATION,
-                       "cards": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
-        ),
+    return requested_preparation(
+        prompt="Exile up to one card and order the rest on top.",
+        choice=choice,
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": OPPONENT_SHUFFLE_TOP_PARTITION_OPERATION,
+                   "cards": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
         continuation_effect=FrozenMap({**effect, "_looked": tuple(value.to_dict() for value in identities)}),
         preparation_intents=(RevealLibraryCardsIntent(
             actor=context.actor, player=owner, viewer=context.actor, refs_top_first=refs, reason=context.stack_label,
@@ -78,14 +77,16 @@ class OpponentShuffleTopPartitionHandler:
         if accepted and effect["_accepted"] is not True:
             raise SemanticChoiceError("The private look requires its accepted choice")
         if owner not in context.query.active_seats or size == 0:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(
-                "The shuffled library has no available top cards."))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The shuffled library has no available top cards.",
+            )
         if accepted:
             return _partition_preparation(effect, context, owner)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest("Look at the top cards of the shuffled library?",
-                ScalarChoice(field_name="choice", legal_values=("look", "decline")),
-                FrozenMap({"stack": context.stack_ref, "operation": self.operation})),
+        return requested_preparation(
+            prompt="Look at the top cards of the shuffled library?",
+            choice=ScalarChoice(field_name="choice", legal_values=("look", "decline")),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
             continuation_effect=FrozenMap(effect),
         )
 
@@ -115,7 +116,7 @@ class OpponentShuffleTopPartitionHandler:
             arrangement = LibrarySelectionArrangement(looked, top, exile, "exile", "chosen", "library_top")
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoiceCompletion(intents=(
-            LibrarySelectionIntent(actor=actor, player=owner, arrangement=arrangement, reason=parent.label,
+        return intent_completion(
+            intent=LibrarySelectionIntent(actor=actor, player=owner, arrangement=arrangement, reason=parent.label,
                 source_stack_ref=continuation.stack_ref, looked_are_public=False, selected_are_public=False),
-        ))
+        )

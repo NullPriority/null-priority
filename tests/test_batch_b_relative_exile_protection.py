@@ -1,4 +1,5 @@
 """Original relative-power and exiled-color entry witnesses for the pending family."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -59,9 +60,7 @@ class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.Test
         target = self.add(game.engine, "Crimson Azure Giant", seat="B")
         too_small = self.add(game.engine, "Small Granite Guard", seat="C")
         own_big = self.add(game.engine, "Crimson Azure Giant", ref="OWN-BIG")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         self.cast(game, "A", source)
         self.until(game, lambda session: session.state.pending_decision.kind == "semantic.target")
         before = authoritative_state_hash(game.state)
@@ -81,9 +80,7 @@ class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.Test
         game = self.session(904168)
         source = self.add(game.engine, "Tidewatch Oathkeeper", zone="hand")
         target = self.add(game.engine, "Crimson Azure Giant", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         self.cast(game, "A", source)
         self.until(game, lambda session: session.state.pending_decision.kind == "semantic.target")
         self.target(game, "A", [target.ref])
@@ -118,10 +115,7 @@ class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.Test
         source = self.add(game.engine, "Tidewatch Oathkeeper", zone="hand")
         change = self.add(game.engine, "Verdant Change", zone="hand")
         target = self.add(game.engine, "Crimson Azure Giant", seat="B")
-        self.assert_closed(game, source)
-        self.assert_closed(game, change)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, change, mana={"C": 3})
         self.cast(game, "A", source)
         self.until(game, lambda session: session.state.pending_decision.kind == "semantic.target")
         self.target(game, "A", [target.ref])
@@ -136,9 +130,7 @@ class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.Test
         game = self.session(907168)
         source = self.add(game.engine, "Tidewatch Oathkeeper", zone="hand")
         target = self.add(game.engine, "Colorless Colossus", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         self.cast(game, "A", source)
         self.until(game, lambda session: session.state.pending_decision.kind == "semantic.target")
         self.target(game, "A", [target.ref])

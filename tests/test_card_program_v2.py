@@ -13,6 +13,7 @@ from unittest.mock import patch
 import jsonschema
 
 from common import DB_PATH
+from common import minimal_card_record
 from quorune.card_programs import CardProgram, CardProgramError
 from quorune.card_programs.commands import (
     _compile_best_available,
@@ -42,31 +43,21 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _bolt() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-00000000b017",
         name="Lightning Bolt",
         mana_cost="{R}",
         mana_value=1.0,
         type_line="Instant",
         oracle_text="Lightning Bolt deals 3 damage to any target.",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("R",),
         color_identity=("R",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="1993-08-05",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
 def _keyword_card(keyword: str, oracle_text: str, suffix: int) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"Generic {keyword.title()} Fixture",
         mana_cost="{1}{B}",
@@ -75,17 +66,9 @@ def _keyword_card(keyword: str, oracle_text: str, suffix: int) -> CardRecord:
         oracle_text=oracle_text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
         keywords=(keyword.title(),),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

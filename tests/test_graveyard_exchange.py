@@ -1,4 +1,5 @@
 """Living Death resolves three separate simultaneous batches through normal commands."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.graveyard_exchange_model import (
@@ -26,21 +28,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class GraveyardExchangeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "graveyard-exchange.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "graveyard-exchange-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Graveyard exchange", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="graveyard-exchange.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "graveyard-exchange-cards.json",
+        ),
+        deck_name="Graveyard exchange",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_living_death_compiles_exact_order_and_fails_closed(self):
         card = self.db.lookup("Living Death", fuzzy=False)
@@ -81,9 +78,7 @@ class GraveyardExchangeTests(InheritedNativeFixture, unittest.TestCase):
 
     def _cast_living_death(self, game, spell):
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"B": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"B": 5})
         self.cast(game, "A", spell)
 
     def test_living_death_keeps_owners_and_excludes_replacement_sacrifices_from_return(self):
@@ -150,8 +145,7 @@ class GraveyardExchangeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", response).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", response)
         self.assertIsNone(self.resolve(game))
         for card in (first, second):
             moved = game.state.cards[card.object_id]
@@ -194,8 +188,7 @@ class GraveyardExchangeTests(InheritedNativeFixture, unittest.TestCase):
         ]:
             self.assertFalse(game.act(principal, response).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", accepted)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", accepted)
 
         pending = game.state.pending_decision
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))

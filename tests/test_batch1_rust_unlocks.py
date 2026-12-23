@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.counter_placement_sets import (
     CounterPlacementSetError,
     PAIRED_PLANESWALKER_LOYALTY_FIELD,
@@ -24,26 +25,14 @@ from quorune.rules.event_player_choice_shapes import event_bound_public_choice_r
 
 
 def _make_record(name: str, type_line: str, oracle_text: str, mana_cost: str = "{1}", loyalty: str | None = None) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"unlock-{name.lower().replace(' ', '-')}",
         name=name,
         mana_cost=mana_cost,
         mana_value=1.0,
         type_line=type_line,
         oracle_text=oracle_text,
-        power=None,
-        toughness=None,
         loyalty=loyalty,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

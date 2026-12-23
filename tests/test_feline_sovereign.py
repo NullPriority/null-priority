@@ -1,5 +1,7 @@
 """Grouped Cat combat damage binds the actual player's optional permanent target."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -44,11 +46,7 @@ class FelineSovereignTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "feline-sovereign.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(SOVEREIGN, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Feline Sovereign', land='Generic Bound Plains')
 
     def test_feline_sovereign_groups_per_player_and_binds_the_battlefield_target_before_resolution(self):
         game = self.session(12050603)
@@ -65,9 +63,7 @@ class FelineSovereignTests(InheritedNativeFixture, unittest.TestCase):
             cat = game.engine._resolve_object("A", ref, zones={"battlefield"})
             cat.acquired_control_turn_count = -1
             attacks.append((cat, defender))
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, attacks)
         self.until(game, lambda current: current.state.pending_decision.kind in {"trigger.order", "semantic.target"})
         if game.state.pending_decision.kind == "trigger.order":

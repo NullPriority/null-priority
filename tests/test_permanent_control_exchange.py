@@ -1,4 +1,5 @@
 """Printed targeted control exchanges share one atomic layer-two transaction."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -116,8 +117,7 @@ class PermanentControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
         for card in originals:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _reject(self, game, command, *, actor="A"):
         before = authoritative_state_hash(game.state)

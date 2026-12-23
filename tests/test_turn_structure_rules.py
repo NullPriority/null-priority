@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
 from itertools import groupby
 from pathlib import Path
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from quorune.engine import GameRuleError, TURN_STEPS
 from quorune.model import TurnEntry
@@ -35,14 +37,7 @@ class TurnStructureRuleTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def enter_precombat_main(session, *, issue_task: bool) -> None:
@@ -113,27 +108,25 @@ class TurnStructureRuleTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
 
         for seat in ("A", "B", "C"):
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "a": "pass",
                     "reason": "Pass the current empty-stack priority window.",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual(
                 ("precombat_main", "main"),
                 (engine.state.phase, engine.state.step),
             )
 
-        final = session.act(
+        final = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
                 "a": "pass",
                 "reason": "Complete the empty-stack priority round.",
             },
         )
-        self.assertTrue(final.ok, final.summary)
         self.assertEqual(
             ("combat", "beginning_combat"),
             (engine.state.phase, engine.state.step),
@@ -195,8 +188,7 @@ class TurnStructureRuleTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:D", {"a": "pass"}).ok)
         self.assertEqual(before, authoritative_state_hash(state))
         for seat in "ABC":
-            result = session.act(f"pilot:{seat}", {"a": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"a": "pass"})
             self.assertEqual("end_combat", state.step)
             self.assertEqual(4, int(engine._effective_card_data(bear)["power"]))
 
@@ -205,8 +197,7 @@ class TurnStructureRuleTests(unittest.TestCase):
             return current_mana_retention(host)
 
         with patch("quorune.rules.step_mana_retention.current_mana_retention", retention):
-            result = session.act("pilot:D", {"a": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:D", {"a": "pass"})
         self.assertEqual([4, 2], observed)
         self.assertFalse(any(state.players["B"].mana_pool.values()))
         self.assertEqual(("postcombat_main", "main", "A"), (state.phase, state.step, state.priority_player))

@@ -1,4 +1,5 @@
 """First-turn and free-for-all witnesses through existing private engine hosts."""
+import scenario_protocol_fixture as scenario
 import unittest
 from dataclasses import replace
 
@@ -83,8 +84,7 @@ class CommanderTableTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(first != second, ledger.are_opponents(first, second))
         bears = [self.add(game.engine, "Grizzly Bears", ref="bear-" + seat) for seat in "BCD"]
         self.add(game.engine, "Fervor")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "combat.attackers")
         assignments = list(zip(bears, "BCD", strict=True))

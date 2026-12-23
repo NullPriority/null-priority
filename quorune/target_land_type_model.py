@@ -1,4 +1,5 @@
 """Closed resolution choice for one current land and one basic land type."""
+from .value_codec import record_to_dict as _value_record_to_dict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from .basic_land_types import BASIC_LAND_MANA
@@ -163,12 +164,7 @@ class FixedTargetLandTypeSpec:
         return schema
 
     def to_dict(self):
-        return {
-            "basic_type": self.basic_type,
-            "controller_relation": self.controller_relation,
-            "duration": self.duration,
-            "retain_other_land_types": self.retain_other_land_types,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value):

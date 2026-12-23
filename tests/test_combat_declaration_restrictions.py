@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 from pathlib import Path
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from declaration_support import compiled_declaration_fragments
 from quorune.ability_fragments import (
     StaticComponentSpec,
@@ -640,21 +642,19 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {flunky.ref: "B"}},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
                 "atk": {flunky.ref: "B", ally.ref: "C"},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
 
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "not-alone-replay"
@@ -678,20 +678,18 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
         self.set_block_step(engine, [(first, "B"), (second, "B")])
         engine._issue_next_blocker()
 
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"a": "block", "blocks": {hulk.ref: first.ref}},
         )
-        self.assertFalse(rejected.ok)
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
                 "blocks": {hulk.ref: first.ref, ally.ref: second.ref},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
 
     def test_global_maximum_constrains_requirement_solver(self):
         session = self.make_combat_session(508010903, players=2)
@@ -887,8 +885,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        accepted = session.act("pilot:A", {"a": "attack", "atk": {safe.ref: "C"}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {safe.ref: "C"}})
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "hand-size-declaration"
             session.save(record_dir)
@@ -956,10 +953,9 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                         }})
                         self.assertFalse(failed.ok)
                         self.assertEqual(before, authoritative_state_hash(session.state))
-                legal = session.act("pilot:B", {"a": "block", "blocks": {
+                legal = scenario.accepted_action(self, session.act, "pilot:B", {"a": "block", "blocks": {
                     card.ref: attacker.ref for card in blockers[:expected]
                 }})
-                self.assertTrue(legal.ok, legal.summary)
                 if expected == 1:
                     with tempfile.TemporaryDirectory() as directory:
                         record = Path(directory) / "power-limited-block-replay"
@@ -1074,11 +1070,10 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
         )
         self.assertEqual([artifact_evasion.ref], domains[ground.ref])
         self.assertFalse(engine._can_block(artifact_evasion, artifact)[0])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "block", "blocks": {artifact.ref: allowed_union.ref}},
         )
-        self.assertTrue(result.ok, result.summary)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "filter-replay"
             session.save(record_dir)
@@ -1291,7 +1286,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
 
         engine._issue_attackers()
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -1302,7 +1297,6 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "conditional-attack-replay"
             session.save(record_dir)
@@ -1554,16 +1548,14 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                 session.decisions.clear()
                 if not third_leads:
                     before = authoritative_state_hash(session.state)
-                    rejected = session.act("pilot:B", {
+                    rejected = scenario.rejected_action_without_message(self, session.act, "pilot:B", {
                         "a": "block", "blocks": {blocker.ref: attacker.ref},
                     })
-                    self.assertFalse(rejected.ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
                 chosen = attacker if third_leads else ordinary
-                accepted = session.act("pilot:B", {
+                accepted = scenario.accepted_action(self, session.act, "pilot:B", {
                     "a": "block", "blocks": {blocker.ref: chosen.ref},
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 with tempfile.TemporaryDirectory() as directory:
                     record = Path(directory) / "defender-rank-replay"
                     session.save(record)
@@ -2301,11 +2293,10 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
             attacker.ref,
             engine._block_declaration_problem("B").domains[blocker.ref],
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "block", "blocks": {blocker.ref: attacker.ref}},
         )
-        self.assertTrue(result.ok, result.summary)
 
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "shared-subtype-block"
@@ -2533,7 +2524,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
             keywords,
         ) in enumerate(cases):
             with self.subTest(text=text):
-                record = CardRecord(
+                record = minimal_card_record(
                     oracle_id=(
                         f"00000000-0000-4000-8000-{508_020_000 + index:012d}"
                     ),
@@ -2542,19 +2533,6 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                     mana_value=2.0,
                     type_line="Enchantment — Aura",
                     oracle_text=text,
-                    power=None,
-                    toughness=None,
-                    loyalty=None,
-                    defense=None,
-                    colors=(),
-                    color_identity=(),
-                    keywords=(),
-                    produced_mana=(),
-                    layout="normal",
-                    released_at="2026-01-01",
-                    legalities={"commander": "legal"},
-                    faces=(),
-                    raw={},
                 )
                 ir = compile_oracle_card(
                     record,
@@ -2605,7 +2583,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
             )
         ):
             with self.subTest(compound=text):
-                record = CardRecord(
+                record = minimal_card_record(
                     oracle_id=(
                         f"00000000-0000-4000-8000-{508_020_100 + index:012d}"
                     ),
@@ -2616,17 +2594,6 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                     oracle_text=text,
                     power="2",
                     toughness="2",
-                    loyalty=None,
-                    defense=None,
-                    colors=(),
-                    color_identity=(),
-                    keywords=(),
-                    produced_mana=(),
-                    layout="normal",
-                    released_at="2026-01-01",
-                    legalities={"commander": "legal"},
-                    faces=(),
-                    raw={},
                 )
                 ir = compile_oracle_card(
                     record,
@@ -2716,7 +2683,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
             ),
         )
         for case_index, (text, dependencies) in enumerate(cases):
-            record = CardRecord(
+            record = minimal_card_record(
                 oracle_id=(
                     f"00000000-0000-4000-8000-{508_021_000 + case_index:012d}"
                 ),
@@ -2725,19 +2692,6 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                 mana_value=2.0,
                 type_line="Enchantment — Aura",
                 oracle_text=text,
-                power=None,
-                toughness=None,
-                loyalty=None,
-                defense=None,
-                colors=(),
-                color_identity=(),
-                keywords=(),
-                produced_mana=(),
-                layout="normal",
-                released_at="2026-01-01",
-                legalities={"commander": "legal"},
-                faces=(),
-                raw={},
             )
             baseline = compile_oracle_card(
                 record,
@@ -2851,11 +2805,10 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
             rejected = session.act("pilot:A", {"a": "attack", "atk": {}})
             self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
-            accepted = session.act(
+            accepted = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {"a": "attack", "atk": {required.ref: "B"}},
             )
-            self.assertTrue(accepted.ok, accepted.summary)
 
     def test_static_query_restriction_revalidates_and_obeys_ability_removal(self):
         session = self.make_combat_session(508_020_004, players=2)
@@ -2903,11 +2856,10 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
             self.assertTrue(any(p.giver is source and p.source is attacker
                 for p in current_declaration_restrictions(engine,error_type=AssertionError)))
             before = authoritative_state_hash(engine.state)
-            rejected = session.act(
+            rejected = scenario.rejected_action_without_message(self, session.act,
                 "pilot:A",
                 {"a": "attack", "atk": {attacker.ref: "B"}},
             )
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
             commit_continuous_effect(
@@ -2939,11 +2891,10 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                 "declaration_constraints"
             ]["domains"]
             self.assertIn(attacker.ref, refreshed)
-            accepted = session.act(
+            accepted = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {"a": "attack", "atk": {attacker.ref: "B"}},
             )
-            self.assertTrue(accepted.ok, accepted.summary)
 
     def test_attached_characteristics_and_requirement_end_with_attachment(self):
         session = self.make_combat_session(508_020_005, players=2)
@@ -2988,8 +2939,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                     int(engine._effective_card_data(attacker)["toughness"]),
                 ),
             )
-            accepted = session.act("pilot:A", {"a": "attack", "atk": {}})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {}})
 
     def test_attached_restraint_shares_layer_six_declaration_and_activation_queries(
         self,
@@ -3153,11 +3103,10 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
         self.assertIn(attacker.ref, refreshed)
 
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "public-condition-declaration"
             session.save(record_dir)

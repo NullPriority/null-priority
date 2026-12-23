@@ -1,5 +1,7 @@
 """Printed spell self-shuffle uses the successful stack completion."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -47,23 +49,19 @@ class TerminalSpellShuffleCompilerTests(unittest.TestCase):
 
 
 class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "terminal-spell-shuffle.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/fixed-stack-spell-copy-cards.json",
-            ROOT / "tests/fixtures/miracle-cards.json",
-            ROOT / "tests/fixtures/state-based-destination-cards.json",
-            ROOT / "tests/fixtures/terminal-spell-shuffle-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Terminal shuffle", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='terminal-spell-shuffle.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'fixed-stack-spell-copy-cards.json',
+            'miracle-cards.json',
+            'state-based-destination-cards.json',
+            'terminal-spell-shuffle-cards.json',
+        ),
+        deck_name='Terminal shuffle',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def prepare(self, session, **kwargs):
         session.state.config.semantic_policy = "trusted_only"
@@ -166,8 +164,7 @@ class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.
                 indestructible = self.add(session.engine, "Darksteel Myr", seat="C")
                 land = self.add(session.engine, "Generic Bound Plains", seat="D")
                 self.assert_current_shuffle_program(session, zenith)
-                self.prepare(session, mana={"C": amount, "B": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": amount, "B": 2})
                 counts = self.counts(session)
                 start = len(session.state.events)
                 action = self.action(session, "A", zenith)

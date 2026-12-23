@@ -86,18 +86,12 @@ def compile_camp_faces(
         text = face.oracle_text[span.start : span.end]
         residuals = list(face.residuals)
         blocked = (
-            (
-                append_residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=text,
-                    span=span,
-                    reason="Fortify {3} requires its own activation and attachment closure.",
-                    blockers=gate.blockers,
-                ),
+            gate.blocked_residuals(
+                residuals,
+                text=text,
+                span=span,
+                reason="Fortify {3} requires its own activation and attachment closure.",
             )
-            if gate.blockers
-            else ()
         )
         fortify_node = OracleNode(
             node_id=node.node_id,
@@ -113,10 +107,7 @@ def compile_camp_faces(
             effects=({"op": "p2_sa_77_camp_fortify", "p2_sa_77_version": 1, "cost": "{3}"},),
             mechanics=("p2-sa-77", "cr-702-67-fortify", "cr-301-6-fortification"),
             residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
         final_faces.append(
             OracleFaceIR(

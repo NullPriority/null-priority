@@ -1,4 +1,5 @@
 """Native optional Ward sacrifice and the original targeting spell."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -67,8 +68,7 @@ class WardSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         for card in programs:
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
 
     def _target(self, game, ward, spell):
         self.cast(game, "A", spell, [ward.ref])

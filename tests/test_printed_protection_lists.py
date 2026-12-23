@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.16a-g: each printed fixed protection quality remains independent."""
@@ -187,8 +188,7 @@ class PrintedProtectionListTests(unittest.TestCase):
         source = self.add(session.engine, NAMES[0])
         human = self.add(session.engine, 'Generic Protection Human')
         pyro = self.add(session.engine, 'Pyroclasm', seat='B', zone='hand')
-        self.prepare(session, active='B', actor='B', mana={'R': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active='B', actor='B', mana={'R': 1, 'C': 1})
         self.cast(session, 'B', pyro, {'R': 1, 'C': 1})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -202,8 +202,7 @@ class PrintedProtectionListTests(unittest.TestCase):
         source.acquired_control_turn_count = -1
         denied = [self.add(session.engine, 'Generic Protection '+kind, seat='B') for kind in ('Wizard', 'Vampire', 'Warrior')]
         allowed = self.add(session.engine, 'Generic Protection Human', seat='B')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.attack(session, {source.ref: 'B'})
         self.blockers(session)
         for card in denied:
@@ -220,8 +219,7 @@ class PrintedProtectionListTests(unittest.TestCase):
     def test_actual_elite_cast_retains_stats_first_strike_vigilance_and_all_protections(self):
         session = self.session(754050)
         source = self.add(session.engine, NAMES[1], zone='hand')
-        self.prepare(session, mana={'W': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 2})
         self.cast(session, 'A', source, {'W': 2})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -238,8 +236,7 @@ class PrintedProtectionListTests(unittest.TestCase):
         source.acquired_control_turn_count = -1
         denied = [self.add(session.engine, 'Generic Protection '+kind, seat='B') for kind in ('Vampire', 'Werewolf', 'Zombie')]
         allowed = self.add(session.engine, 'Generic Protection Human', seat='B')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
         self.attack(session, {source.ref: 'B'})
         self.assertFalse(session.state.cards[source.object_id].tapped)

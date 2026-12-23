@@ -1,4 +1,5 @@
 """CR509.3g: actual blocker completion precedes unblocked triggers and damage."""
+import scenario_protocol_fixture as scenario
 import json,tempfile,unittest
 from pathlib import Path
 from common import ROOT
@@ -101,8 +102,7 @@ class UnblockedAttackerNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.add(engine, "Fervor")
         for source in (mosquito, cobra, assassin, walker):
             self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 5, "B": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5, "B": 4})
         for source, reserve in zip((mosquito, cobra, assassin), ({"B": 3}, {"B": 2}, None), strict=True):
             self.cast_for(session, "A", source, reserve=reserve)
             self.assertIsNone(self.resolve(session))
@@ -138,8 +138,7 @@ class UnblockedAttackerNativeTests(InheritedNativeFixture,unittest.TestCase):
             source.acquired_control_turn_count = -1
             self.assert_closed(session, source)
         original = open_source.logical_object_id
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.attack(session, [(open_source, "C"), (blocked_source, "B")])
         self.until(session, lambda game: game.state.pending_decision is not None
                    and game.state.pending_decision.kind == "combat.blockers")
@@ -147,11 +146,9 @@ class UnblockedAttackerNativeTests(InheritedNativeFixture,unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:D", block).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:B", block)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", block)
         self.assertFalse(session.state.stack)
-        accepted = session.act("pilot:C", {"action_id": "block", "blocks": {}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:C", {"action_id": "block", "blocks": {}})
         self._blockers_finished(session)
         self._assert_poison_stack(session, {open_source.object_id: "C"})
         self.cast_for(session, "A", blink, [open_source.ref])
@@ -177,8 +174,7 @@ class UnblockedAttackerNativeTests(InheritedNativeFixture,unittest.TestCase):
         for source in (first, second):
             source.acquired_control_turn_count = -1
             self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.attack(session, [(first, "B"), (second, "C")])
         self._blockers_finished(session)
         self._assert_poison_stack(session, {first.object_id: "B", second.object_id: "C"})
@@ -201,9 +197,7 @@ class UnblockedAttackerNativeTests(InheritedNativeFixture,unittest.TestCase):
         mosquito = self.add(session.engine, "Swamp Mosquito")
         mosquito.acquired_control_turn_count = -1
         session.state.players["B"].poison = 9
-        self.assert_closed(session, mosquito)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mosquito)
         self.attack(session, [(mosquito, "B")])
         self._blockers_finished(session)
         self._assert_poison_stack(session, {mosquito.object_id: "B"})
@@ -231,8 +225,7 @@ class UnblockedAttackerNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual(9, self._poison(session)["B"])
         self.assertTrue(session.state.players["B"].in_game)
         session = self.replay(session, load=True)
-        accepted = session.act(actor, {"action_id": "pass"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, actor, {"action_id": "pass"})
         self.assertEqual(10, self._poison(session)["B"])
         self.assertFalse(session.state.players["B"].in_game)
         self.assertTrue(session.state.players["C"].in_game)

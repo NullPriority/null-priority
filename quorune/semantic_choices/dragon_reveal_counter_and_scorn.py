@@ -41,6 +41,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -136,31 +137,27 @@ class ScaleguardSentinelsChoiceHandler:
         if not is_copy and not reveal_decided:
             hand_dragons = legal_hand_dragon_refs(host_or_query, controller)
             if hand_dragons:
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=f"{SCALEGUARD_SENTINELS_NAME}: you may reveal a Dragon card from your hand.",
-                        choice=ObjectChoice(
-                            field_name="revealed_dragon_ref",
-                            legal_refs=hand_dragons,
-                            zones=("hand",),
-                            minimum=0,
-                            maximum=1,
-                            optional=True,
-                            distinct=True,
-                            visibility="actor_private",
-                        ),
-                        public_context=FrozenMap(
-                            {
-                                "card": SCALEGUARD_SENTINELS_NAME,
-                                "controller": controller,
-                                "source_ref": source_ref,
-                                "permanent_ref": permanent_ref,
-                                "stage": "reveal_dragon",
-                                "is_copy": is_copy,
-                            }
-                        ),
-                        simultaneous_actors=(controller,),
+                return requested_preparation(
+                    prompt=f"{SCALEGUARD_SENTINELS_NAME}: you may reveal a Dragon card from your hand.",
+                    choice=ObjectChoice(
+                        field_name="revealed_dragon_ref",
+                        legal_refs=hand_dragons,
+                        zones=("hand",),
+                        minimum=0,
+                        optional=True,
+                        visibility="actor_private",
                     ),
+                    public_context=FrozenMap(
+                        {
+                            "card": SCALEGUARD_SENTINELS_NAME,
+                            "controller": controller,
+                            "source_ref": source_ref,
+                            "permanent_ref": permanent_ref,
+                            "stage": "reveal_dragon",
+                            "is_copy": is_copy,
+                        }
+                    ),
+                    simultaneous_actors=(controller,),
                     continuation_effect=FrozenMap(
                         {
                             "op": self.operation,
@@ -172,24 +169,18 @@ class ScaleguardSentinelsChoiceHandler:
                             "stage": "reveal_dragon",
                         }
                     ),
-                    preparation_intents=(),
-                    auto_continue=None,
                 )
 
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="scaleguard_sentinels_entry_resolved"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                ScaleguardSentinelsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    permanent_ref=permanent_ref,
-                    revealed_dragon=revealed_dragon,
-                    revealed_dragon_ref=revealed_dragon_ref,
-                    controlled_dragon_on_cast=controlled_dragon_on_cast,
-                    is_copy=is_copy,
-                ),
+        return automatic_preparation(
+            reason="scaleguard_sentinels_entry_resolved",
+            intent=ScaleguardSentinelsIntent(
+                controller=controller,
+                source_ref=source_ref,
+                permanent_ref=permanent_ref,
+                revealed_dragon=revealed_dragon,
+                revealed_dragon_ref=revealed_dragon_ref,
+                controlled_dragon_on_cast=controlled_dragon_on_cast,
+                is_copy=is_copy,
             ),
         )
 
@@ -243,19 +234,16 @@ class ScaleguardSentinelsChoiceHandler:
                 )
             revealed_dragon = True
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ScaleguardSentinelsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    permanent_ref=permanent_ref,
-                    revealed_dragon=revealed_dragon,
-                    revealed_dragon_ref=chosen_ref,
-                    controlled_dragon_on_cast=controlled_dragon_on_cast,
-                    is_copy=is_copy,
-                ),
+        return intent_completion(
+            intent=ScaleguardSentinelsIntent(
+                controller=controller,
+                source_ref=source_ref,
+                permanent_ref=permanent_ref,
+                revealed_dragon=revealed_dragon,
+                revealed_dragon_ref=chosen_ref,
+                controlled_dragon_on_cast=controlled_dragon_on_cast,
+                is_copy=is_copy,
             ),
-            prepend_effects=(),
             repeat_effect=False,
         )
 
@@ -313,36 +301,27 @@ class SilumgarsScornChoiceHandler:
         if not target_spell_ref:
             legal_spells = legal_stack_spell_refs(host_or_query, exclude_ref=source_ref)
             if not legal_spells:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="silumgars_scorn_no_legal_spell"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(),
+                return automatic_preparation(
+                    reason="silumgars_scorn_no_legal_spell",
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{SILUMGARS_SCORN_NAME}: choose target spell.",
-                    choice=ObjectChoice(
-                        field_name="target_spell_ref",
-                        legal_refs=legal_spells,
-                        zones=("stack",),
-                        minimum=1,
-                        maximum=1,
-                        optional=False,
-                        distinct=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card": SILUMGARS_SCORN_NAME,
-                            "controller": controller,
-                            "source_ref": source_ref,
-                            "stage": "target_spell",
-                            "dragon_bonus": dragon_bonus,
-                            "is_copy": is_copy,
-                        }
-                    ),
-                    simultaneous_actors=(controller,),
+            return requested_preparation(
+                prompt=f"{SILUMGARS_SCORN_NAME}: choose target spell.",
+                choice=ObjectChoice(
+                    field_name="target_spell_ref",
+                    legal_refs=legal_spells,
+                    zones=("stack",),
                 ),
+                public_context=FrozenMap(
+                    {
+                        "card": SILUMGARS_SCORN_NAME,
+                        "controller": controller,
+                        "source_ref": source_ref,
+                        "stage": "target_spell",
+                        "dragon_bonus": dragon_bonus,
+                        "is_copy": is_copy,
+                    }
+                ),
+                simultaneous_actors=(controller,),
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -355,95 +334,79 @@ class SilumgarsScornChoiceHandler:
                         "is_copy": is_copy,
                     }
                 ),
-                preparation_intents=(),
-                auto_continue=None,
             )
 
         if dragon_bonus:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="silumgars_scorn_dragon_hard_counter"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SilumgarsScornIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_spell_ref=target_spell_ref,
-                        revealed_dragon=revealed_dragon,
-                        revealed_dragon_ref=revealed_dragon_ref,
-                        controlled_dragon_on_cast=controlled_dragon_on_cast,
-                        is_copy=is_copy,
-                        target_controller_paid=False,
-                    ),
+            return automatic_preparation(
+                reason="silumgars_scorn_dragon_hard_counter",
+                intent=SilumgarsScornIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_spell_ref=target_spell_ref,
+                    revealed_dragon=revealed_dragon,
+                    revealed_dragon_ref=revealed_dragon_ref,
+                    controlled_dragon_on_cast=controlled_dragon_on_cast,
+                    is_copy=is_copy,
+                    target_controller_paid=False,
                 ),
             )
 
         if "target_controller_paid" in effect:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="silumgars_scorn_payment_explicit"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SilumgarsScornIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_spell_ref=target_spell_ref,
-                        revealed_dragon=revealed_dragon,
-                        revealed_dragon_ref=revealed_dragon_ref,
-                        controlled_dragon_on_cast=controlled_dragon_on_cast,
-                        is_copy=is_copy,
-                        target_controller_paid=bool(effect.get("target_controller_paid")),
-                    ),
+            return automatic_preparation(
+                reason="silumgars_scorn_payment_explicit",
+                intent=SilumgarsScornIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_spell_ref=target_spell_ref,
+                    revealed_dragon=revealed_dragon,
+                    revealed_dragon_ref=revealed_dragon_ref,
+                    controlled_dragon_on_cast=controlled_dragon_on_cast,
+                    is_copy=is_copy,
+                    target_controller_paid=bool(effect.get("target_controller_paid")),
                 ),
             )
 
         stack_item = find_stack_spell(host_or_query, target_spell_ref)
         if stack_item is None:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="silumgars_scorn_target_missing"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SilumgarsScornIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_spell_ref=target_spell_ref,
-                        revealed_dragon=revealed_dragon,
-                        revealed_dragon_ref=revealed_dragon_ref,
-                        controlled_dragon_on_cast=controlled_dragon_on_cast,
-                        is_copy=is_copy,
-                        target_controller_paid=False,
-                    ),
+            return automatic_preparation(
+                reason="silumgars_scorn_target_missing",
+                intent=SilumgarsScornIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_spell_ref=target_spell_ref,
+                    revealed_dragon=revealed_dragon,
+                    revealed_dragon_ref=revealed_dragon_ref,
+                    controlled_dragon_on_cast=controlled_dragon_on_cast,
+                    is_copy=is_copy,
+                    target_controller_paid=False,
                 ),
             )
 
         target_controller = str(getattr(stack_item, "controller", "") or "")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{SILUMGARS_SCORN_NAME}: {target_controller} may pay "
-                    f"{{{SILUMGARS_SCORN_TAX_GENERIC}}} or {target_spell_ref} is countered."
-                ),
-                choice=ScalarChoice(
-                    field_name="pay_decision",
-                    legal_values=("pay", "decline"),
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card": SILUMGARS_SCORN_NAME,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                        "target_spell_ref": target_spell_ref,
-                        "target_controller": target_controller,
-                        "tax_mana": f"{{{SILUMGARS_SCORN_TAX_GENERIC}}}",
-                        "stage": "pay_tax",
-                        "dragon_bonus": False,
-                        "is_copy": is_copy,
-                    }
-                ),
-                simultaneous_actors=(target_controller,),
+        return requested_preparation(
+            prompt=(
+                f"{SILUMGARS_SCORN_NAME}: {target_controller} may pay "
+                f"{{{SILUMGARS_SCORN_TAX_GENERIC}}} or {target_spell_ref} is countered."
             ),
+            choice=ScalarChoice(
+                field_name="pay_decision",
+                legal_values=("pay", "decline"),
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card": SILUMGARS_SCORN_NAME,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "target_spell_ref": target_spell_ref,
+                    "target_controller": target_controller,
+                    "tax_mana": f"{{{SILUMGARS_SCORN_TAX_GENERIC}}}",
+                    "stage": "pay_tax",
+                    "dragon_bonus": False,
+                    "is_copy": is_copy,
+                }
+            ),
+            simultaneous_actors=(target_controller,),
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -458,8 +421,6 @@ class SilumgarsScornChoiceHandler:
                     "is_copy": is_copy,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -495,7 +456,6 @@ class SilumgarsScornChoiceHandler:
                 "is_copy": is_copy,
             }
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(next_effect,),
                 repeat_effect=False,
             )
@@ -506,20 +466,17 @@ class SilumgarsScornChoiceHandler:
             raise SemanticChoiceError(
                 f"{SILUMGARS_SCORN_NAME}: illegal payment decision {decision!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                SilumgarsScornIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_spell_ref=target_spell_ref,
-                    revealed_dragon=revealed_dragon,
-                    revealed_dragon_ref=revealed_dragon_ref,
-                    controlled_dragon_on_cast=controlled_dragon_on_cast,
-                    is_copy=is_copy,
-                    target_controller_paid=(decision == "pay"),
-                ),
+        return intent_completion(
+            intent=SilumgarsScornIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_spell_ref=target_spell_ref,
+                revealed_dragon=revealed_dragon,
+                revealed_dragon_ref=revealed_dragon_ref,
+                controlled_dragon_on_cast=controlled_dragon_on_cast,
+                is_copy=is_copy,
+                target_controller_paid=(decision == "pay"),
             ),
-            prepend_effects=(),
             repeat_effect=False,
         )
 

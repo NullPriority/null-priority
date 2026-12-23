@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 import uuid
@@ -127,7 +128,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
             decision.continuation["handler_id"],
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -136,7 +137,6 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Choose the required green mana.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, session.state.players["A"].mana_pool["G"])
         self.assertFalse(session.state.stack)
 
@@ -190,7 +190,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
         }
         self.assertIn(chosen.ref, offered)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -199,7 +199,6 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Prevent damage from the selected public source.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
         shield = engine.state.damage_prevention_shields[0]
         self.assertEqual(chosen.object_id, shield.chosen_source.object_id)
@@ -358,7 +357,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
             {"op": "choose_card_name", "player": "A"},
         )
         before = session.state.to_dict()
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -367,11 +366,10 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Exercise strict card-name validation.",
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertNotIn("chosen_name", card.annotations)
         self.assertEqual(before, session.state.to_dict())
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -380,7 +378,6 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Choose a canonical card name.",
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         event = next(
             event
             for event in session.state.events
@@ -406,8 +403,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 result = session.act("pilot:A", {"action_id": "choose", **response})
                 self.assertFalse(result.ok)
                 self.assertEqual(before, session.state.to_dict())
-        result = session.act("pilot:A", {"action_id": "choose", "choice": "Jem’Hadar"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "Jem’Hadar"})
         chosen, = [e for e in session.state.events if e.code == "creature_type.chosen"]
         self.assertEqual("Jem'Hadar", chosen.details["creature_type"])
         with tempfile.TemporaryDirectory() as temporary:
@@ -489,7 +485,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "choice_schema"
             ]["legal_values"],
         )
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -498,7 +494,6 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Choose blue for the test.",
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(1, session.state.players["A"].mana_pool["U"])
         events = [
             event
@@ -527,7 +522,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
         self.assertIn(land.ref, legal)
         self.assertNotIn(land.ref, str(session.packet("pilot:B", full=True)))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -536,7 +531,6 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Put the selected land onto the battlefield.",
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         current = session.state.cards[land.object_id]
         self.assertEqual("battlefield", current.zone)
         event = next(
@@ -581,7 +575,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
         self.assertEqual("library_bottom", schema["destination"])
         self.assertNotIn(expected[0], str(session.packet("pilot:B", full=True)))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -590,7 +584,6 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Put the first looked-at card on the bottom.",
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         bottom = engine.state.cards[
             session.state.players["A"].zones["library"][0]
         ].ref

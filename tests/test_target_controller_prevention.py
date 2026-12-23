@@ -1,4 +1,5 @@
 """A targeted source controller is separate from the shield's creator (CR 615)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -161,8 +162,7 @@ class TargetControllerPreventionNativeTests(InheritedNativeFixture, unittest.Tes
         attacker.acquired_control_turn_count = -1
         s.state.config.semantic_policy = 'trusted_only'
         for card in (source, theft, shock): self.assert_closed(s, card)
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.play_land(s, 'A')
         self.until(s, lambda game: game.state.active_player == 'B' and game.state.phase == 'precombat_main'
                    and game.state.pending_decision.kind == 'priority')
@@ -173,8 +173,7 @@ class TargetControllerPreventionNativeTests(InheritedNativeFixture, unittest.Tes
         self.priority(s, seat)
         row = next(row for row in s.packet('pilot:'+seat, full=True)['decision']['ctx']['legal']['actions']
                    if row['id'].startswith('play-land:'))
-        result = s.act('pilot:'+seat, {'action_id': row['id']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:'+seat, {'action_id': row['id']})
 
     def cast_fissure(self, s, source, land, *, paid):
         self.priority(s, 'A')
@@ -184,8 +183,7 @@ class TargetControllerPreventionNativeTests(InheritedNativeFixture, unittest.Tes
                    'targets': ['B', land.ref] if paid else ['B'], 'pay': 'auto'}
         self.reject(s, 'D', command)
         self.reject(s, 'A', {**command, 'targets': ['A', land.ref] if paid else ['A']})
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertEqual(5 if paid else 3, s.state.stack[-1].context['mana_spent_total'])
 
     def combat(self, *, paid, replay=True):
@@ -207,14 +205,12 @@ class TargetControllerPreventionNativeTests(InheritedNativeFixture, unittest.Tes
         self.until(s, lambda game: game.state.pending_decision.kind == 'combat.attackers')
         attack = {'action_id': 'attack', 'attackers': {attacker.ref: 'C', stolen.ref: 'D'}}
         self.reject(s, 'A', attack)
-        result = s.act('pilot:B', attack)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:B', attack)
         self.until(s, lambda game: game.state.pending_decision.kind == 'combat.blockers'
                    and game.state.pending_decision.actors == ['C'])
         command = {'action_id': 'block', 'blocks': {blocker.ref: attacker.ref}}
         self.reject(s, 'B', command)
-        result = s.act('pilot:C', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:C', command)
         if replay: s = self.replay(s, load=True)
         self.until(s, lambda game: game.state.phase == 'postcombat_main')
         self.assertEqual('graveyard', s.state.cards[attacker.object_id].zone)

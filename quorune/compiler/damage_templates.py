@@ -43,17 +43,15 @@ def off_turn_cast_damage_node(*, node_id, line, material_line, span, capability_
 
     gate = explicit_capabilities_gate(OFF_TURN_CAST_DAMAGE_DEPENDENCIES, capability_registry=capability_registry,
                                     capability_profile=capability_profile)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Off-turn caster damage needs the committed cast and original source damage", blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Off-turn caster damage needs the committed cast and original source damage",
+    )
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="spell.cast", event_condition=off_turn_cast_condition(), effects=(off_turn_cast_damage_effect(),),
         lowerable=True, exact=not blocked, residual_ids=blocked, template_id=OFF_TURN_CAST_DAMAGE_TEMPLATE,
         mechanics=("cr-120-damage", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"), capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"), **gate.node_capabilities(),)
 
 
 def off_turn_cast_draw_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
@@ -72,11 +70,10 @@ def off_turn_cast_draw_node(*, node_id, line, material_line, span, capability_re
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Off-turn caster draw needs the committed cast and intervening-if recheck",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -84,10 +81,7 @@ def off_turn_cast_draw_node(*, node_id, line, material_line, span, capability_re
         lowerable=True, exact=not blocked, residual_ids=blocked, template_id=OFF_TURN_CAST_DRAW_TEMPLATE,
         mechanics=("cr-121-drawing-a-card", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
 
 

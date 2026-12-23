@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.adapters import compile_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
@@ -34,22 +35,17 @@ PROFILE = "commander_review"
 
 
 class StackSpellOwnerHandReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "stack-spell-owner-hand-return.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "mixed-stack-counter-cards.json",
-            fixtures / "stack-spell-owner-hand-return-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Stack spell owner-hand return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="stack-spell-owner-hand-return.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "mixed-stack-counter-cards.json",
+            "stack-spell-owner-hand-return-cards.json",
+        ),
+        deck_name="Stack spell owner-hand return",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def start(self, game, source, *, b_mana):
         self.assert_closed(game, source)

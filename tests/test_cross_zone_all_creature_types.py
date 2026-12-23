@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.creature_subtypes import CREATURE_SUBTYPES
@@ -28,26 +30,21 @@ PROFILE = "commander_review"
 
 
 class CrossZoneAllCreatureTypesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "all-creature-types.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "activation-result-views-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "shared-type-library-cards.json",
-            fixtures / "external-entry-counter-cards.json",
-            fixtures / "granted-static-characteristic-cards.json",
-            fixtures / "recipient-control-cards.json",
-            fixtures / "static-land-animation-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cross-zone creature types", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="all-creature-types.sqlite3",
+        sources=(
+            "activation-result-views-cards.json",
+            "bound-effect-program-cards.json",
+            "shared-type-library-cards.json",
+            "external-entry-counter-cards.json",
+            "granted-static-characteristic-cards.json",
+            "recipient-control-cards.json",
+            "static-land-animation-cards.json",
+        ),
+        deck_name="Cross-zone creature types",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_original_requires_runtime_authority_for_the_exact_all_subtype_descriptor(self):
         from quorune.compiler.cross_zone_type_addition_templates import cross_zone_type_addition_handler
@@ -107,11 +104,10 @@ class CrossZoneAllCreatureTypesTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         current = game.state.cards[card.object_id]
         offer = self.action(game, "A", current)
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "targets": list(targets),
             "pay": "manual", "payment": payment,
         })
-        self.assertTrue(result.ok, result.summary)
 
     def _subtypes(self, game, card):
         return game.engine._effective_type_parts(game.state.cards[card.object_id])[1]
@@ -134,8 +130,7 @@ class CrossZoneAllCreatureTypesTests(InheritedNativeFixture, unittest.TestCase):
         donate = self.add(game.engine, "Donate", zone="hand")
         remove = self.add(game.engine, "Naturalize", zone="hand")
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 11, "G": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 11, "G": 3, "U": 1})
         self.assertEqual({"bear"}, self._subtypes(game, entrant))
         self._cast(game, source, {"C": 4})
         self.assertIsNone(self.resolve(game))
@@ -162,10 +157,9 @@ class CrossZoneAllCreatureTypesTests(InheritedNativeFixture, unittest.TestCase):
         current = game.state.cards[source.object_id]
         legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = (offer for offer in legal if offer["id"].startswith("activate:" + current.ref + ":"))
-        accepted = game.act("pilot:A", {
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": activation["id"], "pay": "manual", "payment": {"C": 3},
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertIsNone(self.resolve(game))
         token, = (card for card in game.state.cards.values()
                   if card.zone == "battlefield" and card.is_token)
@@ -195,8 +189,7 @@ class CrossZoneAllCreatureTypesTests(InheritedNativeFixture, unittest.TestCase):
                 thopter = self.add(game.engine, "Ornithopter", seat="B")
                 self.assert_closed(game, steel)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, mana={"C": 7})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 7})
                 self._cast(game, source, {"C": 4})
                 self.assertIsNone(self.resolve(game))
                 from quorune.continuous_effects import Layer

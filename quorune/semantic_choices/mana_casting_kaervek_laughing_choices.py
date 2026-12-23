@@ -36,6 +36,7 @@ from ..semantic_runtime.mana_casting_kaervek_laughing_runtime import (
     legal_graveyard_black_cards,
     legal_opponents,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -45,6 +46,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
@@ -121,12 +123,10 @@ class KaervekThePunisherChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_cards = legal_graveyard_black_cards(host_or_query, controller)
         if not legal_cards:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_black_graveyard_card"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_black_graveyard_card",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{KAERVEK_NAME}: Exile up to one target black card from your "
                 "graveyard and copy it."
@@ -148,10 +148,6 @@ class KaervekThePunisherChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -167,14 +163,12 @@ class KaervekThePunisherChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         target_ref = _extract_optional_ref(response, "target_card_ref")
         if not target_ref:
-            return SemanticChoiceCompletion(
-                intents=(
-                    KaervekThePunisherIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_card_ref="",
-                        cast_copy=False,
-                    ),
+            return intent_completion(
+                intent=KaervekThePunisherIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_card_ref="",
+                    cast_copy=False,
                 ),
             )
         legal = set(legal_graveyard_black_cards(host_or_query, controller))
@@ -214,12 +208,10 @@ class KaervekCastCopyChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         target_card_ref = str(effect.get("target_card_ref") or "")
         if not target_card_ref:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_target_card_to_copy"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_target_card_to_copy",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{KAERVEK_NAME}: You may cast the copy. If you do, you lose 2 life."
             ),
@@ -236,10 +228,6 @@ class KaervekCastCopyChoiceHandler:
                     "target_card_ref": target_card_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -260,14 +248,12 @@ class KaervekCastCopyChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal cast-copy decision for Kaervek: {decision!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                KaervekThePunisherIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_card_ref=target_card_ref,
-                    cast_copy=(decision == KAERVEK_DECISION_CAST),
-                ),
+        return intent_completion(
+            intent=KaervekThePunisherIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_card_ref=target_card_ref,
+                cast_copy=(decision == KAERVEK_DECISION_CAST),
             ),
         )
 
@@ -298,10 +284,8 @@ class LaughingJasperFlintChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         opponents = legal_opponents(host_or_query, controller)
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_opponent"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_opponent",
             )
         outlaw_count = count_controlled_outlaws(host_or_query, controller)
         request = SemanticChoiceRequest(
@@ -348,15 +332,13 @@ class LaughingJasperFlintChoiceHandler:
                 f"Illegal opponent selection for Laughing Jasper Flint: {chosen!r}"
             )
         outlaw_count = count_controlled_outlaws(host_or_query, controller)
-        return SemanticChoiceCompletion(
-            intents=(
-                LaughingJasperFlintIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    opponent_seat=chosen,
-                    outlaw_count=outlaw_count,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
+        return intent_completion(
+            intent=LaughingJasperFlintIntent(
+                controller=controller,
+                source_ref=source_ref,
+                opponent_seat=chosen,
+                outlaw_count=outlaw_count,
+                turn_sequence=_current_turn_sequence(host_or_query),
             ),
         )
 

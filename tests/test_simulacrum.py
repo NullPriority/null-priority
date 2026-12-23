@@ -1,5 +1,6 @@
 """Native current-turn damage recovery, spell targeting, and replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from hashlib import file_digest
 import json
@@ -10,6 +11,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,20 +28,16 @@ PROFILE = "commander_review"
 
 
 class SimulacrumTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "simulacrum.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "simulacrum-turn-damage-cards.json"],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Turn damage recovery",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="simulacrum.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "simulacrum-turn-damage-cards.json",
+        ),
+        deck_name="Turn damage recovery",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def _record(self, game, name):
         directory = os.environ.get("QUORUNE_SIMULACRUM_RECORD_PARENT")
@@ -184,8 +182,7 @@ class SimulacrumTests(InheritedNativeFixture, unittest.TestCase):
         first = self.add(game.engine, "Shock", zone="hand")
         self.add(game.engine, "Swamp")
         self.add(game.engine, "Plains")
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self._cast_resolve(game, "A", first, ("A",))
         self.assertEqual(38, game.state.players["A"].life)
         self._advance_turn(game, spell.ref)

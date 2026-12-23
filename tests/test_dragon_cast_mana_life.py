@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_spend_rules import DRAGON_LIFE_GAIN_MANA_CAPABILITY
@@ -19,16 +20,11 @@ CARD = "Scaled Nurturer"
 
 
 class DragonCastManaLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "dragon-cast-mana-life.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/dragon-cast-mana-life-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Dragon cast mana", [DeckEntry(commander, 1, "commander"),
-                                                       DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="dragon-cast-mana-life.sqlite3",
+        sources=("dragon-cast-mana-life-cards.json",),
+        deck_name="Dragon cast mana",
+    )
 
     def test_exact_delayed_mana_spend_tail_under_each_profile(self):
         record = self.db.lookup(CARD, fuzzy=False)

@@ -1,5 +1,6 @@
 """A spell's committed draw is counted before its targeted temporary bonus."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -48,11 +49,7 @@ class DrawCountedTrampleTests(InheritedNativeFixture, unittest.TestCase):
             sources.append(support)
         database = folder / "draw-counted-trample.sqlite3"
         build_fixture_database(sources, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Draw count and targeted trample", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Draw count and targeted trample')
 
     def scene(self, seed):
         game = self.session(seed)

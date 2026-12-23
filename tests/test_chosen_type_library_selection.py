@@ -1,4 +1,5 @@
 """Icon of Ancestry retains its chosen type through private top-three selection."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -85,8 +86,7 @@ class ChosenTypeLibrarySelectionTests(InheritedNativeFixture, unittest.TestCase)
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = [action for action in actions if action["id"].startswith(f"activate:{source.ref}:")]
-        result = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         item = game.state.stack[-1]
@@ -142,8 +142,7 @@ class ChosenTypeLibrarySelectionTests(InheritedNativeFixture, unittest.TestCase)
         changeling = self.add(game.engine, "Universal Automaton", zone="library", ref="icon-changeling")
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="icon-private")
         self._set_library(game, (filler, changeling, kindred, goblin))
-        self.prepare(game, mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6})
 
         self._play_and_activate(game, source)
         self.cast(game, "B", removal, [source.ref])
@@ -162,8 +161,7 @@ class ChosenTypeLibrarySelectionTests(InheritedNativeFixture, unittest.TestCase)
         self.reject(game, "B", command)
         self.reject(game, "A", {**command, "cards": [kindred.ref]})
         self.reject(game, "A", {**command, "cards": [goblin.ref, changeling.ref]})
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[goblin.object_id].zone)
         self.assertEqual(set("ABCD"), set(game.state.cards[goblin.object_id].revealed_to))
@@ -183,8 +181,7 @@ class ChosenTypeLibrarySelectionTests(InheritedNativeFixture, unittest.TestCase)
         bear = self.add(game.engine, "Grizzly Bears", zone="library", ref="icon-short-bear")
         kindred = self.add(game.engine, "Boggart Shenanigans", zone="library", ref="icon-short-kindred")
         self._set_library(game, (bear, kindred))
-        self.prepare(game, mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6})
 
         self._play_and_activate(game, source)
         self.assertIsNone(self.resolve(game))

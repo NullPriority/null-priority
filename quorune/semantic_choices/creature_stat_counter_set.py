@@ -7,6 +7,7 @@ from ..rules.creature_stat_counter_set import (
     CAPABILITY, OPERATION, capture_other_controlled_creatures, make_stat_counter_set_followups,
 )
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,8 +34,11 @@ class OtherCreatureStatCounterSetHandler:
             effects = make_stat_counter_set_followups(effect, members, context.source_ref or context.stack_ref)
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("Apply the stat and counter results to the retained creature set", prepend_effects=effects))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Apply the stat and counter results to the retained creature set",
+            prepend_effects=effects,
+        )
 
     def complete(self, continuation, response, query):
         raise SemanticChoiceError("The public creature-set result has no player choice")

@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Monk Gyatso (optional event-bound airbend)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -162,8 +163,7 @@ class FamP1MonkGyatsoTests(InheritedNativeFixture, unittest.TestCase):
         opp_bears = self.add(game.engine, "Grizzly Bears", seat="B", ref="opp-bears")
         gg1 = self.add(game.engine, "Giant Growth", seat="A", zone="hand", ref="gg1")
         gg2 = self.add(game.engine, "Giant Growth", seat="A", zone="hand", ref="gg2")
-        self.prepare(game, actor="A", active="A", mana={"G": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"G": 2, "C": 2})
 
         # Targeting Monk Gyatso itself -> no trigger.
         res1 = game.act("pilot:A", {"action_id": f"cast:{gg1.ref}", "targets": [gyatso.ref], "pay": "auto"})
@@ -183,8 +183,7 @@ class FamP1MonkGyatsoTests(InheritedNativeFixture, unittest.TestCase):
         bears = self.add(game.engine, "Grizzly Bears", seat="A", ref="bears")
         gg1 = self.add(game.engine, "Giant Growth", seat="A", zone="hand", ref="gg1")
         gg2 = self.add(game.engine, "Giant Growth", seat="A", zone="hand", ref="gg2")
-        self.prepare(game, actor="A", active="A", mana={"G": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"G": 2, "C": 2})
 
         # Cast Giant Growth on own other creature -> optional airbend -> decline!
         res1 = game.act("pilot:A", {"action_id": f"cast:{gg1.ref}", "targets": [bears.ref], "pay": "auto"})
@@ -192,8 +191,7 @@ class FamP1MonkGyatsoTests(InheritedNativeFixture, unittest.TestCase):
         pending = self.resolve(game)
         self.assertIsNotNone(pending)
         self.assertEqual("semantic.choice", pending.kind)
-        dec = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(dec.ok, dec.summary)
+        dec = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[bears.object_id].zone)
 
@@ -203,8 +201,7 @@ class FamP1MonkGyatsoTests(InheritedNativeFixture, unittest.TestCase):
         pending2 = self.resolve(game)
         self.assertIsNotNone(pending2)
         self.assertEqual("semantic.choice", pending2.kind)
-        app = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(app.ok, app.summary)
+        app = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertIsNone(self.resolve(game))
         exiled_bears = game.state.cards[bears.object_id]
         self.assertEqual("exile", exiled_bears.zone)
@@ -214,11 +211,10 @@ class FamP1MonkGyatsoTests(InheritedNativeFixture, unittest.TestCase):
             game = self.replay(game, load=True)
 
         # Recast Grizzly Bears from exile for {2} via airbend alternate cost!
-        recast = game.act(
+        recast = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": f"cast:{bears.ref}", "cost_option": "airbend", "pay": "auto"},
         )
-        self.assertTrue(recast.ok, recast.summary)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[bears.object_id].zone)
         self.assertEqual(0, game.state.players["A"].mana_pool.get("C", 0))

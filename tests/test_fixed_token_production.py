@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -10,6 +11,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiled_activated_abilities import compiled_activated_abilities
@@ -79,7 +81,7 @@ def compiler_record(
     type_line: str = "Sorcery",
     keywords: tuple[str, ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{2}",
@@ -88,17 +90,7 @@ def compiler_record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -534,8 +526,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:A", {"action_id": f"activate:{inquiry.ref}:ab1"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"activate:{inquiry.ref}:ab1"})
         self.pass_until_empty(session)
         clue = next(card for card in engine.state.cards.values() if card.is_token and card.printed_name == "Clue Token")
         [clue_ability] = compiled_activated_abilities(engine, clue)
@@ -663,22 +654,20 @@ class FixedTokenProductionTests(unittest.TestCase):
         replay_session.commands.clear()
         replay_session.decisions.clear()
 
-        result = replay_session.act(
+        result = scenario.accepted_action(self, replay_session.act,
             "pilot:A",
             {"action_id": f"activate:{powerstone.ref}:ab1"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, replay_engine.state.players["A"].mana_pool["C"])
         self.assertEqual(
             1,
             replay_engine.state.players["A"].stats["restricted_mana"]
             ["nonartifact_spell_prohibited"]["C"],
         )
-        result = replay_session.act(
+        result = scenario.accepted_action(self, replay_session.act,
             "pilot:A",
             {"action_id": f"activate:{junk.ref}:ab1"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until_empty(replay_session)
         self.assertEqual("outside", junk.zone)
         self.assertEqual("exile", replay_engine.state.cards[top].zone)
@@ -729,22 +718,20 @@ class FixedTokenProductionTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{creature_prism.ref}:ab1",
                 "mana_output": {"G": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{artifact_prism.ref}:ab1",
                 "mana_output": {"U": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, engine.state.players["A"].mana_pool["G"])
         self.assertEqual(1, engine.state.players["A"].mana_pool["U"])
         restrictions = engine.state.players["A"].stats["restricted_mana"]
@@ -863,11 +850,10 @@ class FixedTokenProductionTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "order", "triggers": list(reversed(refs))},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             ["B", "C", "C"],
             [item.controller for item in engine.state.stack],
@@ -907,7 +893,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         )
         stale_engine.state.players["A"].mana_pool.update({"C": 2, "U": 1})
         self.prepare_priority(stale_session)
-        result = stale_session.act(
+        result = scenario.accepted_action(self, stale_session.act,
             "pilot:A",
             {
                 "action_id": f"cast:{stale_spell.ref}",
@@ -916,7 +902,6 @@ class FixedTokenProductionTests(unittest.TestCase):
                 "payment": {"C": 2, "U": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         stale_engine.move_card(stale.object_id, "graveyard", semantic_events=True)
         stale_engine.move_card(
             stale.object_id,
@@ -961,7 +946,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"cast:{spell.ref}",
@@ -970,7 +955,6 @@ class FixedTokenProductionTests(unittest.TestCase):
                 "payment": {"C": 2, "U": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until_empty(session)
         copied = [
             card
@@ -981,8 +965,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         self.assertEqual("1", engine._effective_card_data(copied[0])["power"])
 
         engine.state.players["A"].mana_pool["G"] = 1
-        result = session.act("pilot:A", {"action_id": f"activate:{delayed.ref}:ab1"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"activate:{delayed.ref}:ab1"})
         self.pass_until_empty(session)
         self.assertEqual("graveyard", delayed.zone)
         self.assertTrue(any(trigger.active for trigger in engine.state.delayed_triggers))
@@ -994,8 +977,7 @@ class FixedTokenProductionTests(unittest.TestCase):
                 break
             principals = session.pending_principals()
             self.assertTrue(principals)
-            result = session.act(principals[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principals[0], {"action_id": "pass"})
         self.assertTrue(any(card.is_token and card.printed_name == "Butterfly" for card in engine.state.cards.values()))
 
         expected_hash = authoritative_state_hash(engine.state)
@@ -1148,7 +1130,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         self.pass_until_empty(session)
         self.assertEqual(creature.object_id, harness.attached_to)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"cast:{breakdown.ref}",
@@ -1157,7 +1139,6 @@ class FixedTokenProductionTests(unittest.TestCase):
                 "payment": {"C": 1, "R": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until_empty(session)
         self.assertEqual("graveyard", harness.zone)
         self.assertIsNone(harness.attached_to)
@@ -1169,11 +1150,10 @@ class FixedTokenProductionTests(unittest.TestCase):
         self.assertEqual(2, len(junks))
         self.assertIn(first_junk, junks)
         top = engine.state.players["A"].zones["library"][-1]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{first_junk.ref}:ab1"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until_empty(session)
         self.assertEqual("outside", first_junk.zone)
         self.assertEqual("exile", engine.state.cards[top].zone)
@@ -1243,11 +1223,10 @@ class FixedTokenProductionTests(unittest.TestCase):
             if card.is_token and card.printed_name == "Clue Token"
         )
         hand_before = len(engine.state.players["A"].zones["hand"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{clue.ref}:ab1"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until_empty(session)
         self.assertEqual("outside", clue.zone)
         self.assertEqual(
@@ -1362,8 +1341,7 @@ class NamedThreeManaTokenTests(InheritedNativeFixture, unittest.TestCase):
                                for index in range(3)]
         for card in (source, wise, first):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2})
 
         def tokens(current):
             return [card for card in current.state.cards.values()
@@ -1381,8 +1359,7 @@ class NamedThreeManaTokenTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {**action, "mana_output": {"U": 2, "R": 1}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {**action, "mana_output": {"U": 3}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**action, "mana_output": {"U": 3}})
         self.assertEqual(3, game.state.players["A"].mana_pool["U"])
         self.assertEqual([], game.state.stack)
         self.assertEqual([], tokens(game))

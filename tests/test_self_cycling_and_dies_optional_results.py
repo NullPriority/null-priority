@@ -1,5 +1,7 @@
 """Native evidence for an original's independent cycling and death triggers."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -28,17 +30,11 @@ DEATH = "creature.dies"
 
 
 class SelfCyclingAndDiesOptionalResultsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "self-cycling-and-dies-optional-results.sqlite3"
-        fixture = ROOT / "tests/fixtures/self-cycling-and-dies-optional-results-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Independent cycling and death", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='self-cycling-and-dies-optional-results.sqlite3',
+        sources=('self-cycling-and-dies-optional-results-cards.json',),
+        deck_name='Independent cycling and death',
+    )
 
     def program(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -76,8 +72,7 @@ class SelfCyclingAndDiesOptionalResultsTests(InheritedNativeFixture, unittest.Te
         self.priority(game, actor)
         rows = game.packet("pilot:" + actor, full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row["id"] for row in rows if row["id"].startswith("activate:" + source.ref + ":")]
-        result = game.act("pilot:" + actor, {"action_id": action, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": action, "pay": "auto"})
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual("activated_ability", game.state.stack[0].kind)
 
@@ -101,12 +96,10 @@ class SelfCyclingAndDiesOptionalResultsTests(InheritedNativeFixture, unittest.Te
         self.assertEqual(("semantic.choice", [actor]), (pending.kind, pending.actors))
         command = {"action_id": "choose", "choice": choice}
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:C", command)
-        self.assertFalse(denied.ok)
+        denied = scenario.rejected_action_without_message(self, game.act, "pilot:C", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:" + actor, command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
         return game
 
     def assert_result(self, game, name, source, bear, *, actor, incarnation, life, choice):
@@ -137,9 +130,7 @@ class SelfCyclingAndDiesOptionalResultsTests(InheritedNativeFixture, unittest.Te
                 game = self.session(9344700 + index)
                 source = self.add(game.engine, name, zone="hand")
                 bear = self.add(game.engine, "Grizzly Bears", seat="B")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 2, color: 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 2, color: 1})
                 life = game.state.players["D"].life
                 before = list(game.state.players["A"].draw_history)
                 self.cycle(game, "A", source)
@@ -183,9 +174,7 @@ class SelfCyclingAndDiesOptionalResultsTests(InheritedNativeFixture, unittest.Te
     def test_actual_cycling_remains_legal_without_any_target_for_its_other_trigger(self):
         game = self.session(9344740)
         naya = self.add(game.engine, "Naya Sojourners", zone="hand")
-        self.assert_closed(game, naya)
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, naya, mana={"C": 2, "G": 1})
         before = len(game.state.players["A"].draw_history)
         self.cycle(game, "A", naya)
         self.assertEqual("priority", game.state.pending_decision.kind)

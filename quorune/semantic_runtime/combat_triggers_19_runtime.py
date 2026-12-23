@@ -23,6 +23,8 @@ from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
 from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
 from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 
 
 # === p2_b6_47_runtime ===
@@ -586,20 +588,7 @@ def bind_p2_b6_47_effect(
     op = raw_effect.get("op")
     if op not in P2_B6_47_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    source_object_id = str(
-        raw_effect.get("source_object_id")
-        or getattr(item, "source_object_id", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
-    if source_object_id:
-        bound["source_object_id"] = source_object_id
+    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
     return bound
 
 
@@ -1359,13 +1348,7 @@ def bind_p2_b7_24_effect(
     op = raw_effect.get("op")
     if op not in P2_B7_24_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     target_ref = _extract_target_ref(item, bound)
     if target_ref:

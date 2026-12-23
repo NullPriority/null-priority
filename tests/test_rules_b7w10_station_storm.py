@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, load_fixture_decks, make_session
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
@@ -409,16 +410,7 @@ class B7w10StormRulesTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def _register_record(self, engine, record) -> None:
         register_generated_programs(

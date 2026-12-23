@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -69,14 +70,12 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
         for _ in range(8):
             if s.state.priority_player == seat:
                 return
-            result = s.act(s.pending_principals()[0], {'action_id': 'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, s.pending_principals()[0], {'action_id': 'pass'})
         self.fail('Expected ordinary priority for '+seat)
 
     def reject(self, s, command, *, seat='D'):
         before = authoritative_state_hash(s.state)
-        result = s.act('pilot:'+seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
         self.assertEqual(before, authoritative_state_hash(s.state))
 
     def cast(self, s, card, targets=(), *, seat='A', payment):
@@ -85,8 +84,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
             'pay': 'manual', 'payment': payment}
         self.assertIn(command['action_id'], [row['id'] for row in self.actions(s, seat)])
         self.reject(s, command)
-        result = s.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:'+seat, command)
 
     def binding(self, s, card):
         program = compile_best_available_card_program(self.db, self.db.lookup(card.printed_name),
@@ -205,8 +203,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         self.assertTrue(self.binding(s, source)['strict_capability_ready'])
         s.state.players['A'].mana_pool.update({'C': 1, 'W': 1})
-        self.prepare(s, actor='B', active='B', mana={'C': 1, 'R': 5})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B', mana={'C': 1, 'R': 5})
         self.cast(s, source, seat='B', payment={'C': 1, 'R': 3})
         self.assertIsNone(self.resolve(s))
         self.cast(s, shock, ['A'], seat='B', payment={'R': 1})
@@ -228,8 +225,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         self.assertTrue(self.binding(s, source)['strict_capability_ready'])
         s.state.players['B'].mana_pool['R'] = 1
-        self.prepare(s, mana={'C': 5, 'W': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 5, 'W': 3})
         self.cast(s, source, payment={'C': 4, 'W': 2})
         self.assertIsNone(self.resolve(s))
         self.cast(s, humble, [source.ref], payment={'C': 1, 'W': 1})
@@ -257,8 +253,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.assertTrue(self.binding(game, aura)["strict_capability_ready"])
         game.state.players["B"].mana_pool.update({"R": 2, "U": 1})
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
         self.cast(game, aura, [creature.ref], payment={"C": 2, "W": 1})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(creature.object_id, game.state.cards[aura.object_id].attached_to)
@@ -287,8 +282,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
                 creature = self.add(game.engine, "Generic Bound Body", seat="B")
                 shock = self.add(game.engine, "Shock", seat="B", zone="hand")
                 game.state.players["B"].mana_pool["R"] = 1
-                self.prepare(game, mana={"C": 2, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
                 self.cast(game, aura, [creature.ref], payment={"C": 2, "W": 1})
                 self.assertIsNone(self.resolve(game))
                 self.cast(game, shock, ["A"], seat="B", payment={"R": 1})
@@ -302,8 +296,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
                 for seat in "BCD":
                     self.assertNotIn(choice["id"], json.dumps(game.packet("pilot:" + seat, full=True)))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 damage = tuple(game.state.cards[card.object_id].marked_damage for card in (creature, palisade))
                 self.assertEqual((2, 0) if index == 0 else (0, 2), damage)
                 self.assertEqual([40, 40, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
@@ -365,8 +358,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         self.assertTrue(self.binding(s, source)['strict_capability_ready'])
         s.state.players['B'].mana_pool['R'] = 2
-        self.prepare(s, mana={'C': 3, 'W': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 3, 'W': 3})
         self.cast(s, source, payment={'C': 2, 'W': 2})
         self.assertIsNone(self.resolve(s))
         self.cast(s, shock, ['A'], seat='B', payment={'R': 1})
@@ -397,16 +389,14 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
                 command = {'action_id': 'block', 'blocks': {}}
             else:
                 self.fail('Unexpected current-prevention restoration decision '+kind)
-            result = s.act(principal, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, principal, command)
         self.assertIn('flying', s.engine._combat_keywords(s.state.cards[source.object_id]))
         self.assertEqual((3, 4), tuple(s.engine._numeric_stat(source.object_id, f) for f in ('power', 'toughness')))
         self.priority(s, 'C')
         row = next(r for r in self.actions(s, 'C') if r['id'].startswith('activate:'+mountain.ref+':'))
         command = {'action_id': row['id'], 'pay': 'auto'}
         self.reject(s, command)
-        result = s.act('pilot:C', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:C', command)
         self.cast(s, later, ['A'], seat='C', payment={'R': 1})
         self.assertIsNone(self.resolve(s))
         self.assertEqual(35, s.state.players['A'].life)

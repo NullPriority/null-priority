@@ -1,4 +1,5 @@
 """P1 slice W18 Wave 5: Caesar, Legion's Emperor (reflexive sacrifice choose-two modal attack trigger)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -120,8 +121,7 @@ class CaesarLegionsEmperorTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, caesar)
         self.assert_closed(game, fodder)
         start_life_b = game.state.players["B"].life
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(caesar, "B")])
 
         # Resolve attack trigger -> optional sacrifice choice (must exclude Caesar itself).
@@ -170,8 +170,7 @@ class CaesarLegionsEmperorTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, caesar)
         self.assert_closed(game, fodder)
         start_life_b = game.state.players["B"].life
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(caesar, "B")])
 
         decision = self.resolve(game)

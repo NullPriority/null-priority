@@ -20,6 +20,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation
 
 
 def _plan(query):
@@ -107,14 +108,17 @@ class SlaughterTheStrongChoiceHandler:
         if effect["player"] != context.actor or ("plan" not in effect and context.actor != context.stack_controller):
             raise SemanticChoiceError("The creature chooser changed")
         if not plan:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(
-                "No player controls a creature.",
-            ))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No player controls a creature.",
+            )
         stage = _stage(limit, plan, chosen)
         if stage["player"] != context.actor:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(
-                "Begin APNAP creature choices.", prepend_effects=(stage,),
-            ))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Begin APNAP creature choices.",
+                prepend_effects=(stage,),
+            )
         request = SemanticChoiceRequest(
             prompt=f"Choose any number of creatures you control with total power {limit} or less to keep.",
             choice=ScalarChoice(field_name="keep", value_type="list", optional=True),

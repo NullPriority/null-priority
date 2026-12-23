@@ -1,5 +1,6 @@
 """Native evidence for all protection consequences of one linked player entry."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import (
     CURRENT_ABILITY_FRAGMENT_COVERAGE, ProtectionQualityKind, ProtectionSpec, ability_fragment_from_dict,
 )
@@ -24,16 +26,11 @@ ORIGINAL = "True-Name Nemesis"
 
 
 class EntryChosenPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "entry-chosen-player-protection.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entry-chosen-player-protection-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Protection from the chosen player", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="entry-chosen-player-protection.sqlite3",
+        sources=("entry-chosen-player-protection-cards.json",),
+        deck_name="Protection from the chosen player",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -143,8 +140,7 @@ class EntryChosenPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase
         haste = self.add(game.engine, "Fervor")
         for card in (source, ordinary, blocker, haste):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 2})
         game = self.cast_and_choose(game, source, "B")
         self.attack(game, [(source, "B"), (ordinary, "B")])
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
@@ -167,8 +163,7 @@ class EntryChosenPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase
                 donate = self.add(game.engine, "Donate", zone="hand")
                 for card in (source, attachment, donate):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 5, "U": 3, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 3, "W": 1})
                 game = self.cast_and_choose(game, source, "B", reserve={"U": 1, "W": 1, "C": 4})
                 self.cast_for(game, "A", attachment, [source.ref] if name == "Pacifism" else [],
                               reserve={"U": 1, "C": 2})

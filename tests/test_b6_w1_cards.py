@@ -1,4 +1,5 @@
 """Batch 6 Wave 1: Roalesk, Rotating Fireplace, Elder Dragon War, and Time Beetle."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_effect_clause_sequences import fixed_proliferate_sequence_template
 from quorune.compiler.program_generation import generated_programs
@@ -20,19 +22,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class Batch6Wave1Tests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b6-w1.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/b6-w1-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Batch 6 Wave 1 witness",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="b6-w1.sqlite3",
+        sources=("b6-w1-cards.json",),
+        deck_name="Batch 6 Wave 1 witness",
+    )
 
     def _assert_requires_status_capability(self, record, capability):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
@@ -117,14 +111,12 @@ class Batch6Wave1Tests(InheritedNativeFixture, unittest.TestCase):
         self.resolve(game)
         # First proliferate choice
         self.assertEqual("semantic.choice", game.state.pending_decision.kind)
-        first = game.act("pilot:A", {"action_id": "choose", "objects": [bear.ref]})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [bear.ref]})
         self.assertEqual(2, game.state.cards[bear.object_id].counters["+1/+1"])
         # Second proliferate choice
         self.assertEqual("semantic.choice", game.state.pending_decision.kind)
         game = self.replay(game, load=True)
-        second = game.act("pilot:A", {"action_id": "choose", "objects": [bear.ref]})
-        self.assertTrue(second.ok, second.summary)
+        second = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [bear.ref]})
         self.assertEqual(3, game.state.cards[bear.object_id].counters["+1/+1"])
         self.replay(game, load=True)
 
@@ -135,8 +127,7 @@ class Batch6Wave1Tests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, fireplace)
         fireplace.counters["time"] = 1
         fireplace.tapped = False
-        self.prepare(game, actor="A", active="A", mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 4})
 
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         time_action = next(
@@ -160,8 +151,7 @@ class Batch6Wave1Tests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, saga)
         own_bear = self.add(game.engine, "Grizzly Bears", ref="own-bear", seat="A")
         opp_bear = self.add(game.engine, "Grizzly Bears", ref="opp-bear", seat="B")
-        self.prepare(game, actor="A", active="A", mana={"C": 2, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 2, "R": 2})
 
         self.cast_for(game, "A", saga)
         self.resolve(game)
@@ -187,8 +177,7 @@ class Batch6Wave1Tests(InheritedNativeFixture, unittest.TestCase):
         beetle.acquired_control_turn_count = -1
         clock = self.add(game.engine, "Grizzly Bears", ref="clock-bear", seat="A")
         clock.counters["time"] = 2
-        self.prepare(game, actor="A", active="A", mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
 
         self.attack(game, [(beetle, "B")])
         self.until(game, lambda g: self.trigger_count(g, beetle) == 1)

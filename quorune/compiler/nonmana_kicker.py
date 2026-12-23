@@ -82,7 +82,4 @@ def nonmana_kicker_keyword_node(*,node_id,line,material_line,span,capability_reg
     return OracleNode(node_id=node_id,kind='keyword_ability',text=line,span=span,active_zone='all',event='cast.cost',
         lowerable=True,exact=not gate.blockers,template_id='single-fixed-nonmana-kicker-v1',handlers=(handler,),
         mechanics=('kicker',),runtime_coverage=('optional_additional_nonmana_cost','kicked_cast_fact'),
-        residual_ids=residual_ids,capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        residual_ids=residual_ids,**gate.node_capabilities(),)

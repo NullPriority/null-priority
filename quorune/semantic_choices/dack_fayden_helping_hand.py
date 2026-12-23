@@ -22,6 +22,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 from .revealed_entry_choices import (
     ENTRY_INPUTS,
     PENDING_ENTRY_CHOICE,
@@ -122,11 +123,10 @@ class DackFaydenHelpingHandChoice:
         if phase is None:
             opponents = tuple(seat for seat in context.query.active_seats if seat != actor)
             if not opponents or not context.query.library_refs(actor, top_first=True):
-                return SemanticChoicePreparation(
-                    None,
-                    FrozenMap(effect),
-                    preparation_intents=(_shuffle_intent(actor, context.stack_label),),
-                    auto_continue=AutoContinue("Shuffle library (no opponents or empty library)."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intent=_shuffle_intent(actor, context.stack_label),
+                    reason="Shuffle library (no opponents or empty library).",
                 )
             rows, matched_refs = read_reveal_until_prefix(
                 context.query,
@@ -144,11 +144,10 @@ class DackFaydenHelpingHandChoice:
                 announce_public_prefix=True,
             )
             if not matched_refs:
-                return SemanticChoicePreparation(
-                    None,
-                    FrozenMap(effect),
-                    preparation_intents=(reveal, _shuffle_intent(actor, context.stack_label)),
-                    auto_continue=AutoContinue("No creature cards revealed; shuffle library."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intents=(reveal, _shuffle_intent(actor, context.stack_label)),
+                    reason="No creature cards revealed; shuffle library.",
                 )
             selected_identities = tuple(_identity_dict(row) for row in rows if row.ref in matched_refs)
             next_effect = FrozenMap({
@@ -159,14 +158,11 @@ class DackFaydenHelpingHandChoice:
                 "_stack_ref": context.stack_ref,
                 "_selected": selected_identities,
             })
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(effect),
-                preparation_intents=(reveal,),
-                auto_continue=AutoContinue(
-                    "Put the revealed creature cards onto the battlefield.",
-                    (next_effect,),
-                ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=reveal,
+                reason="Put the revealed creature cards onto the battlefield.",
+                prepend_effects=(next_effect,),
             )
 
         if phase == "enter":
@@ -174,11 +170,10 @@ class DackFaydenHelpingHandChoice:
                 raise SemanticChoiceError("Dack Fayden entry continuation changed stack item")
             selected = tuple(effect.get("_selected") or ())
             if not selected:
-                return SemanticChoicePreparation(
-                    None,
-                    FrozenMap(effect),
-                    preparation_intents=(_shuffle_intent(actor, context.stack_label),),
-                    auto_continue=AutoContinue("Shuffle library."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intent=_shuffle_intent(actor, context.stack_label),
+                    reason="Shuffle library.",
                 )
             selected_refs = tuple(item["ref"] for item in selected)
             for item in selected:
@@ -199,11 +194,11 @@ class DackFaydenHelpingHandChoice:
                 "_stack_ref": context.stack_ref,
                 "_selected": selected,
             })
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(effect),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue("Shuffle after putting revealed creatures onto the battlefield.", (next_effect,)),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=intent,
+                reason="Shuffle after putting revealed creatures onto the battlefield.",
+                prepend_effects=(next_effect,),
             )
 
         if phase == "shuffle_and_assign":
@@ -226,11 +221,10 @@ class DackFaydenHelpingHandChoice:
                     "name": row.printed_name,
                 })
             if not pending or not opponents:
-                return SemanticChoicePreparation(
-                    None,
-                    FrozenMap(effect),
-                    preparation_intents=(shuffle,),
-                    auto_continue=AutoContinue("No entered permanents or opponents remain for assignment."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intent=shuffle,
+                    reason="No entered permanents or opponents remain for assignment.",
                 )
             next_effect = FrozenMap({
                 "op": OPERATION,
@@ -242,11 +236,11 @@ class DackFaydenHelpingHandChoice:
                 "_remaining_opponents": opponents,
                 "_assignments": (),
             })
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(effect),
-                preparation_intents=(shuffle,),
-                auto_continue=AutoContinue("Assign each entered permanent to a different opponent.", (next_effect,)),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=shuffle,
+                reason="Assign each entered permanent to a different opponent.",
+                prepend_effects=(next_effect,),
             )
 
         if phase == "assign":
@@ -260,16 +254,14 @@ class DackFaydenHelpingHandChoice:
             assignments = list(effect.get("_assignments") or ())
             if not pending or not remaining:
                 if not assignments:
-                    return SemanticChoicePreparation(
-                        None,
-                        FrozenMap(effect),
-                        auto_continue=AutoContinue("All assignments complete."),
+                    return automatic_preparation(
+                        continuation_effect=FrozenMap(effect),
+                        reason="All assignments complete.",
                     )
-                return SemanticChoicePreparation(
-                    None,
-                    FrozenMap(effect),
-                    preparation_intents=(_goad_control_intent(actor, context, assignments),),
-                    auto_continue=AutoContinue("Goad assigned permanents and transfer control."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intent=_goad_control_intent(actor, context, assignments),
+                    reason="Goad assigned permanents and transfer control.",
                 )
             if len(pending) == 1 and len(remaining) == 1:
                 current = pending[0]
@@ -279,26 +271,23 @@ class DackFaydenHelpingHandChoice:
                     "ref": current["ref"],
                     "opponent": remaining[0],
                 })
-                return SemanticChoicePreparation(
-                    None,
-                    FrozenMap(effect),
-                    preparation_intents=(_goad_control_intent(actor, context, assignments),),
-                    auto_continue=AutoContinue("Assign the final permanent, goad, and transfer control."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intent=_goad_control_intent(actor, context, assignments),
+                    reason="Assign the final permanent, goad, and transfer control.",
                 )
             current = pending[0]
-            return SemanticChoicePreparation(
-                SemanticChoiceRequest(
-                    f"Choose a different opponent to gain control of {current.get('name') or current['ref']}.",
-                    ScalarChoice(field_name="opponent", legal_values=remaining),
-                    FrozenMap({
-                        "operation": OPERATION,
-                        "stack": context.stack_ref,
-                        "permanent": current["ref"],
-                        "permanent_name": current.get("name") or current["ref"],
-                        "remaining_opponents": remaining,
-                    }),
-                ),
-                FrozenMap(effect),
+            return requested_preparation(
+                prompt=f"Choose a different opponent to gain control of {current.get('name') or current['ref']}.",
+                choice=ScalarChoice(field_name="opponent", legal_values=remaining),
+                public_context=FrozenMap({
+                    "operation": OPERATION,
+                    "stack": context.stack_ref,
+                    "permanent": current["ref"],
+                    "permanent_name": current.get("name") or current["ref"],
+                    "remaining_opponents": remaining,
+                }),
+                continuation_effect=FrozenMap(effect),
             )
 
         raise SemanticChoiceError(f"Unknown Dack Fayden continuation phase: {phase!r}")

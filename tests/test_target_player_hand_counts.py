@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 402.3/608.2h: hand size belongs to the selected player at resolution."""
@@ -321,8 +322,7 @@ class TargetHandCountRuntimeTests(unittest.TestCase):
                         self.add(session.engine, "Generic Bound Plains", seat="B", zone="hand", ref=f"b-hand-{i}")
                     for i in range(12):
                         self.add(session.engine, "Generic Bound Plains", zone="library", ref=f"a-lib-{i}")
-                    self.prepare(session, mana={"U": 2, "C": 4})
-                    self.checkpoint(session)
+                    scenario.prepare_checkpoint(self, session, mana={"U": 2, "C": 4})
                     before_hand = len(session.state.players["A"].zones["hand"]) - 1
                     target_hand = len(session.state.players["B"].zones["hand"])
                     self.assertGreaterEqual(target_hand, 3)

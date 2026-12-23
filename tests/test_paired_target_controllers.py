@@ -1,5 +1,7 @@
 """Native distinct-controller selection, resolution, and original incarnation LKI."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -43,18 +45,13 @@ class PairedTargetControllersTests(InheritedNativeFixture, unittest.TestCase):
             inputs.append(copy)
         database = work / "paired-controllers.sqlite3"
         build_fixture_database(inputs, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paired target controllers", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Paired target controllers')
 
     def start(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
 
     def offers(self, game):
         self.priority(game, "A")

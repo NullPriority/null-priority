@@ -23,6 +23,7 @@ from ..semantic_runtime.reanimate_graveyard_miraculous_ob_runtime import (
     legal_battlefield_creatures,
     legal_own_graveyard_creatures,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -31,6 +32,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from ..semantic_runtime.reanimate_graveyard_03_runtime import (
     OBLIVIONS_HUNGER_CAPABILITY,
     OBLIVIONS_HUNGER_HANDLER_ID,
@@ -53,34 +55,7 @@ from ..semantic_runtime.reanimate_graveyard_03_runtime import (
 
 
 # === p2_b6_46_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if (
-        isinstance(response, (list, tuple))
-        and len(response) == 1
-        and isinstance(response[0], str)
-    ):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "creature_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported single-ref response: {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
 
 
 @dataclass(frozen=True)
@@ -106,18 +81,15 @@ class MiraculousRecoveryChoiceHandler:
         )
         targets = legal_own_graveyard_creatures(host_or_query, controller)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{MIRACULOUS_RECOVERY_NAME}: Choose target creature card in your graveyard.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=targets,
                 zones=("graveyard",),
-                minimum=1,
                 maximum=min(1, len(targets)),
                 controller_relation="self",
             ),
@@ -129,10 +101,6 @@ class MiraculousRecoveryChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -160,7 +128,7 @@ class MiraculousRecoveryChoiceHandler:
             source_ref=source_ref,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -186,20 +154,16 @@ class ObNixilissCrueltyChoiceHandler:
         )
         targets = legal_battlefield_creatures(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{OB_NIXILISS_CRUELTY_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=targets,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(targets)),
-                controller_relation="any",
             ),
             public_context=FrozenMap(
                 {
@@ -209,10 +173,6 @@ class ObNixilissCrueltyChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -242,7 +202,7 @@ class ObNixilissCrueltyChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_46_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -337,11 +297,9 @@ class WizardsSpellbookChoiceHandler:
                 target_ref=target_ref,
                 target_legal=False,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="wizards_spellbook_no_legal_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="wizards_spellbook_no_legal_target",
+                intent=intent,
             )
 
         roll = self._resolve_roll(host_or_query, item, effect, controller, source_ref)
@@ -432,16 +390,14 @@ class WizardsSpellbookChoiceHandler:
                 )
             if ref not in deduped:
                 deduped.append(ref)
-        return SemanticChoiceCompletion(
-            intents=(
-                WizardsSpellbookIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    d20_roll=roll,
-                    cast_copy_refs=tuple(deduped),
-                    target_legal=True,
-                ),
+        return intent_completion(
+            intent=WizardsSpellbookIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                d20_roll=roll,
+                cast_copy_refs=tuple(deduped),
+                target_legal=True,
             ),
         )
 
@@ -477,11 +433,9 @@ class OblivionsHungerChoiceHandler:
             source_ref=source_ref,
             target_ref=target_ref,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="oblivions_hunger_resolve"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason="oblivions_hunger_resolve",
+            intent=intent,
         )
 
     def complete(

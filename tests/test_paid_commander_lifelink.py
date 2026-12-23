@@ -1,5 +1,6 @@
 """Native paid lifelink, commander designation, and controller replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -18,16 +20,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class PaidCommanderLifelinkTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "paid-commander-lifelink.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/paid-commander-lifelink-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Commander lifelink", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="paid-commander-lifelink.sqlite3",
+        sources=("paid-commander-lifelink-cards.json",),
+        deck_name="Commander lifelink",
+    )
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -82,8 +79,7 @@ class PaidCommanderLifelinkTests(InheritedNativeFixture, unittest.TestCase):
         types, _, _ = game.engine._type_parts(game.engine._effective_card_data(target)["type_line"])
         self.assertEqual({"planeswalker"}, types)
         self.assertFalse(same_name.is_commander)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         self.grant(game, source, same_name, accepted=False)
         self.grant(game, source, target)
         self.assertTrue(game.state.cards[source.object_id].tapped)
@@ -117,9 +113,7 @@ class PaidCommanderLifelinkTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_printed_colorless_mana_keeps_its_normal_offer(self):
         game = self.session(748045003)
         source = self.add(game.engine, "Witch's Clinic")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         result = game.act("pilot:A", {"action_id": f"activate:{source.ref}:ab1"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, game.state.players["A"].mana_pool["C"])

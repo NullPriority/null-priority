@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -26,17 +27,11 @@ from scripts.build_test_database import build_fixture_database
 class LandfallPlainsReturnTests(InheritedNativeFixture, unittest.TestCase):
     source = "Emeria Shepherd"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "landfall-plains-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/landfall-plains-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Landfall with a Plains alternative", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="landfall-plains-return.sqlite3",
+        sources=("landfall-plains-return-cards.json",),
+        deck_name="Landfall with a Plains alternative",
+    )
 
     def scene(self, seed, *, land="Plains", active="A"):
         game = self.session(seed)

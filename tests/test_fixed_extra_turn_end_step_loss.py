@@ -1,5 +1,6 @@
 """Exercise the delayed loss bound to one real extra turn."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,16 +25,11 @@ ORIGINALS = ("Final Fortune", "Last Chance", "Warrior's Oath")
 
 
 class FixedExtraTurnEndStepLossTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-extra-turn-loss.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-extra-turn-end-step-loss-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed extra turn end-step loss", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="fixed-extra-turn-loss.sqlite3",
+        sources=("fixed-extra-turn-end-step-loss-cards.json",),
+        deck_name="Fixed extra turn end-step loss",
+    )
 
     def test_complete_originals_bind_exactly_one_controller_turn_and_one_delayed_loss(self):
         for name in ORIGINALS:
@@ -105,8 +102,7 @@ class FixedExtraTurnEndStepLossTests(InheritedNativeFixture, unittest.TestCase):
     def ready(self, game, mana, *cards):
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def test_actual_final_fortune_waits_for_its_own_extra_turn_and_stifle_can_counter_the_loss(self):
         game = self.session(61341301)

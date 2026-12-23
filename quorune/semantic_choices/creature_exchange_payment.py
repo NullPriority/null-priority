@@ -11,6 +11,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _EXCHANGE_FIELDS = {"op", "player", "source", "target", FIELD}
@@ -28,9 +29,9 @@ def prepare_creature_exchange(effect, context):
     left = context.query.object(source_ref, zones=("battlefield",)) if source_ref is not None else None
     right = context.query.object(target_ref, zones=("battlefield",)) if target_ref is not None else None
     if left is None or right is None:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("The original subjects are no longer available."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The original subjects are no longer available.",
         )
     if (snapshot is None or left.logical_object_id != snapshot.logical_object_id or left.phased_out
             or stack is None or stack.kind != "triggered_ability" or stack.targets != (target_ref,)
@@ -41,9 +42,11 @@ def prepare_creature_exchange(effect, context):
         context.actor, (source_ref, target_ref), ResolutionEffectSource(**snapshot.to_dict()), context.stack_label,
         energy_followup=True,
     )
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect), preparation_intents=(exchange,),
-        auto_continue=AutoContinue("Apply the committed creature exchange.", committed_effects_from_result=0),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intent=exchange,
+        reason="Apply the committed creature exchange.",
+        committed_effects_from_result=0,
     )
 
 
@@ -70,18 +73,16 @@ def prepare_creature_exchange_payment(effect, context):
     target = _quote_subject(effect, context.query)
     amount = int(target.mana_value)
     if context.query.player_counter(context.actor, "energy") < amount:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            preparation_intents=_sacrifice_exchanged_subject(context.actor, target, reason=context.stack_label),
-            auto_continue=AutoContinue("The energy price could not be paid."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=_sacrifice_exchanged_subject(context.actor, target, reason=context.stack_label),
+            reason="The energy price could not be paid.",
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f"Pay {amount} energy or decline and sacrifice the exchanged permanent if you control it.",
-            choice=ScalarChoice(field_name="choice", legal_values=("pay", "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_option",
-                                      "target": target.ref, "energy_price": amount}),
-        ),
+    return requested_preparation(
+        prompt=f"Pay {amount} energy or decline and sacrifice the exchanged permanent if you control it.",
+        choice=ScalarChoice(field_name="choice", legal_values=("pay", "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_option",
+                                  "target": target.ref, "energy_price": amount}),
         continuation_effect=FrozenMap({**dict(effect), "_energy_price": amount,
                                       "_choice_actor": context.actor, "_stack_label": context.stack_label}),
     )

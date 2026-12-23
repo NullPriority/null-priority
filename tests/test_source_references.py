@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.compiler.counter_placement_templates import (
     CounterPlacementSubject,
     fixed_counter_placement_effect_template,
@@ -34,7 +35,7 @@ def card_record(
     oracle_text: str,
     type_line: str = "Legendary Creature — Human",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="source-reference-fixture",
         name=name,
         mana_cost="{1}",
@@ -43,17 +44,6 @@ def card_record(
         oracle_text=oracle_text,
         power="1" if "Creature" in type_line else None,
         toughness="1" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

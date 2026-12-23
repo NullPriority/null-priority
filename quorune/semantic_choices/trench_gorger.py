@@ -22,6 +22,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_selected_refs(response: Any) -> tuple[str, ...]:
@@ -96,17 +97,13 @@ class TrenchGorgerChoiceHandler:
                         raise SemanticChoiceError(
                             f"{TRENCH_GORGER_NAME}: selected card {ref!r} is not a land card in library"
                         )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="trench_gorger_explicit_decision"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    TrenchGorgerExileLandsIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        do_search=do_search,
-                        selected_card_refs=selected,
-                    ),
+            return automatic_preparation(
+                reason="trench_gorger_explicit_decision",
+                intent=TrenchGorgerExileLandsIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    do_search=do_search,
+                    selected_card_refs=selected,
                 ),
             )
 
@@ -173,14 +170,12 @@ class TrenchGorgerChoiceHandler:
                         f"{TRENCH_GORGER_NAME}: selected card {ref!r} is not a legal land card in library"
                     )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                TrenchGorgerExileLandsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    do_search=do_search,
-                    selected_card_refs=selected,
-                ),
+        return intent_completion(
+            intent=TrenchGorgerExileLandsIntent(
+                controller=controller,
+                source_ref=source_ref,
+                do_search=do_search,
+                selected_card_refs=selected,
             ),
         )
 

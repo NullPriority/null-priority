@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _car
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b2_20_runtime ===
@@ -396,14 +397,9 @@ def execute_bill_potts_copy_intent(sink: Any, intent: BillPottsCopyIntent) -> st
     from .. import spell_copy_engine_adapter as copy_events
     from ..entity_models import StackItem
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Bill Potts copy requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Bill Potts copy requires its current resolving stack trigger'
+    )
 
     snap = thaw_value(intent.snapshot)
     orig_targets = [str(t) for t in (snap.get("targets") or ())]

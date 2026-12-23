@@ -17,6 +17,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b2_07_runtime ===
@@ -177,14 +178,9 @@ def execute_unexplained_absence_intent(
     from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
     from ..zone_transitions import ZoneTransitionOwner
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Unexplained Absence requires its current resolving spell")
+    item = _require_current_resolving_item(
+        sink, intent, 'Unexplained Absence requires its current resolving spell'
+    )
 
     if not intent.targets:
         return (), ()
@@ -331,14 +327,9 @@ def execute_whispering_snitch_intent(
     from ..damage import DamageSourceSnapshot, damage_proposal, resolve_damage_batch
     from .intents import LifeChangeIntent
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Whispering Snitch requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Whispering Snitch requires its current resolving stack trigger'
+    )
 
     opponents = active_opponents_of(sink, intent.actor)
     if opponents and intent.damage > 0:
@@ -531,14 +522,9 @@ def execute_nacatl_war_pride_intent(
     from ..semantic_runtime.context import SemanticSourceContext
     from ..token_creation import create_tokens, token_copy_snapshot
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Nacatl War-Pride requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Nacatl War-Pride requires its current resolving stack trigger'
+    )
 
     if intent.defending_player not in sink.state.players:
         return ()

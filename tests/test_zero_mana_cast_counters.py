@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -162,8 +163,7 @@ class ZeroManaCastCounterTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Ornithopter", ref=f"bauble-affinity-source-{index}")
         for card in (bauble, rug, seal, frogmite):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.cast(game, "A", frogmite)
         cast = self._spell(game, frogmite)
@@ -192,8 +192,7 @@ class ZeroManaCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         crypt = self.add(game.engine, "Tormod's Crypt", zone="hand")
         for card in (bauble, tax, crypt):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         self.cast(game, "A", crypt)
         cast = self._spell(game, crypt)
         self.assertEqual(1, cast.context["mana_spent_total"])
@@ -221,9 +220,7 @@ class ZeroManaCastCounterTests(InheritedNativeFixture, unittest.TestCase):
                 own_creature = self.add(game.engine, "Grizzly Bears", ref="boromir-ring-candidate")
                 other = self.add(game.engine, "Grizzly Bears", seat="C", ref="boromir-other-body")
                 free = self.add(game.engine, "Ornithopter", zone="hand")
-                self.assert_closed(game, boromir)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, boromir)
                 self.cast(game, "A", free)
                 self.assertEqual(0, self._spell(game, free).context["mana_spent_total"])
                 self.assertEqual(int(controller == "B"), len(self._trigger_for(game, boromir)))
@@ -251,9 +248,7 @@ class ZeroManaCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
         for index in range(2):
             self.add(game.engine, "Island", seat="B", ref=f"bauble-ordinary-counter-island-{index}")
-        self.assert_closed(game, bauble)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, bauble)
         self.cast(game, "A", free)
         spell = self._spell(game, free)
         self.cast(game, "B", counter, [spell.ref])

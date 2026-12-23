@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2h: sealed event recipient and current life are separate facts."""
@@ -126,9 +127,7 @@ class HalfEventPlayerResultRuntimeTests(unittest.TestCase):
                 gain = self.add(session.engine, 'Generic Half Event Gain', zone='hand', ref='half-event-pending-life')
                 bounce = self.add(session.engine, 'Generic Skulk Bounce', zone='hand', ref='half-event-pending-departure')
                 private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='half-event-private')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 6})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 6})
                 self.cast(session, 'A', source)
                 self.resolve(session)
                 equip = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
@@ -158,9 +157,7 @@ class HalfEventPlayerResultRuntimeTests(unittest.TestCase):
         attacker = self.add(engine, 'Generic Half Event Body', ref='half-event-owned-but-stolen')
         attach_objects(engine.state.cards, source, attacker, source_timestamp=engine._next_zone_timestamp(), players=engine.state.players)
         control = self.add(engine, 'Generic Event Subject Control', seat='D', zone='hand', ref='half-event-real-D-control')
-        self.assert_closed(session, source)
-        self.prepare(session, actor='D', active='D', mana={'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, actor='D', active='D', mana={'W': 1})
         self.cast(session, 'D', control, [attacker.ref])
         self.resolve(session)
         self.assertEqual('D', session.state.cards[attacker.object_id].controller)

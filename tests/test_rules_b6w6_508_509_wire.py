@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 """Live end-to-end B6-w6 tests wiring CR 508.1j, 509.1f, and 508.5a into CommanderEngine."""
 
 import tempfile
@@ -51,26 +53,18 @@ _TAP_C = _tap_colorless_ability()
 class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
     """Live CR 508.1j ordering across enlist, exert, mana, life, and custom non-mana costs."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b6w6_enlist_exert.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/exert-cards.json",
-                ROOT / "tests/fixtures/enlist-cards.json",
-                ROOT / "tests/fixtures/fixed-triggered-mana-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "B6W6Optional",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='b6w6_enlist_exert.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'exert-cards.json',
+            'enlist-cards.json',
+            'fixed-triggered-mana-cards.json',
+        ),
+        deck_name='B6W6Optional',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -410,8 +404,7 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
             "mana": [{"source": donor.ref, "bundle": {"C": 1}}],
             "declaration_payment_order": ["mana", "enlist", "exert"],
         }
-        res = session.act("pilot:A", bad)
-        self.assertFalse(res.ok, res.summary)
+        res = scenario.rejected_action(self, session.act, "pilot:A", bad)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertFalse(engine.state.cards[donor.object_id].tapped)
         self.assertFalse(engine.state.cards[enlist_src.object_id].tapped)
@@ -535,11 +528,10 @@ class RulesB6W6BlockAndDefenderLiveTests(unittest.TestCase):
         before = authoritative_state_hash(engine.state)
         for bad in ([], ["mana", "life"], ["mana", "enlist"], ["mana", "mana"], "mana"):
             with self.subTest(bad=bad):
-                res = session.act(
+                res = scenario.rejected_action(self, session.act,
                     "pilot:B",
                     {"a": "block", "blocks": {blocker.ref: attacker.ref}, "declaration_payment_order": bad},
                 )
-                self.assertFalse(res.ok, res.summary)
                 self.assertEqual(before, authoritative_state_hash(engine.state))
 
         # Custom non-mana + mana step ordering and atomic rollback via _execute_declaration_payment_steps.
@@ -577,7 +569,7 @@ class RulesB6W6BlockAndDefenderLiveTests(unittest.TestCase):
         self.assertFalse(engine.state.cards[land.object_id].tapped)
 
         # Success path through live session action with explicit declaration_payment_order and full replay.
-        ok = session.act(
+        ok = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -588,7 +580,6 @@ class RulesB6W6BlockAndDefenderLiveTests(unittest.TestCase):
                 "declaration_payment_order": ["mana"],
             },
         )
-        self.assertTrue(ok.ok, ok.summary)
         receipt = next(e.details for e in reversed(session.state.events) if e.code == "combat.block")
         self.assertEqual(["mana"], receipt["declaration_payment_order"])
         self._assert_replay(session)
@@ -641,11 +632,10 @@ class RulesB6W6BlockAndDefenderLiveTests(unittest.TestCase):
         engine._issue_attackers()
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {atk_b.ref: "B", atk_c.ref: walker.ref, atk_d.ref: battle.ref}},
         )
-        self.assertTrue(res.ok, res.summary)
 
         # _attacked_defending_players routes through _resolve_attacker_defending_players in APNAP order.
         self.assertEqual(["B", "C", "D"], engine._attacked_defending_players())

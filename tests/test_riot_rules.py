@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.abilities import ActivatedAbility
 from quorune.carddb import CardDatabase
@@ -261,15 +262,7 @@ class RiotRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def add_card(
         self,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -154,8 +155,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
         before = authoritative_state_hash(engine.state)
         self.assertFalse(self._choose_source(session, hidden.ref).ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        result = self._choose_source(session, chosen.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
         pin = engine.state.damage_prevention_shields[0].chosen_source
         self.assertEqual(chosen.logical_object_id, pin.logical_object_id)
         self.assertEqual(("?", "?"), (pin.printed_name, pin.oracle_id))
@@ -203,9 +203,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
         session, chosen = self._begin_successful_resolution(615301)
         engine = session.engine
 
-        result = self._choose_source(session, chosen.ref)
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
         self.assertEqual(33, engine.state.players["A"].life)
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
         shield = engine.state.damage_prevention_shields[0]
@@ -221,8 +219,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
     def test_later_damage_uses_shield_without_gaining_life_again(self):
         session, chosen = self._begin_successful_resolution(615302)
         engine = session.engine
-        result = self._choose_source(session, chosen.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
         self.assertEqual(33, engine.state.players["A"].life)
 
         damage = resolve_damage_batch(
@@ -249,8 +246,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
     def test_unused_shield_expiration_does_not_control_life_gain(self):
         session, chosen = self._begin_successful_resolution(615303)
         engine = session.engine
-        result = self._choose_source(session, chosen.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
 
         expired = expire_end_of_turn_damage_modifiers(engine.state)
 
@@ -276,9 +272,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
             promote_exact_runtime_handlers=True,
         )
 
-        result = self._choose_source(session, chosen.ref)
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
         self.assertEqual(36, engine.state.players["A"].life)
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
         self.assertEqual((), engine.state.damage_prevention_shields[0].aftermath)
@@ -402,8 +396,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
         session.commands.clear()
         session.decisions.clear()
         session.initial_checkpoint = checkpoint_envelope(engine.state)
-        result = self._choose_source(session, chosen.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
         self.assertEqual(33, engine.state.players["A"].life)
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
         expected_hash = authoritative_state_hash(engine.state)

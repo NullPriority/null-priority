@@ -6,6 +6,7 @@ from ..rules.targeted_time import HAND, HAND_DEPS
 from ..semantic_runtime.intents import ZoneMoveIntent
 from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
                     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _options(query, actor):
@@ -34,15 +35,15 @@ class HandSuspend:
             raise SemanticChoiceError("Only the drawing player may suspend a card")
         options = _options(context.query, actor)
         if not options:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No nonland cards"))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may exile a nonland card from your hand with time counters equal to its mana value.",
-                choice=ObjectChoice("card", tuple(ref for ref, _ in options), ("hand",), minimum=0,
-                                    maximum=1, optional=True, visibility="actor_private", owner_relation="actor"),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": HAND})),
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No nonland cards")
+        return requested_preparation(
+            prompt="You may exile a nonland card from your hand with time counters equal to its mana value.",
+            choice=ObjectChoice("card", tuple(ref for ref, _ in options), ("hand",), minimum=0,
+                                maximum=1, optional=True, visibility="actor_private", owner_relation="actor"),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": HAND}),
             continuation_effect=FrozenMap({**effect, "_options": options, "_label": context.stack_label,
-                                          "_source": context.source_ref or context.stack_ref}))
+                                          "_source": context.source_ref or context.stack_ref}),
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
@@ -60,6 +61,8 @@ class HandSuspend:
         suffix = row.logical_object_id.removeprefix(row.object_id + "@")
         if not suffix.isdecimal() or not row.logical_object_id.startswith(row.object_id + "@"):
             raise SemanticChoiceError("Invalid hand incarnation")
-        return SemanticChoiceCompletion(intents=(ZoneMoveIntent(
-            actor, ref, ("hand",), "exile", effect["_label"], owned_only=True,
-            expected_zone_change_counter=int(suffix), suspend_source=effect["_source"]),))
+        return intent_completion(
+            intent=ZoneMoveIntent(
+                actor, ref, ("hand",), "exile", effect["_label"], owned_only=True,
+                expected_zone_change_counter=int(suffix), suspend_source=effect["_source"]),
+        )

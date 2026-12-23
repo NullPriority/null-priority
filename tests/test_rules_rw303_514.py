@@ -5,6 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from quorune.ability_fragments import (
     ProtectionQualityKind,
@@ -173,14 +174,7 @@ class RulesRw303514Tests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     def test_rw303_514_303_4_interaction_protection_and_compound_enchant(self):
         # Unusual-zone Enchant restrictions remain cleanly fail-closed.

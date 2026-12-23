@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -124,16 +125,7 @@ SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_INTENT_TYPES: tuple[type[Any], ...] 
 # ---------------------------------------------------------------------------
 
 
-def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, (list, tuple)):
-        return list(cards)
-    return []
+from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
 
 
 def _card_by_object_id(state: Any, object_id: str) -> Any:
@@ -153,34 +145,7 @@ def _card_by_object_id(state: Any, object_id: str) -> Any:
     return None
 
 
-def _card_type_parts(
-    host_or_query: Any,
-    card: Any,
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    if card is None:
-        return frozenset(), frozenset(), frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, subtypes, supertypes = type_parts(type_line)
-        return (
-            frozenset(str(t).casefold() for t in types),
-            frozenset(str(s).casefold() for s in subtypes),
-            frozenset(str(s).casefold() for s in supertypes),
-        )
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        types = frozenset(str(t).casefold() for t in (ann.get("types") or ()) if t)
-        subtypes = frozenset(str(s).casefold() for s in (ann.get("subtypes") or ()) if s)
-        supertypes = frozenset(str(s).casefold() for s in (ann.get("supertypes") or ()) if s)
-        return types, subtypes, supertypes
-    return frozenset(), frozenset(), frozenset()
+from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
 
 
 def is_land_card(host_or_query: Any, card: Any) -> bool:
@@ -202,17 +167,7 @@ def card_has_x_in_mana_cost(host_or_query: Any, card: Any) -> bool:
     return "{x}" in mana_cost.casefold()
 
 
-def _current_turn_sequence(host_or_query: Any, explicit: int | None = None) -> int:
-    if explicit is not None:
-        return int(explicit)
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return 1
-    for attr in ("turn_sequence", "turn_number", "turn"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
-            return val
-    return 1
+from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
 
 
 def _player_zone_list(pstate: Any, zone_name: str) -> list[str] | None:
@@ -624,13 +579,7 @@ def bind_shuffle_top_free_cast_and_land_destroy_mill_effect(
     op = raw_effect.get("op")
     if op not in SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     if op == UNEXPECTED_RESULTS_OP:

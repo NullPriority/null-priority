@@ -38,6 +38,7 @@ from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _car
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_w02_runtime ===
@@ -109,14 +110,9 @@ def execute_havoc_eater_etb_intent(sink: Any, intent: HavocEaterEtbIntent) -> di
     from ..semantic_runtime.combat_metadata import active_goading_players
     from ..team import TeamLedger
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Havoc Eater ETB requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Havoc Eater ETB requires its current resolving stack trigger'
+    )
 
     ledger = TeamLedger.read(sink.state)
     goaded_refs: list[str] = []
@@ -275,14 +271,9 @@ def execute_fathom_fleet_captain_token_intent(sink: Any, intent: FathomFleetCapt
     """Create one 2/2 black Pirate creature token with menace."""
     from ..token_creation import create_tokens
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Fathom Fleet Captain token requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Fathom Fleet Captain token requires its current resolving stack trigger'
+    )
 
     created_refs = create_tokens(
         sink,
@@ -351,14 +342,9 @@ def execute_breeches_pirate_impulse_intent(sink: Any, intent: BreechesPirateImpu
     from ..team import TeamLedger
     from ..zone_transitions import ZoneTransitionOwner
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Breeches impulse requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Breeches impulse requires its current resolving stack trigger'
+    )
 
     ledger = TeamLedger.read(sink.state)
     changes: list[tuple[str, str]] = []

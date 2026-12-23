@@ -1,4 +1,5 @@
 """Recovered regression cases from test_discover_rules."""
+import scenario_protocol_fixture as scenario
 from tests.test_discover_rules import (
     ETALI,
     InheritedNativeFixture,
@@ -119,8 +120,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
                                 ref="reverse-election-" + seat) for seat in "ABCD"}
         previous = game.state.turn_order[game.state.turn_order.index("A") - 1]
         game.state.last_normal_turn_player = previous
-        self.prepare(game, actor=previous, active=previous)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=previous, active=previous)
         self.until(game, lambda s: s.state.active_player == "A" and s.state.step == "upkeep")
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.assertTrue(game.act("pilot:A", {"action_id":"choose", "choice":"B"}).ok)
@@ -204,8 +204,7 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
         self.assert_closed(game, etali)
         self.assert_closed(game, flicker)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="B", mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="B", mana={"W": 1})
         self.cast(game, "A", flicker, [etali.ref])
         self.resolve_top(game)
         current = game.state.cards[etali.object_id]

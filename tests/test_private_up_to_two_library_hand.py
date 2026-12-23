@@ -1,5 +1,6 @@
 """Original domain and activated-X inspection permit a private hand subset."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.query_effect_amount_model import CastXAmountSpec, PublicQueryAmountSpec
@@ -25,16 +27,11 @@ RIG = "The Mana Rig"
 
 
 class PrivateUpToTwoLibraryHandTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "private-up-to-two-library-hand.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/private-up-to-two-library-hand-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private top cards into hand", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="private-up-to-two-library-hand.sqlite3",
+        sources=("private-up-to-two-library-hand-cards.json",),
+        deck_name="Private top cards into hand",
+    )
 
     def test_complete_originals_keep_the_count_remainder_and_independent_siblings(self):
         for name, event, ordered in (
@@ -88,13 +85,11 @@ class PrivateUpToTwoLibraryHandTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, fields):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, {"action_id": "choose", **fields})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **fields})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def choose(self, game, cards):
-        result = game.act("pilot:A", {"action_id": "choose", "cards": cards})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": cards})
         self.assertIsNone(self.resolve(game))
 
     def test_actual_shadow_moves_the_private_subset_and_ordered_public_remainder_before_losing_life(self):
@@ -104,9 +99,7 @@ class PrivateUpToTwoLibraryHandTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, name)
         self.add(game.engine, "Plains", seat="B")
         top = self.add_top(game)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "B": 1})
         life = game.state.players["A"].life
         self.cast_for(game, "A", spell)
         context, refs = self.inspection(game, 4)
@@ -140,9 +133,7 @@ class PrivateUpToTwoLibraryHandTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, SHADOW, zone="hand")
         self.add(game.engine, "Tropical Island", seat="B")
         self.add_top(game)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "B": 1})
         life = game.state.players["A"].life
         lib = list(game.state.players["A"].zones["library"])
         self.cast_for(game, "A", spell)
@@ -157,8 +148,7 @@ class PrivateUpToTwoLibraryHandTests(InheritedNativeFixture, unittest.TestCase):
         top = self.add_top(game)
         for card in (rig, helix):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 12, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 12, "R": 1, "W": 1})
         self.cast_for(game, "A", rig, reserve={"C": 9, "R": 1, "W": 1})
         self.resolve_top(game)
         self.cast_for(game, "A", helix, ["B"], reserve={"C": 9})
@@ -169,11 +159,9 @@ class PrivateUpToTwoLibraryHandTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = (row["id"] for row in actions if row["id"].startswith(f"activate:{rig.ref}:"))
         before = authoritative_state_hash(game.state)
-        reject = game.act("pilot:A", {"action_id": activation, "x": 4, "pay": "auto"})
-        self.assertFalse(reject.ok, reject.summary)
+        reject = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": activation, "x": 4, "pay": "auto"})
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accept = game.act("pilot:A", {"action_id": activation, "x": 3, "pay": "auto"})
-        self.assertTrue(accept.ok, accept.summary)
+        accept = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation, "x": 3, "pay": "auto"})
         self.assertEqual(3, game.state.stack[-1].x_value)
         self.assertTrue(game.state.cards[rig.object_id].tapped)
         self.assertEqual(0, game.state.players["A"].mana_pool["C"])

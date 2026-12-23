@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -394,10 +395,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 spell = self.add(session.engine, "Replenish", zone="hand")
                 for index in range(2):
                     self.add(session.engine, "Solitary Confinement", zone="graveyard", ref=f"ondu-arrival-{index}")
-                self.assert_closed(session, source)
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"C": 3, "W": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, spell, mana={"C": 3, "W": 1})
                 self.cast(session, "A", spell)
                 self.resolve_top(session)
                 if session.state.pending_decision.kind == "trigger.order":
@@ -425,8 +423,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         source = self.add(session.engine, "Ondu Spiritdancer")
         original = self.add(session.engine, "Solitary Confinement", zone="hand")
         removal = self.add(session.engine, "Disenchant", zone="hand")
-        self.prepare(session, mana={"C": 3, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "W": 2})
         self.cast(session, "A", original)
         self.resolve_top(session)
         self.assertEqual(1, self.trigger_count(session, source))
@@ -449,8 +446,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 source = self.add(session.engine, "Ondu Spiritdancer")
                 aura = self.add(session.engine, "Hyena Umbra", zone="hand")
                 bounce = self.add(session.engine, "Unsummon", zone="hand")
-                self.prepare(session, mana={"W": 1, "U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"W": 1, "U": 1})
                 self.cast(session, "A", aura, [source.ref])
                 self.resolve_top(session)
                 self.assertEqual(1, self.trigger_count(session, source))
@@ -483,9 +479,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         resonator = self.add(session.engine, 'Strionic Resonator')
         blink = self.add(session.engine, 'Flicker of Fate', zone='hand')
         growth = [self.add(session.engine, 'Battlegrowth', zone='hand', ref=f'optional-limit-growth-{i}') for i in range(5)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4, 'W': 1, 'G': 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4, 'W': 1, 'G': 5})
         identity = source.logical_object_id
         for spell in growth[:2]:
             self.cast(session, 'A', spell, [bear.ref])
@@ -548,9 +542,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         destroy = self.add(session.engine, 'Disenchant', zone='hand')
         first = self.add(session.engine, 'Battlegrowth', zone='hand', ref='impossible-double')
         second = self.add(session.engine, 'Battlegrowth', zone='hand', ref='possible-single')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 1, 'W': 1, 'G': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 1, 'W': 1, 'G': 3})
         self.cast(session, 'A', first, [bear.ref])
         self.resolve_top(session)
         self.assertEqual(1, self.trigger_count(session, source))
@@ -597,9 +589,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         source = self.add(session.engine, 'Irreverent Gremlin')
         large = self.add(session.engine, 'Pouncing Cheetah', zone='hand')
         bears = [self.add(session.engine, 'Grizzly Bears', zone='hand', ref=f'gremlin-entrant-{i}') for i in range(3)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 5, 'G': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 5, 'G': 4})
         self.cast(session, 'A', large)
         self.assertIsNone(self.resolve(session))
         self.cast(session, 'A', bears[0])
@@ -626,9 +616,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         dinosaur = self.add(session.engine, 'Thrashing Brontodon', zone='hand')
         growth = self.add(session.engine, 'Battlegrowth', zone='hand')
         hit = self.add(session.engine, 'Lightning Bolt', zone='library', ref='pantlaza-private-hit')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 3, 'W': 1, 'R': 1, 'G': 7})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 3, 'W': 1, 'R': 1, 'G': 7})
         self.cast(session, 'A', source)
         self.resolve_top(session)
         self.assertEqual(1, self.trigger_count(session, source))

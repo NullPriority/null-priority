@@ -9,6 +9,7 @@ from ..semantic_runtime.composition_intent import ResumeCompositionOrderIntent
 from .physical_ordering import sticker_choice
 from .model import (OrderingChoice,SemanticChoiceRequest,SemanticChoicePreparation,
     SemanticChoiceCompletion,SemanticChoiceError)
+from .model import intent_completion, requested_preparation
 
 
 def _choice(request):
@@ -56,12 +57,13 @@ class CompositionOrderHandler:
             )
             rows.append({'id': candidate['ref'],
                          'name': 'Face-down component' if hidden else candidate['printed_name']})
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(
+        return requested_preparation(
             prompt=("Choose one object to retain all stickers." if request.current_destination == "stickers"
                     else "Order the physical cards from bottom to top."),
             choice=_choice(request),
-            public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation,'objects':rows})),
-            continuation_effect=FrozenMap(effect))
+            public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation,'objects':rows}),
+            continuation_effect=FrozenMap(effect),
+        )
 
     def complete(self,continuation,response,query):
         try:
@@ -77,4 +79,4 @@ class CompositionOrderHandler:
             intent=ResumeCompositionOrderIntent(request,continuation.effect['original_effect'],
                 continuation.semantic_frame.to_dict(),tuple(response['cards']))
         except (ValueError,KeyError,TypeError) as exc:raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)

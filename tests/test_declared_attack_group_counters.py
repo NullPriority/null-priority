@@ -1,4 +1,5 @@
 """Native source declaration counts, retained recipients and exact replay."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -114,8 +115,7 @@ class DeclaredAttackGroupCounterTests(InheritedNativeFixture, unittest.TestCase)
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="attack-group-private")
         for card in (source, replacement, automaton, changer, blink):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "G": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 2, "W": 1})
         self.priority(game, "A")
         offered = self.action(game, "A", source)
         played = game.act("pilot:A", {"action_id": offered["id"], "x": 2,

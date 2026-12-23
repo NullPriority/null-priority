@@ -1,5 +1,6 @@
 """Compiler, fail-closed, runtime, and replay tests for Bringer of the Last Gift (P1)."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -169,8 +170,7 @@ class BringerRuntimeReplayTests(unittest.TestCase):
         b_bf = self.add(session.engine, "Grizzly Bears", seat="B", ref="br-b-bf")
         a_gy = self.add(session.engine, "Hill Giant", seat="A", zone="graveyard", ref="br-a-gy")
         b_gy = self.add(session.engine, "Hill Giant", seat="B", zone="graveyard", ref="br-b-gy")
-        self.prepare(session, mana={"C": 6, "B": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 6, "B": 2})
         br_binding = self.binding(session, bringer)
         self.assertTrue(br_binding["strict_capability_ready"], br_binding)
 
@@ -198,8 +198,7 @@ class BringerRuntimeReplayTests(unittest.TestCase):
         bringer = self.add(session.engine, "Bringer of the Last Gift", zone="battlefield", ref="br-bf")
         a_bf = self.add(session.engine, "Grizzly Bears", seat="A", ref="br-a-bf2")
         a_gy = self.add(session.engine, "Hill Giant", seat="A", zone="graveyard", ref="br-a-gy2")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assertEqual(session.state.cards[bringer.object_id].zone, "battlefield")
         self.assertEqual(session.state.cards[a_bf.object_id].zone, "battlefield")
         self.assertEqual(session.state.cards[a_gy.object_id].zone, "graveyard")

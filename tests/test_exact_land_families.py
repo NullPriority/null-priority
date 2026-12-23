@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT, keep_all, load_assets, make_session
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
@@ -99,15 +101,13 @@ class ExactLandFamilyTests(unittest.TestCase):
                 self.assertEqual("choice.apnap", packet["decision"]["kind"])
                 options = set(packet["decision"]["ctx"]["options"])
                 self.assertEqual({bounce.ref, own_land.ref}, options)
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:B",
                     {
                         "action_id": "choose",
                         "cards": [own_land.ref],
                     },
                 )
-
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual("hand", own_land.zone)
                 self.assertEqual("battlefield", bounce.zone)
                 self.assertTrue(bounce.tapped)
@@ -309,7 +309,7 @@ class ExactLandFamilyTests(unittest.TestCase):
             row["id"] for row in packet["decision"]["ctx"]["objects"]
         }
         self.assertIn(target.ref, options)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -318,7 +318,6 @@ class ExactLandFamilyTests(unittest.TestCase):
                 "reason": "Return the creature milled by Takenuma.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", target.zone)
         self.assertEqual("graveyard", takenuma.zone)
         self.assertEqual("graveyard", filler_one.zone)
@@ -392,7 +391,7 @@ class ExactLandFamilyTests(unittest.TestCase):
             for row in packet["decision"]["ctx"]["search_cards"]
         }
         self.assertIn(target.ref, search_refs)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -401,26 +400,19 @@ class ExactLandFamilyTests(unittest.TestCase):
                 "reason": "Find the artifact engine piece.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", target.zone)
         self.assertEqual("graveyard", fair.zone)
 
 
 class GhostTownNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ghost-town.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/scryfall-exact-lists.json",
-            ROOT / "tests/fixtures/actual-card-play-and-fixed-cleanup-limit-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Land return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="ghost-town.sqlite3",
+        sources=(
+            "scryfall-exact-lists.json",
+            "actual-card-play-and-fixed-cleanup-limit-cards.json",
+        ),
+        deck_name="Land return",
+    )
 
     def set_priority_window(self, game, active, first):
         engine = game.engine
@@ -440,8 +432,7 @@ class GhostTownNativeTests(InheritedNativeFixture, unittest.TestCase):
         return {row["id"] for row in packet["decision"]["ctx"]["legal"]["actions"]}
 
     def act(self, game, seat, action, **payload):
-        result = game.act(f"pilot:{seat}", {"action_id": action, **payload})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": action, **payload})
 
     def test_ghost_town_native_mana_and_controller_turn_preserve_owner_return(self):
         game = self.session(86401)

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -22,19 +24,13 @@ NAMES=('Ghost, Spectral Saboteur','Jumbo Cactuar','Akawalli, the Seething Tower'
 
 
 class NamedCreatureCompositionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "named-creatures.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "named-creature-compositions.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Named sources", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='named-creatures.sqlite3',
+        sources=('bound-effect-program-cards.json', 'named-creature-compositions.json'),
+        deck_name='Named sources',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def witness(self, seed, name, zone="battlefield"):
         game = self.session(seed)
@@ -44,8 +40,7 @@ class NamedCreatureCompositionTests(InheritedNativeFixture, unittest.TestCase):
         return game, source
 
     def start(self, game, **mana):
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def submit(self, game, **command):
         result = game.act("pilot:A", command)

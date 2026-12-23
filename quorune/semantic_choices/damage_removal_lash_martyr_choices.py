@@ -35,6 +35,7 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _resolve_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, str]:
@@ -131,14 +132,10 @@ class LashOutChoiceHandler:
             opponent_put_on=opponent_put_on,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="lash_out_resolve",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="lash_out_resolve",
         )
 
     def complete(
@@ -171,9 +168,8 @@ class LashOutChoiceHandler:
             opponent_put_on=opponent_put_on,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -244,14 +240,10 @@ class MartyrsBondChoiceHandler:
             opponent_sacrifices=opponent_sacrifices,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="martyrs_bond_mandatory_trigger",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="martyrs_bond_mandatory_trigger",
         )
 
     def complete(
@@ -280,9 +272,8 @@ class MartyrsBondChoiceHandler:
             opponent_sacrifices=opponent_sacrifices,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

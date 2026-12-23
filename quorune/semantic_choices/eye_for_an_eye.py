@@ -19,6 +19,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _eligible_sources(query):
@@ -67,10 +68,9 @@ class EyeForAnEyeSourceChoiceHandler:
             raise SemanticChoiceError("Only the resolving controller chooses the damage source")
         rows = _eligible_sources(context.query)
         if not rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**effect, "_legal_refs": [], "_source_identities": {}}),
-                auto_continue=AutoContinue(reason="No legally known damage source is available to choose."),
+                reason="No legally known damage source is available to choose.",
             )
         legal_refs = tuple(row.ref for row in rows)
         if len(set(legal_refs)) != len(legal_refs):
@@ -80,35 +80,29 @@ class EyeForAnEyeSourceChoiceHandler:
             "_legal_refs": list(legal_refs),
             "_source_identities": {row.ref: _source_identity(row) for row in rows},
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose a source whose next damage to you this turn will also be dealt to its controller.",
-                choice=ObjectChoice(
-                    field_name="source",
-                    legal_refs=legal_refs,
-                    zones=REPRESENTED_DAMAGE_SOURCE_ZONES,
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    visibility="public",
-                ),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "operation": EYE_FOR_AN_EYE_CHOICE_OP,
-                    "objects": [
-                        {
-                            "id": row.ref,
-                            "name": (
-                                row.printed_name if not row.face_down
-                                else "Face-down spell" if row.zone == "stack"
-                                else "Face-down permanent"
-                            ),
-                            "zone": row.zone,
-                        }
-                        for row in rows
-                    ],
-                }),
+        return requested_preparation(
+            prompt="Choose a source whose next damage to you this turn will also be dealt to its controller.",
+            choice=ObjectChoice(
+                field_name="source",
+                legal_refs=legal_refs,
+                zones=REPRESENTED_DAMAGE_SOURCE_ZONES,
             ),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "operation": EYE_FOR_AN_EYE_CHOICE_OP,
+                "objects": [
+                    {
+                        "id": row.ref,
+                        "name": (
+                            row.printed_name if not row.face_down
+                            else "Face-down spell" if row.zone == "stack"
+                            else "Face-down permanent"
+                        ),
+                        "zone": row.zone,
+                    }
+                    for row in rows
+                ],
+            }),
             continuation_effect=continuation,
         )
 

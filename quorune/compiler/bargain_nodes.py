@@ -75,8 +75,7 @@ def bargain_entry_trigger_node(*, bargain_spec, node_id, line, material_line, sp
     return OracleNode(node_id=node_id, kind='triggered_ability', text=line, span=span, active_zone='battlefield', event='permanent.enter.self',
         event_condition={'field': 'declared_cast_cost_instances', 'op': 'contains_any', 'value': [bargain_spec.instance_id]},
         effects=effects, target_schema=schema, mechanics=mechanics, template_id='linked-declared-cast-cost-entry-v1', lowerable=True, exact=not ids,
-        residual_ids=ids, capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
+        residual_ids=ids, **gate.node_capabilities(),)
 
 
 def bargain_target_binding(spec, conditional_schema, *, prefix_schema=None, distinct=False):

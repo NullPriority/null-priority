@@ -1,5 +1,7 @@
 """Native names chosen at entry and their existing public restrictions."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -62,11 +64,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
             catalog.append(next(card for card in cards if card["name"].endswith(" // " + inset)))
         names.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": catalog}), encoding="utf-8")
         build_fixture_database([ROOT / "tests/fixtures/entry-card-name-static-restrictions-cards.json", names], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original entry names", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Original entry names')
 
     def programs(self, name):
         record = self.db.lookup(name, fuzzy=False)
@@ -140,9 +138,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
             with self.subTest(name=name):
                 game = self.session(20149006 + index)
                 source = self.add(game.engine, "Meddling Mage", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"W": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"W": 1, "U": 1})
                 self.cast_for(game, "A", source)
                 game = self.choose_name(game, source, name, nonland=True, submitted=name.lower())
                 restored = self.replay(game, load=True)
@@ -198,8 +194,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
         for invalid in rejected:
             self.assertFalse(game.act("pilot:A", {**command, "card_name": invalid}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(("battlefield", name), (game.state.cards[source.object_id].zone,
                                                  game.state.cards[source.object_id].annotations.get("chosen_name")))
         for viewer in ("pilot:A", "pilot:B", "spectator"):
@@ -214,9 +209,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
             with self.subTest(submitted=submitted):
                 game = self.session(20140699)
                 source = self.add(game.engine, "Meddling Mage", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"W": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"W": 1, "U": 1})
                 self.cast_for(game, "A", source)
                 game = self.choose_name(game, source, canonical, nonland=True, submitted=submitted)
                 restored = self.replay(game, load=True)
@@ -236,8 +229,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
                 self.add(game.engine, "Mountain", seat="C", ref="name-c-mountain")
                 for card in (source, shot, other, bounce):
                     self.assert_closed(game, card)
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 self.cast_for(game, "A", source)
                 self.priority(game, "B")
                 previous = self.action(game, "B", shot)["id"]
@@ -268,8 +260,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
                 ring = self.add(game.engine, "Sol Ring", seat="B")
                 for card in (source, ring):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": cost})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": cost})
                 self.cast_for(game, "A", source)
                 self.priority(game, "B")
                 rows = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -295,10 +286,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
         expunge = self.add(game.engine, "Expunge", seat="B", zone="hand", ref="named-ex-punge-private")
         for slot in range(2):
             self.add(game.engine, "Plains", seat="B", ref=f"needle-private-mana-{slot}")
-        self.assert_closed(game, source)
-        self.assert_closed(game, expunge)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, expunge, mana={"C": 1})
         self.cast_for(game, "A", source)
         self.priority(game, "B")
         rows = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -322,8 +310,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
             source = self.add(game.engine, "Pithing Needle", zone="hand")
         finally:
             self.register_fixture_cards_on_add = register_current
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast_for(game, "A", source)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
@@ -350,12 +337,10 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
         legacy = game.engine.semantics.get(source.oracle_id + ":spell:front")
         self.assertEqual("reviewed", legacy.provenance["review_status"])
         self.assertEqual(({"op": "choose_card_name"},), tuple(dict(effect) for effect in legacy.effects))
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast_for(game, "A", source)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:A", {"action_id": "choose", "card_name": "Sol Ring"})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card_name": "Sol Ring"})
         self.assertEqual("Sol Ring", game.state.cards[source.object_id].annotations["chosen_name"])
         self.replay(game, load=True)

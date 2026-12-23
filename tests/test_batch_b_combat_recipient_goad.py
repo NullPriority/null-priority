@@ -1,4 +1,5 @@
 """Original multiplayer occurrence witness for combat-recipient goad."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -51,9 +52,7 @@ class CombatRecipientGoadWitnesses(InheritedNativeFixture, unittest.TestCase):
             card.acquired_control_turn_count = -1
         for card in (b_creature, c_creature):
             card.tapped = True
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(first, "B"), (second, "C")])
         self.until(game, lambda s: self.trigger_count(s, source) == 2)
         game = self.replay(game, load=True)
@@ -90,9 +89,7 @@ class CombatRecipientGoadWitnesses(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Wildcourt Runner", seat="C", ref="OTHER")
         attacker.acquired_control_turn_count = -1
         target.tapped = True
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda session: self.trigger_count(session, source) == 1)
         game.engine.move_card(source.object_id, "graveyard", reason="Remove the original trigger source")

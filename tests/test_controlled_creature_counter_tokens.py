@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -19,16 +20,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ControlledCreatureCounterTokensTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-creature-counter-tokens.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-creature-counter-token-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Controlled creature placements", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="controlled-creature-counter-tokens.sqlite3",
+        sources=("controlled-creature-counter-token-cards.json",),
+        deck_name="Controlled creature placements",
+    )
 
     def compile(self, record):
         return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")

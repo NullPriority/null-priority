@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -5,6 +6,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -16,16 +18,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class AttachedAuraDestructionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attached-aura-destruction.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/attached-aura-destruction-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Attached Aura targets", [DeckEntry(commander, 1, "commander"),
-                                                          DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="attached-aura-destruction.sqlite3",
+        sources=("attached-aura-destruction-cards.json",),
+        deck_name="Attached Aura targets",
+    )
 
     def attach(self, game, name, bearer, *, seat, ref):
         aura = self.add(game.engine, name, seat=seat, ref=ref)
@@ -48,16 +45,13 @@ class AttachedAuraDestructionTests(InheritedNativeFixture, unittest.TestCase):
                 target_creature = self.add(game.engine, "Grizzly Bears", seat="C")
                 land_aura = self.attach(game, "Wild Growth", target_land, seat="C", ref="land-aura")
                 creature_aura = self.attach(game, "Holy Strength", target_creature, seat="B", ref="creature-aura")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"G": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"G": 2})
                 ready, wrong = (land_aura, creature_aura) if land_required else (creature_aura, land_aura)
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(self.activate(game, source, wrong).ok, "attachment type is required")
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 self.assertFalse(self.activate(game, source, target_creature).ok)
-                result = self.activate(game, source, ready)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, self.activate, game, source, ready)
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("graveyard", game.state.cards[ready.object_id].zone)
@@ -73,14 +67,11 @@ class AttachedAuraDestructionTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="opposing-bear")
         own_target = self.attach(game, "Holy Strength", own, seat="B", ref="foreign-aura-on-my-bear")
         other_target = self.attach(game, "Holy Strength", foreign, seat="A", ref="my-aura-on-opposing-bear")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         before = authoritative_state_hash(game.state)
         self.assertFalse(self.activate(game, source, other_target).ok, "the attached creature must be controlled")
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = self.activate(game, source, own_target)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.activate, game, source, own_target)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[own_target.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[other_target.object_id].zone)
@@ -97,8 +88,7 @@ class AttachedAuraDestructionTests(InheritedNativeFixture, unittest.TestCase):
         self.prepare(game)
         game.state.players["B"].mana_pool.update({"C": 3, "R": 2})
         self.checkpoint(game)
-        result = self.activate(game, source, aura)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.activate, game, source, aura)
         self.cast_for(game, "B", response, [bear.ref])
         self.resolve_top(game)
         self.assertEqual("B", game.state.cards[bear.object_id].controller)

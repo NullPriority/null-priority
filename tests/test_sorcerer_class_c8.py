@@ -1,4 +1,5 @@
 """Class-level restricted mana and the original cast spell as damage source."""
+import scenario_protocol_fixture as scenario
 import json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -96,8 +97,7 @@ class SorcererClassC8Tests(InheritedNativeFixture,unittest.TestCase):
         self._change_class_types(game, source, ["Artifact"], [])
         game.engine._add_mana_to_pool("A", {"U": 1, "R": 1}, restriction=RESTRICTION)
         game.engine._add_mana_to_pool("B", {"C": 1})
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         self.priority(game, "A")
         bar, = (a for a in game.engine._activated_abilities(source) if a.effect_text == "Level 3")
         action = f"activate:{source.ref}:{bar.ability_id}"
@@ -138,8 +138,7 @@ class SorcererClassC8Tests(InheritedNativeFixture,unittest.TestCase):
                 self.assert_closed(game, source)
                 self._change_class_types(game, source, ["Enchantment"], ["Class"])
                 game.engine._add_mana_to_pool("A", {"U": 1}, restriction=RESTRICTION if restricted else None)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.priority(game, "A")
                 ability, = game.engine._activated_abilities(source)
                 decoy = replace(ability, effect_text="Level 3")

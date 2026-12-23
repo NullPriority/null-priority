@@ -1,6 +1,7 @@
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_specs/sa_01_14.json``."""
 
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import dataclass, field
@@ -262,9 +263,7 @@ class RegisteredSacrificeSagaTests(InheritedNativeFixture, unittest.TestCase):
         old = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="old-bear")
         land = self.add(game.engine, "Mountain", seat="B", zone="graveyard")
         private = self.add(game.engine, "Island", seat="D", zone="hand", ref="private-d")
-        self.assert_closed(game, saga)
-        self.prepare(game, mana={"C": 5, "B": 1, "R": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, saga, mana={"C": 5, "B": 1, "R": 1, "U": 2})
         self.cast(game, "A", saga)
         self.assertEqual("choice.apnap", self.resolve(game).kind)
         for seat in "BCD":
@@ -308,8 +307,7 @@ class RegisteredSacrificeSagaTests(InheritedNativeFixture, unittest.TestCase):
                                     giant_teams=dict(zip("ABCD", "xxyy")))
         saga = self.add(game.engine, SINS_OF_THE_FATHER_NAME, zone="hand", ref="saga")
         plan = self.add(game.engine, "Contentious Plan", zone="hand")
-        self.prepare(game, mana={"C": 4, "B": 1, "R": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 1, "R": 1, "U": 1})
         self.cast(game, "A", saga)
         self.assertIsNone(self.resolve(game))
         self._advance_lore(game, saga, plan)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -512,8 +513,7 @@ class ConcessionPriorityRoundRuntimeTests(unittest.TestCase):
         for seat in "ABC":
             self.assertTrue(session.act("pilot:" + seat, {"action_id": "pass"}).ok)
         before = authoritative_state_hash(session.state)
-        malformed = session.act("pilot:D", {"action_id": "concede"})
-        self.assertFalse(malformed.ok)
+        malformed = scenario.rejected_action_without_message(self, session.act, "pilot:D", {"action_id": "concede"})
         self.assertEqual(before, authoritative_state_hash(session.state))
         unauthorized = session.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})
         self.assertFalse(unauthorized.ok)
@@ -529,8 +529,7 @@ class ConcessionPriorityRoundRuntimeTests(unittest.TestCase):
         for seat in "BCD":
             self.assertIsNone(session.packet("pilot:" + seat, full=True)["decision"])
         self.replay(session, load=True)
-        passed = session.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         self.assertEqual(1, len(session.state.stack))
         self.resolve(session)
         self.assertEqual(38, session.state.players["A"].life)
@@ -672,8 +671,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
             self.assertNotIn(private.ref, json.dumps(session.packet("pilot:"+viewer, full=True)))
         self.assertIn(private.ref, json.dumps(session.packet("pilot:C", full=True)))
         session = self.replay(session, load=True)
-        passed = session.act("pilot:"+successor, {"action_id": "pass"})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, session.act, "pilot:"+successor, {"action_id": "pass"})
         self.assertEqual([successor], session.state.priority_passes)
         self.replay(session, load=True)
 
@@ -711,8 +709,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
         action = self.action(session, source)
         self.checkpoint(session)
         epoch = session.state.priority_epoch
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(1, session.state.players["A"].life)
         self.assertTrue(session.state.players["A"].in_game)
         self.assertEqual("A", session.state.priority_player)
@@ -725,8 +722,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
         session = self.session(729004)
         source = self.add(session.engine, "Generic Full Life Spell", zone="hand")
         session.state.players["A"].life = 39
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         before = authoritative_state_hash(session.state)
         denied = session.act("pilot:A", {"action_id": "cast:"+source.ref, "pay": "auto"})
         self.assertFalse(denied.ok)
@@ -782,8 +778,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
         self.prepare(session)
         action = self.action(session, source)
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertTrue(session.state.game_over)
@@ -842,8 +837,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
         self.prepare(session)
         action = self.action(session, source)
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertFalse(session.state.game_over)

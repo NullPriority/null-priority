@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import PayManaCostIntent
 from .model import ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import intent_completion, requested_preparation
 
 
 def prepare_hybrid_payment(spec, effect, context):
@@ -20,11 +21,11 @@ def prepare_hybrid_payment(spec, effect, context):
         choices.append({"id": option.option_id, "label": f"Pay {label}", "cost": cost})
     choices.append({"id": "decline", "label": "Decline"})
     legal_options = tuple(option.option_id for option in options)
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(prompt="Choose a hybrid mana payment or decline.",
-            choice=ScalarChoice(field_name="choice", legal_values=(*legal_options, "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"],
-                "payment_kind": spec.kind, "payable": bool(options), "options": choices})),
+    return requested_preparation(
+        prompt="Choose a hybrid mana payment or decline.",
+        choice=ScalarChoice(field_name="choice", legal_values=(*legal_options, "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"],
+            "payment_kind": spec.kind, "payable": bool(options), "options": choices}),
         continuation_effect=FrozenMap({**effect, "_choice_actor": actor, "_stack_label": context.stack_label,
             "_legal_objects": [], "_legal_mana_options": legal_options}),
     )
@@ -50,4 +51,4 @@ def complete_hybrid_payment(spec, effect, response, query):
     intent = PayManaCostIntent(actor=actor, player=actor, requirements=option.requirements,
         reason=effect["_stack_label"], event_code="effect.optional_mana.paid", message="Optional hybrid mana cost paid.",
         details=FrozenMap({"cost": dict(option.requirements), "option": selected}))
-    return SemanticChoiceCompletion(intents=(intent,))
+    return intent_completion(intent=intent)

@@ -1,5 +1,6 @@
 """Commander role legality and native cast/uncast behavior for the exact original."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -137,25 +138,21 @@ class CommanderCompanionRoleTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         flash, = [row for row in offers if row["id"] == "cast:" + lutri.ref]
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": flash["id"], "cost_option": flash["cost_options"][0]["id"], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.target", self.resolve(game).kind)
         game = self.replay(game, load=True)
         schema = json.dumps(game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"])
         self.assertIn(own_ref, schema)
         self.assertNotIn(other_ref, schema)
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:A", {"action_id": "choose", "targets": [other_ref]})
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [other_ref]})
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [own_ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [own_ref]})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
         original = next(item for item in game.state.stack if item.ref == own_ref)
         self.assertEqual(["C"], original.targets)
         self.assertIsNone(self.resolve(game))

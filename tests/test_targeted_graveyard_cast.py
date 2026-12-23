@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_bound_effect_programs as bound
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -89,8 +91,7 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
             command["cost_option"] = offer["cost_options"][0]["id"]
         if target is not None:
             command["targets"] = [target.ref]
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def _choice(self, session):
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -100,8 +101,7 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
         return session.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
 
     def _accept(self, session, **fields):
-        result = session.act("pilot:A", {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", **fields})
 
     def _sword_scene(self, seed):
         session = self.session(seed)
@@ -116,8 +116,7 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
         top = self.add(engine, "Sign in Blood", zone="library", ref="sword-sorcery-top")
         for card in (equipment, top, old):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2})
         equip, = [
             action for action in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             if action["id"].startswith(f"activate:{equipment.ref}:")
@@ -218,8 +217,7 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 if mana:
                     self._announce(game, source, None, mana=mana)
                 else:
-                    self.prepare(game)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game)
                     self.attack(game, [(source, "B")])
                 self.until(game, lambda s: s.state.pending_decision is not None
                            and s.state.pending_decision.kind == "semantic.target")
@@ -434,9 +432,8 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
         self.until(session, lambda current: any(str(item.semantic_key).startswith("builtin:cipher:")
                                                 for item in current.state.stack))
         self.assertEqual("selection.exile_cast", self.resolve(session).kind)
-        accepted = session.act("pilot:A", {"action_id": "cast", "choice": "cast",
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast", "choice": "cast",
                                            "cast": {"targets": [next_target.ref]}})
-        self.assertTrue(accepted.ok, accepted.summary)
         option, = self._choice(session)
         self._accept(session, choice="cast", cast={"cost_option": option["id"], "targets": ["C"]})
         self.assertIsNone(self.resolve(session))
@@ -509,22 +506,16 @@ class FirstPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
     _choice = TargetedGraveyardCastRuntimeTests._choice
     _accept = TargetedGraveyardCastRuntimeTests._accept
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "first-paid-graveyard-cast.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/first-paid-graveyard-cast-cards.json",
-            ROOT / "tests/fixtures/opponent-spell-or-permanent-return-cards.json",
-            ROOT / "tests/fixtures/ability-source-counter-cards.json",
-            ROOT / "tests/fixtures/activation-restriction-material-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("First paid graveyard cast", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="first-paid-graveyard-cast.sqlite3",
+        sources=(
+            "first-paid-graveyard-cast-cards.json",
+            "opponent-spell-or-permanent-return-cards.json",
+            "ability-source-counter-cards.json",
+            "activation-restriction-material-cards.json",
+        ),
+        deck_name="First paid graveyard cast",
+    )
 
     def offer(self, game, source, actor="A"):
         self.priority(game, actor)
@@ -535,15 +526,13 @@ class FirstPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         offer = self.offer(game, source)
         self.assertIsNotNone(offer)
         command = {"action_id": offer["id"], "targets": [target.ref], "pay": "auto"}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         return game.state.stack[-1]
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def actions(self, game, actor="A"):
@@ -619,8 +608,7 @@ class FirstPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         for object_id in tuple(game.state.players["A"].zones["hand"]):
             if object_id != followup.object_id:
                 game.engine.move_card(object_id, "library", log=False)
-        self.prepare(game, mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 1})
         offer = self.offer(game, source)
         self.assertEqual([target.ref], offer["target_schema"]["legal_refs"])
         for invalid in (foreign, land, instant):
@@ -635,8 +623,7 @@ class FirstPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "A", {**command, "cast": {**command["cast"], "card": foreign.ref}})
         self.assertFalse(self.restrictions(game))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         spell, = game.state.stack
         self.assertEqual(("spell", target.object_id, "A"), (spell.kind, spell.card_object_id, spell.controller))
         self.assertEqual(0, game.state.players["A"].mana_pool["G"])
@@ -921,8 +908,7 @@ class QuistisPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         return game, spell, victim, helper_land, caster_land, option
 
     def _assist_command(self, game, actor, action_id, **fields):
-        result = game.act(f"pilot:{actor}", {"action_id":action_id, **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{actor}", {"action_id":action_id, **fields})
 
     def _assist_plan(self, game, actor, land):
         context = game.packet(f"pilot:{actor}", full=True)["decision"]["ctx"]
@@ -1078,8 +1064,7 @@ class OriginalOwnedSubtypeGraveyardPlayTests(InheritedNativeFixture, unittest.Te
         chosen = spell if kind == "spell" else land
         for card in (source, spell, land):
             self.assert_closed(game, card)
-        self.prepare(game, active=active, actor="A", mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, actor="A", mana={"G": 1})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
         command = {"action_id": offer["id"], "pay": "auto"}
@@ -1087,8 +1072,7 @@ class OriginalOwnedSubtypeGraveyardPlayTests(InheritedNativeFixture, unittest.Te
         for target in (wrong, foreign):
             self.assertFalse(game.act("pilot:A", {**command, "targets": [target.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {**command, "targets": [chosen.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": [chosen.ref]})
         pending = self.resolve(game)
         return game, pending, chosen, source
 
@@ -1100,8 +1084,7 @@ class OriginalOwnedSubtypeGraveyardPlayTests(InheritedNativeFixture, unittest.Te
         game = self.replay(game, load=True)
         response = {"action_id": "choose", "choice": "cast", "cast": {"cost_option": option["id"], "card": chosen.ref}}
         self.assertFalse(game.act("pilot:B", response).ok)
-        result = game.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", response)
         self.assertEqual("stack", game.state.cards[chosen.object_id].zone)
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[chosen.object_id].zone)
@@ -1114,9 +1097,8 @@ class OriginalOwnedSubtypeGraveyardPlayTests(InheritedNativeFixture, unittest.Te
         self.assertEqual("land", option["kind"])
         game = self.replay(game, load=True)
         before = game.state.players["A"].land_plays_remaining
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "cast",
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "cast",
                                      "cast": {"cost_option": option["id"], "card": land.ref}})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
         self.assertEqual(before - 1, game.state.players["A"].land_plays_remaining)
         self.assertFalse(any(item.card_object_id == land.object_id for item in game.state.stack))

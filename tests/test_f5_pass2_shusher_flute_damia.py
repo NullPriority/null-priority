@@ -3,6 +3,7 @@
 Each card builds on its shared typed owner and remains cleanly fail-closed under
 the default registry until the coordinator registers the three new capability IDs.
 """
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -311,8 +312,7 @@ class F5Pass2Tests(InheritedNativeFixture, unittest.TestCase):
                         "graveyard",
                         reason="test hand size",
                     )
-            self.prepare(game, actor="A", active="A", mana={})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
 
             # Advance to A's next turn upkeep (D's turn -> A's turn)
             self.until(game, lambda g: g.state.active_player == "B" and g.state.phase == "precombat_main")

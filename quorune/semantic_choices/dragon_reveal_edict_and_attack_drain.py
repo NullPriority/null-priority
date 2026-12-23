@@ -38,6 +38,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -127,33 +128,28 @@ class FoulTongueInvocationChoiceHandler:
         if not target_player:
             legal_players = legal_players_in_game(host_or_query)
             if not legal_players:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="foul_tongue_invocation_no_players"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(),
+                return automatic_preparation(
+                    reason="foul_tongue_invocation_no_players",
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{FOUL_TONGUE_INVOCATION_NAME}: choose target player.",
-                    choice=ScalarChoice(
-                        field_name="target_player",
-                        legal_values=legal_players,
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card": FOUL_TONGUE_INVOCATION_NAME,
-                            "controller": controller,
-                            "source_ref": source_ref,
-                            "stage": "target_player",
-                            "dragon_bonus": dragon_bonus,
-                            "revealed_dragon": revealed_dragon,
-                            "is_copy": is_copy,
-                        }
-                    ),
-                    simultaneous_actors=(controller,),
+            return requested_preparation(
+                prompt=f"{FOUL_TONGUE_INVOCATION_NAME}: choose target player.",
+                choice=ScalarChoice(
+                    field_name="target_player",
+                    legal_values=legal_players,
+                    nonempty=True,
                 ),
+                public_context=FrozenMap(
+                    {
+                        "card": FOUL_TONGUE_INVOCATION_NAME,
+                        "controller": controller,
+                        "source_ref": source_ref,
+                        "stage": "target_player",
+                        "dragon_bonus": dragon_bonus,
+                        "revealed_dragon": revealed_dragon,
+                        "is_copy": is_copy,
+                    }
+                ),
+                simultaneous_actors=(controller,),
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -166,8 +162,6 @@ class FoulTongueInvocationChoiceHandler:
                         "is_copy": is_copy,
                     }
                 ),
-                preparation_intents=(),
-                auto_continue=None,
             )
 
         legal_players = legal_players_in_game(host_or_query)
@@ -180,21 +174,17 @@ class FoulTongueInvocationChoiceHandler:
         if not legal_creatures:
             # Ruling: targeting a player who controls no creatures is legal;
             # they sacrifice nothing and controller still gains 4 life if qualified.
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="foul_tongue_invocation_no_creatures"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    FoulTongueInvocationIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        sacrifice_ref="",
-                        revealed_dragon=revealed_dragon,
-                        revealed_dragon_ref=revealed_dragon_ref,
-                        controlled_dragon_on_cast=controlled_dragon_on_cast,
-                        is_copy=is_copy,
-                    ),
+            return automatic_preparation(
+                reason="foul_tongue_invocation_no_creatures",
+                intent=FoulTongueInvocationIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    sacrifice_ref="",
+                    revealed_dragon=revealed_dragon,
+                    revealed_dragon_ref=revealed_dragon_ref,
+                    controlled_dragon_on_cast=controlled_dragon_on_cast,
+                    is_copy=is_copy,
                 ),
             )
 
@@ -204,50 +194,40 @@ class FoulTongueInvocationChoiceHandler:
                 raise SemanticChoiceError(
                     f"{FOUL_TONGUE_INVOCATION_NAME}: illegal sacrifice ref {chosen_ref!r} for {target_player}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="foul_tongue_invocation_explicit_sacrifice"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    FoulTongueInvocationIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        sacrifice_ref=chosen_ref,
-                        revealed_dragon=revealed_dragon,
-                        revealed_dragon_ref=revealed_dragon_ref,
-                        controlled_dragon_on_cast=controlled_dragon_on_cast,
-                        is_copy=is_copy,
-                    ),
+            return automatic_preparation(
+                reason="foul_tongue_invocation_explicit_sacrifice",
+                intent=FoulTongueInvocationIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    sacrifice_ref=chosen_ref,
+                    revealed_dragon=revealed_dragon,
+                    revealed_dragon_ref=revealed_dragon_ref,
+                    controlled_dragon_on_cast=controlled_dragon_on_cast,
+                    is_copy=is_copy,
                 ),
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{FOUL_TONGUE_INVOCATION_NAME}: {target_player} chooses a creature to sacrifice.",
-                choice=ObjectChoice(
-                    field_name="sacrifice_ref",
-                    legal_refs=legal_creatures,
-                    zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    distinct=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card": FOUL_TONGUE_INVOCATION_NAME,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                        "target_player": target_player,
-                        "stage": "sacrifice",
-                        "dragon_bonus": dragon_bonus,
-                        "revealed_dragon": revealed_dragon,
-                        "is_copy": is_copy,
-                    }
-                ),
-                simultaneous_actors=(target_player,),
+        return requested_preparation(
+            prompt=f"{FOUL_TONGUE_INVOCATION_NAME}: {target_player} chooses a creature to sacrifice.",
+            choice=ObjectChoice(
+                field_name="sacrifice_ref",
+                legal_refs=legal_creatures,
+                zones=("battlefield",),
             ),
+            public_context=FrozenMap(
+                {
+                    "card": FOUL_TONGUE_INVOCATION_NAME,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "target_player": target_player,
+                    "stage": "sacrifice",
+                    "dragon_bonus": dragon_bonus,
+                    "revealed_dragon": revealed_dragon,
+                    "is_copy": is_copy,
+                }
+            ),
+            simultaneous_actors=(target_player,),
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -261,8 +241,6 @@ class FoulTongueInvocationChoiceHandler:
                     "is_copy": is_copy,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -298,7 +276,6 @@ class FoulTongueInvocationChoiceHandler:
                 "is_copy": is_copy,
             }
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(next_effect,),
                 repeat_effect=False,
             )
@@ -310,20 +287,17 @@ class FoulTongueInvocationChoiceHandler:
             raise SemanticChoiceError(
                 f"{FOUL_TONGUE_INVOCATION_NAME}: illegal sacrifice ref {chosen_ref!r} for {target_player}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                FoulTongueInvocationIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_player=target_player,
-                    sacrifice_ref=chosen_ref,
-                    revealed_dragon=revealed_dragon,
-                    revealed_dragon_ref=revealed_dragon_ref,
-                    controlled_dragon_on_cast=controlled_dragon_on_cast,
-                    is_copy=is_copy,
-                ),
+        return intent_completion(
+            intent=FoulTongueInvocationIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_player=target_player,
+                sacrifice_ref=chosen_ref,
+                revealed_dragon=revealed_dragon,
+                revealed_dragon_ref=revealed_dragon_ref,
+                controlled_dragon_on_cast=controlled_dragon_on_cast,
+                is_copy=is_copy,
             ),
-            prepend_effects=(),
             repeat_effect=False,
         )
 
@@ -365,44 +339,35 @@ class FoulTongueShriekChoiceHandler:
                 raise SemanticChoiceError(
                     f"{FOUL_TONGUE_SHRIEK_NAME}: illegal target opponent {target_opponent!r}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="foul_tongue_shriek_target_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    FoulTongueShriekIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_opponent=target_opponent,
-                    ),
+            return automatic_preparation(
+                reason="foul_tongue_shriek_target_bound",
+                intent=FoulTongueShriekIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_opponent=target_opponent,
                 ),
             )
 
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="foul_tongue_shriek_no_opponents"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="foul_tongue_shriek_no_opponents",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{FOUL_TONGUE_SHRIEK_NAME}: choose target opponent.",
-                choice=ScalarChoice(
-                    field_name="target_opponent",
-                    legal_values=opponents,
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card": FOUL_TONGUE_SHRIEK_NAME,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                    }
-                ),
-                simultaneous_actors=(controller,),
+        return requested_preparation(
+            prompt=f"{FOUL_TONGUE_SHRIEK_NAME}: choose target opponent.",
+            choice=ScalarChoice(
+                field_name="target_opponent",
+                legal_values=opponents,
+                nonempty=True,
             ),
+            public_context=FrozenMap(
+                {
+                    "card": FOUL_TONGUE_SHRIEK_NAME,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                }
+            ),
+            simultaneous_actors=(controller,),
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -410,8 +375,6 @@ class FoulTongueShriekChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -429,15 +392,12 @@ class FoulTongueShriekChoiceHandler:
             raise SemanticChoiceError(
                 f"{FOUL_TONGUE_SHRIEK_NAME}: illegal target opponent {target_opponent!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                FoulTongueShriekIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_opponent=target_opponent,
-                ),
+        return intent_completion(
+            intent=FoulTongueShriekIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_opponent=target_opponent,
             ),
-            prepend_effects=(),
             repeat_effect=False,
         )
 

@@ -1,5 +1,6 @@
 """Original owned graveyard attachment-set and exact Aura source witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -64,8 +65,7 @@ class AttachedGraveyardReturnWitnesses(InheritedNativeFixture, unittest.TestCase
         foreign = self.add(game.engine, "Stile Token Harness", zone="graveyard", seat="B", ref="FOREIGN")
         for subject in (source, courier, aura, tools, land_aura, foreign):
             self.assert_closed(game, subject)
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         result = game.act("pilot:A", {"action_id": f"cast:{source.ref}", "targets": [courier.ref], "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")

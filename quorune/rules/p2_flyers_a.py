@@ -12,6 +12,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -246,14 +247,7 @@ class ConundrumRevealOutcome:
     matched: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "seat": self.seat,
-            "chosen_name": self.chosen_name,
-            "revealed_card_id": self.revealed_card_id,
-            "revealed_card_name": self.revealed_card_name,
-            "destination": self.destination,
-            "matched": self.matched,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 @dataclass(frozen=True, slots=True)

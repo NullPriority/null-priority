@@ -12,6 +12,7 @@ Covers:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -334,8 +335,7 @@ class Rc3WardRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="FOREIGN-CARD")
         self.assert_closed(game, spell)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="B", mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", mana={"C": 3, "R": 2})
         self.cast_for(game, "B", spell, [ward.ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
@@ -363,8 +363,7 @@ class Rc3WardRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
 
         game = self.replay(game, load=True)
-        paid = game.act("pilot:B", {"action_id": "choose", "cards": ["HAND-INSTANT"]})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": ["HAND-INSTANT"]})
         self.assertEqual("graveyard", game.state.cards[hand["HAND-INSTANT"].object_id].zone)
         self.assertEqual("hand", game.state.cards[hand["HAND-LAND"].object_id].zone)
         self.assertIsNone(self.resolve(game))
@@ -381,8 +380,7 @@ class Rc3WardRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         schema = decision.payload_by_actor["B"]["legal_actions"][0]["choice_schema"]
         self.assertEqual([False], schema["legal_values"])
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "pay": True}).ok)
-        declined = game.act("pilot:B", {"action_id": "choose", "pay": False})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": False})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("A", game.state.cards[ward.object_id].controller)
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
@@ -405,8 +403,7 @@ class Rc3WardRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game1.act("pilot:B", {"action_id": "choose", "cards": ["H1"]}).ok)
         self.assertEqual(before, authoritative_state_hash(game1.state))
 
-        paid1 = game1.act("pilot:B", {"action_id": "choose", "pay": True})
-        self.assertTrue(paid1.ok, paid1.summary)
+        paid1 = scenario.accepted_action(self, game1.act, "pilot:B", {"action_id": "choose", "pay": True})
         discarded1 = [r for r, c in hand1.items() if game1.state.cards[c.object_id].zone == "graveyard"]
         self.assertEqual(1, len(discarded1))
         self.assertIsNone(self.resolve(game1))
@@ -419,8 +416,7 @@ class Rc3WardRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             "Alpharael, Stonechosen",
             (("H1", "Generic Bound Plains"), ("H2", "Counterspell"), ("H3", "Generic Bound Plains")),
         )
-        paid2 = game2.act("pilot:B", {"action_id": "choose", "pay": True})
-        self.assertTrue(paid2.ok, paid2.summary)
+        paid2 = scenario.accepted_action(self, game2.act, "pilot:B", {"action_id": "choose", "pay": True})
         discarded2 = [r for r, c in hand2.items() if game2.state.cards[c.object_id].zone == "graveyard"]
         self.assertEqual(discarded1, discarded2)
 
@@ -430,8 +426,7 @@ class Rc3WardRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             "Alpharael, Stonechosen",
             (("H1", "Generic Bound Plains"), ("H2", "Counterspell")),
         )
-        declined = game3.act("pilot:B", {"action_id": "choose", "pay": False})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game3.act, "pilot:B", {"action_id": "choose", "pay": False})
         self.assertTrue(all(game3.state.cards[c.object_id].zone == "hand" for c in hand3.values()))
         self.assertIsNone(self.resolve(game3))
         self.assertEqual("A", game3.state.cards[ward3.object_id].controller)
@@ -475,9 +470,7 @@ class Rc3KickerRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             artifact = self.add(game.engine, "Sol Ring", seat="A", zone="battlefield", ref="ART")
             goblin = self.add(game.engine, "Goblin Piker", seat="A", zone="battlefield", ref="GOB")
             elf = self.add(game.engine, "Llanowar Elves", seat="A", zone="battlefield", ref="ELF")
-            self.assert_closed(game, barrage)
-            self.prepare(game, actor="A", mana={"C": 3, "R": 1})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, barrage, actor="A", mana={"C": 3, "R": 1})
 
             if mode == "unkicked":
                 cmd = {
@@ -485,8 +478,7 @@ class Rc3KickerRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                     "targets": [target_creature.ref],
                     "pay": "auto",
                 }
-                res = game.act("pilot:A", cmd)
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, game.act, "pilot:A", cmd)
                 self.assertEqual("battlefield", game.state.cards[artifact.object_id].zone)
                 self.assertEqual("battlefield", game.state.cards[goblin.object_id].zone)
                 self.assertEqual("battlefield", game.state.cards[elf.object_id].zone)
@@ -502,14 +494,12 @@ class Rc3KickerRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             }
             if mode == "invalid_elf":
                 before = authoritative_state_hash(game.state)
-                res = game.act("pilot:A", cmd)
-                self.assertFalse(res.ok, res.summary)
+                res = scenario.rejected_action(self, game.act, "pilot:A", cmd)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 self.assertEqual("hand", game.state.cards[barrage.object_id].zone)
             else:
                 life_before = game.state.players["B"].life
-                res = game.act("pilot:A", cmd)
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, game.act, "pilot:A", cmd)
                 self.assertEqual("graveyard", game.state.cards[sac_card.object_id].zone)
                 self.assertEqual("stack", game.state.cards[barrage.object_id].zone)
                 other_card = goblin if mode == "artifact" else artifact

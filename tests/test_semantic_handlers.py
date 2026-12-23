@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import FrozenInstanceError
 from hashlib import sha256
 import json
@@ -9,6 +10,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from quorune.engine import GameRuleError
 from quorune.model import StackItem
@@ -172,14 +174,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def context(*, actor: str = "A") -> ReadOnlyHandlerContext:
@@ -374,7 +369,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
             )
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -382,8 +377,6 @@ class TypedSemanticHandlerTests(unittest.TestCase):
                 "reason": "Use the available Dredge replacement.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", loam.zone)
         self.assertEqual(
             hand_before["C"] + 1,
@@ -691,8 +684,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
             side_effect=original_lower,
         ) as lower:
             for principal in ("pilot:A", "pilot:B"):
-                result = session.act(principal, {"action_id": "pass"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertGreaterEqual(lower.call_count, 1)
         self.assertEqual(
             hand_before + 1,
@@ -741,12 +733,9 @@ class TypedSemanticHandlerTests(unittest.TestCase):
         engine._grant_priority("A")
         engine._issue_priority("A")
 
-        first = session.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         before = authoritative_state_hash(engine.state)
-        second = session.act("pilot:B", {"action_id": "pass"})
-
-        self.assertFalse(second.ok)
+        second = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"action_id": "pass"})
         self.assertIn(
             "Draw count must be a nonnegative integer", second.summary
         )
@@ -787,12 +776,9 @@ class TypedSemanticHandlerTests(unittest.TestCase):
         engine._grant_priority("A")
         engine._issue_priority("A")
 
-        first = session.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         before = authoritative_state_hash(engine.state)
-        second = session.act("pilot:B", {"action_id": "pass"})
-
-        self.assertFalse(second.ok)
+        second = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"action_id": "pass"})
         self.assertIn("one nonempty target reference", second.summary)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertFalse(engine.state.cards[card.object_id].tapped)
@@ -840,8 +826,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertFalse(first_card.tapped)
         self.assertFalse(second_card.tapped)
 
@@ -891,8 +876,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
             side_effect=original_lower,
         ) as lower:
             for principal in ("pilot:A", "pilot:B", "pilot:C"):
-                result = session.act(principal, {"action_id": "pass"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertGreaterEqual(lower.call_count, 1)
         self.assertEqual(
@@ -953,11 +937,10 @@ class TypedSemanticHandlerTests(unittest.TestCase):
         engine._issue_priority("B")
 
         for principal in ("pilot:B", "pilot:A"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertEqual("draw.replacement", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -965,8 +948,6 @@ class TypedSemanticHandlerTests(unittest.TestCase):
                 "reason": "Replace this effect draw with Dredge.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", loam.zone)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         self.assertEqual(["B"], engine.state.pending_decision.actors)

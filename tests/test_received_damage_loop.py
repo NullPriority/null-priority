@@ -1,5 +1,6 @@
 """Native replay for the closed passive reciprocal damage loop."""
 
+import native_database_fixture as native_fixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -44,19 +45,17 @@ class ReceivedDamageLoopTests(InheritedNativeFixture, unittest.TestCase):
     _triggers = staticmethod(watched.ReceivedDamageWatchTests._triggers)
     _life = staticmethod(watched.ReceivedDamageWatchTests._life)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "received-damage-loop.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "received-damage-watch-cards.json", "received-damage-loop-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Mandatory reciprocal damage",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='received-damage-loop.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'received-damage-watch-cards.json',
+            'received-damage-loop-cards.json',
+        ),
+        deck_name='Mandatory reciprocal damage',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def _scene(self, seed, *, opening="Spark Spray", protected="ABCD", response=None, life=40, old=False):
         game = self.session(seed)

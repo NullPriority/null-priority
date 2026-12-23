@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2h/120.3f: source identity and characteristics survive departure."""
@@ -235,16 +236,14 @@ class FixedDamageSourceLkiRuntimeTests(unittest.TestCase):
             if card is not None:
                 self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         original = source.logical_object_id
         self.cast(game, "A", spell, [source.ref])
         for _ in range(20):
             pending = game.state.stack[-1] if game.state.stack else None
             if pending is not None and pending.kind == "triggered_ability":
                 break
-            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         else:
             self.fail("The source-death ability did not enter the stack")
 
@@ -456,8 +455,7 @@ class FixedDamageSourceLkiRuntimeTests(unittest.TestCase):
         self.assert_closed(session, source); self.assert_closed(session, aura)
         self.prepare(session); self.checkpoint(session); self.cast(session, 'A', source)
         self.assertEqual('semantic.target', self.resolve(session).kind)
-        selected = session.act('pilot:A', {'action_id':'choose','targets':['B']})
-        self.assertTrue(selected.ok,selected.summary)
+        selected = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':'choose','targets':['B']})
         self.cast(session,'A',aura,[source.ref])
         self.assertEqual('semantic.choice',self.resolve(session).kind)
         self.assertIn('Lifelink',session.engine._effective_card_data(session.state.cards[source.object_id])['keywords'])

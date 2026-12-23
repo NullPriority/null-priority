@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 
 from common import load_assets, make_session, register_current_fixture_programs, set_fixture_turn, resolve_pinned_card_db
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.combat_evasion import CombatantEvasionCharacteristics, combat_evasion_verdict
 from quorune.commander_cast_counts import command_zone_tax, physical_cast_count, record_commander_cast
@@ -180,7 +181,7 @@ def _place_card(
     engine.state.cards[object_id] = card
     engine.state.players[seat].zones[zone].append(object_id)
 
-    engine._p2_test_records[oracle_id] = CardRecord(
+    engine._p2_test_records[oracle_id] = minimal_card_record(
         oracle_id=oracle_id,
         name=name,
         mana_cost=f"{{{mana_value}}}" if mana_value else "",
@@ -189,17 +190,10 @@ def _place_card(
         oracle_text=oracle_text,
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
         colors=tuple(colors),
         color_identity=tuple(colors),
         keywords=tuple(keywords),
-        produced_mana=(),
-        layout="normal",
         released_at="2020-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
     engine._p2_test_card_data[object_id] = {
         "name": name,

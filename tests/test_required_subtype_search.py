@@ -1,5 +1,6 @@
 """Two adjacent creature subtypes in a revealed search are conjunctive."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
@@ -18,9 +19,7 @@ class RequiredSubtypeSearchTests(ActivatedOracleFixture, unittest.TestCase):
         matching = self.add(game.engine, "Web-Warriors", zone="library")
         partial = self.add(game.engine, "Giant Spider", zone="library")
         wildcard = self.add(game.engine, "Avian Changeling", zone="library")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         ability, = game.engine._activated_abilities(source)
         self.play(game, f"activate:{source.ref}:{ability.ability_id}", pay="auto")
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)

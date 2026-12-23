@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -180,8 +181,7 @@ class ManaSpendingRuntimeTests(unittest.TestCase):
         reducer = self.add(session.engine, 'Foundry Inspector')
         for card in (spell, reducer):
             self.assertTrue(self.binding(session, card)['strict_capability_ready'])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         offer = next(row for row in self.actions(session) if row.get('card') == spell.ref)
         option, = offer['cost_options']
         self.assertEqual(1, option['snow'])
@@ -212,8 +212,7 @@ class ManaSpendingRuntimeTests(unittest.TestCase):
         top = self.top(session, 'Generic Bound Growth', 'private-snow-draw')
         for card in (spell, tax):
             self.assertTrue(self.binding(session, card)['strict_capability_ready'])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         for source in (*ordinary, snowy):
             self.activate(session, source)
         offer = next(row for row in self.actions(session) if row.get('card') == spell.ref)
@@ -245,8 +244,7 @@ class ManaSpendingRuntimeTests(unittest.TestCase):
                 session.state.printed_mana_cost_version = version
                 source = self.add(session.engine, source_name)
                 spell = self.add(session.engine, 'Icehide Golem', zone='hand')
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 self.activate(session, source)
                 self.assertEqual(1, session.state.players['A'].mana_pool['G'])
                 self.assertNotIn(f'cast:{spell.ref}', {row['id'] for row in self.actions(session)})

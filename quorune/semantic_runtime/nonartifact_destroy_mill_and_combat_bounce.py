@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_03 import (
     shared_destroy_permanent_14fb7c7d as _destroy_permanent,
     shared_effective_power_raw_723e71c6 as _effective_power_raw,
 )
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -104,16 +105,7 @@ NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_INTENT_TYPES: tuple[type[Any], ...] =
 # ---------------------------------------------------------------------------
 
 
-def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, (list, tuple)):
-        return list(cards)
-    return []
+from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
 
 
 def _card_types_normalized(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -532,15 +524,7 @@ def bind_nonartifact_destroy_mill_and_combat_bounce_effect(
     op = raw_effect.get("op")
     if op not in NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_OPS:
         return None
-    controller = str(
-        raw_effect.get("controller") or getattr(item, "controller", "") or ""
-    )
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     if op == GRISLY_SPECTACLE_OP:

@@ -128,10 +128,7 @@ def compile_component_pouch_faces(
                 "cr-605-mana-abilities",
             ),
             residual_ids=blocked0,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
 
         span1, text1 = _node_span_and_text(face, nodes[1])
@@ -162,10 +159,7 @@ def compile_component_pouch_faces(
                 "cr-706-rolling-a-die",
             ),
             residual_ids=blocked1,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
 
         span2, text2 = _node_span_and_text(face, nodes[2])
@@ -194,10 +188,7 @@ def compile_component_pouch_faces(
                 "cr-706-rolling-a-die",
             ),
             residual_ids=blocked2,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
 
         span3, text3 = _node_span_and_text(face, nodes[3])
@@ -226,10 +217,7 @@ def compile_component_pouch_faces(
                 "cr-706-rolling-a-die",
             ),
             residual_ids=blocked3,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
 
         updated.append(

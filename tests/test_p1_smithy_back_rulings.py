@@ -13,6 +13,7 @@ Official Scryfall rulings (oracle_id=32af5f7b-a970-484a-9aff-226749551d32, 2023-
 """
 
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -334,8 +335,7 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
         try:
             barracks = self._place_barracks(engine, ref="R4_BRK")
             myr = self._place_card(engine, "Gold Myr", zone="hand", ref="R4_MYR")
-            self.prepare(game, mana={"C": 1})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, mana={"C": 1})
 
             self._activate_barracks_mana(game, barracks)
             self.assertEqual(game.state.players["A"].mana_pool.get("W", 0), 1)
@@ -379,8 +379,7 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
         try:
             barracks = self._place_barracks(engine, ref="ART_BRK")
             sol_ring = self._place_card(engine, "Sol Ring", zone="hand", ref="ART_SOL")
-            self.prepare(game)
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game)
 
             self._activate_barracks_mana(game, barracks)
             self.cast(game, "A", sol_ring)
@@ -403,8 +402,7 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
         try:
             barracks = self._place_barracks(engine, ref="CR_BRK")
             isamaru = self._place_card(engine, "Isamaru, Hound of Konda", zone="hand", ref="CR_ISA")
-            self.prepare(game)
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game)
 
             self._activate_barracks_mana(game, barracks)
             self.cast(game, "A", isamaru)
@@ -425,8 +423,7 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
         try:
             barracks = self._place_barracks(engine, ref="AC_BRK")
             myr = self._place_card(engine, "Gold Myr", zone="hand", ref="AC_MYR")
-            self.prepare(game, mana={"C": 1})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, mana={"C": 1})
 
             self._activate_barracks_mana(game, barracks)
             self.cast(game, "A", myr)
@@ -446,8 +443,7 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
         try:
             barracks = self._place_barracks(engine, ref="AUTO_BRK")
             sol_ring = self._place_card(engine, "Sol Ring", zone="hand", ref="AUTO_SOL")
-            self.prepare(game)
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game)
 
             # No mana in pool — casting Sol Ring auto-taps Barracks!
             self.cast(game, "A", sol_ring)
@@ -468,8 +464,7 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
             barracks = self._place_barracks(engine, ref="NON_BRK")
             swords = self._place_card(engine, "Swords to Plowshares", zone="hand", ref="NON_STP")
             opp_bear = self._place_card(engine, "Grizzly Bears", seat="B", zone="battlefield", ref="NON_OPP")
-            self.prepare(game)
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game)
 
             self._activate_barracks_mana(game, barracks)
             self.cast_for(game, "A", swords, [opp_bear.ref])
@@ -490,8 +485,7 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
             self._place_barracks(engine, ref="OTH_BRK")
             plains = self._place_card(engine, "Plains", zone="battlefield", ref="OTH_PL")
             isamaru = self._place_card(engine, "Isamaru, Hound of Konda", zone="hand", ref="OTH_ISA")
-            self.prepare(game)
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game)
 
             rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             action, = [row for row in rows if row["id"].startswith(f"activate:{plains.ref}:")]
@@ -617,8 +611,7 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
         try:
             barracks = self._place_barracks(engine, ref="REP_BRK")
             sol_ring = self._place_card(engine, "Sol Ring", zone="hand", ref="REP_SOL")
-            self.prepare(game)
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game)
             self._activate_barracks_mana(game, barracks)
             self.cast(game, "A", sol_ring)
             mid_hash = authoritative_state_hash(game.state)

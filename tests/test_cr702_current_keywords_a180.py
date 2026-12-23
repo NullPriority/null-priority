@@ -1,5 +1,6 @@
 """Current keyword consumers for CR 702.17–20 and 702.23."""
 
+import scenario_protocol_fixture as scenario
 from types import SimpleNamespace
 import unittest
 
@@ -134,11 +135,9 @@ class AttackKeywordsTests(unittest.TestCase):
         attacks = {plain.ref: "B", single.ref: "C", double.ref: "D"}
         before = authoritative_state_hash(session.state)
         for seat, choices in (("C", attacks), ("A", {**attacks, tapped.ref: "B"})):
-            result = session.act("pilot:" + seat, {"a": "attack", "atk": choices})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, session.act, "pilot:" + seat, {"a": "attack", "atk": choices})
             self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"a": "attack", "atk": attacks})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": attacks})
         self.assertEqual([True, False, False, True],
                          [session.state.cards[c.object_id].tapped for c in (plain, single, double, tapped)])
         self.assertEqual({plain.object_id: "B", single.object_id: "C", double.object_id: "D"},
@@ -172,13 +171,11 @@ class AttackKeywordsTests(unittest.TestCase):
 
         before = authoritative_state_hash(session.state)
         for amount, seat in ((1, "B"), (2, "C")):
-            denied = assign(amount, seat)
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, assign, amount, seat)
             self.assertEqual(before, authoritative_state_hash(session.state))
         for seat in ("B", "C", "D"):
             self.assertIsNone(session.packet("pilot:" + seat, full=True)["decision"])
-        accepted = assign(2, "B")
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, assign, 2, "B")
         self.assertEqual([40, 35, 40, 40], [session.state.players[seat].life for seat in "ABCD"])
         self.assert_replay(session, "marked-trample", 1)
 

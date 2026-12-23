@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -164,8 +165,7 @@ class ZeroManaDamageAndLifeGainPermissionTests(InheritedNativeFixture, unittest.
             self.add(game.engine, "Ornithopter", ref=f"vortex-affinity-{index}")
         for card in (vortex, seal, free, counter):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast(game, "A", free)
         spell = next(item for item in game.state.stack if item.card_object_id == free.object_id)
         pending, = self._trigger_for(game, vortex)
@@ -200,8 +200,7 @@ class ZeroManaDamageAndLifeGainPermissionTests(InheritedNativeFixture, unittest.
         self._lands(game, "D", ["Plains", "Forest"])
         for card in (vortex, rhox, removal, earlier, denied, restored):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
 
         self.cast(game, "B", earlier)
         self.assertIsNone(self.resolve(game))
@@ -236,9 +235,7 @@ class ZeroManaDamageAndLifeGainPermissionTests(InheritedNativeFixture, unittest.
     def test_actual_retained_upkeep_damages_only_the_active_player(self):
         game = self.session(76156843)
         vortex = self.add(game.engine, NAME)
-        self.assert_closed(game, vortex)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, vortex)
         self._advance(game, lambda session: bool(self._trigger_for(session, vortex)))
         trigger, = self._trigger_for(game, vortex)
         self.assertEqual(("step.begin", "B", "A"),

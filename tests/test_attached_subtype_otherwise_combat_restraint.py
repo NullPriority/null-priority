@@ -1,5 +1,6 @@
 """The attached creature's current subtype selects the printed stat or combat branch."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
@@ -27,16 +29,11 @@ PROFILE = "commander_review"
 
 
 class AttachedSubtypeOtherwiseCombatRestraintTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attached-subtype-otherwise.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/attached-subtype-otherwise-combat-restraint-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Live attached creature subtype", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="attached-subtype-otherwise.sqlite3",
+        sources=("attached-subtype-otherwise-combat-restraint-cards.json",),
+        deck_name="Live attached creature subtype",
+    )
 
     def original_program(self):
         record = self.db.lookup(NAME, fuzzy=False)
@@ -103,8 +100,7 @@ class AttachedSubtypeOtherwiseCombatRestraintTests(InheritedNativeFixture, unitt
         self.add(engine, "Plains", seat="B")
         for card in (bonds, frog):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active=active)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active=active)
         self.cast_for(game, "A", bonds, [human.ref])
         self.resolve_top(game)
         self.assertEqual((4, 3), self.stats(game, human))

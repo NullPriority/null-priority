@@ -1,5 +1,6 @@
 """Ordinary spell targeting with one live creature-count comparison at resolution."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,21 +25,16 @@ ORIGINAL = "Unified Will"
 
 
 class SpellControllerCreatureCountCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "spell-controller-creature-count.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/spell-controller-creature-count-counter-cards.json",
-            ROOT / "tests/fixtures/transmute-cards.json",
-            ROOT / "tests/fixtures/mixed-stack-counter-cards.json",
-            ROOT / "tests/fixtures/stack-target-change-payment-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current creature comparison", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="spell-controller-creature-count.sqlite3",
+        sources=(
+            "spell-controller-creature-count-counter-cards.json",
+            "transmute-cards.json",
+            "mixed-stack-counter-cards.json",
+            "stack-target-change-payment-cards.json",
+        ),
+        deck_name="Current creature comparison",
+    )
 
     def test_complete_original_keeps_ordinary_single_target_and_closed_resolution_condition(self):
         bound, semantic = register_card(self.db, self.registry, ORIGINAL)
@@ -108,8 +105,7 @@ class SpellControllerCreatureCountCounterTests(InheritedNativeFixture, unittest.
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "targets": ["C"]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game, counter, spell, target, support
 
     def test_actual_counter_can_be_cast_while_behind_and_counts_response_tokens_at_resolution(self):
@@ -196,12 +192,10 @@ class SpellControllerCreatureCountCounterTests(InheritedNativeFixture, unittest.
                     ("A", {"action_id": "choose", "pay": True}),
                     ("B", {"action_id": "choose", "pay": "yes"}),
                 ):
-                    denied = game.act("pilot:" + seat, payload)
-                    self.assertFalse(denied.ok, denied.summary)
+                    denied = scenario.rejected_action(self, game.act, "pilot:" + seat, payload)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:B", {"action_id": "choose", "pay": pay})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": pay})
                 self.assertEqual("graveyard", game.state.cards[counter.object_id].zone)
                 self.assertEqual(pay, any(item.ref == target for item in game.state.stack))
                 self.assertEqual("stack" if pay else "graveyard", game.state.cards[spell.object_id].zone)
@@ -219,8 +213,7 @@ class SpellControllerCreatureCountCounterTests(InheritedNativeFixture, unittest.
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "pay": False}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:C", {"action_id": "choose", "pay": False})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "pay": False})
         self.assertFalse(any(item.ref == target for item in game.state.stack))
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
         self.assertTrue(all(game.state.cards[card.object_id].zone == "hand" for card in hand))
@@ -231,8 +224,7 @@ class SpellControllerCreatureCountCounterTests(InheritedNativeFixture, unittest.
             60821257, cards=1, spell_name="Carnage Tyrant", spell_mana={"C": 4, "G": 2},
         )
         self.assertEqual(["pilot:B"], game.pending_principals())
-        accepted = game.act("pilot:B", {"action_id": "choose", "pay": False})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": False})
         self.assertTrue(any(item.ref == target for item in game.state.stack))
         self.assertEqual("hand", game.state.cards[hand[0].object_id].zone)
         self.assertIsNone(self.resolve(game))
@@ -246,8 +238,7 @@ class SpellControllerCreatureCountCounterTests(InheritedNativeFixture, unittest.
         self.assertEqual(["pilot:B"], game.pending_principals())
         self.assertEqual(3, game.state.players["B"].mana_pool["C"])
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:B", {"action_id": "choose", "pay": True})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": True})
         self.assertTrue(any(item.ref == target for item in game.state.stack))
         self.assertEqual(0, game.state.players["B"].mana_pool["C"])
         self.assertTrue(all(game.state.cards[card.object_id].zone == "hand" for card in hand))

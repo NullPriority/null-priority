@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -277,8 +278,7 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
             s.packet('pilot:' + seat, full=True)['decision']['ctx']['legal']['actions']))
         command = {'action_id': action_id, 'cost_cards': [pilot.ref], 'pay': 'auto'}
         self.reject(s, command, seat='D')
-        accepted = s.act('pilot:' + seat, command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:' + seat, command)
         self.assertTrue(s.state.cards[pilot.object_id].tapped)
         self.assertIsNone(self.settle(s))
         self.assertIn('creature', s.engine._type_parts(s.engine._effective_card_data(
@@ -301,8 +301,7 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
                     target.counters["loyalty"] = 5
                 wrong = self.add(s.engine, "Grizzly Bears" if color == "G" else "Sol Ring", seat="D")
                 payment = {"C": 1, color: 1}
-                self.prepare(s, mana=payment)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana=payment)
                 life = s.state.players["A"].life
                 top = s.state.players["A"].zones["library"][-1]
                 self.reject(s, {"action_id": "cast:" + spell.ref, "targets": [wrong.ref], "pay": "auto"})
@@ -313,9 +312,8 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
                     s = self.resume(s)
                     for seat in ("B", "C", "D"):
                         self.assertIsNone(s.packet("pilot:" + seat, full=True)["decision"])
-                    answer = s.act("pilot:A", {"action_id": "choose",
+                    answer = scenario.accepted_action(self, s.act, "pilot:A", {"action_id": "choose",
                                                "cards": {"top": [], choice: [s.state.cards[top].ref]}})
-                    self.assertTrue(answer.ok, answer.summary)
                     if choice == "bottom":
                         self.assertEqual(top, s.state.players["A"].zones["library"][0])
                     else:
@@ -353,13 +351,11 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
                 wrong = self.add(game.engine, other)
                 target.counters["loyalty"] = wrong.counters["loyalty"] = 3
                 self.assertTrue(self.binding(game, source)["strict_capability_ready"])
-                self.prepare(game, mana={"C": 3, color: 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 3, color: 1})
                 action, = [r for r in self.actions(game) if r["id"].startswith("activate:" + source.ref + ":")]
                 command = {"action_id": action["id"], "pay": "auto"}
                 self.reject(game, {**command, "targets": [wrong.ref]})
-                accepted = game.act("pilot:A", {**command, "targets": [target.ref]})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": [target.ref]})
                 self.assertIsNone(self.settle(game))
                 self.assertEqual(4, game.state.cards[target.object_id].counters["loyalty"])
                 self.assertEqual(3, game.state.cards[wrong.object_id].counters["loyalty"])
@@ -372,8 +368,7 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
                 target = self.add(s.engine, "Llanowar Elves", seat="B")
                 wrong = self.add(s.engine, "Grizzly Bears", seat="C")
                 sources = [self.add(s.engine, name) for name in ("Pendelhaven", "Aegis of the Meek")]
-                self.prepare(s, mana={"C": 1})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={"C": 1})
                 for source in sorted(sources, key=lambda card: card.printed_name != first):
                     self.assertTrue(self.binding(s, source)["strict_capability_ready"])
                     self.priority(s, "A")
@@ -381,8 +376,7 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
                               and r.get("target_schema")]
                     command = {"action_id": offer["id"], "pay": "auto"}
                     self.reject(s, {**command, "targets": [wrong.ref]})
-                    accepted = s.act("pilot:A", {**command, "targets": [target.ref]})
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, s.act, "pilot:A", {**command, "targets": [target.ref]})
                 s = self.resume(s)
                 self.assertIsNone(self.settle(s))
                 self.assertTrue(all(s.state.cards[c.object_id].tapped for c in sources))
@@ -403,8 +397,7 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
                 if victim == "Putrid Goblin":
                     target.counters["-1/-1"] = 1
                 illegal = self.add(s.engine, wrong, seat="D")
-                self.prepare(s, mana=payment)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana=payment)
                 self.reject(s, {"action_id": "cast:" + source.ref, "targets": [illegal.ref], "pay": "auto"})
                 self.pay_cast(s, source, [target.ref], payment=payment)
                 s = self.resume(s)
@@ -426,8 +419,7 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
                         target.counters["+1/+1"] = 2
                     small = self.add(s.engine, "Grizzly Bears", ref="below-threshold", seat="B")
                     small.counters["+1/+1"] = 1
-                    self.prepare(s, mana=cost)
-                    self.checkpoint(s)
+                    scenario.prepare_checkpoint(self, s, mana=cost)
                     self.reject(s, {"action_id": "cast:" + source.ref, "targets": [small.ref], "pay": "auto"})
                     self.pay_cast(s, source, [target.ref], payment=cost)
                     s = self.resume(s)
@@ -450,8 +442,7 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
                 aura = self.add(s.engine, "Pacifism")
                 attach_objects(s.state.cards, aura, attached, source_timestamp=s.engine._next_zone_timestamp())
                 target, other = (bare, attached) if name == "Brainspoil" else (attached, bare)
-                self.prepare(s, mana=cost)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana=cost)
                 row = next(r for r in self.actions(s, "A") if r["id"] == "cast:" + source.ref)
                 self.assertIn(target.ref, row["target_schema"]["legal_refs"])
                 self.assertNotIn(other.ref, row["target_schema"]["legal_refs"])

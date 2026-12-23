@@ -21,6 +21,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _validate_bound_effect(effect: Mapping, actor: str, active_seats) -> tuple[int, tuple[str, ...]]:
@@ -75,34 +76,28 @@ class EtbManaSpentReturnChoiceHandler:
             raise SemanticChoiceError("Only the trigger controller may choose the graveyard return target")
         max_mv, legal_refs = _validate_bound_effect(effect, context.actor, context.query.active_seats)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No legal graveyard target with mana value X or less."),
+                reason="No legal graveyard target with mana value X or less.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Choose a noncreature, nonland permanent card with mana value "
-                    f"{max_mv} or less from your graveyard to return to the battlefield."
-                ),
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=legal_refs,
-                    zones=("graveyard",),
-                    minimum=1,
-                    maximum=1,
-                    owner_relation="you",
-                    controller_relation="you",
-                    visibility="public",
-                ),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "operation": self.operation,
-                    "max_mana_value": max_mv,
-                    "controller": context.actor,
-                }),
+        return requested_preparation(
+            prompt=(
+                f"Choose a noncreature, nonland permanent card with mana value "
+                f"{max_mv} or less from your graveyard to return to the battlefield."
             ),
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=legal_refs,
+                zones=("graveyard",),
+                owner_relation="you",
+                controller_relation="you",
+            ),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "operation": self.operation,
+                "max_mana_value": max_mv,
+                "controller": context.actor,
+            }),
             continuation_effect=FrozenMap(effect),
         )
 

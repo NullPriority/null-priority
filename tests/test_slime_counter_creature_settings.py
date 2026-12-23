@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -17,20 +19,15 @@ CARD = "Sludge Monster"
 
 
 class SlimeCounterCreatureSettingsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "slime-counter-creature-settings.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/slime-counter-creature-settings-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Non-Horrors with slime counters", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="slime-counter-creature-settings.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "slime-counter-creature-settings-cards.json",
+        ),
+        deck_name="Non-Horrors with slime counters",
+        land="Generic Bound Plains",
+    )
 
     def test_printed_slime_producer_and_non_horror_ability_loss_need_their_native_bindings(self):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -62,9 +59,7 @@ class SlimeCounterCreatureSettingsTests(InheritedNativeFixture, unittest.TestCas
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
         self.add(game.engine, "Fervor")
-        self.assert_closed(game, monster)
-        self.prepare(game, mana={"C": 3, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, monster, mana={"C": 3, "U": 2})
 
         self.cast(game, "A", monster)
         self.until(game, lambda current: getattr(current.state.pending_decision, "kind", None) == "semantic.target")
@@ -95,8 +90,7 @@ class SlimeCounterCreatureSettingsTests(InheritedNativeFixture, unittest.TestCas
         game = self.session(34650010)
         monster = self.add(game.engine, CARD, zone="hand")
         spider = self.add(game.engine, "Giant Spider", seat="B", ref="sludge-optional-target")
-        self.prepare(game, mana={"C": 3, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 2})
 
         self.cast(game, "A", monster)
         self.target(game, "A", [])

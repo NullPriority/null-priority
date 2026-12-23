@@ -1,5 +1,7 @@
 """Exercise the original Pawprint spell through authenticated cast and replay."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -25,22 +27,15 @@ PROFILE = "commander_review"
 
 
 class PawprintModeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "pawprint-mode.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "nonartifact-nonblack-mass-destruction-cards.json",
-            fixtures / "grouped-choose-one-cards.json",
-            fixtures / "pawprint-mode-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Pawprint native proof", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='pawprint-mode.sqlite3',
+        sources=(
+            'nonartifact-nonblack-mass-destruction-cards.json',
+            'grouped-choose-one-cards.json',
+            'pawprint-mode-cards.json',
+        ),
+        deck_name='Pawprint native proof',
+    )
 
     def test_complete_original_uses_three_closed_bodies_and_the_repeat_budget(self):
         card = self.db.lookup(BURROW, fuzzy=False)
@@ -130,9 +125,7 @@ class PawprintModeTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Plains", seat="B", ref="pawprint-nontarget-land")
         grave = self.add(game.engine, "Ornithopter", zone="graveyard", ref="pawprint-own-grave")
         other = self.add(game.engine, "Ornithopter", seat="B", zone="graveyard", ref="pawprint-foreign-grave")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "W": 2})
         return game, source, left, right, land, grave, other
 
     def option(self, offered, *modes):
@@ -332,8 +325,7 @@ class PawprintModeTests(InheritedNativeFixture, unittest.TestCase):
         new_right = self.add(game.engine, "Ornithopter", ref="pawprint-copy-target-a")
         self.assert_closed(game, copier)
         game.state.players["B"].mana_pool["R"] = 2
-        self.prepare(game, mana={"C": 3, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 2})
         offered = self.action(game, "A", source)
         modes = ["mode_2", "mode_2_repeat_2"]
         price = self.option(offered, *modes)
@@ -376,22 +368,18 @@ class PawprintModeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class ExactRepeatableModeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "repeatable-mode-choice.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "pawprint-mode-cards.json", "event-spell-copy-cards.json",
-            "ability-source-counter-cards.json", "announced-destruction-controller-tokens-cards.json",
-            "precons-wave2-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Exact repeatable modal choices", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='repeatable-mode-choice.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'pawprint-mode-cards.json',
+            'event-spell-copy-cards.json',
+            'ability-source-counter-cards.json',
+            'announced-destruction-controller-tokens-cards.json',
+            'precons-wave2-cards.json',
+        ),
+        deck_name='Exact repeatable modal choices',
+    )
 
     accept = PawprintModeTests.accept
     reject = PawprintModeTests.reject
@@ -419,8 +407,7 @@ class ExactRepeatableModeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Unite the Coalition", zone="hand")
         self.assert_closed(game, source)
         land = self.add(game.engine, "Plains", seat="B", ref="coalition-land")
-        self.prepare(game, mana={"C": 2, "W": 1, "U": 1, "B": 1, "R": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1, "U": 1, "B": 1, "R": 1, "G": 1})
         return game, source, land
 
     def test_modes_normal_action(self):
@@ -479,8 +466,7 @@ class ExactRepeatableModeTests(InheritedNativeFixture, unittest.TestCase):
         game, source = self._confluence("Obscura Confluence", 7608001)
         body = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard")
         land = self.add(game.engine, "Plains", seat="B", zone="graveyard")
-        self.prepare(game, mana={"C": 1, "W": 1, "U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1, "U": 1, "B": 1})
         self._cast_ordered(game, source, ["mode_3", "mode_3_repeat_2", "mode_3_repeat_3"], ["B"] * 3)
         self.assertEqual(["B"], self.resolve(game).actors)
         game = self.replay(game, load=True)
@@ -498,8 +484,7 @@ class ExactRepeatableModeTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Plains", zone="graveyard")
         foreign = self.add(game.engine, "Plains", seat="B", zone="graveyard", ref="riveteers-foreign-plains")
         bear = self.add(game.engine, "Grizzly Bears", seat="C")
-        self.prepare(game, mana={"C": 2, "B": 1, "R": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 1, "R": 1, "G": 1})
         self._cast_ordered(game, source, ["mode_1", "mode_2", "mode_3"])
         self.assertEqual(["A"], self.resolve(game).actors)
         self.assertEqual(39, game.state.players["A"].life)
@@ -519,8 +504,7 @@ class ExactRepeatableModeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Unsummon", zone="graveyard")
         multi = self.add(game.engine, "Obscura Confluence", zone="graveyard")
         bear = self.add(game.engine, "Grizzly Bears", seat="B")
-        self.prepare(game, mana={"C": 3, "U": 1, "B": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1, "B": 1, "R": 1})
         modes = ["mode_1", "mode_2", "mode_3"]
         self.priority(game, "A")
         offer = self.action(game, "A", source)
@@ -587,8 +571,7 @@ class ExactRepeatableModeTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_mystic_exactly_three_draw_modes_use_the_ordinary_cast_price(self):
         game, source = self._mystic(75181002)
-        self.prepare(game, mana={"C": 3, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 2})
         self._cast_ordered(game, source, ["mode_3", "mode_3_repeat_2", "mode_3_repeat_3"])
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         initial = len(game.state.players["A"].zones["hand"])
@@ -655,8 +638,7 @@ class ExactRepeatableModeTests(InheritedNativeFixture, unittest.TestCase):
         third = self.add(game.engine, "Grizzly Bears", seat="B", ref="mystic-copy-new-bounce")
         game.engine.change_control(third.object_id, "D", reason="Seed a distinct borrowed creature")
         twin = self.add(game.engine, "Twincast", zone="hand")
-        self.prepare(game, mana={"C": 3, "U": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 4})
         modes = ["mode_2", "mode_2_repeat_2", "mode_3"]
         original = self._cast_ordered(game, source, modes, [left.ref, right.ref], reserve={"U": 2})
         self.cast(game, "A", twin, [original.ref])

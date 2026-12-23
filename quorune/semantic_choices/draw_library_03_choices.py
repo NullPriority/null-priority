@@ -83,6 +83,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_05_choices ===
@@ -121,12 +122,9 @@ class TraverseEternityDrawChoiceHandler:
         ):
             raise SemanticChoiceError("Traverse Eternity effect is malformed")
         if draw_count == 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No historic permanents with mana value > 0 controlled for Traverse Eternity.",
-                ),
+                reason="No historic permanents with mana value > 0 controlled for Traverse Eternity.",
             )
         prepend = (
             FrozenMap(
@@ -137,13 +135,10 @@ class TraverseEternityDrawChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            auto_continue=AutoContinue(
-                reason=f"Traverse Eternity draws {draw_count} card(s).",
-                prepend_effects=prepend,
-            ),
+            reason=f"Traverse Eternity draws {draw_count} card(s).",
+            prepend_effects=prepend,
         )
 
     def complete(
@@ -295,14 +290,11 @@ class TruthOrConsequencesSecretCouncilChoiceHandler:
                     }
                 ),
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(reveal,),
-                auto_continue=AutoContinue(
-                    reason="All secret council votes for Truth or Consequences have been revealed.",
-                    prepend_effects=prepend,
-                ),
+                intent=reveal,
+                reason="All secret council votes for Truth or Consequences have been revealed.",
+                prepend_effects=prepend,
             )
         continuation = FrozenMap(
             {
@@ -315,21 +307,19 @@ class TruthOrConsequencesSecretCouncilChoiceHandler:
                 "_votes": votes,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Secret council — Secretly vote for truth or consequences.",
-                choice=ScalarChoice(
-                    field_name="vote",
-                    legal_values=TRUTH_OR_CONSEQUENCES_CHOICES,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "voter": next_voter,
-                        "voter_count": len(active_order),
-                    }
-                ),
+        return requested_preparation(
+            prompt="Secret council — Secretly vote for truth or consequences.",
+            choice=ScalarChoice(
+                field_name="vote",
+                legal_values=TRUTH_OR_CONSEQUENCES_CHOICES,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "voter": next_voter,
+                    "voter_count": len(active_order),
+                }
             ),
             continuation_effect=continuation,
         )
@@ -388,8 +378,8 @@ class TruthOrConsequencesSecretCouncilChoiceHandler:
                 }
             ),
         )
-        return SemanticChoiceCompletion(
-            intents=(reveal,),
+        return intent_completion(
+            intent=reveal,
             prepend_effects=prepend,
         )
 
@@ -444,12 +434,9 @@ class TruthOrConsequencesRandomDamageChoiceHandler:
         ):
             raise SemanticChoiceError("Truth or Consequences random damage effect is malformed")
         if chosen_opponent is None or chosen_opponent not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No active opponent available for Truth or Consequences.",
-                ),
+                reason="No active opponent available for Truth or Consequences.",
             )
         total_damage = consequences_votes * damage_per_consequences
         chosen_intent = RecordChoiceIntent(
@@ -485,14 +472,11 @@ class TruthOrConsequencesRandomDamageChoiceHandler:
                     }
                 ),
             )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(chosen_intent,),
-            auto_continue=AutoContinue(
-                reason=f"Truth or Consequences deals {total_damage} damage to {chosen_opponent}.",
-                prepend_effects=prepend,
-            ),
+            intent=chosen_intent,
+            reason=f"Truth or Consequences deals {total_damage} damage to {chosen_opponent}.",
+            prepend_effects=prepend,
         )
 
     def complete(
@@ -564,13 +548,10 @@ class ZurzothDrawDevilChoiceHandler:
             turn_draw_count=turn_draw_count,
             reason=ZURZOTH_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{ZURZOTH_NAME}: opponent drew first card off-turn",
-            ),
+            intent=intent,
+            reason=f"{ZURZOTH_NAME}: opponent drew first card off-turn",
         )
 
     def complete(
@@ -631,13 +612,10 @@ class ZurzothDevilAttackChoiceHandler:
             attacking_devil_refs=attacking_devil_refs,
             reason=ZURZOTH_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{ZURZOTH_NAME}: Devils attack players",
-            ),
+            intent=intent,
+            reason=f"{ZURZOTH_NAME}: Devils attack players",
         )
 
     def complete(
@@ -733,24 +711,19 @@ class CrookedScalesFlipChoiceHandler:
                     "_choice_stage": "opponent_creature",
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{CROOKED_SCALES_NAME}: Choose target creature an opponent controls.",
-                    choice=ObjectChoice(
-                        field_name="opponent_creature_ref",
-                        legal_refs=legal,
-                        zones=("battlefield",),
-                        visibility="public",
-                        minimum=1,
-                        maximum=1,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": CROOKED_SCALES_NAME,
-                            "source_ref": source_ref,
-                            "choice_stage": "opponent_creature",
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{CROOKED_SCALES_NAME}: Choose target creature an opponent controls.",
+                choice=ObjectChoice(
+                    field_name="opponent_creature_ref",
+                    legal_refs=legal,
+                    zones=("battlefield",),
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": CROOKED_SCALES_NAME,
+                        "source_ref": source_ref,
+                        "choice_stage": "opponent_creature",
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -770,25 +743,20 @@ class CrookedScalesFlipChoiceHandler:
                     "_choice_stage": "own_creature",
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{CROOKED_SCALES_NAME}: Choose target creature you control.",
-                    choice=ObjectChoice(
-                        field_name="own_creature_ref",
-                        legal_refs=legal,
-                        zones=("battlefield",),
-                        visibility="public",
-                        minimum=1,
-                        maximum=1,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": CROOKED_SCALES_NAME,
-                            "source_ref": source_ref,
-                            "opponent_creature_ref": opp_ref,
-                            "choice_stage": "own_creature",
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{CROOKED_SCALES_NAME}: Choose target creature you control.",
+                choice=ObjectChoice(
+                    field_name="own_creature_ref",
+                    legal_refs=legal,
+                    zones=("battlefield",),
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": CROOKED_SCALES_NAME,
+                        "source_ref": source_ref,
+                        "opponent_creature_ref": opp_ref,
+                        "choice_stage": "own_creature",
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -804,27 +772,25 @@ class CrookedScalesFlipChoiceHandler:
                     "_choice_stage": "pay_repeat",
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{CROOKED_SCALES_NAME}: You lost the flip. Pay {{3}} and repeat "
-                        "with the same targets, or destroy your target creature?"
-                    ),
-                    choice=ScalarChoice(
-                        field_name="pay_repeat",
-                        legal_values=("pay", "decline"),
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": CROOKED_SCALES_NAME,
-                            "source_ref": source_ref,
-                            "opponent_creature_ref": opp_ref,
-                            "own_creature_ref": own_ref,
-                            "choice_stage": "pay_repeat",
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{CROOKED_SCALES_NAME}: You lost the flip. Pay {{3}} and repeat "
+                    "with the same targets, or destroy your target creature?"
+                ),
+                choice=ScalarChoice(
+                    field_name="pay_repeat",
+                    legal_values=("pay", "decline"),
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": CROOKED_SCALES_NAME,
+                        "source_ref": source_ref,
+                        "opponent_creature_ref": opp_ref,
+                        "own_creature_ref": own_ref,
+                        "choice_stage": "pay_repeat",
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -839,13 +805,10 @@ class CrookedScalesFlipChoiceHandler:
             flip_results=flip_results,
             reason=CROOKED_SCALES_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{CROOKED_SCALES_NAME}: resolve coin flip",
-            ),
+            intent=intent,
+            reason=f"{CROOKED_SCALES_NAME}: resolve coin flip",
         )
 
     def complete(
@@ -879,7 +842,7 @@ class CrookedScalesFlipChoiceHandler:
             next_effect = dict(effect)
             next_effect["_opponent_creature_ref"] = chosen
             next_effect.pop("_choice_stage", None)
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(FrozenMap(next_effect),))
+            return SemanticChoiceCompletion(prepend_effects=(FrozenMap(next_effect),))
 
         if stage == "own_creature":
             chosen = response.get("own_creature_ref")
@@ -892,24 +855,21 @@ class CrookedScalesFlipChoiceHandler:
             opp_ref = effect.get("_opponent_creature_ref")
             if type(opp_ref) is not str or not opp_ref:
                 raise SemanticChoiceError("Crooked Scales missing opponent creature target")
-            return SemanticChoiceCompletion(
-                intents=(
-                    CrookedScalesFlipIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        opponent_creature_ref=opp_ref,
-                        own_creature_ref=chosen,
-                        pay_repeat=bool(effect.get("_pay_repeat", False)),
-                        pay_repeat_choices=tuple(
-                            bool(x) for x in (effect.get("_pay_repeat_choices") or ())
-                        ),
-                        flip_results=tuple(
-                            bool(x) for x in (effect.get("_flip_results") or ())
-                        ),
-                        reason=CROOKED_SCALES_NAME,
+            return intent_completion(
+                intent=CrookedScalesFlipIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    opponent_creature_ref=opp_ref,
+                    own_creature_ref=chosen,
+                    pay_repeat=bool(effect.get("_pay_repeat", False)),
+                    pay_repeat_choices=tuple(
+                        bool(x) for x in (effect.get("_pay_repeat_choices") or ())
                     ),
+                    flip_results=tuple(
+                        bool(x) for x in (effect.get("_flip_results") or ())
+                    ),
+                    reason=CROOKED_SCALES_NAME,
                 ),
-                prepend_effects=(),
             )
 
         if stage == "pay_repeat":
@@ -922,24 +882,21 @@ class CrookedScalesFlipChoiceHandler:
             own_ref = effect.get("_own_creature_ref")
             if type(opp_ref) is not str or not opp_ref or type(own_ref) is not str or not own_ref:
                 raise SemanticChoiceError("Crooked Scales missing targets in pay_repeat continuation")
-            return SemanticChoiceCompletion(
-                intents=(
-                    CrookedScalesFlipIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        opponent_creature_ref=opp_ref,
-                        own_creature_ref=own_ref,
-                        pay_repeat=(answer == "pay"),
-                        pay_repeat_choices=tuple(
-                            bool(x) for x in (effect.get("_pay_repeat_choices") or ())
-                        ),
-                        flip_results=tuple(
-                            bool(x) for x in (effect.get("_flip_results") or ())
-                        ),
-                        reason=CROOKED_SCALES_NAME,
+            return intent_completion(
+                intent=CrookedScalesFlipIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    opponent_creature_ref=opp_ref,
+                    own_creature_ref=own_ref,
+                    pay_repeat=(answer == "pay"),
+                    pay_repeat_choices=tuple(
+                        bool(x) for x in (effect.get("_pay_repeat_choices") or ())
                     ),
+                    flip_results=tuple(
+                        bool(x) for x in (effect.get("_flip_results") or ())
+                    ),
+                    reason=CROOKED_SCALES_NAME,
                 ),
-                prepend_effects=(),
             )
 
         raise SemanticChoiceError(f"Crooked Scales unknown choice stage: {stage!r}")
@@ -1126,8 +1083,7 @@ class BlatantThieveryChoiceHandler:
                 target_refs=validated,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BLATANT_THIEVERY_OP,
@@ -1137,11 +1093,8 @@ class BlatantThieveryChoiceHandler:
                         "target_refs": validated,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_targets",
             )
 
         if not all_legal:
@@ -1151,8 +1104,7 @@ class BlatantThieveryChoiceHandler:
                 target_refs=(),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BLATANT_THIEVERY_OP,
@@ -1162,11 +1114,8 @@ class BlatantThieveryChoiceHandler:
                         "target_refs": (),
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_opponent_permanents",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_opponent_permanents",
             )
 
         choice = ObjectChoice(
@@ -1175,7 +1124,6 @@ class BlatantThieveryChoiceHandler:
             zones=("battlefield",),
             minimum=len(opponents_with_targets),
             maximum=len(opponents_with_targets),
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -1203,7 +1151,6 @@ class BlatantThieveryChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1228,9 +1175,8 @@ class BlatantThieveryChoiceHandler:
             target_refs=validated,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1308,8 +1254,7 @@ class FiremindsForesightChoiceHandler:
                 chosen_mv1=mv1,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FIREMIND_OP,
@@ -1321,11 +1266,8 @@ class FiremindsForesightChoiceHandler:
                         "chosen_mv1": mv1,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_choice",
             )
 
         if not all_legal:
@@ -1337,8 +1279,7 @@ class FiremindsForesightChoiceHandler:
                 chosen_mv1=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FIREMIND_OP,
@@ -1350,11 +1291,8 @@ class FiremindsForesightChoiceHandler:
                         "chosen_mv1": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_instants_in_library",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_instants_in_library",
             )
 
         choice = ObjectChoice(
@@ -1363,7 +1301,6 @@ class FiremindsForesightChoiceHandler:
             zones=("library",),
             minimum=0,
             maximum=len(FIREMIND_MANA_VALUES),
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -1390,7 +1327,6 @@ class FiremindsForesightChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1437,9 +1373,8 @@ class FiremindsForesightChoiceHandler:
             chosen_mv1=mv1,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

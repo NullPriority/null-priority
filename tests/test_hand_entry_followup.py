@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -99,16 +101,13 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
     splice_actions = splice.SpliceRuntimeTests.splice_actions
     add_splice = splice.SpliceRuntimeTests.add_splice
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "hand-entry-followup.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/hand-entry-followup-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked hand entry witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='hand-entry-followup.sqlite3',
+        sources=('bound-effect-program-cards.json', 'hand-entry-followup-cards.json'),
+        deck_name='Linked hand entry witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -118,8 +117,7 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
     def activate_entry(self, session, source):
         actions_now = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions_now if row["id"].startswith(f"activate:{source.ref}:"))
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("semantic.choice", self.resolve(session).kind)
 
     def offered_refs(self, session):
@@ -136,9 +134,7 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
         source = self.add(engine, "Sneak Attack")
         clone = self.add(engine, "Clone", zone="hand", ref="private-selected-clone")
         copy_source = self.add(engine, "Generic Bound Body", seat="B", ref="public-clone-subject")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"R": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"R": 2})
         self.activate_entry(session, source)
         self.assertEqual({clone.ref}, self.offered_refs(session))
         self.assertNotIn(clone.ref, json.dumps(session.packet("pilot:D", full=True)))
@@ -205,9 +201,7 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
         source = self.add(session.engine, "Arms Race")
         vehicle = self.add(session.engine, "Sky Skiff", zone="hand")
         self.add(session.engine, "Generic Bound Body", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 3, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 3, "R": 1})
         self.activate_entry(session, source)
         self.assertEqual({vehicle.ref}, self.offered_refs(session))
         self.choose(session, vehicle)
@@ -224,13 +218,10 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
         host_spell = self.add(engine, "Reach Through Mists", zone="hand")
         donor = self.add(engine, "Through the Breach", zone="hand")
         creature = self.add(engine, "Generic Bound Body", zone="hand", ref="private-spliced-entry")
-        self.assert_closed(session, donor)
-        self.prepare(session, mana={"U": 1, "C": 2, "R": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, donor, mana={"U": 1, "C": 2, "R": 2})
         self.start_splice(session, host_spell)
         self.add_splice(session, donor)
-        accepted = session.act("pilot:A", {"action_id": "cast", "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast", "pay": "auto"})
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertEqual({creature.ref}, self.offered_refs(session))
         self.assertNotIn(creature.ref, json.dumps(session.packet("pilot:C", full=True)))
@@ -247,9 +238,7 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
         hero = self.add(session.engine, "Changeling Outcast", zone="hand", ref="private-hero")
         graveyard_hero = self.add(session.engine, "Changeling Outcast", zone="graveyard", ref="graveyard-hero")
         self.add(session.engine, "Goblin Piker", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 5})
         self.cast(session, "A", source)
         self.until(session, lambda game: game.state.pending_decision.kind == "semantic.target")
         self.assertNotIn(hero.ref, json.dumps(session.packet("pilot:D", full=True)))
@@ -272,9 +261,7 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
         goblin = self.add(session.engine, "Goblin Piker", zone="hand", ref="private-first-hit-goblin")
         changeling = self.add(session.engine, "Changeling Outcast", zone="hand", ref="private-second-hit-goblin")
         self.add(session.engine, "Generic Bound Body", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.until(session, lambda game: game.state.pending_decision.kind == "combat.attackers")
         accepted = session.act("pilot:A", {"action_id": "attack", "attackers": {source.ref: "B"}})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -340,8 +327,7 @@ class AnticausalVestigeNativeTests(InheritedNativeFixture, unittest.TestCase):
                 command = {'action_id': 'discard', 'cards': [row['id'] for row in payload['hand'][:payload['count']]]}
             else:
                 self.fail('Unexpected Vestige decision ' + decision.kind)
-            result = game.act(principal, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, command)
         self.fail('Vestige fixture did not reach the expected turn and step')
 
     def actions(self, game, seat='A'):
@@ -368,8 +354,7 @@ class AnticausalVestigeNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def choose(self, game, card=None):
         command = {'action_id': 'choose', **({'card': card.ref} if card else {})}
-        result = game.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', command)
 
     def test_actual_vestige_warp_exile_draw_then_tapped_later_cast_and_privacy(self):
         game = self.session(70218501)
@@ -379,9 +364,7 @@ class AnticausalVestigeNativeTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, 'Mind Stone', seat='D', zone='hand', ref='fourth-seat-private-stone')
         commander, = (card for card in game.state.cards.values() if card.owner == 'A' and card.is_commander)
         lands = [self.add(game.engine, 'Mountain', ref=f'vestige-original-land-{index}') for index in range(5)]
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
 
         turn = game.state.turn_sequence
         self.warp_cast(game, source)

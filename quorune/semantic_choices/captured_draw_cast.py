@@ -20,6 +20,7 @@ from .model import (
     AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def prepare_captured_draw_cast(effect, context):
@@ -35,25 +36,30 @@ def prepare_captured_draw_cast(effect, context):
         raise SemanticChoiceError(str(exc)) from exc
     draw = DrawCardsIntent(actor, count, context.stack_label,
                            post_draw_actions=(CaptureDrawnHandCard(context.stack_ref, count),))
-    return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-        preparation_intents=(draw,), auto_continue=AutoContinue(
-            reason="Draw the fixed cards before revealing the results.",
-            prepend_effects=(FrozenMap({**effect, DRAW_CAPTURE_FINISHED: True}),),
-        ))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intent=draw,
+        reason="Draw the fixed cards before revealing the results.",
+        prepend_effects=(FrozenMap({**effect, DRAW_CAPTURE_FINISHED: True}),),
+    )
 
 
 def _prepare_revealed_offer(effect, context, hand):
     options = tuple(context.query.authorized_cast_options())
     reveal = RevealCapturedDrawsIntent(context.actor, context.stack_ref, hand, keep_revealed=bool(options))
     if not options:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            preparation_intents=(reveal,), auto_continue=AutoContinue(reason="The drawn cards offer no legal cast."))
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=reveal,
+            reason="The drawn cards offer no legal cast.",
+        )
+    return requested_preparation(
         prompt="Cast one of the revealed drawn cards without paying its mana cost?",
         choice=CastOrDeclineChoice(options),
-        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], "cast_options": options})),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], "cast_options": options}),
         continuation_effect=FrozenMap({**effect, "_options_fingerprint": discover_options_fingerprint(options)}),
-        preparation_intents=(reveal,))
+        preparation_intents=(reveal,),
+    )
 
 
 def _submitted_cast(response):
@@ -83,4 +89,4 @@ def complete_captured_draw_cast(continuation, response, query):
         intent = ResolveCapturedDrawCastIntent(actor, continuation.stack_ref, hand, fingerprint, _submitted_cast(response))
     except ValueError as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoiceCompletion(intents=(intent,))
+    return intent_completion(intent=intent)

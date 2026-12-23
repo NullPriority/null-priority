@@ -1,4 +1,5 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -31,13 +32,7 @@ EVENT_CAP = "trigger.event.normalized_counter_removal"
 
 
 class VanishingCompilerTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "vanishing.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/vanishing-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(filename='vanishing.sqlite3', sources=('vanishing-cards.json',))
 
     @classmethod
     def tearDownClass(cls):
@@ -93,14 +88,13 @@ class VanishingCompilerTests(unittest.TestCase):
 
 
 class VanishingRuntimeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "vanishing.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", ROOT / "tests/fixtures/vanishing-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Vanishing witness", [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='vanishing.sqlite3',
+        sources=('bound-effect-program-cards.json', 'vanishing-cards.json'),
+        deck_name='Vanishing witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

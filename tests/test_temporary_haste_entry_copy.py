@@ -1,4 +1,6 @@
 """Native optional temporary copy entry, scoped haste and exact replay."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -27,22 +29,15 @@ from scripts.build_test_database import build_fixture_database
 class TemporaryHasteEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
     finish_turn = OptionalResultFollowupFixture.finish_turn
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "temporary-copy-entry.sqlite3"
-        build_fixture_database((
-            ROOT / "tests/fixtures/temporary-haste-entry-copy-cards.json",
-            ROOT / "tests/fixtures/entry-copy-values-cards.json",
-            ROOT / "tests/fixtures/inherited-rule-composition-cards.json",
-        ), path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Timed entry copy",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='temporary-copy-entry.sqlite3',
+        sources=(
+            'temporary-haste-entry-copy-cards.json',
+            'entry-copy-values-cards.json',
+            'inherited-rule-composition-cards.json',
+        ),
+        deck_name='Timed entry copy',
+    )
 
     def scene(self, seed, *, descendant=False, bounce=False):
         game = self.session(seed)
@@ -57,8 +52,7 @@ class TemporaryHasteEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
                  else None)
         for card in (mirror, model, *((other,) if other is not None else ())):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 9, "R": 3, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 9, "R": 3, "U": 3})
         return game, mirror, model, noncreature, private, other
 
     def start_copy(self, game, source):

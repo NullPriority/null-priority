@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -16,17 +18,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CastTargetCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cast-target-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/cast-target-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Cast target copy", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='cast-target-copy.sqlite3',
+        sources=('cast-target-copy-cards.json',),
+        deck_name='Cast target copy',
+    )
 
     def model_copy_trigger(self, game, source):
         matching = [item for item in game.state.stack
@@ -49,8 +45,7 @@ class CastTargetCopyTests(InheritedNativeFixture, unittest.TestCase):
         shatter = self.add(game.engine, "Shatter", zone="hand")
         for card in (source, model, shatter):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "C": 1})
         self.cast_for(game, "A", shatter, [model.ref])
         trigger = self.model_copy_trigger(game, source)
         known = trigger.context[COPY_REFERENCE_CONTEXT]["event_object"]
@@ -73,8 +68,7 @@ class CastTargetCopyTests(InheritedNativeFixture, unittest.TestCase):
         glory = self.add(game.engine, "Martial Glory", zone="hand")
         for card in (source, model, glory):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "W": 1})
         self.cast_for(game, "A", glory, [model.ref, model.ref])
         trigger = self.model_copy_trigger(game, source)
         self.assertEqual([model.ref, model.ref], list(trigger.context["targets"]))
@@ -109,8 +103,7 @@ class CastTargetCopyTests(InheritedNativeFixture, unittest.TestCase):
                     mana, targets = {"W": 1, "C": 1}, [source.ref]
                 for card in (source, spell):
                     self.assert_closed(game, card)
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 self.cast_for(game, "A", spell, targets)
                 self.assertEqual(0, self.trigger_count(game, source))
                 self.assertIsNone(self.resolve(game))
@@ -127,8 +120,7 @@ class CastTargetCopyTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, model, growth, redirect):
             self.assert_closed(game, card)
         game.state.players["C"].mana_pool.update({"U": 2})
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         self.cast_for(game, "A", growth, [model.ref])
         original, = [item for item in game.state.stack if item.card_object_id == growth.object_id]
         self.cast_for(game, "C", redirect, [original.ref])
@@ -165,8 +157,7 @@ class CastTargetCopyTests(InheritedNativeFixture, unittest.TestCase):
                     self.assert_closed(game, card)
                 game.state.players["B"].mana_pool.update({"G": 1, "U": 1, "C": 1})
                 game.state.players["C"].mana_pool.update({"W": 1, "U": 1, "C": 2})
-                self.prepare(game, mana={"G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"G": 1})
                 logical_id = model.logical_object_id
                 self.cast_for(game, "A", growth, [model.ref])
                 first = self.model_copy_trigger(game, source)

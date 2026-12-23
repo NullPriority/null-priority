@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 305.6/305.7: adding types preserves printed abilities and other facts."""
@@ -87,8 +88,7 @@ class ScopedBasicTypeAdditionRuntimeTests(unittest.TestCase):
         own=self.add(engine,'Darksteel Citadel')
         foreign=self.add(engine,'Snow-Covered Island',seat='B')
         private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='basic-add-private')
-        self.assert_closed(session,omen)
-        self.prepare(session,mana={'C':1,'G':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, omen, mana={'C':1,'G':1})
         self.cast(session,'A',omen);self.resolve(session)
         own_data=engine._effective_card_data(own);foreign_data=engine._effective_card_data(foreign)
         own_types=engine._type_parts(own_data['type_line'])
@@ -124,8 +124,7 @@ class ScopedBasicTypeAdditionRuntimeTests(unittest.TestCase):
         aura=self.add(engine,"Nylea's Presence",zone='hand')
         humble=self.add(engine,'Humble',zone='hand')
         destroy=self.add(engine,'Disenchant',zone='hand')
-        self.assert_closed(session,aura)
-        self.prepare(session,mana={'C':1,'G':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, mana={'C':1,'G':1})
         self.cast(session,'A',aura,[land.ref]);session=self.replay(session,load=True);self.resolve(session)
         land=session.state.cards[land.object_id]
         self.assertEqual({'plains','island','swamp','mountain','forest','dryad'},session.engine._type_parts(session.engine._effective_card_data(land)['type_line'])[1])
@@ -148,8 +147,7 @@ class ScopedBasicTypeAdditionRuntimeTests(unittest.TestCase):
         source=self.add(engine,'Stormtide Leviathan')
         land=self.add(engine,'Darksteel Citadel',seat='B')
         humble=self.add(engine,'Humble',zone='hand')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':1,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':1,'W':1})
         self.cast(session,'A',humble,[source.ref]);self.resolve(session)
         self.assertNotIn('islandwalk',engine._combat_keywords(source))
         self.assertEqual({'island'},engine._type_parts(engine._effective_card_data(land)['type_line'])[1])

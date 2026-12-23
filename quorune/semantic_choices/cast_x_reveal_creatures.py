@@ -11,6 +11,7 @@ from ..semantic_runtime.intents import RevealLibraryCardsIntent, LibrarySelectio
 from ..semantic_runtime.revealed_remainder_intent import RevealedRemainderMoveIntent
 from .model import (AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .intent_replacement import serialized_replacement_selections
 from ..graveyard_arrival_order_model import GraveyardArrivalOrders
 
@@ -68,20 +69,24 @@ class CastXCreatureRevealHandler:
         phase, looked, selected = _state(effect, actor)
         if phase is None:
             if effect['stop_count'] == 0:
-                return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue('Zero cards are revealed.'))
+                return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Zero cards are revealed.')
             rows = _snapshot(context.query, actor)
             flags = [object_matches_query(row, _QUERY) for row in rows]
             matching, rest = native_reveal_until_count(flags, effect['stop_count'])
             indices = sorted((*matching, *rest))
             prefix = tuple(rows[index] for index in indices)
             if not prefix:
-                return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue('The library is empty.'))
+                return automatic_preparation(continuation_effect=FrozenMap(effect), reason='The library is empty.')
             looked = tuple(_identity(row) for row in prefix)
             selected = tuple(rows[index].ref for index in matching)
             reveal = RevealLibraryCardsIntent(actor, actor, actor, tuple(row.ref for row in prefix),
                 context.stack_label, public=True, announce_public_prefix=True)
-            return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(reveal,),
-                auto_continue=AutoContinue('Move the matching revealed cards.', (_next(effect, 'graveyard', looked, selected),)))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=reveal,
+                reason='Move the matching revealed cards.',
+                prepend_effects=(_next(effect, 'graveyard', looked, selected),),
+            )
         refs = tuple(row.ref for row in looked)
         if phase == 'graveyard':
             rows = _snapshot(context.query, actor)
@@ -92,14 +97,18 @@ class CastXCreatureRevealHandler:
                 raise SemanticChoiceError('The original revealed creature partition changed')
             intent = RevealedRemainderMoveIntent(actor=actor, object_refs=selected, expected_zones=('library',),
                 destination='graveyard', reason=context.stack_label, owned_only=True) if selected else None
-            return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(intent,) if intent else (),
-                auto_continue=AutoContinue('Put the remaining revealed cards on the bottom.', (_next(effect, 'bottom', looked, selected),)))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=(intent,) if intent else (),
+                reason='Put the remaining revealed cards on the bottom.',
+                prepend_effects=(_next(effect, 'bottom', looked, selected),),
+            )
         remaining = tuple(identity for identity in looked if identity.ref not in selected)
         rows = tuple(context.query.object(identity.ref, zones=('library',)) for identity in remaining)
         if any(row is None or _identity(row) != identity or row.owner != actor for row, identity in zip(rows, remaining)):
             raise SemanticChoiceError('The unreplaced revealed remainder changed')
         if not remaining:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue('No cards remain to bottom.'))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No cards remain to bottom.')
         # A replacement may have put a selected creature back in the library.
         # Retain every current card above the last original remainder at the top;
         # only the original nonmatching group is randomly moved to the bottom.
@@ -115,8 +124,11 @@ class CastXCreatureRevealHandler:
             selected_destination='library_top', remainder_destination='library_bottom', remainder_order='random')
         intent = LibrarySelectionIntent(actor=actor, player=actor, arrangement=arrangement, reason=context.stack_label,
             source_stack_ref=context.stack_ref, looked_are_public=False, selected_are_public=False)
-        return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(intent,),
-            auto_continue=AutoContinue('The remaining cards are randomly bottomed.'))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=intent,
+            reason='The remaining cards are randomly bottomed.',
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
@@ -138,7 +150,7 @@ class CastXCreatureRevealHandler:
             destination='graveyard', reason=continuation.note or 'Put the revealed creatures into the graveyard.',
             owned_only=True, graveyard_orders=orders.submit(actor, response['cards']),
             replacement_selections=tuple(retained['replacement_selections']))
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(_next(effect, 'bottom', looked, selected),))
+        return intent_completion(intent=intent, prepend_effects=(_next(effect, 'bottom', looked, selected),))
 
 
 def prepare_cast_x_graveyard_order(host, continuation, intent, required, *, index, count):
@@ -155,9 +167,10 @@ def prepare_cast_x_graveyard_order(host, continuation, intent, required, *, inde
         objects.append({'id': ref, 'name': card.printed_name})
     retained = {'orders': orders.to_dict(),
                 'replacement_selections': serialized_replacement_selections(intent.replacement_selections)}
-    return group.owner, SemanticChoicePreparation(
-        SemanticChoiceRequest('Order the cards entering your graveyard from bottom to top.',
-            OrderingChoice('cards', group.refs, visibility='actor_private',
-                schema_extras=FrozenMap({'order': 'bottom_to_top'})),
-            FrozenMap({'operation': OPERATION, 'stack': continuation.stack_ref, 'objects': objects})),
-        FrozenMap({**continuation.effect, ORDER_FIELD: retained}))
+    return group.owner, requested_preparation(
+        prompt='Order the cards entering your graveyard from bottom to top.',
+        choice=OrderingChoice('cards', group.refs, visibility='actor_private',
+            schema_extras=FrozenMap({'order': 'bottom_to_top'})),
+        public_context=FrozenMap({'operation': OPERATION, 'stack': continuation.stack_ref, 'objects': objects}),
+        continuation_effect=FrozenMap({**continuation.effect, ORDER_FIELD: retained}),
+    )

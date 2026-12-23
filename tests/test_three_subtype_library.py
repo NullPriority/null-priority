@@ -1,4 +1,5 @@
 """Independent source and private selection witnesses for three subtype slots."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -70,9 +71,7 @@ class ThreeSubtypeLibraryTests(InheritedNativeFixture, unittest.TestCase):
                 names = ('Slot Angel', 'Slot Demon', 'Slot Dragon', 'Two Slot Body', 'Second Angel', 'Unrelated Body')
                 looked = [self.add(engine, name, zone='library', ref=f'private-slot-{i}') for i, name in enumerate(names)]
                 source = self.add(engine, 'Kaalia, Zenith Seeker', zone='hand')
-                self.assert_closed(game, source)
-                self.prepare(game, mana={'R': 1, 'W': 1, 'B': 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={'R': 1, 'W': 1, 'B': 1})
                 self.cast(game, 'A', source)
                 self.assertEqual('semantic.choice', self.resolve(game).kind)
                 for seat in 'BCD':

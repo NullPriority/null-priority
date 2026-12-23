@@ -7,6 +7,7 @@ from ..semantic_runtime.intents import LifeChangeIntent,PayManaCostIntent
 from ..semantic_runtime.life_batch_intent import LifeLossBatchIntent
 from ..rules.extort import EXTORT_OPERATION,EXTORT_CAPABILITY
 from .model import AutoContinue,IntentResultAmount,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _HYBRID_COSTS = {
@@ -53,17 +54,28 @@ class ExtortChoiceHandler:
         if stage=='pay':
             values = ('decline', *(color for color in _HYBRID_COSTS
                                    if _payable_cost(actor, context.query, color) is not None))
-            return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt='Pay one white or black mana for Extort, or decline.',
-                choice=ScalarChoice(field_name='pay',legal_values=values),public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation})),continuation_effect=FrozenMap(effect))
+            return requested_preparation(
+                prompt='Pay one white or black mana for Extort, or decline.',
+                choice=ScalarChoice(field_name='pay',legal_values=values),
+                public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation}),
+                continuation_effect=FrozenMap(effect),
+            )
         if stage=='loss':
             opponents=tuple(p for p in context.query.active_seats if p!=actor)
             intents=(LifeLossBatchIntent(actor,opponents,1,context.stack_label,effect['source']),) if opponents else ()
-            return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),preparation_intents=intents,
-                auto_continue=AutoContinue(reason='Extort opponent loss committed',prepend_effects=(FrozenMap({**dict(effect),'stage':'gain','amount':0}),),
-                    amount_from_result=IntentResultAmount(0,0,'amount') if opponents else None))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=intents,
+                reason='Extort opponent loss committed',
+                prepend_effects=(FrozenMap({**dict(effect),'stage':'gain','amount':0}),),
+                amount_from_result=IntentResultAmount(0,0,'amount') if opponents else None,
+            )
         intents=(LifeChangeIntent(actor,actor,amount,context.stack_label,effect['source']),) if amount else ()
-        return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),preparation_intents=intents,
-            auto_continue=AutoContinue(reason='Extort actual lost life transferred'))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason='Extort actual lost life transferred',
+        )
 
     def complete(self,continuation,response,query):
         effect=continuation.effect;actor=continuation.semantic_frame.controller
@@ -77,4 +89,4 @@ class ExtortChoiceHandler:
         if cost is None:
             raise SemanticChoiceError('Extort requires one payable white or black mana')
         intent=PayManaCostIntent(actor,actor,cost,'Extort payment','effect.extort.paid','Extort cost paid.',FrozenMap({'color':color}))
-        return SemanticChoiceCompletion(intents=(intent,),prepend_effects=(FrozenMap({**dict(effect),'stage':'loss'}),))
+        return intent_completion(intent=intent, prepend_effects=(FrozenMap({**dict(effect),'stage':'loss'}),))

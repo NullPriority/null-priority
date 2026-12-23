@@ -1,5 +1,6 @@
 """A single land target precedes an optional set. Public hand size follows reveal."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -19,21 +21,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class OrderedLandAndHandResultTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ordered-results.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/independent-target-clause-cards.json",
-            ROOT / "tests/fixtures/ordered-land-and-hand-results.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Ordered results", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="ordered-results.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "independent-target-clause-cards.json",
+            "ordered-land-and-hand-results.json",
+        ),
+        deck_name="Ordered results",
+        land="Generic Bound Plains",
+    )
 
     def test_reveal_and_count_the_same_hand_before_controller_gain(self):
         game = self.session(60832000)
@@ -48,8 +45,7 @@ class OrderedLandAndHandResultTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(bind_semantic_program_runtime(
                 changed, capability_registry=self.registry, profile="commander_review",
             )["strict"])
-        self.prepare(game, mana={"W": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1})
         self.cast(game, "A", spell, ["B"])
         game = self.replay(game, load=True)
         self.assertNotIn(witness.ref, json.dumps(game.packet("pilot:D", full=True)))
@@ -79,9 +75,7 @@ class OrderedLandAndHandResultTests(InheritedNativeFixture, unittest.TestCase):
                 land = self.add(game.engine, "Island", seat="C")
                 attacker = self.add(game.engine, "Grizzly Bears", ref="attacker")
                 blockers = [self.add(game.engine, "Grizzly Bears", seat="B", ref=f"blocker-{i}") for i in range(3)]
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"R": 1, "C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"R": 1, "C": 3})
                 self.priority(game, "A")
                 first = {"group": "clause_0", "ref": land.ref}
                 rest = [{"group": "clause_1", "ref": card.ref} for card in blockers]

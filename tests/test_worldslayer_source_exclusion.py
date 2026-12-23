@@ -1,4 +1,5 @@
 """Native evidence for one attached damage result excluding its original Equipment."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -132,8 +133,7 @@ class WorldslayerSourceExclusionTests(InheritedNativeFixture, unittest.TestCase)
                     response = self.add(game.engine, "Planar Incision", seat="B", zone="hand")
                     for index in range(2):
                         self.add(game.engine, "Island", seat="B", ref=f"slayer-blink-mana-{index}")
-                self.prepare(game, mana={"C": 10})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 10})
                 self.cast(game, "A", source)
                 self.assertIsNone(self.resolve(game))
                 self._equip(game, source, dealer)
@@ -167,8 +167,7 @@ class WorldslayerSourceExclusionTests(InheritedNativeFixture, unittest.TestCase)
         other = self.add(game.engine, "Grizzly Bears", ref="actual-unequipped-dealer")
         other.acquired_control_turn_count = -1
         forest = self.add(game.engine, "Forest", seat="B")
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5})
         self._equip(game, source, equipped)
         self.attack(game, [(other, "B")])
         self.until(game, lambda current: current.state.phase == "postcombat_main")

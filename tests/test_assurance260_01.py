@@ -1,4 +1,5 @@
 """CR 108.3, 109.4b and 113.9 across real four-player state transitions."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 import unittest
 
@@ -53,8 +54,7 @@ class OriginAndTriggerTests(InheritedNativeFixture, unittest.TestCase):
     def test_venture_introducer_owns_new_dungeon_after_replay(self):
         game = self.session(2600102)
         reversal = self.add(game.engine, "Fates' Reversal", seat="C", zone="hand")
-        self.prepare(game, actor="C", active="C", mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C", mana={"C": 1, "B": 1})
         registered = set(game.state.cards)
         self.cast_for(game, "C", reversal)
         choice = self.resolve(game)
@@ -154,8 +154,7 @@ class OriginAndTriggerTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Dungeon Map")
         counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
         game.state.players["B"].mana_pool["U"] = 2
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         venture.DungeonVentureNativeTests._activate_map(self, game, source)
         self.priority(game, "B")
         activation, = game.state.stack

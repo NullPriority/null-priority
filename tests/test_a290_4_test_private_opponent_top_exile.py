@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 import test_private_opponent_top_exile as fixtures
 from dataclasses import replace
@@ -24,8 +25,7 @@ class PrivateOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.top(game, "Shock", "A", "viewer-spell")
         land = self.top(game, "Mountain", "A", "viewer-land")
         game.state.players["A"].zones["library"][-2:] = [spell.object_id, land.object_id]
-        self.prepare(game, mana={"C": 7, "R": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "R": 4})
         self.cast_face(game, adventure, "Flameshape")
         self.settle(game)
         self.assert_private_batch(game, (land, spell))

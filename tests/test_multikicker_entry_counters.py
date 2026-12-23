@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 601.2/702.33c-e/400.7d: repeated fees and linked prospective counters."""
@@ -245,9 +246,7 @@ class MultikickerRuntimeTests(unittest.TestCase):
         card = self.add(session.engine, 'Gnarlid Pack', zone='hand', ref='multi-gnarlid')
         reduction = self.add(session.engine, 'Generic Paid Entry Reduction')
         doubler = self.add(session.engine, 'Branching Evolution')
-        self.assert_closed(session, reduction); self.assert_closed(session, doubler)
-        self.prepare(session, mana={'C': 3, 'G': 7})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, reduction, doubler, mana={'C': 3, 'G': 7})
         row = next(a for a in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             if a.get('card') == card.ref and a['id'].startswith('cast:'))
         paid = next(o for o in row['cost_options'] if '+multikicker:' in o['id'])
@@ -306,8 +305,7 @@ class MultikickerRuntimeTests(unittest.TestCase):
                 bounce = self.add(session.engine, 'Unsummon', zone='hand', ref='multi-bounce')
                 # Auto-payment may legally spend blue on the six generic mana.
                 # Reserve enough blue for the later response under any such plan.
-                self.prepare(session, mana={'C': 6, 'G': 5, 'R': 2, 'U': 8})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 6, 'G': 5, 'R': 2, 'U': 8})
                 self.cast_repeated(session, warcaller, 2); self.resolve(session)
                 self.assertEqual(3, session.engine._numeric_stat(elf.object_id, 'power'))
                 self.cast(session, 'A', grow_elf, [warcaller.ref]); self.resolve(session)

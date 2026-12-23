@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.27a/601.2h: optional typed nonmana prices precede Buyback resolution."""
@@ -73,8 +74,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:'+seat, command)
 
     def test_all_eight_originals_have_complete_normal_admission(self):
         for i, name in enumerate(NAMES):
@@ -89,8 +89,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         source = self.add(session.engine, 'Reaping the Rewards', zone='hand')
         land = self.add(session.engine, 'Forest')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='buyback-private-C')
-        self.prepare(session, mana={'W': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 2})
         self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
         self.assertEqual(('stack', 'graveyard', 40), (session.state.cards[source.object_id].zone,
             session.state.cards[land.object_id].zone, session.state.players['A'].life))
@@ -147,8 +146,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         land = self.add(session.engine, 'Forest')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand',
                            ref='private-borrowed-rewards')
-        self.prepare(session, mana={'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1})
         self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
         session = self.replay(session, load=True)
         item = session.state.stack[-1]
@@ -176,8 +174,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
                 source = self.add(engine, 'Reaping the Rewards', zone='hand')
                 land = self.add(engine, 'Forest')
                 other = self.add(engine, 'Generic Bound Body', seat='B')
-                self.prepare(session, mana={'W': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'W': 1})
                 self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
                 logical_id = session.state.cards[source.object_id].logical_object_id
                 receipt = deepcopy(session.state.stack[-1].context['fixed_cast_lifecycle'])
@@ -217,8 +214,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
                     before = authoritative_state_hash(session.state)
                     self.assertFalse(session.act('pilot:B', command).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
-                    result = session.act('pilot:A', command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                 self.assertFalse(session.state.stack)
                 self.assertEqual(42, session.state.players['A'].life)
                 self.assertEqual(expected, session.state.cards[source.object_id].zone)
@@ -231,8 +227,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         session = self.session(757164)
         source = self.add(session.engine, 'Reaping the Rewards', zone='hand')
         land = self.add(session.engine, 'Forest')
-        self.prepare(session, mana={'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1})
         self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
         card = session.state.cards[source.object_id]
         # Exercise the existing Flashback designation as a zone fixture.
@@ -263,8 +258,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         bolt = self.add(session.engine, 'Lightning Bolt', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='forbid-private-C')
         session.state.players['B'].mana_pool['R'] = 1
-        self.prepare(session, mana={'U': 2, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 2, 'C': 1})
         self.cast(session, 'B', bolt, {'R': 1}, ['A'])
         spell = session.state.stack[-1].ref
         self.cast(session, 'A', source, {'U': 2, 'C': 1}, [spell], buyback=True,
@@ -282,8 +276,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         source = self.add(session.engine, 'Demonic Collusion', zone='hand')
         costs = [self.add(session.engine, 'Generic Bound Growth', zone='hand', ref='collusion-cost-'+str(i)) for i in range(2)]
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='collusion-private-C')
-        self.prepare(session, mana={'B': 2, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 2, 'C': 3})
         self.cast(session, 'A', source, {'B': 2, 'C': 3}, buyback=True, discard_cards=[c.ref for c in costs])
         self.assertTrue(all(session.state.cards[c.object_id].zone == 'graveyard' for c in costs))
         decision = self.resolve(session)
@@ -291,8 +284,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         oid = session.state.players['A'].zones['library'][0]
         ref = session.state.cards[oid].ref
         session = self.replay(session, load=True)
-        result = session.act('pilot:A', {'action_id': 'choose', 'cards': [ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'cards': [ref]})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(('hand', 'hand'), (session.state.cards[source.object_id].zone, session.state.cards[oid].zone))
         for viewer in 'BCD':self.assertNotIn(ref, json.dumps(session.packet('pilot:'+viewer, full=True)))
@@ -304,8 +296,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         self.add(session.engine, 'Generic Bound Growth', zone='hand', ref='flowstone-random-cost')
         target = self.add(session.engine, 'Forest', seat='B')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='flowstone-private-C')
-        self.prepare(session, mana={'R': 1, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 1, 'C': 3})
         hand = set(session.state.players['A'].zones['hand'])
         self.cast(session, 'A', source, {'R': 1, 'C': 3}, [target.ref], buyback=True)
         discarded = hand-set(session.state.players['A'].zones['hand'])-{source.object_id}
@@ -322,8 +313,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         session = self.session(757070)
         source = self.add(session.engine, 'Slaughter', zone='hand')
         target = self.add(session.engine, 'Generic Bound Body', seat='B')
-        self.prepare(session, mana={'B': 2, 'C': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 2, 'C': 2})
         self.cast(session, 'A', source, {'B': 2, 'C': 2}, [target.ref], buyback=True)
         self.assertEqual(36, session.state.players['A'].life)
         session = self.replay(session, load=True)
@@ -336,8 +326,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         session = self.session(757080)
         source = self.add(session.engine, 'Pegasus Stampede', zone='hand')
         land = self.add(session.engine, 'Forest')
-        self.prepare(session, mana={'W': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'C': 1})
         self.cast(session, 'A', source, {'W': 1, 'C': 1}, buyback=True, sacrifice_cards=[land.ref])
         self.assertEqual('graveyard', session.state.cards[land.object_id].zone)
         session = self.replay(session, load=True)
@@ -358,8 +347,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         attacker = self.add(session.engine, 'Generic Bound Body')
         attacker.acquired_control_turn_count = -1
         self.add(session.engine, 'Generic Bound Body', seat='B', ref='mists-blocker-B')
-        self.prepare(session, mana={'G': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1, 'C': 1})
         self.cast(session, 'A', source, {'G': 1, 'C': 1}, buyback=True, sacrifice_cards=[land.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(('hand', 'graveyard'), (session.state.cards[source.object_id].zone, session.state.cards[land.object_id].zone))
@@ -376,8 +364,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         lands = [self.add(session.engine, 'Island', ref='walk-island-'+str(i)) for i in range(2)]
         lands.append(self.add(session.engine, 'Tropical Island'))
         self.add(session.engine, 'Forest')
-        self.prepare(session, mana={'U': 2, 'C': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 2, 'C': 4})
         self.cast(session, 'A', source, {'U': 2, 'C': 4}, ['D'], buyback=True, sacrifice_cards=[c.ref for c in lands])
         self.assertTrue(all(session.state.cards[c.object_id].zone == 'graveyard' for c in lands))
         session = self.replay(session, load=True)
@@ -394,8 +381,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         land = self.add(session.engine, 'Forest')
         counter = self.add(session.engine, 'Counterspell', seat='B', zone='hand')
         session.state.players['B'].mana_pool['U'] = 2
-        self.prepare(session, mana={'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1})
         self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
         ref = session.state.stack[-1].ref
         self.cast(session, 'B', counter, {'U': 2}, [ref])
@@ -411,8 +397,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         target = self.add(session.engine, 'Generic Bound Body', seat='B')
         blink = self.add(session.engine, 'Cloudshift', seat='B', zone='hand')
         session.state.players['B'].mana_pool['W'] = 1
-        self.prepare(session, mana={'B': 2, 'C': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 2, 'C': 2})
         self.cast(session, 'A', source, {'B': 2, 'C': 2}, [target.ref], buyback=True)
         self.cast(session, 'B', blink, {'W': 1}, [target.ref])
         session = self.replay(session, load=True)
@@ -426,8 +411,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         source = self.add(session.engine, 'Reaping the Rewards', zone='hand')
         copy = self.add(session.engine, 'Twincast', zone='hand')
         land = self.add(session.engine, 'Forest')
-        self.prepare(session, mana={'W': 1, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'U': 2})
         self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
         target = session.state.stack[-1].ref
         self.cast(session, 'A', copy, {'U': 2}, [target])
@@ -445,8 +429,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         bolt = self.add(session.engine, 'Lightning Bolt', seat='B', zone='hand')
         foreign = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='invalid-forbid-foreign')
         session.state.players['B'].mana_pool['R'] = 1
-        self.prepare(session, mana={'U': 2, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 2, 'C': 1})
         self.cast(session, 'B', bolt, {'R': 1}, ['A'])
         self.priority(session, 'A')
         target = session.state.stack[-1].ref

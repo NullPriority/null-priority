@@ -22,6 +22,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _eligible_creatures(query, player: str):
@@ -68,16 +69,14 @@ class IndustrialAdvancementSacrificeHandler:
             raise SemanticChoiceError("Only the resolving controller may sacrifice a creature")
         candidates = _eligible_creatures(context.query, player)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="You control no creatures to sacrifice."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="You control no creatures to sacrifice.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may sacrifice a creature to look at the top X cards of your library, where X is its mana value.",
-                choice=ObjectChoice("cards", tuple(sorted(candidates)), ("battlefield",),
-                                    minimum=0, maximum=1, optional=True),
-            ),
+        return requested_preparation(
+            prompt="You may sacrifice a creature to look at the top X cards of your library, where X is its mana value.",
+            choice=ObjectChoice("cards", tuple(sorted(candidates)), ("battlefield",),
+                                minimum=0, maximum=1, optional=True),
             continuation_effect=FrozenMap({**effect, "candidates": candidates}),
         )
 
@@ -138,15 +137,15 @@ class IndustrialAdvancementSelectHandler:
         stack = context.query.stack_object(context.stack_ref)
         sacrificed_mv = stack.context.get(CONTEXT_KEY) if stack is not None and isinstance(stack.context, dict) else None
         if type(sacrificed_mv) is not int or sacrificed_mv <= 0:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No cards to look at."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No cards to look at.",
             )
         top_cards = _top_library_objects(context.query, player, sacrificed_mv)
         if not top_cards:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Your library is empty."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Your library is empty.",
             )
         looked = tuple((row.object_id, row.logical_object_id) for row in top_cards)
         candidates = FrozenMap({
@@ -155,27 +154,23 @@ class IndustrialAdvancementSelectHandler:
             if "creature" in row.types
         })
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="No creature cards were among the looked cards.",
-                    prepend_effects=(
-                        FrozenMap({
-                            "op": "move",
-                            APPLY_FIELD: 1,
-                            "player": player,
-                            "card": None,
-                            "looked": looked,
-                        }),
-                    ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No creature cards were among the looked cards.",
+                prepend_effects=(
+                    FrozenMap({
+                        "op": "move",
+                        APPLY_FIELD: 1,
+                        "player": player,
+                        "card": None,
+                        "looked": looked,
+                    }),
                 ),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may put a creature card from among the looked cards onto the battlefield.",
-                choice=ObjectChoice("cards", tuple(sorted(candidates)), ("library",),
-                                    minimum=0, maximum=1, optional=True),
-            ),
+        return requested_preparation(
+            prompt="You may put a creature card from among the looked cards onto the battlefield.",
+            choice=ObjectChoice("cards", tuple(sorted(candidates)), ("library",),
+                                minimum=0, maximum=1, optional=True),
             continuation_effect=FrozenMap({**effect, "candidates": candidates, "looked": looked}),
         )
 

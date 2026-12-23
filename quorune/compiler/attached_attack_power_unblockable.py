@@ -31,11 +31,10 @@ def attached_attack_power_unblockable_node(
     gate = explicit_capabilities_gate(
         CAPABILITIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Enchanted creature attack unblockable requires its intervening power check and declaration rule",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -48,7 +47,5 @@ def attached_attack_power_unblockable_node(
         ),
         mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects", "cr-509-declare-blockers-step"),
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

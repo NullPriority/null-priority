@@ -1,5 +1,6 @@
 """Native face-down library entry, Ward, and paid turn-up behavior."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -91,8 +92,7 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
         decision = self.resolve(game)
         self.assertEqual((decision.kind, decision.actors), ("semantic.choice", ["B"]))
         game = self.replay(game, load=True)
-        decline = game.act("pilot:B", {"action_id": "choose", "pay": False})
-        self.assertTrue(decline.ok, decline.summary)
+        decline = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": False})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(game.state.cards[target_spell.object_id].zone, "graveyard")
         self.until(game, lambda state: state.pending_principals() == ["pilot:A"])
@@ -109,8 +109,7 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
             "offers": [offer.to_dict() for offer in build_turn_face_up_offers(game.engine, "A", card)],
             "method_actions": [entry["id"] for entry in actions if "face-up" in entry["id"]],
         })
-        result = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         returned = game.state.cards[hidden.object_id]
         self.assertFalse(returned.face_down)
         self.assertEqual(returned.logical_object_id, original_identity)
@@ -148,10 +147,8 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, name, zone="library", ref=f"private-cloak-look-{index}")
             for index, name in enumerate(self.looked_names)
         ]
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": f"cast:{spell.ref}", "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"cast:{spell.ref}", "pay": "auto"})
         decision = self.resolve(game)
         self.assertEqual((decision.kind, decision.actors), ("semantic.choice", ["A"]))
         owner = game.packet("pilot:A", full=True)["decision"]
@@ -249,8 +246,7 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
         snow = self.add(game.engine, "Fixture Frost Point", ref="snow-payment-source")
         for card in (spell, other, cloaked, snow):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         card = game.state.cards[cloaked.object_id]

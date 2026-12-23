@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import FrozenInstanceError, replace
 import json
@@ -9,6 +10,7 @@ from typing import Mapping
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase, CardRecord
@@ -157,16 +159,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -322,7 +315,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             decision = session.state.pending_decision
             if decision is None or decision.kind != "replacement.order":
                 return
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "action_id": "choose",
@@ -334,7 +327,6 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
                     },
                 },
             )
-            self.assertTrue(result.ok, result.summary)
         self.fail("Fixed counter event-trigger replacement did not converge")
 
     def assert_player_result_trigger(
@@ -1013,18 +1005,16 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        cast_setup = session.act(
+        cast_setup = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"cast:{setup.ref}"},
         )
-        self.assertTrue(cast_setup.ok, cast_setup.summary)
         pass_until(lambda: setup.zone == "battlefield", "setup entry")
         self.assertIn(f"cast:{source.ref}", action_ids())
-        cast_source = session.act(
+        cast_source = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"cast:{source.ref}"},
         )
-        self.assertTrue(cast_source.ok, cast_source.summary)
         pass_until(
             lambda: source.zone == "battlefield"
             and not engine.state.stack
@@ -1179,14 +1169,13 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         engine._stabilize()
         if engine.state.pending_decision is not None:
             self.assertEqual("trigger.order", engine.state.pending_decision.kind)
-            ordered = session.act(
+            ordered = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "order",
                     "triggers": [item.ref for item in pending],
                 },
             )
-            self.assertTrue(ordered.ok, ordered.summary)
         for _ in range(2):
             self.resolve_top(engine)
         self.assertEqual(
@@ -1415,7 +1404,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1423,19 +1412,17 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
                 "payment": {"C": 2, "W": 2},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         for _ in range(48):
             decision = engine.state.pending_decision
             if decision is not None and decision.kind == "trigger.order":
                 pending = engine.state.pending_trigger_batches[0].items
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {
                         "action_id": "order",
                         "triggers": [item.ref for item in pending],
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
                 continue
             if (
                 not engine.state.stack
@@ -1699,11 +1686,10 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             )
 
         begin_choice()
-        declined = session.act(
+        declined = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "choose", "choice": "decline"},
         )
-        self.assertTrue(declined.ok, declined.summary)
         self.assertFalse(source.counters)
 
         begin_choice()
@@ -1717,11 +1703,10 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "choose", "choice": "put"},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(
             "replacement.order",
             engine.state.pending_decision.kind,
@@ -1863,11 +1848,10 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         )
         engine._stabilize()
         self.assertEqual("semantic.target", engine.state.pending_decision.kind)
-        selected = session.act(
+        selected = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(selected.ok, selected.summary)
         target = engine.state.cards[target.object_id]
         engine.move_card(target.object_id, "graveyard", log=False)
         counter_snapshot = {
@@ -1926,17 +1910,15 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        selected = session.act(
+        selected = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(selected.ok, selected.summary)
         for seat in ("C", "D", "A", "B"):
-            passed = session.act(
+            passed = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {"action_id": "pass"},
             )
-            self.assertTrue(passed.ok, passed.summary)
 
         self.assertEqual(3, engine._numeric_stat(target.object_id, "power"))
         expected_hash = authoritative_state_hash(engine.state)
@@ -1997,14 +1979,13 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         )
         engine._stabilize()
         self.assertEqual("trigger.order", engine.state.pending_decision.kind)
-        ordered = session.act(
+        ordered = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "order",
                 "triggers": [item.ref for item in pending],
             },
         )
-        self.assertTrue(ordered.ok, ordered.summary)
 
         items = [
             item

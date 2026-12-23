@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -19,20 +20,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class OpponentLibrarySearchSacrificeLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-library-search-sacrifice.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/opponent-library-search-sacrifice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Committed opponent search and sacrifice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-library-search-sacrifice.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "opponent-library-search-sacrifice-cards.json",
+        ),
+        deck_name="Committed opponent search and sacrifice",
+        land="Generic Bound Plains",
+    )
 
     def test_printed_observer_requires_native_scope_and_unchanged_order_and_actor(self):
         record = self.db.lookup("Ob Nixilis, Unshackled", fuzzy=False)

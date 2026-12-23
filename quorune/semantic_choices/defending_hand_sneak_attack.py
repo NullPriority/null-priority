@@ -41,6 +41,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _is_creature_row(row: Any) -> bool:
@@ -90,12 +91,9 @@ class ZaraAttackChoiceHandler:
         if type(player) is not str or player != context.actor or player not in context.query.active_seats:
             raise SemanticChoiceError("Zara attack effect is malformed")
         if type(defending_player) is not str or defending_player not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Defending player is no longer in the game.",
-                ),
+                reason="Defending player is no longer in the game.",
             )
         if defending_player == player:
             raise SemanticChoiceError("Zara defending_player cannot be the attacking player")
@@ -110,37 +108,31 @@ class ZaraAttackChoiceHandler:
         legal_refs = tuple(sorted(candidates))
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Defending player's hand contains no creature cards.",
-                ),
+                reason="Defending player's hand contains no creature cards.",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Look at {defending_player}'s hand. You may put a creature card from it "
-                    "onto the battlefield under your control tapped and attacking."
-                ),
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=legal_refs,
-                    zones=("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="opponent",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "defending_player": defending_player,
-                        "operation": self.operation,
-                        "hand_size": hand_size,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"Look at {defending_player}'s hand. You may put a creature card from it "
+                "onto the battlefield under your control tapped and attacking."
+            ),
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=legal_refs,
+                zones=("hand",),
+                minimum=0,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="opponent",
+            ),
+            public_context=FrozenMap(
+                {
+                    "defending_player": defending_player,
+                    "operation": self.operation,
+                    "hand_size": hand_size,
+                }
             ),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
@@ -204,7 +196,7 @@ class ZaraAttackChoiceHandler:
                 source_logical_object_id=effect.get("source_logical_object_id"),
                 reason=reason,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         followup = FrozenMap(
             {
@@ -254,10 +246,9 @@ class ZaraAttackRecipientChoiceHandler:
         if type(player) is not str or player != context.actor or player not in context.query.active_seats:
             raise SemanticChoiceError("Zara recipient choice effect is malformed")
         if type(defending_player) is not str or defending_player not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Defending player is no longer in the game."),
+                reason="Defending player is no longer in the game.",
             )
 
         pws = _defending_planeswalkers(context.query, defending_player)
@@ -266,16 +257,14 @@ class ZaraAttackRecipientChoiceHandler:
             recipients[pw_ref] = pw_logical
         legal_values = tuple(recipients.keys())
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Choose whether the creature enters attacking {defending_player} or a planeswalker they control.",
-                choice=ScalarChoice("recipient", legal_values=legal_values),
-                public_context=FrozenMap(
-                    {
-                        "defending_player": defending_player,
-                        "planeswalkers": [pw_ref for pw_ref, _ in pws],
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"Choose whether the creature enters attacking {defending_player} or a planeswalker they control.",
+            choice=ScalarChoice("recipient", legal_values=legal_values),
+            public_context=FrozenMap(
+                {
+                    "defending_player": defending_player,
+                    "planeswalkers": [pw_ref for pw_ref, _ in pws],
+                }
             ),
             continuation_effect=FrozenMap({**dict(effect), "_recipients": recipients}),
         )
@@ -316,7 +305,7 @@ class ZaraAttackRecipientChoiceHandler:
             source_logical_object_id=effect.get("source_logical_object_id"),
             reason=str(effect.get("reason") or "Zara, Renegade Recruiter"),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 DEFENDING_HAND_SNEAK_ATTACK_CHOICE_HANDLERS = (

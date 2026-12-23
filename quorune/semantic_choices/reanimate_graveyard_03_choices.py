@@ -59,6 +59,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.reanimate_graveyard_thassa_growth_runtime import (
     GROWTH_CYCLE_CAPABILITY,
     GROWTH_CYCLE_HANDLER_ID,
@@ -199,36 +200,31 @@ class TrapTheTrespassersVoteChoiceHandler:
         })
 
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(
-                    reason="No creatures controlled by opponents; no secret council votes cast."
-                ),
+                reason="No creatures controlled by opponents; no secret council votes cast.",
             )
 
         voter = order[index]
         legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Secretly vote for a creature the spell's controller doesn't control.",
-                choice=ObjectChoice(
-                    "creature",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    visibility="actor_private",
-                ),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "secret_council": True,
-                    "voter": voter,
-                    "votes_cast": index,
-                    "total_voters": len(order),
-                }),
+        return requested_preparation(
+            prompt="Secretly vote for a creature the spell's controller doesn't control.",
+            choice=ObjectChoice(
+                "creature",
+                legal_refs,
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="actor_private",
             ),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "secret_council": True,
+                "voter": voter,
+                "votes_cast": index,
+                "total_voters": len(order),
+            }),
             continuation_effect=cont,
         )
 
@@ -294,8 +290,8 @@ class TrapTheTrespassersVoteChoiceHandler:
                 "_candidates": FrozenMap(dict(sorted((str(k), str(v)) for k, v in candidates.items()))),
                 "_stack_ref": stack_ref,
             })
-            return SemanticChoiceCompletion(
-                intents=(record_intent,),
+            return intent_completion(
+                intent=record_intent,
                 prepend_effects=(next_effect,),
             )
 
@@ -376,11 +372,9 @@ class SinisterWaltzChoiceHandler:
         legal_targets = sinister_waltz_legal_refs(context, actor)
         if len(legal_targets) < 3:
             # Cannot legally choose three targets; no-op auto-continue.
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason="sinister_waltz_insufficient_targets"),
+                reason="sinister_waltz_insufficient_targets",
             )
 
         continuation = FrozenMap(
@@ -391,27 +385,24 @@ class SinisterWaltzChoiceHandler:
                 "_legal_targets": legal_targets,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{SINISTER_WALTZ_NAME}: Choose three target creature cards in your "
-                    "graveyard."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_refs",
-                    legal_refs=legal_targets,
-                    zones=("graveyard",),
-                    visibility="public",
-                    minimum=3,
-                    maximum=3,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": SINISTER_WALTZ_NAME,
-                        "source_ref": source_ref,
-                        "legal_targets": legal_targets,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{SINISTER_WALTZ_NAME}: Choose three target creature cards in your "
+                "graveyard."
+            ),
+            choice=ObjectChoice(
+                field_name="target_refs",
+                legal_refs=legal_targets,
+                zones=("graveyard",),
+                minimum=3,
+                maximum=3,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": SINISTER_WALTZ_NAME,
+                    "source_ref": source_ref,
+                    "legal_targets": legal_targets,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -444,7 +435,7 @@ class SinisterWaltzChoiceHandler:
             source_ref=source_ref,
             target_refs=refs,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -484,11 +475,9 @@ class SuddenSalvationChoiceHandler:
 
         legal_targets = sudden_salvation_legal_refs(context)
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason="sudden_salvation_no_legal_targets"),
+                reason="sudden_salvation_no_legal_targets",
             )
 
         max_targets = min(3, len(legal_targets))
@@ -500,27 +489,24 @@ class SuddenSalvationChoiceHandler:
                 "_legal_targets": legal_targets,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{SUDDEN_SALVATION_NAME}: Choose up to three target permanent cards in "
-                    "graveyards that were put there from the battlefield this turn."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_refs",
-                    legal_refs=legal_targets,
-                    zones=("graveyard",),
-                    visibility="public",
-                    minimum=0,
-                    maximum=max_targets,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": SUDDEN_SALVATION_NAME,
-                        "source_ref": source_ref,
-                        "legal_targets": legal_targets,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{SUDDEN_SALVATION_NAME}: Choose up to three target permanent cards in "
+                "graveyards that were put there from the battlefield this turn."
+            ),
+            choice=ObjectChoice(
+                field_name="target_refs",
+                legal_refs=legal_targets,
+                zones=("graveyard",),
+                minimum=0,
+                maximum=max_targets,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": SUDDEN_SALVATION_NAME,
+                    "source_ref": source_ref,
+                    "legal_targets": legal_targets,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -553,7 +539,7 @@ class SuddenSalvationChoiceHandler:
             source_ref=source_ref,
             target_refs=refs,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B4_05_CHOICE_HANDLERS = (
@@ -656,37 +642,29 @@ class GhoulsNightOutChoiceHandler:
             cont["_processed"] = tuple(new_processed)
             cont["_chosen_refs"] = chosen
             cont["_current_seat"] = seat
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{GHOULS_NIGHT_OUT_NAME}: Choose a creature card in "
-                        f"{seat}'s graveyard to put onto the battlefield under your control."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="card_ref",
-                        legal_refs=candidates,
-                        zones=("graveyard",),
-                        minimum=1,
-                        maximum=1,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": GHOULS_NIGHT_OUT_NAME,
-                            "current_player": seat,
-                            "source_ref": source_ref,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{GHOULS_NIGHT_OUT_NAME}: Choose a creature card in "
+                    f"{seat}'s graveyard to put onto the battlefield under your control."
+                ),
+                choice=ObjectChoice(
+                    field_name="card_ref",
+                    legal_refs=candidates,
+                    zones=("graveyard",),
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": GHOULS_NIGHT_OUT_NAME,
+                        "current_player": seat,
+                        "source_ref": source_ref,
+                    }
                 ),
                 continuation_effect=FrozenMap(cont),
             )
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            auto_continue=AutoContinue(
-                reason=f"{GHOULS_NIGHT_OUT_NAME}: no creature cards in any player's graveyard.",
-                prepend_effects=(),
-            ),
+            reason=f"{GHOULS_NIGHT_OUT_NAME}: no creature cards in any player's graveyard.",
         )
 
     def complete(
@@ -725,7 +703,7 @@ class GhoulsNightOutChoiceHandler:
                 source_ref=source_ref,
                 chosen_refs=next_chosen,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         next_effect = {
             "op": GHOULS_NIGHT_OUT_OP,
@@ -788,38 +766,32 @@ class HourOfEternityChoiceHandler:
             cont["_source_ref"] = source_ref
             cont["_x_value"] = eff_x
             cont["_target_refs"] = refs
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{HOUR_OF_ETERNITY_NAME}: Confirm resolving with {len(refs)} "
-                        "targeted creature card(s) in your graveyard."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="confirm",
-                        legal_values=("resolve",),
-                        value_type="string",
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": HOUR_OF_ETERNITY_NAME,
-                            "x_value": eff_x,
-                            "target_refs": refs,
-                            "source_ref": source_ref,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{HOUR_OF_ETERNITY_NAME}: Confirm resolving with {len(refs)} "
+                    "targeted creature card(s) in your graveyard."
+                ),
+                choice=ScalarChoice(
+                    field_name="confirm",
+                    legal_values=("resolve",),
+                    value_type="string",
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": HOUR_OF_ETERNITY_NAME,
+                        "x_value": eff_x,
+                        "target_refs": refs,
+                        "source_ref": source_ref,
+                    }
                 ),
                 continuation_effect=FrozenMap(cont),
             )
 
         candidates = graveyard_creature_refs(context.query, actor)
         if x_val == 0 or not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason=f"{HOUR_OF_ETERNITY_NAME}: no creature cards chosen to exile.",
-                    prepend_effects=(),
-                ),
+                reason=f"{HOUR_OF_ETERNITY_NAME}: no creature cards chosen to exile.",
             )
 
         if type(x_val) is int and x_val > 0:
@@ -833,27 +805,25 @@ class HourOfEternityChoiceHandler:
         cont = dict(effect)
         cont["_actor"] = actor
         cont["_source_ref"] = source_ref
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{HOUR_OF_ETERNITY_NAME}: Choose "
-                    f"{max_count if min_count == max_count else f'up to {max_count}'} "
-                    "target creature card(s) in your graveyard to exile."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_refs",
-                    legal_refs=candidates,
-                    zones=("graveyard",),
-                    minimum=min_count,
-                    maximum=max_count,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": HOUR_OF_ETERNITY_NAME,
-                        "x_value": x_val if type(x_val) is int else max_count,
-                        "source_ref": source_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{HOUR_OF_ETERNITY_NAME}: Choose "
+                f"{max_count if min_count == max_count else f'up to {max_count}'} "
+                "target creature card(s) in your graveyard to exile."
+            ),
+            choice=ObjectChoice(
+                field_name="target_refs",
+                legal_refs=candidates,
+                zones=("graveyard",),
+                minimum=min_count,
+                maximum=max_count,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": HOUR_OF_ETERNITY_NAME,
+                    "x_value": x_val if type(x_val) is int else max_count,
+                    "source_ref": source_ref,
+                }
             ),
             continuation_effect=FrozenMap(cont),
         )
@@ -877,15 +847,13 @@ class HourOfEternityChoiceHandler:
                 raise SemanticChoiceError("Hour of Eternity confirmation must be 'resolve'")
             refs = tuple(str(r) for r in pre_targets if type(r) is str and r)
             eff_x = x_val if (type(x_val) is int and x_val >= 0) else len(refs)
-            return SemanticChoiceCompletion(
-                intents=(
-                    HourOfEternityIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_refs=refs,
-                        x_value=eff_x,
-                    ),
-                )
+            return intent_completion(
+                intent=HourOfEternityIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_refs=refs,
+                    x_value=eff_x,
+                ),
             )
 
         raw_refs = response.get("target_refs", ())
@@ -924,7 +892,7 @@ class HourOfEternityChoiceHandler:
             target_refs=refs,
             x_value=eff_x,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B4_09_CHOICE_HANDLERS = (
@@ -934,24 +902,7 @@ P2_B4_09_CHOICE_HANDLERS = (
 
 
 # === p2_b7_30_choices ===
-def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError(
-                f"Expected string refs for '{field_name}', got {response!r}"
-            )
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_ref_tuple(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected ref list response for '{field_name}', got {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
 
 
 def _extract_bool(response: Any, field_name: str) -> bool:
@@ -1014,9 +965,8 @@ class ThassasInterventionChoiceHandler:
             cont["target_ref"] = target_ref
             _idx, target_item = _find_stack_item(host_or_query, target_ref)
             if target_item is None or not _is_spell_stack_item(target_item):
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="target_spell_missing"),
+                return automatic_preparation(
+                    reason="target_spell_missing",
                     continuation_effect=FrozenMap(cont),
                 )
             tax = max(0, 2 * x_value)
@@ -1024,15 +974,13 @@ class ThassasInterventionChoiceHandler:
             cont["tax"] = tax
             cont["target_controller"] = target_controller
             if tax == 0:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="tax_is_zero"),
+                return automatic_preparation(
+                    reason="tax_is_zero",
                     continuation_effect=FrozenMap(cont),
                 )
             if not _can_pay_generic_mana(host_or_query, target_controller, tax):
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="cannot_pay_tax"),
+                return automatic_preparation(
+                    reason="cannot_pay_tax",
                     continuation_effect=FrozenMap(cont),
                 )
             request = SemanticChoiceRequest(
@@ -1067,9 +1015,8 @@ class ThassasInterventionChoiceHandler:
         looked_refs = _top_library_refs(host_or_query, controller, x_value)
         cont["looked_refs"] = looked_refs
         if not looked_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_cards_to_look_at"),
+            return automatic_preparation(
+                reason="no_cards_to_look_at",
                 continuation_effect=FrozenMap(cont),
             )
         max_take = min(THASSAS_INTERVENTION_MAX_TO_HAND, len(looked_refs))
@@ -1132,7 +1079,7 @@ class ThassasInterventionChoiceHandler:
                 x_value=x_value,
                 pay_tax=pay_tax,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         looked_refs = tuple(effect.get("looked_refs") or _top_library_refs(host_or_query, controller, x_value))
         hand_refs = _extract_ref_tuple(response, "hand_refs")
@@ -1155,7 +1102,7 @@ class ThassasInterventionChoiceHandler:
             looked_refs=looked_refs,
             hand_refs=hand_refs,
         )
-        return SemanticChoiceCompletion(intents=(intent_look,))
+        return intent_completion(intent=intent_look)
 
 
 class GrowthCycleChoiceHandler:
@@ -1184,9 +1131,8 @@ class GrowthCycleChoiceHandler:
         if source_object_id:
             cont["source_object_id"] = source_object_id
         cont["target_ref"] = target_ref
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="resolve_growth_cycle_pump"),
+        return automatic_preparation(
+            reason="resolve_growth_cycle_pump",
             continuation_effect=FrozenMap(cont),
         )
 
@@ -1209,7 +1155,7 @@ class GrowthCycleChoiceHandler:
             source_object_id=source_object_id,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B7_30_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -1297,7 +1243,6 @@ class GruesomeMenagerieChoiceHandler:
                         field_name="selected_ref",
                         legal_refs=legal_refs,
                         zones=("graveyard",),
-                        minimum=1,
                         maximum=min(1, len(legal_refs)),
                     ),
                     public_context=FrozenMap(
@@ -1322,16 +1267,12 @@ class GruesomeMenagerieChoiceHandler:
             if chosen_refs
             else "gruesome_menagerie_no_eligible_creatures"
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason=reason),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                GruesomeMenagerieIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    chosen_refs=chosen_refs,
-                ),
+        return automatic_preparation(
+            reason=reason,
+            intent=GruesomeMenagerieIntent(
+                controller=controller,
+                source_ref=source_ref,
+                chosen_refs=chosen_refs,
             ),
         )
 
@@ -1366,17 +1307,14 @@ class GruesomeMenagerieChoiceHandler:
             next_effect["chosen_refs"] = updated_chosen
             next_effect.pop("legal_refs", None)
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(next_effect),),
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                GruesomeMenagerieIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    chosen_refs=updated_chosen,
-                ),
+        return intent_completion(
+            intent=GruesomeMenagerieIntent(
+                controller=controller,
+                source_ref=source_ref,
+                chosen_refs=updated_chosen,
             ),
         )
 
@@ -1403,15 +1341,11 @@ class EngulfTheShoreChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="engulf_the_shore_bounce_creatures"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                EngulfTheShoreIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                ),
+        return automatic_preparation(
+            reason="engulf_the_shore_bounce_creatures",
+            intent=EngulfTheShoreIntent(
+                controller=controller,
+                source_ref=source_ref,
             ),
         )
 

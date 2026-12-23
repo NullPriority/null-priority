@@ -30,11 +30,10 @@ def active_turn_second_action_node(*, node_id, line, material_line, span,
     gate = explicit_capabilities_gate(
         action.dependencies, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="The active player's exact second action requires its committed event and stock result",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -42,7 +41,5 @@ def active_turn_second_action_node(*, node_id, line, material_line, span,
         lowerable=True, exact=not blocked, template_id=action.template,
         mechanics=(MECHANIC, "cr-603-handling-triggered-abilities", *result_mechanics),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blocked,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

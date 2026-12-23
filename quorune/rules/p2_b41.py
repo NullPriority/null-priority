@@ -29,6 +29,7 @@ Locked/forbidden files are untouched by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -200,13 +201,7 @@ class ReyhanTransferTrigger:
     amount: int
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "source_controller": self.source_controller,
-            "departed_object_id": self.departed_object_id,
-            "departed_logical_object_id": self.departed_logical_object_id,
-            "to_zone": self.to_zone,
-            "amount": self.amount,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> ReyhanTransferTrigger:
@@ -352,12 +347,7 @@ class RoseRoomTurnState:
     resolved_count: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "turn_number": self.turn_number,
-            "source_object_id": self.source_object_id,
-            "source_controller": self.source_controller,
-            "resolved_count": self.resolved_count,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> RoseRoomTurnState:

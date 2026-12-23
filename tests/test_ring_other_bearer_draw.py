@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -13,22 +15,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class RingOtherBearerDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ring-other-bearer-draw.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/ring-original-cards.json",
-            ROOT / "tests/fixtures/ring-other-bearer-draw-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("RingOtherBearerDrawTests", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="ring-other-bearer-draw.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "ring-original-cards.json",
+            "ring-other-bearer-draw-cards.json",
+        ),
+        deck_name="RingOtherBearerDrawTests",
+        land="Generic Bound Plains",
+    )
 
     def test_only_the_printed_source_and_completed_choice_qualify(self):
         record = self.db.lookup("Gandalf, Friend of the Shire", fuzzy=False)
@@ -54,9 +51,7 @@ class RingOtherBearerDrawTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, "Gandalf, Friend of the Shire")
                 other = self.add(game.engine, "Grizzly Bears")
                 spell = self.add(game.engine, "Birthday Escape", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"U": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"U": 3})
                 before = len(game.state.players["A"].draw_history)
                 self.cast(game, "A", spell)
                 self.assertEqual("semantic.choice", self.resolve(game).kind)

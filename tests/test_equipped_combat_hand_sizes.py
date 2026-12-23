@@ -1,5 +1,6 @@
 """The equipped combat trigger reads two live hand sizes through their own roles."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
@@ -20,16 +22,11 @@ ORIGINAL = "Sword of War and Peace"
 
 
 class EquippedCombatHandSizesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-combat-hand-sizes.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/equipped-combat-hand-sizes-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped combat hand sizes", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipped-combat-hand-sizes.sqlite3",
+        sources=("equipped-combat-hand-sizes-cards.json",),
+        deck_name="Equipped combat hand sizes",
+    )
 
     def test_complete_original_keeps_ordered_distinct_live_hand_roles(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -71,9 +68,7 @@ class EquippedCombatHandSizesTests(InheritedNativeFixture, unittest.TestCase):
                 game.engine.move_card(object_id, "library", log=False, semantic_events=False)
         if lethal:
             game.state.players["B"].life = 4
-        self.assert_closed(game, sword)
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, sword, mana={"C": 5})
         self.cast_for(game, "A", sword, reserve={"C": 2})
         self.resolve_top(game)
         self.priority(game, "A")

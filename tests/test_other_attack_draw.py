@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,22 +24,16 @@ COMMANDO = "Firemane Commando"
 
 
 class OtherAttackDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "other-attack-draws.sqlite3"
-        fixture = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixture / "declared-attacker-controller-life-cards.json",
-            fixture / "additional-end-step-cards.json",
-            fixture / "other-attack-draw-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Committed attack observers", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 35),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="other-attack-draws.sqlite3",
+        sources=(
+            "declared-attacker-controller-life-cards.json",
+            "additional-end-step-cards.json",
+            "other-attack-draw-cards.json",
+        ),
+        deck_name="Committed attack observers",
+        land_count=35,
+    )
 
     def hand(self, game, seat):
         return {game.state.cards[identifier].ref for identifier in game.state.players[seat].zones["hand"]}

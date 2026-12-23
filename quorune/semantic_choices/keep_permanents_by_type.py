@@ -13,6 +13,7 @@ from .model import (
     AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation
 
 
 _ROOT_FIELDS = {"op", "schema_version", "mode", "player"}
@@ -101,8 +102,9 @@ def _choice_request(scope, completed, remaining, actor, category):
     return SemanticChoiceRequest(
         prompt=f"Choose one {slot['category']} controlled by {affected} to keep.",
         choice=ObjectChoice(
-            field_name="cards", legal_refs=tuple(slot["options"]), zones=("battlefield",),
-            minimum=1, maximum=1, visibility="public",
+            field_name="cards",
+            legal_refs=tuple(slot["options"]),
+            zones=("battlefield",),
             controller_relation="actor" if affected == actor else "any",
         ),
         public_context=FrozenMap(public),
@@ -129,18 +131,20 @@ class KeepPermanentsByTypeHandler:
             raise SemanticChoiceError("The keep-by-type chooser changed")
         if not remaining:
             followup = _commit_effects(scope, plan, chosen, context.stack_controller)
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("Finish the complete public choice.", prepend_effects=followup),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Finish the complete public choice.",
+                prepend_effects=followup,
             )
         category = effect.get("category")
         stage = _stage(effect, scope, plan, chosen, context.stack_controller, order, remaining, category=category)
         if stage["player"] != context.actor:
             if "plan" in effect:
                 raise SemanticChoiceError("The pending type choice changed its chooser")
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("Start with the first available type choice.", prepend_effects=(stage,)),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Start with the first available type choice.",
+                prepend_effects=(stage,),
             )
         return SemanticChoicePreparation(
             request=_choice_request(scope, completed, remaining, context.actor, category),

@@ -13,6 +13,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -160,18 +161,15 @@ class MercifulMandateResult:
     queued_triggers: tuple[str, ...]
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "untapped_refs": list(self.untapped_refs),
-            "combat_ended": self.combat_ended,
-            "exiled_stack_refs": list(self.exiled_stack_refs),
-            "stack_items_countered": self.stack_items_countered,
-            "removed_from_combat_refs": list(self.removed_from_combat_refs),
-            "run_state_based_actions": self.run_state_based_actions,
-            "expire_until_end_of_combat": self.expire_until_end_of_combat,
-            "end_of_combat_step_skipped": self.end_of_combat_step_skipped,
-            "next_phase": self.next_phase,
-            "queued_triggers": list(self.queued_triggers),
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={
+                        'untapped_refs': 'list',
+                        'exiled_stack_refs': 'list',
+                        'removed_from_combat_refs': 'list',
+                        'queued_triggers': 'list',
+                    },
+        )
 
 
 def _next_unskipped_phase(
@@ -322,20 +320,7 @@ class MirrorMatchToken:
     exile_at_end_of_combat: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "token_ref": self.token_ref,
-            "controller": self.controller,
-            "copied_from_ref": self.copied_from_ref,
-            "characteristics": dict(self.characteristics),
-            "tapped": self.tapped,
-            "is_blocking": self.is_blocking,
-            "blocking_target_ref": self.blocking_target_ref,
-            "declared_as_blocker": self.declared_as_blocker,
-            "blocking_costs_applied": self.blocking_costs_applied,
-            "etb_triggers_enabled": self.etb_triggers_enabled,
-            "as_enters_applies": self.as_enters_applies,
-            "exile_at_end_of_combat": self.exile_at_end_of_combat,
-        }
+        return _value_record_to_dict(self, __class__, convert={'characteristics': 'dict'})
 
 
 def resolve_mirror_match(
@@ -488,16 +473,10 @@ class NewBloodResult:
     became_vampire: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "target_ref": self.target_ref,
-            "new_controller": self.new_controller,
-            "replaced_type": self.replaced_type,
-            "name": self.name,
-            "subtypes": list(self.subtypes),
-            "rules_text": self.rules_text,
-            "granted_abilities": list(self.granted_abilities),
-            "became_vampire": self.became_vampire,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'subtypes': 'list', 'granted_abilities': 'list'},
+        )
 
 
 def resolve_new_blood(
@@ -699,12 +678,7 @@ class ObservedStasisETBResult:
     cards_to_draw: int
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "enchanted_ref": self.enchanted_ref,
-            "removed_from_combat": self.removed_from_combat,
-            "remained_tapped": self.remained_tapped,
-            "cards_to_draw": self.cards_to_draw,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_observed_stasis_etb(

@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,16 +23,11 @@ FUGUE = "Frenzied Fugue"
 class AttachedTemporaryControlTriggerPairTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attached-temporary-control-trigger-pair.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/attached-temporary-control-trigger-pair-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attached control and both triggers", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="attached-temporary-control-trigger-pair.sqlite3",
+        sources=("attached-temporary-control-trigger-pair-cards.json",),
+        deck_name="Attached control and both triggers",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]

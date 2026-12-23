@@ -34,6 +34,7 @@ from ..semantic_runtime.bounce_exile_03_runtime import (
     legal_bleed_dry_targets,
     top_four_library_cards,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -43,6 +44,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -88,19 +90,17 @@ class RecruitmentOfficerChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         top_cards = top_four_library_cards(host_or_query, controller, count=RECRUITMENT_LOOK_COUNT)
         if not top_cards:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_library"),
+            return automatic_preparation(
+                reason="empty_library",
                 continuation_effect=None,
             )
         eligible = eligible_recruitment_refs(host_or_query, controller, count=RECRUITMENT_LOOK_COUNT)
         if not eligible:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_eligible_creature_mv_le_3"),
+            return automatic_preparation(
+                reason="no_eligible_creature_mv_le_3",
                 continuation_effect=FrozenMap(dict(effect)),
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{RECRUITMENT_OFFICER_NAME}: You may reveal a creature card with mana value "
                 "3 or less from the top four cards and put it into your hand."
@@ -119,10 +119,6 @@ class RecruitmentOfficerChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -138,30 +134,26 @@ class RecruitmentOfficerChoiceHandler:
         looked_refs = tuple(str(card.ref) for card in top_cards)
         raw_choice = _extract_single_ref(response, "selected_ref")
         if raw_choice == RECRUITMENT_OPTION_DECLINE or raw_choice == "":
-            return SemanticChoiceCompletion(
-                intents=(
-                    RecruitmentOfficerIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        selected_ref="",
-                        looked_refs=looked_refs,
-                    ),
-                )
+            return intent_completion(
+                intent=RecruitmentOfficerIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    selected_ref="",
+                    looked_refs=looked_refs,
+                ),
             )
         eligible = set(eligible_recruitment_refs(host_or_query, controller, count=RECRUITMENT_LOOK_COUNT))
         if raw_choice not in eligible:
             raise SemanticChoiceError(
                 f"Illegal Recruitment Officer selection: {raw_choice}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                RecruitmentOfficerIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    selected_ref=raw_choice,
-                    looked_refs=looked_refs,
-                ),
-            )
+        return intent_completion(
+            intent=RecruitmentOfficerIntent(
+                controller=controller,
+                source_ref=source_ref,
+                selected_ref=raw_choice,
+                looked_refs=looked_refs,
+            ),
         )
 
 
@@ -184,18 +176,16 @@ class BleedDryChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_bleed_dry_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_targets"),
+            return automatic_preparation(
+                reason="no_legal_creature_targets",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BLEED_DRY_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=targets,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(targets)),
             ),
             public_context=FrozenMap(
@@ -206,10 +196,6 @@ class BleedDryChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -232,7 +218,7 @@ class BleedDryChoiceHandler:
             target_ref=target_ref,
             turn_sequence=_current_turn_sequence(host_or_query),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_02_CHOICE_HANDLERS: tuple[Any, ...] = (

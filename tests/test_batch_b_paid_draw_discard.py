@@ -1,5 +1,6 @@
 """Original ordered paid-stat, private discard, and replay witnesses."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -60,9 +61,7 @@ class PaidDrawDiscardWitnesses(InheritedNativeFixture, unittest.TestCase):
         cost = self.add(game.engine, "Heavy Courier", ref="PAID-COURIER")
         foreign = self.add(game.engine, "Heavy Courier", seat="C", ref="FOREIGN-COURIER")
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1})
         action, = [entry["id"] for entry in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                    if entry["id"].startswith("activate:" + source.ref + ":")]
         before = authoritative_state_hash(game.state)

@@ -8,6 +8,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def prepare_paid_alternative_result(effect,context):
@@ -22,25 +23,26 @@ def prepare_paid_alternative_result(effect,context):
             return _prepare_paid_opponent_draw(effect, context, matched)
         validate_resolution_result_children(effect,children,(),context)
     except (ValueError,TypeError,KeyError) as exc:raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue(reason='Sealed alternative-cost payment selected its ordinary result',
-            prepend_effects=tuple(FrozenMap(c) for c in children) if matched else ()))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason='Sealed alternative-cost payment selected its ordinary result',
+        prepend_effects=tuple(FrozenMap(c) for c in children) if matched else (),
+    )
 
 def _prepare_paid_opponent_draw(effect, context, matched):
     opponents = tuple(seat for seat in context.query.active_seats if seat != context.actor) if matched else ()
     saved = FrozenMap(effect)
     if len(opponents) < 2:
         draw = tuple(FrozenMap(paid_alternative_opponent_draw_effect(seat)) for seat in opponents)
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=saved,
-            auto_continue=AutoContinue(reason="Resolve the paid alternative draw", prepend_effects=draw),
+        return automatic_preparation(
+            continuation_effect=saved,
+            reason="Resolve the paid alternative draw",
+            prepend_effects=draw,
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose an opponent to draw a card.",
-            choice=ScalarChoice(field_name="opponent", legal_values=opponents),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"]}),
-        ),
+    return requested_preparation(
+        prompt="Choose an opponent to draw a card.",
+        choice=ScalarChoice(field_name="opponent", legal_values=opponents),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"]}),
         continuation_effect=saved,
     )
 

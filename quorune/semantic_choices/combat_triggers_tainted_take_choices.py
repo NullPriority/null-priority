@@ -36,6 +36,7 @@ from ..semantic_runtime.combat_triggers_18_runtime import (
     distinct_graveyard_mana_values,
     legal_hand_cards,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -45,6 +46,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -83,7 +85,7 @@ class TaintedIndulgenceChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TAINTED_INDULGENCE_NAME}: Draw two cards.",
             choice=ScalarChoice(
                 field_name="action",
@@ -97,10 +99,6 @@ class TaintedIndulgenceChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -120,13 +118,11 @@ class TaintedIndulgenceChoiceHandler:
                 "source_ref": source_ref,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                TaintedIndulgenceDrawIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    count=2,
-                ),
+        return intent_completion(
+            intent=TaintedIndulgenceDrawIntent(
+                controller=controller,
+                source_ref=source_ref,
+                count=2,
             ),
             prepend_effects=(next_effect,),
         )
@@ -156,19 +152,15 @@ class TaintedIndulgenceDiscardChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         distinct_mvs = distinct_graveyard_mana_values(host_or_query, controller)
         if len(distinct_mvs) >= TAINTED_INDULGENCE_MV_THRESHOLD:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="five_or_more_mana_values_in_graveyard"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="five_or_more_mana_values_in_graveyard",
             )
         hand_refs = legal_hand_cards(host_or_query, controller)
         if not hand_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_hand_no_discard"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="empty_hand_no_discard",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{TAINTED_INDULGENCE_NAME}: Discard a card "
                 f"({len(distinct_mvs)} of {TAINTED_INDULGENCE_MV_THRESHOLD} distinct mana values in graveyard)."
@@ -177,7 +169,6 @@ class TaintedIndulgenceDiscardChoiceHandler:
                 field_name="discard_ref",
                 zones=("hand",),
                 legal_refs=hand_refs,
-                minimum=1,
                 maximum=min(1, len(hand_refs)),
             ),
             public_context=FrozenMap(
@@ -190,10 +181,6 @@ class TaintedIndulgenceDiscardChoiceHandler:
                     "threshold": TAINTED_INDULGENCE_MV_THRESHOLD,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -211,13 +198,11 @@ class TaintedIndulgenceDiscardChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal discard choice for {TAINTED_INDULGENCE_NAME}: {discard_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                TaintedIndulgenceDiscardIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    discard_ref=discard_ref,
-                ),
+        return intent_completion(
+            intent=TaintedIndulgenceDiscardIntent(
+                controller=controller,
+                source_ref=source_ref,
+                discard_ref=discard_ref,
             ),
         )
 
@@ -245,7 +230,7 @@ class TakeToTheStreetsChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{TAKE_TO_THE_STREETS_NAME}: Creatures you control get +2/+2 until end of turn. "
                 "Citizens you control get an additional +1/+1 and gain vigilance until end of turn."
@@ -263,10 +248,6 @@ class TakeToTheStreetsChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -279,13 +260,11 @@ class TakeToTheStreetsChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         turn_seq = _current_turn_sequence(host_or_query)
-        return SemanticChoiceCompletion(
-            intents=(
-                TakeToTheStreetsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=TakeToTheStreetsIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
             ),
         )
 

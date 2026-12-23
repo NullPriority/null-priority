@@ -1,4 +1,5 @@
 """Independent controlled and defending attack power thresholds on a complete original."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -124,8 +125,7 @@ class FixedPowerQualifiedAttackNativeTests(InheritedNativeFixture, unittest.Test
             card.acquired_control_turn_count = -1
         for card in (source, eligible, excluded, big, small, boost):
             self.assert_closed(game, card)
-        self.prepare(game, mana={'W': 1, 'B': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'W': 1, 'B': 1})
         self.cast(game, 'A', source)
         self.assertIsNone(self.resolve(game))
 
@@ -179,8 +179,7 @@ class FixedPowerQualifiedAttackNativeTests(InheritedNativeFixture, unittest.Test
                     card.acquired_control_turn_count = -1
                 for card in (source, eligible, low, wrong, planeswalker, transfer, response):
                     self.assert_closed(game, card)
-                self.prepare(game, actor='A', active='B', mana={'W': 1, 'B': 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor='A', active='B', mana={'W': 1, 'B': 1})
                 self.cast(game, 'A', source)
                 self.assertIsNone(self.resolve(game))
 

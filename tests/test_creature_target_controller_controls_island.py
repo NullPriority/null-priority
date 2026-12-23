@@ -1,5 +1,6 @@
 """Seasinger shares an Island-qualified target predicate at selection and resolution."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.direct_target import DirectPermanentTargetSpec, direct_permanent_target_spec
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,21 +24,15 @@ ORIGINAL = "Seasinger"
 
 
 class CreatureTargetControllerControlsIslandTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "creature-target-controller-controls-island.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "creature-target-controller-controls-island-cards.json",
-            fixtures / "combat-prevention-source-power-ceiling-cards.json",
-            fixtures / "opponent-life-gain-to-loss-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Island-qualified creature targeting", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="creature-target-controller-controls-island.sqlite3",
+        sources=(
+            "creature-target-controller-controls-island-cards.json",
+            "combat-prevention-source-power-ceiling-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Island-qualified creature targeting",
+    )
 
     def test_complete_original_retains_maintenance_untap_activation_and_exact_live_target(self):
         binding, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -90,8 +86,7 @@ class CreatureTargetControllerControlsIslandTests(InheritedNativeFixture, unitte
         untap = self.add(game.engine, "Vitalize", zone="hand")
         for card in (legal, illegal, bounce, untap):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2, "G": 1})
         offer = self.offer_activation(game, source)
         offered = offer["target_schema"]["legal_refs"]
         self.assertIn(legal.ref, offered)
@@ -125,8 +120,7 @@ class CreatureTargetControllerControlsIslandTests(InheritedNativeFixture, unitte
         bounce = self.add(game.engine, "Boomerang", zone="hand")
         for card in (target, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
         offer = self.offer_activation(game, source)
         self.assertIn(target.ref, offer["target_schema"]["legal_refs"])
         self.activate(game, offer, target)
@@ -145,9 +139,7 @@ class CreatureTargetControllerControlsIslandTests(InheritedNativeFixture, unitte
         source = self.prepare_source(game)
         own_island = next(card for card in game.state.cards.values() if card.ref == "seasinger-own-island")
         bounce = self.add(game.engine, "Boomerang", zone="hand")
-        self.assert_closed(game, bounce)
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, bounce, mana={"U": 2})
         self.cast_for(game, "A", bounce, [own_island.ref])
         self.resolve_top(game)
         self.assertEqual(1, self.trigger_count(game, source))

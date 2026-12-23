@@ -36,19 +36,15 @@ def compile_laezels_acrobatics_face(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=text,
-            span=span,
-            reason=(
-                "Mass self-creature exile with a d20 double-blink table requires "
-                "capability authority for delayed owner-controlled returns."
-            ),
-            blockers=gate.blockers,
+    blocked = gate.blocked_residuals(
+        residuals,
+        text=text,
+        span=span,
+        reason=(
+            "Mass self-creature exile with a d20 double-blink table requires "
+            "capability authority for delayed owner-controlled returns."
         ),
-    ) if gate.blockers else ()
+    )
     closure = gate.closure
     node = OracleNode(
         node_id=f"{face_id}:n1",
@@ -63,10 +59,7 @@ def compile_laezels_acrobatics_face(
         effects=(effect_spec(),),
         mechanics=(MECHANIC, "cr-400-7-new-object", "cr-603-7-delayed-triggers", "cr-706-rolling-a-die"),
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
     return OracleFaceIR(
         face_id=face_id,

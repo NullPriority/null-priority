@@ -30,6 +30,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -67,16 +68,12 @@ class VampireLaceratorChoiceHandler:
             raise SemanticChoiceError(f"{VAMPIRE_LACERATOR_NAME}: missing controller")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         turn_seq = _extract_turn_sequence(effect)
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="vampire_lacerator_upkeep_trigger"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                VampireLaceratorUpkeepIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return automatic_preparation(
+            reason="vampire_lacerator_upkeep_trigger",
+            intent=VampireLaceratorUpkeepIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -88,8 +85,6 @@ class VampireLaceratorChoiceHandler:
         response: Mapping[str, Any],
     ) -> SemanticChoiceCompletion:
         return SemanticChoiceCompletion(
-            intents=(),
-            prepend_effects=(),
             repeat_effect=False,
         )
 
@@ -131,63 +126,45 @@ class GruulRagebeastChoiceHandler:
         removed_from_stack = bool(effect.get("removed_from_stack", False))
 
         if removed_from_stack or not had_target:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="gruul_ragebeast_removed_from_stack"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    GruulRagebeastFightIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        entering_creature_ref=entering_ref,
-                        target_ref="",
-                        had_target=False,
-                        removed_from_stack=True,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="gruul_ragebeast_removed_from_stack",
+                intent=GruulRagebeastFightIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    entering_creature_ref=entering_ref,
+                    target_ref="",
+                    had_target=False,
+                    removed_from_stack=True,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         if target_ref:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="gruul_ragebeast_target_prebound"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    GruulRagebeastFightIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        entering_creature_ref=entering_ref,
-                        target_ref=target_ref,
-                        had_target=True,
-                        removed_from_stack=False,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="gruul_ragebeast_target_prebound",
+                intent=GruulRagebeastFightIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    entering_creature_ref=entering_ref,
+                    target_ref=target_ref,
+                    had_target=True,
+                    removed_from_stack=False,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         legal_refs = legal_opponent_creature_refs(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="gruul_ragebeast_no_legal_target"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    GruulRagebeastFightIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        entering_creature_ref=entering_ref,
-                        target_ref="",
-                        had_target=False,
-                        removed_from_stack=True,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="gruul_ragebeast_no_legal_target",
+                intent=GruulRagebeastFightIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    entering_creature_ref=entering_ref,
+                    target_ref="",
+                    had_target=False,
+                    removed_from_stack=True,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -210,8 +187,6 @@ class GruulRagebeastChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -223,8 +198,6 @@ class GruulRagebeastChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -245,19 +218,16 @@ class GruulRagebeastChoiceHandler:
             raise SemanticChoiceError(
                 f"{GRUUL_RAGEBEAST_NAME}: invalid target_ref {chosen!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                GruulRagebeastFightIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    entering_creature_ref=entering_ref,
-                    target_ref=chosen,
-                    had_target=True,
-                    removed_from_stack=False,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=GruulRagebeastFightIntent(
+                controller=controller,
+                source_ref=source_ref,
+                entering_creature_ref=entering_ref,
+                target_ref=chosen,
+                had_target=True,
+                removed_from_stack=False,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
             repeat_effect=False,
         )
 

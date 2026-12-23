@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -179,16 +181,13 @@ class AmplifyRuntimeTests(unittest.TestCase):
     replay = reveal.FixedRevealCostRuntimeTests.replay
     reject = reveal.FixedRevealCostRuntimeTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "amplify.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/amplify-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Amplify witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='amplify.sqlite3',
+        sources=('bound-effect-program-cards.json', 'amplify-cards.json'),
+        deck_name='Amplify witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -198,8 +197,7 @@ class AmplifyRuntimeTests(unittest.TestCase):
     def cast_for_entry(self, session, card, mana):
         self.fund(session, mana)
         offer = self.offered(session, card)
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
         self.assertEqual("replacement.order", decision.kind)
@@ -262,8 +260,7 @@ class AmplifyRuntimeTests(unittest.TestCase):
                 self.reject(session, **command, replacement_objects=[candidate.ref])
                 if not decline:
                     command.update(replacement=option, replacement_objects=[])
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(session))
                 current = session.state.cards[entrant.object_id]
                 self.assertEqual(("battlefield", 0), (current.zone, current.counters.get("+1/+1", 0)))
@@ -326,9 +323,8 @@ class AmplifyRuntimeTests(unittest.TestCase):
         option, refs = self.amplify_option(session)
         self.assertEqual([soldier.ref], refs)
         self.assertNotIn(foreign.ref, json.dumps(session.packet("pilot:A", full=True)))
-        result = session.act("pilot:A", {"action_id": "choose", "replacement": option,
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "replacement": option,
             "replacement_objects": [soldier.ref]})
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[source.object_id]
         self.assertEqual(("battlefield", 1), (current.zone, current.counters.get("+1/+1", 0)))

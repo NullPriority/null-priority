@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -165,8 +166,7 @@ class OpposingExileIncarnationNativeTests(InheritedNativeFixture, unittest.TestC
         for card in (dragon, jester, bounce, bear, colorless, swords):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.until(game, lambda s: s.state.step == "end_step" and self.trigger_count(s, dragon) == 1)
         self.assertEqual("A", game.state.stack[-1].controller)
@@ -260,8 +260,7 @@ class OpposingExileIncarnationNativeTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool["W"] = 1
-        self.prepare(game, mana={"B": 2, "W": 1, "G": 2, "U": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 2, "W": 1, "G": 2, "U": 1, "C": 2})
 
         self.cast_for(game, "B", opponent_blink, [opponent_creature.ref])
         self.resolve_top(game)

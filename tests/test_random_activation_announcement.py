@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -56,8 +57,7 @@ class RandomActivationAnnouncementTests(InheritedNativeFixture, unittest.TestCas
         attach_objects(game.state.cards, armor, flag, source_timestamp=armor.zone_timestamp,
                        players=game.state.players)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":1})
 
         action = self.offer(game, source)
         self.assertIsNotNone(action)
@@ -94,8 +94,7 @@ class RandomActivationAnnouncementTests(InheritedNativeFixture, unittest.TestCas
                 for card in (source, flag, toll):
                     self.assert_closed(game, card)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, mana={"C":funding})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C":funding})
                 action=self.offer(game, source)
                 if not funding:
                     self.assertIsNone(action)

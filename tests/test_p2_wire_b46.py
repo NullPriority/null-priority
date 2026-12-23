@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -50,6 +51,8 @@ from quorune.rules.p2_b46 import (
     turn_face_up_manifested,
     ukkima_can_be_blocked,
 )
+from p2_wire_compiler_assertions import assert_wire_card_complete
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -104,43 +107,24 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["603.2", "608.2", "701.34"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=["603.2", "608.2", "701.34"],
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune.compiler.p2_wire_b46",
                     "quorune.rules.p2_b46",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated p2-b46 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical p2-b46 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_b46_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_b46_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_b46_preserves_already_exact_nodes"],
-                "multiplayer_tests": ["test_p2_wire_b46_ruling_thieving_amalgam_and_timothar"],
-                "privacy_tests": ["test_p2_wire_b46_ruling_manifest_and_top_library_privacy"],
-                "replay_tests": ["test_p2_wire_b46_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_b46.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated p2-b46 lowering for {card_name}.",
+                inputs=["oracle text matching canonical p2-b46 clause"],
+                positive_tests=["test_p2_wire_b46_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_b46_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_b46_preserves_already_exact_nodes"],
+                multiplayer_tests=["test_p2_wire_b46_ruling_thieving_amalgam_and_timothar"],
+                privacy_tests=["test_p2_wire_b46_ruling_manifest_and_top_library_privacy"],
+                replay_tests=["test_p2_wire_b46_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b46.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
@@ -188,34 +172,9 @@ class P2WireB46CompilerTests(unittest.TestCase):
         for card_name in FAMILY_CARDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                assert_wire_card_complete(
+                    self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertIsInstance(programs, list)
-                for prog in programs:
-                    self.assertTrue(prog.key)
-                    self.assertTrue(prog.label)
-                    self.assertTrue(prog.oracle_id)
-                    self.assertTrue(prog.ability_id)
-                    self.assertTrue(prog.active_zone)
-                    self.assertTrue(prog.event)
-                for face in ir.faces:
-                    for node in face.nodes:
-                        self.assertTrue(node.exact)
-                        self.assertEqual(
-                            node.capability_dependencies,
-                            tuple(sorted(node.capability_dependencies)),
-                        )
 
     def test_p2_wire_b46_preserves_already_exact_nodes(self) -> None:
         dragon_ir = compile_oracle_card(
@@ -317,8 +276,7 @@ class LibraryPowerHasteTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         self.assert_closed(game, top)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 5, "G": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 2, "R": 1})
         self.assertEqual([top.ref], self.known_top(game))
         for seat in "BCD":
             self.assertEqual([], self.known_top(game, seat))

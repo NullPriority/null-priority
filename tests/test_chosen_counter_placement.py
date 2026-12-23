@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -32,23 +33,15 @@ class ChosenCounterPlacementTests(InheritedNativeFixture, unittest.TestCase):
     activate = movement_fixture.FixedOneCounterMovementTests.activate
     lands = movement_fixture.FixedOneCounterMovementTests.lands
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "chosen-counter-placement.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "attached-counter-prohibition-cards.json",
-            fixtures / "chosen-counter-placement-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Chosen counter placement", [
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="chosen-counter-placement.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "attached-counter-prohibition-cards.json",
+            "chosen-counter-placement-cards.json",
+        ),
+        deck_name="Chosen counter placement",
+    )
 
     def test_animation_module_preserves_both_printed_authority_paths(self):
         card = self.db.lookup("Animation Module", fuzzy=False)

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -26,20 +27,17 @@ SOURCE = "Baba Lysaga, Night Witch"
 
 
 class BoundedSacrificeCardTypesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bounded-sacrifice.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/bounded-sacrifice-card-types-cards.json",
-            ROOT / "tests/fixtures/fixed-qualified-stack-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bounded sacrifice witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="bounded-sacrifice.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "bounded-sacrifice-card-types-cards.json",
+            "fixed-qualified-stack-copy-cards.json",
+        ),
+        deck_name="Bounded sacrifice witness",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def game(self, seed, *, replacement=False, copy=False):
         game = self.session(seed)

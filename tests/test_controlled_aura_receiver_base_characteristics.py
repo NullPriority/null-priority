@@ -1,5 +1,6 @@
 """A qualifying Aura and its creature use the source's current controller."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -29,16 +31,11 @@ PROFILE = "commander_review"
 
 
 class ControlledAuraReceiverBaseCharacteristicsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-aura-recipient.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-aura-receiver-base-characteristics-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controlled Aura and recipient", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controlled-aura-recipient.sqlite3",
+        sources=("controlled-aura-receiver-base-characteristics-cards.json",),
+        deck_name="Controlled Aura and recipient",
+    )
 
     def program(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -109,8 +106,7 @@ class ControlledAuraReceiverBaseCharacteristicsTests(InheritedNativeFixture, uni
                 self.add(engine, land, seat=seat, ref=f"aura-controller-mana-{group}-{index}")
         for card in (archon, *spells.values()):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "A", archon)
         self.resolve_top(game)
         return game, archon, own, other, spells

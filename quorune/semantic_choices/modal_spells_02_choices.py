@@ -27,6 +27,7 @@ from ..semantic_runtime.modal_spells_road_runic_runtime import (
     legal_exiled_flashback_cards,
     legal_graveyard_permanent_cards,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -36,6 +37,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import shared_extract_mode_c8f0ab1d as _extract_mode
 from ..semantic_runtime.modal_spells_gandalf_gix_runtime import (
     GANDALF_CAPABILITY,
@@ -196,7 +198,6 @@ class RoadOfReturnChoiceHandler:
                         "commander_ref": commander_ref,
                     }
                 ),
-                auto_continue=None,
             )
 
         if raw_mode not in ROAD_OF_RETURN_LEGAL_MODES:
@@ -212,8 +213,7 @@ class RoadOfReturnChoiceHandler:
             if not commander_ref:
                 commanders = legal_command_zone_commanders(context, actor)
                 commander_ref = str(commanders[0].ref) if commanders else ""
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ROAD_OF_RETURN_OP,
@@ -226,20 +226,15 @@ class RoadOfReturnChoiceHandler:
                         "commander_ref": commander_ref,
                     }
                 ),
-                preparation_intents=(
-                    RoadOfReturnIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        mode=ROAD_OF_RETURN_MODE_COMMANDER,
-                        entwined=False,
-                        target_ref="",
-                        commander_ref=commander_ref,
-                    ),
+                intent=RoadOfReturnIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    mode=ROAD_OF_RETURN_MODE_COMMANDER,
+                    entwined=False,
+                    target_ref="",
+                    commander_ref=commander_ref,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{ROAD_OF_RETURN_NAME}: put commander into hand from command zone",
-                    prepend_effects=(),
-                ),
+                reason=f"{ROAD_OF_RETURN_NAME}: put commander into hand from command zone",
             )
 
         # Step 3: Graveyard target already chosen.
@@ -247,8 +242,7 @@ class RoadOfReturnChoiceHandler:
             if entwined and not commander_ref:
                 commanders = legal_command_zone_commanders(context, actor)
                 commander_ref = str(commanders[0].ref) if commanders else ""
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ROAD_OF_RETURN_OP,
@@ -261,20 +255,15 @@ class RoadOfReturnChoiceHandler:
                         "commander_ref": commander_ref,
                     }
                 ),
-                preparation_intents=(
-                    RoadOfReturnIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        mode=raw_mode,
-                        entwined=entwined,
-                        target_ref=target_ref,
-                        commander_ref=commander_ref,
-                    ),
+                intent=RoadOfReturnIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    mode=raw_mode,
+                    entwined=entwined,
+                    target_ref=target_ref,
+                    commander_ref=commander_ref,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{ROAD_OF_RETURN_NAME}: target pre-selected",
-                    prepend_effects=(),
-                ),
+                reason=f"{ROAD_OF_RETURN_NAME}: target pre-selected",
             )
 
         # Step 4: Prompt for permanent card target in controller's graveyard.
@@ -284,8 +273,7 @@ class RoadOfReturnChoiceHandler:
             if entwined and not commander_ref:
                 commanders = legal_command_zone_commanders(context, actor)
                 commander_ref = str(commanders[0].ref) if commanders else ""
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ROAD_OF_RETURN_OP,
@@ -298,29 +286,21 @@ class RoadOfReturnChoiceHandler:
                         "commander_ref": commander_ref,
                     }
                 ),
-                preparation_intents=(
-                    RoadOfReturnIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        mode=raw_mode,
-                        entwined=entwined,
-                        target_ref="",
-                        commander_ref=commander_ref,
-                    ),
+                intent=RoadOfReturnIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    mode=raw_mode,
+                    entwined=entwined,
+                    target_ref="",
+                    commander_ref=commander_ref,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{ROAD_OF_RETURN_NAME}: no legal permanent cards in graveyard",
-                    prepend_effects=(),
-                ),
+                reason=f"{ROAD_OF_RETURN_NAME}: no legal permanent cards in graveyard",
             )
 
         choice = ObjectChoice(
             field_name="target_ref",
             legal_refs=candidate_refs,
             zones=("graveyard",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose target permanent card from your graveyard for {ROAD_OF_RETURN_NAME}",
@@ -349,7 +329,6 @@ class RoadOfReturnChoiceHandler:
                     "commander_ref": commander_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -380,22 +359,18 @@ class RoadOfReturnChoiceHandler:
                 if not commander_ref:
                     commanders = legal_command_zone_commanders(context, actor)
                     commander_ref = str(commanders[0].ref) if commanders else ""
-                return SemanticChoiceCompletion(
-                    intents=(
-                        RoadOfReturnIntent(
-                            actor=actor,
-                            source_ref=source_ref,
-                            mode=ROAD_OF_RETURN_MODE_COMMANDER,
-                            entwined=False,
-                            target_ref="",
-                            commander_ref=commander_ref,
-                        ),
+                return intent_completion(
+                    intent=RoadOfReturnIntent(
+                        actor=actor,
+                        source_ref=source_ref,
+                        mode=ROAD_OF_RETURN_MODE_COMMANDER,
+                        entwined=False,
+                        target_ref="",
+                        commander_ref=commander_ref,
                     ),
-                    prepend_effects=(),
                 )
             # Re-enter with chosen mode to select graveyard target (or auto-continue if none).
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -420,18 +395,15 @@ class RoadOfReturnChoiceHandler:
             commanders = legal_command_zone_commanders(context, actor)
             commander_ref = str(commanders[0].ref) if commanders else ""
 
-        return SemanticChoiceCompletion(
-            intents=(
-                RoadOfReturnIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    mode=raw_mode,
-                    entwined=entwined,
-                    target_ref=valid_target,
-                    commander_ref=commander_ref,
-                ),
+        return intent_completion(
+            intent=RoadOfReturnIntent(
+                actor=actor,
+                source_ref=source_ref,
+                mode=raw_mode,
+                entwined=entwined,
+                target_ref=valid_target,
+                commander_ref=commander_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -479,8 +451,7 @@ class RunicRepetitionChoiceHandler:
         target_ref = str(effect.get("target_ref") or "")
 
         if target_ref:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": RUNIC_REPETITION_OP,
@@ -490,24 +461,18 @@ class RunicRepetitionChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(
-                    RunicRepetitionIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                    ),
+                intent=RunicRepetitionIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{RUNIC_REPETITION_NAME}: target pre-selected",
-                    prepend_effects=(),
-                ),
+                reason=f"{RUNIC_REPETITION_NAME}: target pre-selected",
             )
 
         candidates = legal_exiled_flashback_cards(context, actor)
         candidate_refs = tuple(str(c.ref) for c in candidates)
         if not candidate_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": RUNIC_REPETITION_OP,
@@ -517,26 +482,18 @@ class RunicRepetitionChoiceHandler:
                         "target_ref": "",
                     }
                 ),
-                preparation_intents=(
-                    RunicRepetitionIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_ref="",
-                    ),
+                intent=RunicRepetitionIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_ref="",
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{RUNIC_REPETITION_NAME}: no legal exiled flashback cards",
-                    prepend_effects=(),
-                ),
+                reason=f"{RUNIC_REPETITION_NAME}: no legal exiled flashback cards",
             )
 
         choice = ObjectChoice(
             field_name="target_ref",
             legal_refs=candidate_refs,
             zones=("exile",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose target exiled card with flashback you own for {RUNIC_REPETITION_NAME}",
@@ -560,7 +517,6 @@ class RunicRepetitionChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -579,15 +535,12 @@ class RunicRepetitionChoiceHandler:
         legal_refs = {str(c.ref) for c in legal_exiled_flashback_cards(context, actor)}
         valid_target = target_ref if target_ref in legal_refs else ""
 
-        return SemanticChoiceCompletion(
-            intents=(
-                RunicRepetitionIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=valid_target,
-                ),
+        return intent_completion(
+            intent=RunicRepetitionIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=valid_target,
             ),
-            prepend_effects=(),
         )
 
 
@@ -611,24 +564,7 @@ def _extract_scalar(response: Any, field_name: str) -> str:
     )
 
 
-def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        if response.lower() in ("", "decline", "none"):
-            return ()
-        return (response,)
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Multi-ref response entries must be strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported multi-ref response: {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
 
 
 def _extract_gix_modes(response: Any) -> tuple[str, str]:
@@ -691,12 +627,10 @@ class GandalfTheGreyChoiceHandler:
             host_or_query, controller, source_object_id, source_ref
         )
         if not modes:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="all_modes_already_chosen"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="all_modes_already_chosen",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{GANDALF_NAME}: Choose one mode that hasn't been chosen.",
             choice=ScalarChoice(
                 field_name="mode",
@@ -712,10 +646,6 @@ class GandalfTheGreyChoiceHandler:
                     "legal_modes": list(modes),
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -769,8 +699,8 @@ class GandalfTheGreyChoiceHandler:
                 ),
             )
         if mode == GANDALF_MODE_TAP_UNTAP:
-            return SemanticChoiceCompletion(
-                intents=(record_intent,),
+            return intent_completion(
+                intent=record_intent,
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -783,8 +713,8 @@ class GandalfTheGreyChoiceHandler:
                 ),
             )
         if mode == GANDALF_MODE_COPY_SPELL:
-            return SemanticChoiceCompletion(
-                intents=(record_intent,),
+            return intent_completion(
+                intent=record_intent,
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -819,12 +749,10 @@ class GandalfTapUntapChoiceHandler:
         source_object_id = str(effect.get("source_object_id") or "")
         legal_refs = legal_battlefield_permanents(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_permanents"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_permanents",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{GANDALF_NAME}: Choose target permanent to tap or untap (or decline).",
             choice=ObjectChoice(
                 field_name="target_ref",
@@ -843,10 +771,6 @@ class GandalfTapUntapChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -861,15 +785,13 @@ class GandalfTapUntapChoiceHandler:
         source_object_id = str(effect.get("source_object_id") or "")
         refs = _extract_multi_refs(response, "target_ref")
         if not refs:
-            return SemanticChoiceCompletion(
-                intents=(
-                    GandalfTapUntapIntent(
-                        controller=controller,
-                        source_object_id=source_object_id,
-                        source_ref=source_ref,
-                        target_ref="",
-                        action="decline",
-                    ),
+            return intent_completion(
+                intent=GandalfTapUntapIntent(
+                    controller=controller,
+                    source_object_id=source_object_id,
+                    source_ref=source_ref,
+                    target_ref="",
+                    action="decline",
                 ),
             )
         if len(refs) > 1 or refs[0] not in request.choice.legal_refs:
@@ -906,7 +828,7 @@ class GandalfTapActionChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         target_ref = str(effect.get("target_ref") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{GANDALF_NAME}: Tap, untap, or decline for {target_ref}.",
             choice=ScalarChoice(
                 field_name="action",
@@ -920,10 +842,6 @@ class GandalfTapActionChoiceHandler:
                     "target_ref": target_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -941,15 +859,13 @@ class GandalfTapActionChoiceHandler:
         action = _extract_scalar(response, "action")
         if action not in ("tap", "untap", "decline"):
             raise SemanticChoiceError(f"Illegal tap/untap action: {action!r}")
-        return SemanticChoiceCompletion(
-            intents=(
-                GandalfTapUntapIntent(
-                    controller=controller,
-                    source_object_id=source_object_id,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    action=action,
-                ),
+        return intent_completion(
+            intent=GandalfTapUntapIntent(
+                controller=controller,
+                source_object_id=source_object_id,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                action=action,
             ),
         )
 
@@ -976,18 +892,15 @@ class GandalfCopySpellChoiceHandler:
             host_or_query, controller, exclude_ref=source_ref
         )
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_spell_to_copy"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_spell_to_copy",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{GANDALF_NAME}: Choose target instant or sorcery spell you control to copy.",
             choice=ObjectChoice(
                 field_name="target_stack_ref",
                 zones=("stack",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -999,10 +912,6 @@ class GandalfCopySpellChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1024,15 +933,13 @@ class GandalfCopySpellChoiceHandler:
             raw_nt = response.get("new_targets")
             if isinstance(raw_nt, (list, tuple)) and all(isinstance(t, str) for t in raw_nt):
                 new_targets = tuple(raw_nt)
-        return SemanticChoiceCompletion(
-            intents=(
-                GandalfCopySpellIntent(
-                    controller=controller,
-                    source_object_id=source_object_id,
-                    source_ref=source_ref,
-                    target_stack_ref=refs[0],
-                    new_targets=new_targets,
-                ),
+        return intent_completion(
+            intent=GandalfCopySpellIntent(
+                controller=controller,
+                source_object_id=source_object_id,
+                source_ref=source_ref,
+                target_stack_ref=refs[0],
+                new_targets=new_targets,
             ),
         )
 
@@ -1058,7 +965,7 @@ class GixsCommandChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{GIX_NAME}: Choose two distinct modes.",
             choice=ScalarChoice(
                 field_name="modes",
@@ -1073,10 +980,6 @@ class GixsCommandChoiceHandler:
                     "mode_order": list(GIX_MODE_ORDER),
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1188,19 +1091,16 @@ class GixCountersLifelinkChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         if effect.get("_delegate_destroy_small"):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="destroy_small_mode"),
+            return automatic_preparation(
+                reason="destroy_small_mode",
                 continuation_effect=FrozenMap(dict(effect)),
             )
         legal_refs = legal_battlefield_creatures(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{GIX_NAME}: Choose up to one creature to get two +1/+1 counters and lifelink until end of turn.",
             choice=ObjectChoice(
                 field_name="target_ref",
@@ -1218,10 +1118,6 @@ class GixCountersLifelinkChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -1234,13 +1130,11 @@ class GixCountersLifelinkChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         if effect.get("_delegate_destroy_small"):
-            return SemanticChoiceCompletion(
-                intents=(
-                    GixDestroySmallIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        max_power=2,
-                    ),
+            return intent_completion(
+                intent=GixDestroySmallIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    max_power=2,
                 ),
             )
         refs = _extract_multi_refs(response, "target_ref")
@@ -1249,14 +1143,12 @@ class GixCountersLifelinkChoiceHandler:
         target_ref = refs[0] if refs else ""
         if target_ref and target_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(f"Illegal creature target: {target_ref!r}")
-        return SemanticChoiceCompletion(
-            intents=(
-                GixCountersLifelinkIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    counters=2,
-                ),
+        return intent_completion(
+            intent=GixCountersLifelinkIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                counters=2,
             ),
         )
 
@@ -1280,12 +1172,10 @@ class GixReturnCreaturesChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_graveyard_creature_cards(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_creature_cards_in_graveyard"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_creature_cards_in_graveyard",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{GIX_NAME}: Return up to two creature cards from your graveyard to your hand.",
             choice=ObjectChoice(
                 field_name="card_refs",
@@ -1302,10 +1192,6 @@ class GixReturnCreaturesChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1324,13 +1210,11 @@ class GixReturnCreaturesChoiceHandler:
         for ref in refs:
             if ref not in request.choice.legal_refs:
                 raise SemanticChoiceError(f"Illegal graveyard creature ref: {ref!r}")
-        return SemanticChoiceCompletion(
-            intents=(
-                GixReturnCreaturesIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    card_refs=refs,
-                ),
+        return intent_completion(
+            intent=GixReturnCreaturesIntent(
+                controller=controller,
+                source_ref=source_ref,
+                card_refs=refs,
             ),
         )
 
@@ -1355,18 +1239,15 @@ class GixSacrificeGreatestChoiceHandler:
         opponent = str(effect.get("opponent") or "")
         tied = tied_greatest_power_creatures(host_or_query, opponent)
         if not tied:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="opponent_has_no_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="opponent_has_no_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{GIX_NAME}: {opponent} sacrifices a creature with the greatest power.",
             choice=ObjectChoice(
                 field_name="chosen_ref",
                 zones=("battlefield",),
                 legal_refs=tied,
-                minimum=1,
                 maximum=min(1, len(tied)),
             ),
             public_context=FrozenMap(
@@ -1378,10 +1259,6 @@ class GixSacrificeGreatestChoiceHandler:
                     "opponent": opponent,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1398,14 +1275,12 @@ class GixSacrificeGreatestChoiceHandler:
         refs = _extract_multi_refs(response, "chosen_ref")
         if len(refs) != 1 or refs[0] not in request.choice.legal_refs:
             raise SemanticChoiceError(f"Illegal sacrifice choice for {opponent}: {refs!r}")
-        return SemanticChoiceCompletion(
-            intents=(
-                GixSacrificeGreatestIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    opponent=opponent,
-                    chosen_ref=refs[0],
-                ),
+        return intent_completion(
+            intent=GixSacrificeGreatestIntent(
+                controller=controller,
+                source_ref=source_ref,
+                opponent=opponent,
+                chosen_ref=refs[0],
             ),
         )
 

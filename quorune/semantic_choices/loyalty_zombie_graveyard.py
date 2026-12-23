@@ -33,6 +33,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -88,20 +89,16 @@ class MillConditionalSubtypeDrainChoiceHandler:
         life_loss = int(effect.get("life_loss", DEFAULT_DRAIN_LIFE_LOSS))
         life_gain = int(effect.get("life_gain", DEFAULT_DRAIN_LIFE_GAIN))
         loyalty_delta = int(effect.get("loyalty_delta", 1))
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="loyalty_mill_conditional_subtype_drain"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                MillConditionalSubtypeDrainIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    mill_count=mill_count,
-                    subtype=subtype,
-                    life_loss=life_loss,
-                    life_gain=life_gain,
-                    loyalty_delta=loyalty_delta,
-                ),
+        return automatic_preparation(
+            reason="loyalty_mill_conditional_subtype_drain",
+            intent=MillConditionalSubtypeDrainIntent(
+                controller=controller,
+                source_ref=source_ref,
+                mill_count=mill_count,
+                subtype=subtype,
+                life_loss=life_loss,
+                life_gain=life_gain,
+                loyalty_delta=loyalty_delta,
             ),
         )
 
@@ -152,40 +149,30 @@ class LoyaltySubtypeShrinkChoiceHandler:
 
         if announced_ref:
             fizzled = announced_ref not in legal_refs
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="loyalty_subtype_shrink_illegal_target"
-                    if fizzled
-                    else "loyalty_subtype_shrink_announced_target"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    LoyaltySubtypeShrinkIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=announced_ref,
-                        subtype=subtype,
-                        loyalty_delta=loyalty_delta,
-                        fizzled=fizzled,
-                    ),
+            return automatic_preparation(
+                reason="loyalty_subtype_shrink_illegal_target"
+                if fizzled
+                else "loyalty_subtype_shrink_announced_target",
+                intent=LoyaltySubtypeShrinkIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=announced_ref,
+                    subtype=subtype,
+                    loyalty_delta=loyalty_delta,
+                    fizzled=fizzled,
                 ),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="loyalty_subtype_shrink_no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    LoyaltySubtypeShrinkIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        subtype=subtype,
-                        loyalty_delta=loyalty_delta,
-                        fizzled=True,
-                    ),
+            return automatic_preparation(
+                reason="loyalty_subtype_shrink_no_legal_creatures",
+                intent=LoyaltySubtypeShrinkIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    subtype=subtype,
+                    loyalty_delta=loyalty_delta,
+                    fizzled=True,
                 ),
             )
 
@@ -195,8 +182,6 @@ class LoyaltySubtypeShrinkChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -239,17 +224,15 @@ class LoyaltySubtypeShrinkChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target creature for loyalty subtype shrink: {chosen_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                LoyaltySubtypeShrinkIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=chosen_ref,
-                    subtype=subtype,
-                    loyalty_delta=loyalty_delta,
-                    fizzled=False,
-                ),
-            )
+        return intent_completion(
+            intent=LoyaltySubtypeShrinkIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=chosen_ref,
+                subtype=subtype,
+                loyalty_delta=loyalty_delta,
+                fizzled=False,
+            ),
         )
 
 
@@ -281,17 +264,13 @@ class GrantTurnSubtypeGraveyardCastChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         subtype = str(effect.get("subtype", DEFAULT_SUBTYPE) or DEFAULT_SUBTYPE).strip().lower()
         loyalty_delta = int(effect.get("loyalty_delta", -3))
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="loyalty_grant_turn_subtype_graveyard_cast"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                GrantTurnSubtypeGraveyardCastIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    subtype=subtype,
-                    loyalty_delta=loyalty_delta,
-                ),
+        return automatic_preparation(
+            reason="loyalty_grant_turn_subtype_graveyard_cast",
+            intent=GrantTurnSubtypeGraveyardCastIntent(
+                controller=controller,
+                source_ref=source_ref,
+                subtype=subtype,
+                loyalty_delta=loyalty_delta,
             ),
         )
 

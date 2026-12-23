@@ -1,4 +1,5 @@
 """Check target and payment agreement through the public activation and cast paths."""
+import scenario_protocol_fixture as scenario
 import unittest
 
 import test_technomancer as artifacts
@@ -41,8 +42,7 @@ class VariableTests(_ProposalFixture, unittest.TestCase):
             card = self.add(engine, "Hatred", zone="hand")
             target = self.add(engine, "Generic Bound Body")
             private = self.add(engine, "Generic Bound Growth", seat="C", zone="hand")
-            self.prepare(session, mana={"B": 2, "C": 3})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={"B": 2, "C": 3})
             data = {"targets": [target.ref], "pay": "auto", "x": x}
             proposal = self.inspect_cast(engine, CastProposalRequest.from_submission("A", dict(data, card=card.ref)))
             self.assertEqual(x, thaw_json(proposal.details)["selected_cost_option"]["announced_additional_x"])

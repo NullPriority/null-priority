@@ -1,6 +1,7 @@
 """Focused F3 Pass #9 tests for Synod Sanctum."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -53,8 +54,7 @@ class F3Pass9CardsTests(InheritedNativeFixture, unittest.TestCase):
             if decision is None or decision.kind != "priority":
                 return
             seat = decision.actors[0]
-            result = game.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
         raise AssertionError("Stack did not empty within 40 passes")
 
     def advance_to(self, game, *, target_player: str, target_step: str) -> None:
@@ -118,11 +118,7 @@ class F3Pass9CardsTests(InheritedNativeFixture, unittest.TestCase):
         for i in range(4):
             self.add(game.engine, "Plains", seat="A", ref=f"plains-a-{i}")
 
-        self.assert_closed(game, sanctum)
-        self.assert_closed(game, bears)
-        self.assert_closed(game, ring)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, sanctum, bears, ring, mana={}, active="A")
 
         def find_activate(needle: str):
             actions = game.state.pending_decision.to_dict()["payload_by_actor"]["A"]["legal"]["actions"]
@@ -154,8 +150,7 @@ class F3Pass9CardsTests(InheritedNativeFixture, unittest.TestCase):
         # Activate ab2 ({2}, Sacrifice this artifact) — Sanctum leaves before resolution, yet both return!
         self.priority(game, "A")
         ab2_offer = find_activate(f"{sanctum.ref}:ab2")
-        sac = game.act("pilot:A", {"action_id": ab2_offer["id"], "pay": "auto"})
-        self.assertTrue(sac.ok, sac.summary)
+        sac = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": ab2_offer["id"], "pay": "auto"})
         self.assertEqual("graveyard", game.state.cards[sanctum.object_id].zone)
         self.pass_stack(game)
 

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -39,6 +40,7 @@ from quorune.rules.p2_sa_06 import (
     resolve_kes_end_step,
     resolve_kor_attack_trigger,
 )
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -63,43 +65,24 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["603.2", "608.2", "701.15"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=["603.2", "608.2", "701.15"],
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_06",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated p2-sa-06 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical p2-sa-06 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_06_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_06_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_06_preserves_exact_nodes_untouched"],
-                "multiplayer_tests": ["test_p2_wire_sa_06_ruling_goad_multiplayer"],
-                "privacy_tests": ["test_p2_wire_sa_06_all_cards_exact_with_caps"],
-                "replay_tests": ["test_p2_wire_sa_06_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated p2-sa-06 lowering for {card_name}.",
+                inputs=["oracle text matching canonical p2-sa-06 clause"],
+                positive_tests=["test_p2_wire_sa_06_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_06_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_sa_06_preserves_exact_nodes_untouched"],
+                multiplayer_tests=["test_p2_wire_sa_06_ruling_goad_multiplayer"],
+                privacy_tests=["test_p2_wire_sa_06_all_cards_exact_with_caps"],
+                replay_tests=["test_p2_wire_sa_06_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
@@ -282,8 +265,7 @@ class AttackSacrificeSubtypeTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(game.engine, "Coral Commando", seat="B")
                 self.assert_closed(game, source)
                 warrior.acquired_control_turn_count = other.acquired_control_turn_count = -1
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(warrior, "C"), (other, "D")])
                 self.assertEqual(1, self.trigger_count(game, source))
                 pending = self.resolve(game)
@@ -321,8 +303,7 @@ class AttackSacrificeSubtypeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, KOR_NAME)
         self.assert_shared_capability_required(source.oracle_id, "cost.sacrifice.another_fixed_resolution")
         source.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         hand = list(game.state.players["A"].zones["hand"])
         self.attack(game, [(source, "B")])
         self.assertEqual(1, self.trigger_count(game, source))
@@ -499,9 +480,7 @@ class ControlledGoadTests(_KangFixture, unittest.TestCase):
         other = self.add(engine, "Memnite", seat="B", ref="second")
         mass = self.add(engine, "Disrupt Decorum", zone="hand", ref="goad-others")
         hidden = self.add(engine, "Lightning Bolt", seat="C", zone="hand", ref="unseen")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"R": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"R": 8})
         self.cast(game, "A", source)
         self.assertEqual("semantic.target", self.resolve(game).kind)
         before = authoritative_state_hash(game.state)
@@ -542,8 +521,7 @@ class ControlledGoadTests(_KangFixture, unittest.TestCase):
         steal = self.add(engine, "Act of Treason", zone="hand", seat="B", ref="theft")
         for i in range(3):
             self.add(engine, "Mountain", seat="B", ref="mana-" + str(i))
-        self.prepare(game, mana={"R": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 4})
         self.cast(game, "A", captain)
         self.assertEqual("semantic.target", self.resolve(game).kind)
         self.target(game, "A", [target.ref])

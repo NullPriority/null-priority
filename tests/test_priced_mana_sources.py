@@ -1,6 +1,7 @@
 """CR602.2b/605.3: a filtering mana ability must pay its own mana cost."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -67,9 +68,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, "Fetid Heath", ref="hybrid-explicit")
         plains = self.add(session.engine, "Generic Bound Plains", ref="hybrid-seed")
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         legacy = self.replay(session, load=True)
         legacy.state.mana_undo_version = 1
         self.checkpoint(legacy)
@@ -89,8 +88,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         # CR 734.1 mana_undo_version = 2 preserves LIFO chain undo across filter activations.
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         seed, = [row["id"] for row in rows if row["id"].startswith("activate:" + plains.ref + ":")]
-        result = session.act("pilot:A", {"action_id": seed})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": seed})
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertTrue(any(row.get("action") == "undo_mana" for row in rows))
         cost = self.hybrid_input(session, source, "W")
@@ -101,23 +99,20 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         for principal, submitted in (("pilot:D", command), ("pilot:A", {**command, "mana_output": {"G": 2}})):
             self.assertFalse(session.act(principal, submitted).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertFalse(session.state.stack)
         self.assertEqual({"B": 2}, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         undo_filter, = [row["id"] for row in rows if row.get("action") == "undo_mana"]
         self.assertTrue(undo_filter.endswith(":" + source.ref))
-        result = session.act("pilot:A", {"action_id": undo_filter})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": undo_filter})
         self.assertFalse(session.state.cards[source.object_id].tapped)
         self.assertEqual({"W": 1}, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         undo_seed, = [row["id"] for row in rows if row.get("action") == "undo_mana"]
         self.assertTrue(undo_seed.endswith(":" + plains.ref))
-        result = session.act("pilot:A", {"action_id": undo_seed})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": undo_seed})
         self.assertFalse(session.state.cards[plains.object_id].tapped)
         self.assertEqual({}, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
         self.private_replay(session, private)
@@ -131,8 +126,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand")
         for card in (first, second, spell):
             self.assert_closed(session, card)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         manual = self.replay(session, load=True)
         action = "cast:" + spell.ref
         offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -147,14 +141,12 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(manual.state)
         for invalid in ({key: value for key, value in final.items() if key != "input"},
                         {**final, "input": {**second_input, "payment": {"W": 1}}}):
-            result = manual.act("pilot:A", {**command, "mana": [*prefix, invalid]})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, manual.act, "pilot:A", {**command, "mana": [*prefix, invalid]})
             self.assertEqual(before, authoritative_state_hash(manual.state))
 
         for game, accepted in ((manual, {**command, "mana": [*prefix, final]}),
                                (session, {"action_id": action, "pay": "auto"})):
-            result = game.act("pilot:A", accepted)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", accepted)
             self.assertTrue(all(game.state.cards[card.object_id].tapped for card in (plains, first, second)))
             self.assertEqual([plains.ref, first.ref, second.ref], [
                 event.details["source"] for event in game.state.events if event.code == "mana.produce"
@@ -177,27 +169,23 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         creature = self.add(session.engine, "Elvish Warrior")
         order = self.add(session.engine, "Natural Order", zone="hand")
         response = self.add(session.engine, "Tamiyo's Safekeeping", zone="hand")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action = {"action_id": "cast:" + order.ref, "pay": "auto", "cost_cards": [creature.ref]}
 
         historical = self.replay(session, load=True)
         historical.state.mana_auto_payment_preference_version = 1
         self.checkpoint(historical)
-        result = historical.act("pilot:A", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, historical.act, "pilot:A", action)
         self.assertTrue(historical.state.cards[pathway.object_id].tapped)
         self.replay(historical)
 
-        result = session.act("pilot:A", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", action)
         self.assertFalse(session.state.cards[pathway.object_id].tapped)
         self.assertTrue(session.state.cards[filter_land.object_id].tapped)
         self.assertTrue(session.state.cards[peatland.object_id].tapped)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "cast:" + response.ref, "pay": "auto", "targets": [pathway.ref],
         })
-        self.assertTrue(result.ok, result.summary)
         self.replay(session)
 
     def test_unseeded_filters_cannot_fund_each_other_or_their_own_tap(self):
@@ -205,8 +193,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         first = self.add(session.engine, "Fetid Heath", ref="unseeded-first")
         second = self.add(session.engine, "Twilight Mire", ref="unseeded-second")
         spell = self.add(session.engine, "Elvish Warrior", zone="hand", ref="unseeded-spell")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         ids = {row["id"] for row in rows}
         self.assertNotIn("cast:" + spell.ref, ids)
@@ -224,14 +211,10 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         producer = self.add(session.engine, "Ancient Ziggurat", ref="restricted-seed")
         source = self.add(session.engine, "Twilight Mire", ref="restricted-filter")
         spell = self.add(session.engine, "Elvish Warrior", zone="hand", ref="restricted-spell")
-        self.assert_closed(session, producer)
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, producer, source)
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         seed, = [row["id"] for row in rows if row["id"].startswith("activate:" + producer.ref + ":")]
-        result = session.act("pilot:A", {"action_id": seed, "mana_choice": "B"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": seed, "mana_choice": "B"})
         self.assertEqual(1, session.engine._restricted_mana("A")["creature_spell_only"]["B"])
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertNotIn("cast:" + spell.ref, {row["id"] for row in rows})
@@ -252,8 +235,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         creature = self.add(session.engine, "Phyrexian Walker", zone="hand", ref="resolution-creature")
         for card in (first, second, artifact, creature):
             self.assert_closed(session, card)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         before = len(session.state.players["A"].zones["hand"])
         self.cast(session, "A", creature)
         decision = self.resolve(session)
@@ -261,8 +243,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         self.assertEqual("semantic.choice", decision.kind)
         self.assertFalse(any(session.state.cards[card.object_id].tapped for card in (plains, first, second)))
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertIsNone(self.resolve(session))
         self.assertTrue(all(session.state.cards[card.object_id].tapped for card in (plains, first, second)))
         self.assertEqual(before, len(session.state.players["A"].zones["hand"]))
@@ -285,8 +266,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         before=authoritative_state_hash(session.state)
         command={'action_id':'cast:'+spell.ref,'targets':[target.ref],'pay':'auto'}
         for principal in ('pilot:D','pilot:A'):
-            result=session.act(principal,command)
-            self.assertFalse(result.ok,result.summary)
+            result = scenario.rejected_action(self, session.act, principal,command)
             self.assertEqual(before,authoritative_state_hash(session.state))
         self.assertFalse(session.state.cards[source.object_id].tapped)
         self.assertEqual('hand',session.state.cards[spell.object_id].zone)
@@ -309,8 +289,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
             self.assert_closed(session,source);self.assert_closed(session,spell)
             actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
             offered=next(row for row in actions if row['id']=='cast:'+spell.ref)
-            result=session.act('pilot:A',{'action_id':offered['id'],'pay':'auto'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':offered['id'],'pay':'auto'})
             self.assertTrue(session.state.cards[source.object_id].tapped)
             session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
             self.assertEqual('battlefield',session.state.cards[spell.object_id].zone)
@@ -335,8 +314,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
             self.assertFalse(session.act("pilot:A", {**command, "mana_output": invalid}).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
         output = {"W": 1, "U": 2, "R": 1}
-        result = session.act("pilot:A", {**command, "mana_output": output})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "mana_output": output})
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertEqual(output, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
         self.private_replay(session, private)
@@ -368,11 +346,9 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
             ("A", {**command, "mana_output": {"G": 4}}),
             ("A", {**command, "mana_output": {"G": True, "W": 4}}),
         ):
-            result = session.act("pilot:" + actor, invalid)
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, session.act, "pilot:" + actor, invalid)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertFalse(session.state.stack)
         self.assertEqual(output, {color: amount for color, amount in session.state.players["A"].mana_pool.items() if amount})

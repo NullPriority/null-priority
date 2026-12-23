@@ -8,6 +8,7 @@ from unittest.mock import patch
 import unittest
 
 from common import DB_PATH, keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.modular import ModularSpec
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -29,7 +30,7 @@ def _record(
     type_line: str = "Artifact Creature — Artificer",
     suffix: int = 1,
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-b509{suffix:08d}",
         name="B5w9 Fixture",
         mana_cost="{2}",
@@ -38,17 +39,7 @@ def _record(
         oracle_text=text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

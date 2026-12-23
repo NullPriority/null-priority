@@ -1,5 +1,6 @@
 # CR 300.2b, 307.5a, 308.1. Printed type and pre-announcement facts.
 
+import scenario_protocol_fixture as scenario
 import unittest
 from types import SimpleNamespace
 
@@ -75,8 +76,7 @@ class KindredResolutionTests(InheritedNativeFixture, unittest.TestCase):
 
         game = self.session(2733082)
         enchantment = self.add(game.engine, echoes.FAERIE, zone="hand", ref="timing-faerie")
-        self.prepare(game, mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 1})
         self.cast_for(game, "A", enchantment)
         self.settle(game)
         game = self.replay(game, load=True)

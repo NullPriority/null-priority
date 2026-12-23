@@ -18,6 +18,7 @@ Covers 2 ``activation.tap_untap_cost`` cards (WHO):
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -312,9 +313,7 @@ class RegisteredCombatTriggerTests(InheritedNativeFixture, unittest.TestCase):
         beast = self.add(game.engine, BEAST_NAME, zone="hand", ref="beast")
         bear = self.add(game.engine, "Grizzly Bears", seat="B")
         drawn = self.add(game.engine, "Island", zone="library", ref="private-draw")
-        self.assert_closed(game, beast)
-        self.prepare(game, mana={"C": 2, "B": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, beast, mana={"C": 2, "B": 1, "R": 1})
         self.cast(game, "A", beast)
         self.target(game, "A", [bear.ref])
         self.assertIsNone(self.resolve(game))
@@ -340,9 +339,7 @@ class RegisteredCombatTriggerTests(InheritedNativeFixture, unittest.TestCase):
         emperor = self.add(game.engine, DALEK_NAME, zone="hand", ref="emperor")
         bears = [self.add(game.engine, "Grizzly Bears", seat="B", ref=f"bear-{i}") for i in range(2)]
         secret = self.add(game.engine, "Island", seat="D", zone="hand", ref="secret-d")
-        self.assert_closed(game, emperor)
-        self.prepare(game, mana={"C": 5, "B": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, emperor, mana={"C": 5, "B": 1, "R": 1})
         self.cast(game, "A", emperor)
         self.assertIsNone(self.resolve(game))
         self.until(game, lambda g: g.state.pending_decision.kind == "semantic.choice")
@@ -357,8 +354,7 @@ class RegisteredCombatTriggerTests(InheritedNativeFixture, unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:A", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            result = game.act("pilot:" + seat, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
             if seat == "B":
                 game = self.replay(game, load=True)
                 result = game.act("pilot:B", {"action_id": "choose", "cards": [bears[0].ref]})
@@ -559,8 +555,7 @@ class P2Sb43TheDalekEmperorEngineTests(unittest.TestCase):
         pkt_b = StateProjector(engine.card_db, engine.state).packet("pilot:B", ProjectionCursor())
         self.assertIn("villainous choice", json.dumps(pkt_b).lower())
         # B chooses Option A (sacrifice).
-        res = session.act("pilot:B", {"action_id": "choose", "value": vals_b[0]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "value": vals_b[0]})
 
         # B must choose 1 of their 2 creatures to sacrifice.
         dec_b_sac = engine.state.pending_decision
@@ -569,8 +564,7 @@ class P2Sb43TheDalekEmperorEngineTests(unittest.TestCase):
         legal_refs = dec_b_sac.payload_by_actor["B"]["legal_actions"][0]["choice_schema"]["legal_refs"]
         self.assertEqual(set(legal_refs), {c.ref for c in b_creatures})
         chosen_sac = b_creatures[0].ref
-        res = session.act("pilot:B", {"action_id": "choose", "cards": [chosen_sac]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "cards": [chosen_sac]})
         self.assertEqual(b_creatures[0].zone, "graveyard")
         self.assertEqual(b_creatures[1].zone, "battlefield")
 
@@ -580,8 +574,7 @@ class P2Sb43TheDalekEmperorEngineTests(unittest.TestCase):
         self.assertEqual(list(dec_c.actors), ["C"])
         vals_c = dec_c.payload_by_actor["C"]["legal_actions"][0]["choice_schema"]["legal_values"]
         self.assertEqual(len(vals_c), 2)
-        res = session.act("pilot:C", {"action_id": "choose", "value": vals_c[0]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:C", {"action_id": "choose", "value": vals_c[0]})
         self.assertEqual(len(_dalek_tokens_p2_sb_43(engine, "A")), 0)
 
         # Opponent D chooses Option B -> A creates a 3/3 black Dalek artifact creature token with menace.
@@ -589,8 +582,7 @@ class P2Sb43TheDalekEmperorEngineTests(unittest.TestCase):
         self.assertIsNotNone(dec_d)
         self.assertEqual(list(dec_d.actors), ["D"])
         vals_d = dec_d.payload_by_actor["D"]["legal_actions"][0]["choice_schema"]["legal_values"]
-        res = session.act("pilot:D", {"action_id": "choose", "value": vals_d[1]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:D", {"action_id": "choose", "value": vals_d[1]})
 
         _resolve_until_choice_or_empty_p2_sb_43(session)
         tokens = _dalek_tokens_p2_sb_43(engine, "A")
@@ -644,8 +636,7 @@ class P2Sb43TheDalekEmperorEngineTests(unittest.TestCase):
         dec_b = engine.state.pending_decision
         self.assertIsNotNone(dec_b)
         vals_b = dec_b.payload_by_actor["B"]["legal_actions"][0]["choice_schema"]["legal_values"]
-        res = session.act("pilot:B", {"action_id": "choose", "value": vals_b[0]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "value": vals_b[0]})
         self.assertEqual(b_only.zone, "graveyard")
 
         # Drain remaining opponents C and D choosing Option B.

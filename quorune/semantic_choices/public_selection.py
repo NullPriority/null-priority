@@ -97,6 +97,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _controlled_creature_choice_snapshot(effect, rows, *, resolved_player=None):
@@ -333,10 +334,9 @@ class PublicObjectChoiceHandler:
         refs, redirection_incarnations, resolved_player = _eligible_public_choice_refs(effect, context)
         if not refs:
             _controlled_creature_choice_snapshot(effect, (), resolved_player=resolved_player)
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no eligible public objects"),
+                reason="no eligible public objects",
             )
         selector = dict(effect.get("selector") or {})
         minimum = min(
@@ -361,29 +361,27 @@ class PublicObjectChoiceHandler:
             if row is not None
         )
         zones = tuple(dict.fromkeys(row.zone for row in rows))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=str(
-                    effect.get("prompt")
-                    or "Choose the required public object(s)."
-                ),
-                choice=ObjectChoice(
-                    field_name="objects",
-                    legal_refs=refs,
-                    zones=zones or ("battlefield",),
-                    minimum=minimum,
-                    maximum=maximum,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": [
-                            {"id": row.ref, "name": row.printed_name}
-                            for row in rows
-                        ],
-                    }
-                ),
+        return requested_preparation(
+            prompt=str(
+                effect.get("prompt")
+                or "Choose the required public object(s)."
+            ),
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=refs,
+                zones=zones or ("battlefield",),
+                minimum=minimum,
+                maximum=maximum,
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "objects": [
+                        {"id": row.ref, "name": row.printed_name}
+                        for row in rows
+                    ],
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -525,14 +523,19 @@ def _prepare_announced_linked_copy(effect, context):
         raise SemanticChoiceError("Only the resolving controller chooses the linked copy")
     _amount, candidates = _announced_linked_copy_rows(effect, context.query)
     if not candidates:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="No linked creature card has the paid mana value"))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(prompt="Choose a linked creature card to copy.",
-            choice=ObjectChoice(field_name="objects", zones=("exile",), minimum=1, maximum=1,
-                                legal_refs=tuple(row.ref for _, row in candidates)),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
-                "objects": [{"id": row.ref, "name": row.printed_name} for _, row in candidates]})),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No linked creature card has the paid mana value",
+        )
+    return requested_preparation(
+        prompt="Choose a linked creature card to copy.",
+        choice=ObjectChoice(
+            field_name="objects",
+            zones=("exile",),
+            legal_refs=tuple(row.ref for _, row in candidates),
+        ),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
+            "objects": [{"id": row.ref, "name": row.printed_name} for _, row in candidates]}),
         continuation_effect=FrozenMap(effect),
     )
 
@@ -575,16 +578,20 @@ def _prepare_spared_permanent(effect, context):
     minimum, kinds = _validate_spare_permanent(effect, context.query, context.stack_ref, context.actor)
     rows = _spare_choice_rows(context.query, kinds)
     if not rows:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="No eligible creature or planeswalker" if minimum else "No eligible creature"))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=effect["prompt"],
-            choice=ObjectChoice(field_name="objects", legal_refs=tuple(row.ref for row in rows),
-                                zones=("battlefield",), minimum=minimum, maximum=1),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
-                                      "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No eligible creature or planeswalker" if minimum else "No eligible creature",
+        )
+    return requested_preparation(
+        prompt=effect["prompt"],
+        choice=ObjectChoice(
+            field_name="objects",
+            legal_refs=tuple(row.ref for row in rows),
+            zones=("battlefield",),
+            minimum=minimum,
         ),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
+                                  "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
         continuation_effect=FrozenMap({**effect, "_choice_actor": context.actor, "_stack_label": context.stack_label,
             "_spare_offered_incarnations": {row.ref: row.logical_object_id for row in rows}}),
     )
@@ -614,9 +621,11 @@ def _complete_spared_permanent(continuation, response, query):
             raise SemanticChoiceError("The permanent to spare changed since the choice was offered")
         exclusion = OrderedIncarnationExclusion(((row.object_id, row.logical_object_id),))
     spec = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_any=tuple(kinds)))
-    return SemanticChoiceCompletion(intents=(DestroyPermanentSetIntent(
-        actor=actor, reason=str(effect["_stack_label"]), spec=spec, ordered_exclusion=exclusion,
-    ),))
+    return intent_completion(
+        intent=DestroyPermanentSetIntent(
+            actor=actor, reason=str(effect["_stack_label"]), spec=spec, ordered_exclusion=exclusion,
+        ),
+    )
 
 
 def _complete_selected_public_objects(query, continuation, response, effect) -> SemanticChoiceCompletion:
@@ -895,31 +904,28 @@ class SpringheartLandfallChoiceHandler:
             and context.query.cost_is_affordable(context.actor, requirements)
         )
         if not can_copy:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(self._insect(context.actor, context.stack_label),),
-                auto_continue=AutoContinue(reason="the copy option is unavailable"),
+                intent=self._insect(context.actor, context.stack_label),
+                reason="the copy option is unavailable",
             )
         assert source is not None and attached is not None
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Pay {1}{G} to create a token copy of the enchanted "
-                    "creature, or create a 1/1 Insect."
-                ),
-                choice=ScalarChoice(
-                    field_name="pay",
-                    legal_values=(True, False),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "cost": requirements,
-                        "attached_creature": attached.ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "Pay {1}{G} to create a token copy of the enchanted "
+                "creature, or create a 1/1 Insect."
+            ),
+            choice=ScalarChoice(
+                field_name="pay",
+                legal_values=(True, False),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "cost": requirements,
+                    "attached_creature": attached.ref,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -943,7 +949,7 @@ class SpringheartLandfallChoiceHandler:
         actor = str(effect["_choice_actor"])
         label = str(effect["_stack_label"])
         if not bool(response.get("pay", False)):
-            return SemanticChoiceCompletion(intents=(self._insect(actor, label),))
+            return intent_completion(intent=self._insect(actor, label))
         requirements = {
             str(key): int(value)
             for key, value in dict(effect.get("_requirements") or {}).items()
@@ -1060,25 +1066,23 @@ class ProliferateChoiceHandler:
             if context.query.player_counters(seat)
         )
         refs = (*objects, *players)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose any number of permanents and/or players with "
-                    "counters to proliferate."
-                ),
-                choice=ReferenceSetChoice(
-                    field_name="objects",
-                    legal_refs=refs,
-                    minimum=0,
-                    maximum=len(refs),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "options": refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "Choose any number of permanents and/or players with "
+                "counters to proliferate."
+            ),
+            choice=ReferenceSetChoice(
+                field_name="objects",
+                legal_refs=refs,
+                minimum=0,
+                maximum=len(refs),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "options": refs,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -1195,16 +1199,14 @@ class ProliferateChoiceHandler:
                     choose_phase_out=choose_phase_out,
                 )
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                ProliferateIntent(
-                    actor=actor,
-                    subjects=tuple(subjects),
-                    choose_phase_out=choose_phase_out,
-                    reason=stack_label,
-                    source_ref=source_ref,
-                ),
-            )
+        return intent_completion(
+            intent=ProliferateIntent(
+                actor=actor,
+                subjects=tuple(subjects),
+                choose_phase_out=choose_phase_out,
+                reason=stack_label,
+                source_ref=source_ref,
+            ),
         )
 
 

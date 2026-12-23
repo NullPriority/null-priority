@@ -1,4 +1,6 @@
 """Original named-copy history, paid outside casts, and exact native replay."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,17 +21,12 @@ from scripts.build_test_database import build_fixture_database
 
 
 class NamedCardCopyTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixture = ROOT / "tests/fixtures/distinct-named-card-copy-cards.json"
-        path = Path(cls.temporary.name) / "named-copy.sqlite3"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Distinct named copies", [
-            DeckEntry("Garth One-Eye", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Garth One-Eye"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='named-copy.sqlite3',
+        sources=('distinct-named-card-copy-cards.json',),
+        deck_name='Distinct named copies',
+        commander='Garth One-Eye',
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -40,13 +37,11 @@ class NamedCardCopyTests(InheritedNativeFixture, TestCase):
         return game, source
 
     def choose(self, game, actor, **choice):
-        result = game.act("pilot:" + actor, {"action_id": "choose", **choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", **choice})
 
     def reject(self, game, actor, action):
         before = authoritative_state_hash(game.state), len(game.commands)
-        result = game.act("pilot:" + actor, action)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, action)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
 
     def activate(self, game, source, actor="A"):
@@ -429,8 +424,7 @@ class NamedCardCopyTests(InheritedNativeFixture, TestCase):
         self.add(game.engine,"Thalia, Guardian of Thraben", seat="C")
         for oracle_id in NAMES.values():
             self.assertTrue(game.engine.semantics.programs_for_oracle(oracle_id), oracle_id)
-        self.prepare(game, mana={"C":30,"W":2,"U":2,"B":2,"G":8,"R":4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":30,"W":2,"U":2,"B":2,"G":8,"R":4})
         remaining = list(NAMES)
 
         for index, (name, targets) in enumerate((
@@ -507,8 +501,7 @@ class NamedCardCopyTests(InheritedNativeFixture, TestCase):
         transfer = self.add(game.engine, "Donate", zone="hand")
         self.add(game.engine, "Fervor", seat="B")
         self.add(game.engine, "Sol Ring", seat="B")
-        self.prepare(game, mana={"C":4,"W":1,"U":1,"G":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":4,"W":1,"U":1,"G":1})
         self.activate(game, source)
         self.assertEqual(list(NAMES), self.names(game))
         self.reject(game, "B", {"action_id":"choose","card_name":"Disenchant"})
@@ -536,8 +529,7 @@ class NamedCardCopyTests(InheritedNativeFixture, TestCase):
         self.add(game.engine,"Fervor")
         untap = self.add(game.engine,"Vitalize",zone="hand")
         blink = self.add(game.engine,"Cloudshift",zone="hand")
-        self.prepare(game, mana={"G":1,"W":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G":1,"W":1})
         first = self.activate(game, source)
         self.cast(game,"A",untap)
         self.resolve_top(game)

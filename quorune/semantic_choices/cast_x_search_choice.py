@@ -12,6 +12,7 @@ from .model import (
     ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,12 +36,10 @@ class CastXZoneSearchChoiceHandler:
                 raise ValueError("The caster must declare the searched zones")
             options = library_graveyard_search_choices(context.query.library_search_allowed(context.actor))
             kind = "non-Human creature" if from_entry else "creature"
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"Choose where to search for a {kind} card with mana value {maximum} or less.",
-                    choice=ScalarChoice(field_name="choice", legal_values=options),
-                    public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
-                ),
+            return requested_preparation(
+                prompt=f"Choose where to search for a {kind} card with mana value {maximum} or less.",
+                choice=ScalarChoice(field_name="choice", legal_values=options),
+                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
                 continuation_effect=FrozenMap({**effect, "_choice_actor": context.actor, "_zone_options": options}),
             )
         except (TypeError, ValueError, KeyError) as exc:

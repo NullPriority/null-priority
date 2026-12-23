@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -11,6 +13,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -335,8 +338,7 @@ class DamageRedirectionTests(DamageReplacementPipelineBase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(40, engine.state.players["B"].life)
         self.assertEqual(2, palisade.marked_damage)
 
@@ -360,11 +362,7 @@ class ChosenSourceShamanTests(InheritedNativeFixture, unittest.TestCase):
             ROOT / "tests/fixtures/finite-damage-redirection-cards.json",
             ROOT / "tests/fixtures/chosen-damage-redirection-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Chosen-source redirection",
-                                  [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Chosen-source redirection')
 
     def _action(self, game, source, seat, slot, target):
         self.priority(game, seat)
@@ -381,8 +379,7 @@ class ChosenSourceShamanTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.record import authoritative_state_hash
 
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:" + seat, command)
-        self.assertFalse(denied.ok)
+        denied = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _choose_source(self, game, source_ref):
@@ -393,8 +390,7 @@ class ChosenSourceShamanTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(source_ref, offer["legal_refs"])
         command = {"action_id": "choose", "source": source_ref}
         self._reject(game, "C", command)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _marked(self, game, *cards):
         return tuple(game.state.cards[card.object_id].marked_damage for card in cards)
@@ -577,8 +573,7 @@ class ChosenSourceShamanTests(InheritedNativeFixture, unittest.TestCase):
                 blink = self.add(game.engine, "Flicker of Fate", zone="hand")
                 for card in (shaman, watched, pinger, blink):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 2, "W": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 2})
                 self._activate(game, shaman, "A", "ab2", watched)
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 self._choose_source(game, pinger.ref)
@@ -730,8 +725,7 @@ class ControllerDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
 
     def choose(self, game, seat, permanent):
         command = {"action_id": "choose", "objects": [permanent.ref]}
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def cast_sacrifice(self, game, spell, destination, seat="A"):
         self.cast_for(game, seat, spell, [])
@@ -834,21 +828,18 @@ class ControllerDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
         chosen[1].counters["loyalty"] = 6
         friendly = self.add(game.engine, "Grizzly Bears")
         quake = self.add(game.engine, "Earthquake", zone="hand")
-        self.prepare(game, mana={"W": 2, "C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2, "C": 1, "R": 1})
         for spell, recipient in zip(spells, chosen, strict=True):
             self.cast_sacrifice(game, spell, recipient)
         self.priority(game, "A")
         offered = self.action(game, "A", quake)
-        cast = game.act("pilot:A", {"action_id": offered["id"], "x": 1, "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "x": 1, "pay": "auto"})
         self.assertEqual("replacement.order", self.resolve(game).kind)
         effects = [effect.effect_id for effect in game.state.damage_redirections]
         command = {"action_id": "choose", "replacement": effects[1]}
         self.reject(game, "C", command)
         game = self.replay(game, load=True)
-        decision = game.act("pilot:A", command)
-        self.assertTrue(decision.ok, decision.summary)
+        decision = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([40, 39, 39, 39], [game.state.players[seat].life for seat in "ABCD"])
         self.assertEqual(0, game.state.cards[chosen[0].object_id].marked_damage)
@@ -923,21 +914,14 @@ class ControllerDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
 
 
 class WatchedDeathRedirectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "watched-death.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "controller-damage-redirection-cards.json", fixtures / "heroic-sacrifice-cards.json"],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Watched death redirection", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="watched-death.sqlite3",
+        sources=(
+            "controller-damage-redirection-cards.json",
+            "heroic-sacrifice-cards.json",
+        ),
+        deck_name="Watched death redirection",
+    )
 
     def assert_rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -945,8 +929,7 @@ class WatchedDeathRedirectionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def choose_trigger(self, game, targets):
-        result = game.act("pilot:A", {"action_id": "choose", "targets": targets})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": targets})
 
     def _death_scene(self, seed, *, counters=True):
         game = self.session(seed)
@@ -1055,9 +1038,7 @@ class WatchedDeathRedirectionTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Heroic Sacrifice", zone="hand")
         original = self.add(game.engine, "Grizzly Bears")
         replacement = self.add(game.engine, "Spellskite")
-        self.assert_closed(game, replacement)
-        self.prepare(game, mana={"C": 1, "W": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, replacement, mana={"C": 1, "W": 1, "U": 1})
         self.cast_for(game, "A", spell, [original.ref])
         spell_item = game.state.stack[-1]
         self.priority(game, "A")
@@ -1080,8 +1061,7 @@ class WatchedDeathRedirectionTests(InheritedNativeFixture, unittest.TestCase):
         chosen = self.add(game.engine, "Grizzly Bears")
         bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
         self.add(game.engine, "Mountain", seat="B")
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
         self.cast_for(game, "A", spell, [chosen.ref])
         self.assertIsNone(self.resolve(game))
         created = game.state.turn_sequence

@@ -1,4 +1,5 @@
 """Exercise the original-source condition across a natural end step."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -61,9 +62,7 @@ class SourceBoundCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
             other = self.add(game.engine, "Cloudshift", zone="hand")
         if exile:
             other = self.add(game.engine, "Cremate", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"B": 3, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"B": 3, "C": 1})
         self.cast(game, "A", kill, [elf.ref])
         self.assertIsNone(self.resolve(game))
         delayed, = self.active_returns(game)
@@ -87,11 +86,9 @@ class SourceBoundCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
     def choose_return(self, game, apply):
         answer = {"action_id": "choose", "choice": "apply" if apply else "decline"}
         before = authoritative_state_hash(game.state)
-        rejection = game.act("pilot:B", answer)
-        self.assertFalse(rejection.ok)
+        rejection = scenario.rejected_action_without_message(self, game.act, "pilot:B", answer)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        outcome = game.act("pilot:A", answer)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", answer)
 
     def test_optional_return_at_the_first_end_step_with_pending_reload(self):
         for apply in (False, True):
@@ -112,8 +109,7 @@ class SourceBoundCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
         elf = self.add(game.engine, "Llanowar Elves", ref="borrowed-owner-elf")
         theft = self.add(game.engine, "Act of Treason", seat="B", zone="hand")
         kill = self.add(game.engine, "Murder", seat="B", zone="hand")
-        self.prepare(game, active="B", actor="B", mana={"R": 1, "B": 2, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"R": 1, "B": 2, "C": 3})
         self.cast(game, "B", theft, [elf.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("B", game.state.cards[elf.object_id].controller)
@@ -162,8 +158,7 @@ class SourceBoundCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Llanowar Elves", seat="B", ref="other-owners-elf")
         one = self.add(game.engine, "Murder", zone="hand", ref="first-invalid-death")
         two = self.add(game.engine, "Murder", zone="hand", ref="second-invalid-death")
-        self.prepare(game, mana={"B": 4, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 4, "C": 2})
         self.cast(game, "A", one, [bear.ref])
         self.assertIsNone(self.resolve(game))
         self.cast(game, "A", two, [other.ref])
@@ -177,17 +172,14 @@ class SourceBoundCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
         root = self.add(game.engine, "Llanowar Elves", ref="return-merge-root")
         part = self.add(game.engine, "Gemrazer", zone="hand")
         kill = self.add(game.engine, "Murder", zone="hand")
-        self.prepare(game, mana={"G": 1, "C": 4, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 4, "B": 2})
         action = self.action(game, "A", part)
         cost, = [row["id"] for row in action["cost_options"] if row["id"].startswith("mutate")]
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": action["id"], "cost_option": cost, "targets": [root.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "bottom"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "bottom"})
         self.assertIsNone(self.resolve(game))
         self.assertIsNotNone(game.state.cards[root.object_id].permanent_composition)
         self.cast(game, "A", kill, [root.ref])
@@ -212,8 +204,7 @@ class SourceBoundCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
         weaken = self.add(game.engine, "Disfigure", zone="hand")
         aura = self.add(game.engine, "Pacifism", zone="library", ref="low-power-aura")
         receiver = self.add(game.engine, "Grizzly Bears", seat="B", ref="aura-recipient")
-        self.prepare(game, mana={"W": 1, "C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 1, "B": 1})
         self.cast(game, "A", hide)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[aura.object_id].face_down)

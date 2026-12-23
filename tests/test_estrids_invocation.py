@@ -1,5 +1,6 @@
 """Copy a controlled enchantment with a copied upkeep return and replay both entries."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -24,21 +26,14 @@ PROFILE = "commander_review"
 class EstridsInvocationTests(InheritedNativeFixture, unittest.TestCase):
     choose_copy = copy_fixture.FixedCopyTypeExceptionRuntimeTests.choose_copy
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "estrid-invocation.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "estrids-invocation-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Estrid's Invocation", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="estrid-invocation.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "estrids-invocation-copy-cards.json",
+        ),
+        deck_name="Estrid's Invocation",
+    )
 
     def test_actual_copy_keeps_the_controlled_query_and_exact_upkeep_child(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -78,8 +73,7 @@ class EstridsInvocationTests(InheritedNativeFixture, unittest.TestCase):
                 if object_id != source.object_id:
                     game.engine.move_card(object_id, "library", semantic_events=False, log=False)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="A", mana={"C":2,"U":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C":2,"U":1})
         self.cast(game,"A",source)
         self.wait_for_copy(game)
         options = game.packet("pilot:A",full=True)["decision"]["ctx"]["options"]

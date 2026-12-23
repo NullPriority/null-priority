@@ -1,4 +1,5 @@
 """CR121.3/508.5: the sealed defender chooses its own private optional draw."""
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from types import SimpleNamespace
@@ -221,15 +222,13 @@ class EventOptionalDrawRuntimeTests(combat.InheritedNativeFixture, unittest.Test
     resolve = controls.AttachmentFollowupRuntimeTests.resolve
     replay = controls.AttachmentFollowupRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'event-draw-native.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Defender optional draws', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='event-draw-native.sqlite3',
+        sources=('bound-effect-program-cards.json', 'event-player-optional-draw-cards.json'),
+        deck_name='Defender optional draws',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()

@@ -1,11 +1,13 @@
 """Mobilize reads the current creature-card graveyard as its attack resolves."""
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -13,21 +15,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class GraveyardScaledMobilizeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "graveyard-scaled-mobilize.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "graveyard-scaled-mobilize-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Graveyard Mobilize", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="graveyard-scaled-mobilize.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "graveyard-scaled-mobilize-cards.json",
+        ),
+        deck_name="Graveyard Mobilize",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_avenger_uses_live_graveyard_creatures_and_sacrifices_the_actual_warriors(self):
         for remove in (False, True):
@@ -40,9 +37,7 @@ class GraveyardScaledMobilizeTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, "Unsummon", zone="graveyard")
                 self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="foreign-bear")
                 crypt = self.add(game.engine, "Tormod's Crypt", seat="B")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(source, "B")])
                 self.assertEqual(1, self.trigger_count(game, source))
                 if remove:

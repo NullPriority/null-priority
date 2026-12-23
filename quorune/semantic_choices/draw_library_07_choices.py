@@ -22,6 +22,7 @@ from ..semantic_runtime.draw_library_03_runtime import (
     _active_seats_in_apnap_order,
     greatest_owned_commander_mv,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ScalarChoice,
@@ -90,6 +91,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.draw_library_02_runtime import (
     AEGAR_CAPABILITY,
     AEGAR_HANDLER_ID,
@@ -276,28 +278,26 @@ class ImposingGrandeurChoiceHandler:
                 "_choosing_players": list(choosing),
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{IMPOSING_GRANDEUR_NAME}: {current_player}, discard your hand and draw "
-                    f"{commander_mv} card(s)?"
-                ),
-                choice=ScalarChoice(
-                    field_name="discard_and_draw",
-                    legal_values=("yes", "no"),
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": IMPOSING_GRANDEUR_NAME,
-                        "controller": actor,
-                        "player": current_player,
-                        "commander_mv": commander_mv,
-                        "remaining_players": list(remaining),
-                        "choosing_players": list(choosing),
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{IMPOSING_GRANDEUR_NAME}: {current_player}, discard your hand and draw "
+                f"{commander_mv} card(s)?"
+            ),
+            choice=ScalarChoice(
+                field_name="discard_and_draw",
+                legal_values=("yes", "no"),
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": IMPOSING_GRANDEUR_NAME,
+                    "controller": actor,
+                    "player": current_player,
+                    "commander_mv": commander_mv,
+                    "remaining_players": list(remaining),
+                    "choosing_players": list(choosing),
+                }
             ),
             continuation_effect=continuation,
         )
@@ -344,7 +344,7 @@ class ImposingGrandeurChoiceHandler:
             choosing_players=choosing_tuple,
             reason=f"{IMPOSING_GRANDEUR_NAME} resolved",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B4_03_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -397,12 +397,11 @@ class PlayWithFireChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_any_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{PLAY_WITH_FIRE_NAME}: Choose any target to deal 2 damage.",
             choice=ScalarChoice(
                 field_name="target",
@@ -416,10 +415,6 @@ class PlayWithFireChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -457,8 +452,8 @@ class PlayWithFireChoiceHandler:
                     "card_ref": top_ref,
                 }
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(scry_effect,))
-        return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent, prepend_effects=(scry_effect,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -480,9 +475,8 @@ class PlayWithFireScryChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         top_ref = library_top_ref(host_or_query, controller)
         if not top_ref:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_library"),
+            return automatic_preparation(
+                reason="empty_library",
                 continuation_effect=None,
             )
         request = SemanticChoiceRequest(
@@ -526,7 +520,7 @@ class PlayWithFireScryChoiceHandler:
             card_ref=card_ref,
             position=position,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -548,19 +542,16 @@ class StolenVitalityChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         refs = legal_creatures(host_or_query)
         if not refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creatures"),
+            return automatic_preparation(
+                reason="no_legal_creatures",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{STOLEN_VITALITY_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -570,10 +561,6 @@ class StolenVitalityChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -595,7 +582,7 @@ class StolenVitalityChoiceHandler:
             source_ref=source_ref,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_05_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -664,11 +651,9 @@ class CaseTheJointChoiceHandler:
             source_object_id=source_object_id,
             draw_count=CASE_THE_JOINT_DRAW_COUNT,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="case_the_joint_auto_resolve"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason="case_the_joint_auto_resolve",
+            intent=intent,
         )
 
     def complete(
@@ -685,16 +670,13 @@ class CaseTheJointChoiceHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                CaseTheJointIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    draw_count=CASE_THE_JOINT_DRAW_COUNT,
-                ),
+        return intent_completion(
+            intent=CaseTheJointIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                draw_count=CASE_THE_JOINT_DRAW_COUNT,
             ),
-            prepend_effects=(),
         )
 
 
@@ -731,11 +713,9 @@ class DeathbonnetSproutUpkeepHandler:
             source_ref=source_ref,
             source_object_id=source_object_id,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="deathbonnet_sprout_upkeep_auto_resolve"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason="deathbonnet_sprout_upkeep_auto_resolve",
+            intent=intent,
         )
 
     def complete(
@@ -752,15 +732,12 @@ class DeathbonnetSproutUpkeepHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                DeathbonnetSproutUpkeepIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                ),
+        return intent_completion(
+            intent=DeathbonnetSproutUpkeepIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
             ),
-            prepend_effects=(),
         )
 
 
@@ -794,17 +771,13 @@ class DeathbonnetHulkUpkeepHandler:
         )
         legal_refs = _graveyard_refs(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_cards_in_graveyards"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    DeathbonnetHulkUpkeepIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        target_ref="",
-                    ),
+            return automatic_preparation(
+                reason="no_cards_in_graveyards",
+                intent=DeathbonnetHulkUpkeepIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    target_ref="",
                 ),
             )
         request = SemanticChoiceRequest(
@@ -831,9 +804,7 @@ class DeathbonnetHulkUpkeepHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap({}),
-            preparation_intents=(),
         )
 
     def complete(
@@ -857,16 +828,13 @@ class DeathbonnetHulkUpkeepHandler:
                 raise SemanticChoiceError(
                     f"Chosen card ref {chosen_ref!r} is not in any graveyard"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                DeathbonnetHulkUpkeepIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    target_ref=chosen_ref,
-                ),
+        return intent_completion(
+            intent=DeathbonnetHulkUpkeepIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                target_ref=chosen_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -878,18 +846,7 @@ P2_B6_58_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_06_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 def _extract_bottom_order(response: Any, fallback: tuple[str, ...]) -> tuple[str, ...]:
@@ -951,13 +908,9 @@ class AegarTheFreezingFlameChoiceHandler:
             excess_amount=excess_amount,
             qualifying_damage=qualifying,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason="aegar_draw_card" if qualifying else "aegar_intervening_if_not_met"
-            ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason="aegar_draw_card" if qualifying else "aegar_intervening_if_not_met",
+            intent=intent,
         )
 
     def complete(
@@ -1034,11 +987,9 @@ class ArcaneInvestigatorChoiceHandler:
                 source_ref=source_ref,
                 d20_roll=roll,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="rolled_1_9_draw_card"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="rolled_1_9_draw_card",
+                intent=intent,
             )
 
         top_refs = arcane_investigator_top_refs(host_or_query, controller, count=3)
@@ -1048,11 +999,9 @@ class ArcaneInvestigatorChoiceHandler:
                 source_ref=source_ref,
                 d20_roll=roll,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="rolled_10_20_library_empty"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="rolled_10_20_library_empty",
+                intent=intent,
             )
 
         continuation = dict(effect)
@@ -1072,7 +1021,6 @@ class ArcaneInvestigatorChoiceHandler:
                 field_name="chosen_hand_ref",
                 zones=("library",),
                 legal_refs=top_refs,
-                minimum=1,
                 maximum=min(1, len(top_refs)),
             ),
             public_context=FrozenMap(
@@ -1109,15 +1057,13 @@ class ArcaneInvestigatorChoiceHandler:
             )
         remaining = tuple(r for r in request.choice.legal_refs if r != chosen_hand_ref)
         bottom_order = _extract_bottom_order(response, remaining)
-        return SemanticChoiceCompletion(
-            intents=(
-                ArcaneInvestigatorIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    d20_roll=roll,
-                    chosen_hand_ref=chosen_hand_ref,
-                    bottom_order=bottom_order,
-                ),
+        return intent_completion(
+            intent=ArcaneInvestigatorIntent(
+                controller=controller,
+                source_ref=source_ref,
+                d20_roll=roll,
+                chosen_hand_ref=chosen_hand_ref,
+                bottom_order=bottom_order,
             ),
         )
 
@@ -1172,30 +1118,22 @@ class InvertChoiceHandler:
             chosen = tuple(str(r) for r in explicit_targets if isinstance(r, str) and r)
             if len(chosen) > 2:
                 raise SemanticChoiceError(f"{INVERT_FACE_NAME} allows at most 2 targets")
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="invert_explicit_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    InvertIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=chosen,
-                    ),
+            return automatic_preparation(
+                reason="invert_explicit_targets",
+                intent=InvertIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=chosen,
                 ),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="invert_no_legal_creature_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    InvertIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=(),
-                    ),
+            return automatic_preparation(
+                reason="invert_no_legal_creature_targets",
+                intent=InvertIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=(),
                 ),
             )
 
@@ -1245,13 +1183,11 @@ class InvertChoiceHandler:
             raise SemanticChoiceError(f"{INVERT_FACE_NAME} targets must be distinct")
         if any(ref not in legal_refs for ref in chosen):
             raise SemanticChoiceError(f"{INVERT_FACE_NAME} illegal target selection: {chosen!r}")
-        return SemanticChoiceCompletion(
-            intents=(
-                InvertIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_refs=chosen,
-                ),
+        return intent_completion(
+            intent=InvertIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_refs=chosen,
             ),
         )
 
@@ -1282,16 +1218,12 @@ class InventChoiceHandler:
         legal_refs = legal_invent_library_refs(host_or_query, controller)
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="invent_no_legal_library_cards"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    InventIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        selected_refs=(),
-                    ),
+            return automatic_preparation(
+                reason="invent_no_legal_library_cards",
+                intent=InventIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    selected_refs=(),
                 ),
             )
 
@@ -1343,13 +1275,11 @@ class InventChoiceHandler:
             raise SemanticChoiceError(
                 f"{INVENT_FACE_NAME} requires an instant card and/or a sorcery card, got {chosen!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                InventIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    selected_refs=chosen,
-                ),
+        return intent_completion(
+            intent=InventIntent(
+                controller=controller,
+                source_ref=source_ref,
+                selected_refs=chosen,
             ),
         )
 
@@ -1377,24 +1307,18 @@ class RakdosRoustaboutBlockedChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         def_player, pw_ref = _resolve_combat_defender(host_or_query, source_ref, effect)
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason=(
-                    "rakdos_roustabout_damage_planeswalker"
-                    if pw_ref
-                    else ("rakdos_roustabout_damage_player" if def_player else "rakdos_roustabout_missing_defender")
-                )
+        return automatic_preparation(
+            reason=(
+                "rakdos_roustabout_damage_planeswalker"
+                if pw_ref
+                else ("rakdos_roustabout_damage_player" if def_player else "rakdos_roustabout_missing_defender")
             ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                RakdosRoustaboutBlockedIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    defending_player=def_player,
-                    defender_planeswalker_ref=pw_ref,
-                    damage=1,
-                ),
+            intent=RakdosRoustaboutBlockedIntent(
+                controller=controller,
+                source_ref=source_ref,
+                defending_player=def_player,
+                defender_planeswalker_ref=pw_ref,
+                damage=1,
             ),
         )
 

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -57,9 +58,7 @@ class LandArrivalReturnTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, SOURCE, zone="graveyard")
                 land = self.add(game.engine, "Generic Bound Plains", seat="B", ref="foreign-land")
                 rain = self.add(game.engine, "Stone Rain", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"R": 1, "G": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"R": 1, "G": 4})
                 self.cast(game, "A", rain, [land.ref])
                 decision = self.resolve(game)
                 self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
@@ -95,8 +94,7 @@ class LandArrivalReturnTests(InheritedNativeFixture, unittest.TestCase):
         for seat in "AB":
             self.add(game.engine, "Generic Bound Plains", seat=seat, zone="graveyard", ref="land-" + seat)
         self.add(game.engine, "Generic Bound Body", zone="graveyard")
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)
@@ -116,8 +114,7 @@ class LandArrivalReturnTests(InheritedNativeFixture, unittest.TestCase):
             for card in (source, other):
                 library.remove(card.object_id)
                 library.append(card.object_id)
-            self.prepare(game, mana={"G": 4})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, mana={"G": 4})
             self.assertNotIn(source.ref, json.dumps(game.packet("pilot:B", full=True)))
             self.priority(game, "A")
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

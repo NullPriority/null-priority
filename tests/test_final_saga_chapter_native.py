@@ -1,3 +1,4 @@
+import native_database_fixture as native_fixture
 from copy import deepcopy
 from pathlib import Path
 import tempfile
@@ -18,16 +19,10 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FinalSagaChapterNativeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "test.sqlite3"
-        build_fixture_database(
-            [ROOT / "tests/fixtures/bound-effect-program-cards.json",
-             ROOT / "tests/fixtures/final-saga-chapter-pinned-cards.json"], db_path,
-        )
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(
+        filename='test.sqlite3',
+        sources=('bound-effect-program-cards.json', 'final-saga-chapter-pinned-cards.json'),
+    )
 
     @classmethod
     def tearDownClass(cls):

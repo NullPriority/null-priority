@@ -1,4 +1,5 @@
 """The original Fetch Quest selects from the public results of its own Mill."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -132,9 +133,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
                 source.acquired_control_turn_count = -1
                 prior = self.add(game.engine, cards[0], ref="PREVIOUS", zone="graveyard")
                 milled = self.arrange_mill(game, cards)
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 3, "G": 2, "U": 2, "B": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "G": 2, "U": 2, "B": 1, "W": 1})
                 self.priority(game, "A")
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 key = "activate:MILL:" if active else "cast:MILL" + (":face:" + mode if mode else "")
@@ -144,8 +143,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
                     command["face"] = mode
                 if offer.get("cost_options"):
                     command["cost_option"] = offer["cost_options"][0]["id"]
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(["A"], self.resolve(game).actors)
                 rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
                 allowed = [milled[i].ref for i in indices]
@@ -207,9 +205,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, "T'Chaka, Venerable King", ref="KING", zone="graveyard")
                 commander = game.state.players[seat].zones["command"][0]
                 game.engine.move_card(commander, "battlefield", controller="A", log=False)
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 3})
                 self.priority(game, "A")
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 offers = [r for r in actions if r["id"].startswith("activate:KING:")]
@@ -218,8 +214,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertIsNone(game.state.monarch)
                     continue
                 offer, = offers
-                answer = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-                self.assertTrue(answer.ok, answer.summary)
+                answer = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
                 self.assertEqual("exile", game.state.cards[source.object_id].zone)
                 self.assertIsNone(game.state.monarch)
                 self.assertIsNone(self.resolve(game))
@@ -233,24 +228,20 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Forest")
         self.add(game.engine, "Generic Bound Plains")
         land, milled, other = self.arrange_mill(game, ("Forest", "Grizzly Bears", "Generic Bound Plains"))
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "B")])
         pending = self.resolve(game)
         self.assertEqual("semantic.choice", pending.kind)
         self.assertEqual({land.ref, other.ref}, {row["id"] for row in
             game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]})
         game = self.replay(game, load=True)
-        selected = game.act("pilot:A", {"action_id": "choose", "cards": [land.ref]})
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [land.ref]})
         self.until(game, lambda session: session.state.phase == "postcombat_main")
         self.priority(game, "A")
         spell = game.state.cards[milled.object_id]
         self.assertEqual("graveyard", spell.zone)
         command, _ = self.retrace_command(game, source, spell)
-        cast = game.act("pilot:A", {**command, "discard_cards": [land.ref]})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {**command, "discard_cards": [land.ref]})
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[milled.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
@@ -265,9 +256,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         nonland = self.add(game.engine, "Lightning Bolt", zone="hand", ref="retrace-private-not-land")
         foe = self.add(game.engine, "Counterspell", seat="B", zone="hand")
         game.state.players["B"].mana_pool["U"] = 2
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "G": 2})
         first, choices = self.retrace_command(game, source, spell)
         self.assertIn(land.ref, choices["discard_cards"]["legal_refs"])
         self.assertNotIn(nonland.ref, choices["discard_cards"]["legal_refs"])
@@ -276,8 +265,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         for selected in ([], [nonland.ref], [land.ref, later.ref]):
             self.reject_retrace(game, {**first, "discard_cards": selected})
         self.reject_retrace(game, {**first, "discard_cards": [land.ref]}, seat="B")
-        cast = game.act("pilot:A", {**first, "discard_cards": [land.ref]})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {**first, "discard_cards": [land.ref]})
         self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
         self.assertEqual("stack", game.state.cards[spell.object_id].zone)
         game = self.replay(game, load=True)
@@ -289,8 +277,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         retry, _ = self.retrace_command(game, source, current)
         self.assertNotEqual(first["cost_option"], retry["cost_option"])
         self.reject_retrace(game, {**retry, "cost_option": first["cost_option"], "discard_cards": [later.ref]})
-        cast = game.act("pilot:A", {**retry, "discard_cards": [later.ref]})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {**retry, "discard_cards": [later.ref]})
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[later.object_id].zone)
@@ -304,16 +291,12 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         body = self.add(game.engine, "Grizzly Bears")
         land = self.add(game.engine, "Forest", zone="hand")
         later = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="retrace-demon-land")
-        self.assert_closed(game, source)
-        self.assert_closed(game, demon)
-        self.prepare(game, mana={"C": 8, "G": 2, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, demon, mana={"C": 8, "G": 2, "B": 2})
         front, _ = self.retrace_command(game, source, familiar, face="Bramble Familiar")
         back, _ = self.retrace_command(game, source, familiar, face="Fetch Quest")
         self.assertNotEqual(front["cost_option"], back["cost_option"])
         self.reject_retrace(game, {**back, "cost_option": front["cost_option"], "discard_cards": [land.ref]})
-        cast = game.act("pilot:A", {**front, "discard_cards": [land.ref]})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {**front, "discard_cards": [land.ref]})
         self.resolve_top(game)
         self.priority(game, "A")
         command, choices = self.retrace_command(game, source, demon, order="sacrifice, then discard")
@@ -343,8 +326,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Forest", zone="hand", ref="retrace-pending-private-land")
         self.add(game.engine, "Rest in Peace", seat="B", ref="retrace-first-rest")
         self.add(game.engine, "Rest in Peace", seat="C", ref="retrace-second-rest")
-        self.prepare(game, mana={"C": 2, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 2})
         command, _ = self.retrace_command(game, source, demon, order="discard, then sacrifice")
         cast = game.act("pilot:A", {**command, "sacrifice_cards": [body.ref], "discard_cards": [land.ref]})
         self.assertTrue(cast.ok, cast.summary)
@@ -360,8 +342,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
             option = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"][0]
             choose = {"action_id": "choose", "replacement": option["id"]}
             self.reject_retrace(game, choose, seat="B")
-            choice = game.act("pilot:A", choose)
-            self.assertTrue(choice.ok, choice.summary)
+            choice = scenario.accepted_action(self, game.act, "pilot:A", choose)
         self.assertEqual("stack", game.state.cards[demon.object_id].zone)
         self.assertEqual("exile", game.state.cards[land.object_id].zone)
         self.assertEqual("exile", game.state.cards[body.object_id].zone)
@@ -380,9 +361,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         theft = self.add(game.engine, "Act of Treason", zone="hand")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         game.state.players["B"].mana_pool["U"] = 1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "R": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "R": 1, "G": 1})
         self.assertIsNone(self.retrace_action(game, spell))
         self.assertFalse(current_turn_cast_grants(game.engine, "B", foreign))
         self.cast_for(game, "A", theft, [source.ref])
@@ -472,15 +451,12 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, CARD, ref="bramble-return")
         cost = self.add(game.engine, "Lightning Bolt", zone="hand")
         wrong = self.add(game.engine, "Counterspell", seat="B", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1})
 
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         mana, = (row for row in actions if row["id"].startswith(f"activate:{producer.ref}:")
                  and row.get("mana_ability"))
-        paid = game.act("pilot:A", {"action_id": mana["id"]})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": mana["id"]})
         self.assertTrue(game.state.cards[producer.object_id].tapped)
         self.assertEqual(1, game.state.players["A"].mana_pool.get("G"))
 
@@ -512,9 +488,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         names = ["Llanowar Elves", "Lightning Bolt", "Pacifism", "Counterspell",
                  "Forest", "Sol Ring", "Lightning Bolt", "Forest"]
         cards = self.arrange_mill(game, names)
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 5, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 5, "G": 2})
         self.cast_fetch_quest(game, source)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
@@ -536,13 +510,11 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         ):
             self.assertFalse(game.act("pilot:" + actor, command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        response = game.act("pilot:A", {"action_id": "choose", "card": cards[2].ref})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": cards[2].ref})
         pending = game.state.pending_decision
         self.assertEqual(("aura.entry", ["A"]), (pending.kind, pending.actors))
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:A", {"action_id": "choose", "aura_target": other.ref})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "aura_target": other.ref})
         aura = game.state.cards[cards[2].object_id]
         self.assertEqual(("battlefield", "A", other.object_id), (aura.zone, aura.controller, aura.attached_to))
         self.assertEqual("battlefield", game.state.cards[first.object_id].zone)
@@ -558,8 +530,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         preexisting = self.add(game.engine, "Llanowar Elves", zone="graveyard", ref="already-in-grave")
         cards = self.arrange_mill(game, ["Sol Ring", "Lightning Bolt", "Counterspell",
                                         "Sol Ring", "Counterspell", "Lightning Bolt", "Sol Ring"])
-        self.prepare(game, mana={"C": 5, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 2})
         self.cast_fetch_quest(game, source)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in cards))
@@ -613,8 +584,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "pay": 1}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
-        payment = game.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(payment.ok, payment.summary)
+        payment = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertEqual(life - 3, game.state.players["A"].life)
         self.assertTrue(game.state.cards["fixture:ripples-payment-land"].tapped)
         game = self.replay(game, load=True)
@@ -627,8 +597,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "card": unrelated.ref}).ok)
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "card": cards[0].ref}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        selected = game.act("pilot:A", {"action_id": "choose", "card": cards[1].ref})
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": cards[1].ref})
         self.assertEqual("hand", game.state.cards[cards[1].object_id].zone)
         self.assertTrue(all(game.state.cards[card.object_id].zone == "exile" for card in (cards[0], cards[2], unrelated)))
         self.replay(game, load=True)
@@ -730,15 +699,13 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         pending = self.resolve(game)
         self.assertEqual("semantic.choice", pending.kind)
         self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
-        payment = game.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(payment.ok, payment.summary)
+        payment = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
         actor = game.state.players["A"]
         self.assertEqual(0, actor.life)
         self.assertTrue(actor.in_game)
         self.assertEqual("semantic.choice", game.state.pending_decision.kind)
         game = self.replay(game, load=True)
-        moved = game.act("pilot:A", {"action_id": "choose", "card": card.ref})
-        self.assertTrue(moved.ok, moved.summary)
+        moved = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": card.ref})
         self.assertFalse(game.state.players["A"].in_game)
         to_hand = next(event.event_id for event in game.state.events if event.code == "zone.move"
                        and card.object_id in event.changed_objects and event.details["to"] == "hand")
@@ -786,9 +753,7 @@ class CommittedAttackLandTests(InheritedNativeFixture, unittest.TestCase):
         top.extend(card.object_id for card in reversed(cards))
         if exile:
             self.assert_closed(game, self.add(game.engine, "Rest in Peace", seat="C"))
-        self.assert_closed(game, attacker)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, attacker)
         self.attack(game, [(attacker, "B")])
         self.assertEqual(1, self.trigger_count(game, attacker))
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -806,8 +771,7 @@ class CommittedAttackLandTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act(principal, {"action_id": "choose", "cards": names}).ok)
             self.assertEqual(old, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:A", {"action_id": "choose", "cards": [last.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [last.ref]})
         self.assertEqual("hand", game.state.cards[last.object_id].zone)
         for card in (first, creature, earlier):
             self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
@@ -932,13 +896,11 @@ class TapCommittedMillNormalPlayTests(InheritedNativeFixture, unittest.TestCase)
         spell, land = self.arrange_mill(game, (self.SPELL, "Generic Bound Plains"))
         for card in (source, aura, spell):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
-        chosen = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)
@@ -951,8 +913,7 @@ class TapCommittedMillNormalPlayTests(InheritedNativeFixture, unittest.TestCase)
             self.assertIsNone(game.engine._temporary_play_permission("B", actual))
         self.assertIsNone(game.engine._temporary_play_permission("A", game.state.cards[unrelated.object_id]))
         self.priority(game, "A")
-        played = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         self.cast(game, "A", spell)
         item = game.state.stack[-1]
         self.assertEqual(1, sum(item.mana_spent_counts.amounts))

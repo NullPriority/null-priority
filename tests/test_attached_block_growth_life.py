@@ -1,5 +1,6 @@
 """One actual Aura growth and life trigger follows its original block occurrence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -19,22 +21,15 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class AttachedBlockGrowthLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "attached-block-growth-and-life.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "attached-block-growth-and-life-cards.json",
-            fixtures / "actual-card-play-and-fixed-cleanup-limit-cards.json",
-            fixtures / "unpreventable-damage-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Attachment and two block occurrences", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="attached-block-growth-and-life.sqlite3",
+        sources=(
+            "attached-block-growth-and-life-cards.json",
+            "actual-card-play-and-fixed-cleanup-limit-cards.json",
+            "unpreventable-damage-cards.json",
+        ),
+        deck_name="Attachment and two block occurrences",
+    )
 
     def _declare_combat_with_gift(self, *, seed, attacker_enchanted):
         game = self.session(seed)
@@ -46,9 +41,7 @@ class AttachedBlockGrowthLifeTests(InheritedNativeFixture, unittest.TestCase):
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
         enchanting = attacker if attacker_enchanted else blockers[0]
-        self.assert_closed(game, aura)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, aura, mana={"G": 1})
         self.cast_for(game, "A", aura, [enchanting.ref])
         self.resolve_top(game)
         self.until(game, lambda match: match.state.pending_decision.kind == "combat.attackers")

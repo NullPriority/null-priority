@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -514,13 +515,7 @@ def bind_no_regen_scry_burn_and_aura_bounce_effect(
     op = raw_effect.get("op")
     if op not in NO_REGEN_SCRY_BURN_AND_AURA_BOUNCE_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     if op == RAGE_OF_PURPHOROS_OP:

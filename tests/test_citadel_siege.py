@@ -17,6 +17,7 @@ Official Scryfall rulings (oracle_id=40f66e21-5b60-4e42-927d-65397e7ad544, 2014-
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -135,8 +136,7 @@ class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
             ).ok
         )
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         entered = game.state.cards[card.object_id]
         self.assertEqual("battlefield", entered.zone)
@@ -301,8 +301,7 @@ class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
             for card in (siege, mirror, remove_siege):
                 self.assert_closed(game, card)
 
-            self.prepare(game, mana={"C": 2, "W": 2})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 2})
             self.cast_for(game, "A", siege)
             pending = self.resolve(game)
             entered = self._commit_siege_faction(game, siege, "Khans", pending)
@@ -313,11 +312,10 @@ class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
                 for action in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 if action["id"].startswith(f"activate:{mirror.ref}:")
             )
-            res = game.act(
+            res = scenario.accepted_action(self, game.act,
                 "pilot:A",
                 {"action_id": mirror_action["id"], "targets": [entered.ref], "pay": "auto"},
             )
-            self.assertTrue(res.ok, res.summary)
             self.resolve_top(game)
             self.assertEqual("Citadel Siege", game.engine.display_name(mirror.object_id))
             self.assertNotIn("chosen_faction", game.state.cards[mirror.object_id].annotations)
@@ -359,9 +357,7 @@ class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
             bear_a = self.add(game.engine, "Grizzly Bears", seat="A", ref="dragons-a-bear")
             bear_b = self.add(game.engine, "Grizzly Bears", seat="B", ref="dragons-b-bear")
             bear_c = self.add(game.engine, "Grizzly Bears", seat="C", ref="dragons-c-bear")
-            self.assert_closed(game, siege)
-            self.prepare(game, mana={"C": 2, "W": 2})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, siege, mana={"C": 2, "W": 2})
             self.cast_for(game, "A", siege)
             pending = self.resolve(game)
             self._commit_siege_faction(game, siege, "Dragons", pending)
@@ -409,10 +405,7 @@ class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
             siege_k = self.add(game_k.engine, "Citadel Siege", zone="hand")
             bear_k = self.add(game_k.engine, "Grizzly Bears", seat="A", ref="reval-k-bear")
             swords_k = self.add(game_k.engine, "Swords to Plowshares", seat="B", zone="hand")
-            self.assert_closed(game_k, siege_k)
-            self.assert_closed(game_k, swords_k)
-            self.prepare(game_k, mana={"C": 2, "W": 2})
-            self.checkpoint(game_k)
+            scenario.prepare_checkpoint(self, game_k, siege_k, swords_k, mana={"C": 2, "W": 2})
             self.cast_for(game_k, "A", siege_k)
             self._commit_siege_faction(game_k, siege_k, "Khans", self.resolve(game_k))
             self._enter_beginning_of_combat(game_k, "A")
@@ -432,9 +425,7 @@ class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
             game_d = self.session(30570104)
             siege_d = self.add(game_d.engine, "Citadel Siege", zone="hand")
             bear_d = self.add(game_d.engine, "Grizzly Bears", seat="B", ref="reval-d-bear")
-            self.assert_closed(game_d, siege_d)
-            self.prepare(game_d, mana={"C": 2, "W": 2})
-            self.checkpoint(game_d)
+            scenario.prepare_checkpoint(self, game_d, siege_d, mana={"C": 2, "W": 2})
             self.cast_for(game_d, "A", siege_d)
             self._commit_siege_faction(game_d, siege_d, "Dragons", self.resolve(game_d))
             self._enter_beginning_of_combat(game_d, "B")
@@ -457,9 +448,7 @@ class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
             game = self.session(30570105)
             siege = self.add(game.engine, "Citadel Siege", zone="hand")
             bear_b = self.add(game.engine, "Grizzly Bears", seat="B", ref="priv-b-bear")
-            self.assert_closed(game, siege)
-            self.prepare(game, mana={"C": 2, "W": 2})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, siege, mana={"C": 2, "W": 2})
             self.cast_for(game, "A", siege)
             pending = self.resolve(game)
             # While entry choice is pending, only controller A sees the decision packet.

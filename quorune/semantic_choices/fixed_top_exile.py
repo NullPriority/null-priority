@@ -31,6 +31,7 @@ from .targeted_exile_land_entry import complete_targeted_exile_land_entry, prepa
 from .land_exile_source_return import complete_land_exile_source_return, prepare_land_exile_source_return
 from .model import (AutoContinue, CastOrDeclineChoice, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
                     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _offer(instruction, results):
@@ -84,9 +85,12 @@ def _prepare_exile(effect, context):
     if uses_type_grant(effect):
         follow += (FrozenMap({"op": "grant_cast_permission", "player": context.actor,
                               "type_exile_receipt": offer}),)
-    return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect), preparation_intents=intents,
-        auto_continue=AutoContinue(reason="Exile the captured library tops together.",
-            prepend_effects=follow))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=intents,
+        reason="Exile the captured library tops together.",
+        prepend_effects=follow,
+    )
 
 
 def _chosen_impulse_candidates(rows, query):
@@ -127,16 +131,21 @@ def _prepare_chosen_impulse(effect, context, rows):
     candidates = _chosen_impulse_candidates(rows, context.query)
     if len(candidates) <= 1:
         follow = (_grant_chosen_impulse(effect, candidates[0][0]),) if candidates else ()
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="Fewer than two captured exile cards remain.", prepend_effects=follow))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Fewer than two captured exile cards remain.",
+            prepend_effects=follow,
+        )
     refs = tuple(identity.ref for identity, _ in candidates)
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt="Choose an exiled card you may play.",
+    return requested_preparation(
+        prompt="Choose an exiled card you may play.",
         choice=ObjectChoice(field_name="objects", legal_refs=refs, zones=("exile",),
             owner_relation="any" if effect["instruction"]["scope"] == OPPONENT_CHOSEN_IMPULSE_SCOPE else "you"),
         public_context=FrozenMap({"stack": context.stack_ref, "operation": FIXED_TOP_EXILE_OFFER_OPERATION,
-                                 "objects": [{"id": identity.ref, "name": name} for identity, name in candidates]})),
+                                 "objects": [{"id": identity.ref, "name": name} for identity, name in candidates]}),
         continuation_effect=FrozenMap({**effect, "_stack_ref": context.stack_ref,
-                                       "_options_fingerprint": _chosen_impulse_fingerprint(candidates)}))
+                                       "_options_fingerprint": _chosen_impulse_fingerprint(candidates)}),
+    )
 
 
 def _complete_chosen_impulse(effect, rows, response, query, fingerprint):
@@ -173,17 +182,22 @@ def _prepare_offer(effect, context):
     play = effect["instruction"]["scope"] in RESOLVING_TOP_PLAY_SCOPES
     if not options:
         reason = "No remaining exiled card can be played." if play else "No remaining exiled card can be cast."
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            preparation_intents=_uncast_remainder(effect, rows, context.query),
-            auto_continue=AutoContinue(reason=reason, prepend_effects=_decline(effect)))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=_uncast_remainder(effect, rows, context.query),
+            reason=reason,
+            prepend_effects=_decline(effect),
+        )
     selection = "play" if play else "cast"
     prompt = f"Choose an exiled card to {selection} now, or finish resolving."
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt=prompt,
+    return requested_preparation(
+        prompt=prompt,
         choice=CastOrDeclineChoice(options, selection=selection),
         public_context=FrozenMap({"stack": context.stack_ref, "operation": FIXED_TOP_EXILE_OFFER_OPERATION,
-                                 "cast_options": list(options)})),
+                                 "cast_options": list(options)}),
         continuation_effect=FrozenMap({**effect, "_stack_ref": context.stack_ref,
-                                       "_options_fingerprint": discover_options_fingerprint(options)}))
+                                       "_options_fingerprint": discover_options_fingerprint(options)}),
+    )
 
 
 def _land_play_intent(actor, stack_ref, identity, option, submission, *, supplier=None):
@@ -291,7 +305,7 @@ def _complete_offer(continuation, response, query):
             ANNOUNCED_SUBSET,
             "each_library", EACH_NONLAND_EXILE_CAST_SCOPE, *RESOLVING_TOP_PLAY_SCOPES, TOTAL_MANA_EXILE_SCOPE,
         } else ()
-    return SemanticChoiceCompletion(intents=(intent,), prepend_effects=follow)
+    return intent_completion(intent=intent, prepend_effects=follow)
 
 
 @dataclass(frozen=True, slots=True)

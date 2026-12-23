@@ -19,6 +19,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,10 +49,9 @@ class IndulgentTormentorChoiceHandler:
         life_amount = data["life_amount"]
         draw_count = data["draw_count"]
         if opponent not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(data),
-                auto_continue=AutoContinue("Target opponent is no longer in the game."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(data),
+                reason="Target opponent is no longer in the game.",
             )
         creatures = tuple(
             sorted(
@@ -68,13 +68,10 @@ class IndulgentTormentorChoiceHandler:
             options.append(f"sacrifice:{ref}")
         if len(options) == 1:
             # Opponent can neither sacrifice a creature nor pay the life cost.
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(data),
-                auto_continue=AutoContinue(
-                    "Target opponent cannot sacrifice a creature or pay life; controller draws.",
-                    prepend_effects=(FrozenMap({"op": "draw", "player": drawer, "count": draw_count}),),
-                ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(data),
+                reason="Target opponent cannot sacrifice a creature or pay life; controller draws.",
+                prepend_effects=(FrozenMap({"op": "draw", "player": drawer, "count": draw_count}),),
             )
         continuation = FrozenMap({**data, "_options": tuple(options)})
         request = SemanticChoiceRequest(

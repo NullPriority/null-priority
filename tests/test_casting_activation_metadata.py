@@ -6,7 +6,9 @@ import tempfile
 import unittest
 from unittest import mock
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardRecord
 from quorune.compiler.casting_activation_metadata_templates import (
@@ -40,7 +42,7 @@ def _record(
     suffix: int,
     type_line: str = "Creature — Zombie",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name="Casting Activation Metadata Fixture",
         mana_cost="{1}{B}",
@@ -49,17 +51,8 @@ def _record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="1" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -335,14 +328,7 @@ class SelfZoneCastPermissionRuntimeTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, owner: str, name: str):

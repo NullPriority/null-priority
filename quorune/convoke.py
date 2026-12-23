@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -128,12 +129,7 @@ class ConvokeCandidate:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "ref": self.ref,
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "colors": list(self.colors),
-        }
+        return _value_record_to_dict(self, __class__, convert={'colors': 'list'})
 
 
 @dataclass(frozen=True, slots=True)

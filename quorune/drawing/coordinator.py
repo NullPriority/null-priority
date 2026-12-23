@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass, replace
 from typing import Any, Mapping, Protocol
@@ -1161,18 +1162,7 @@ class PendingProcessDrawHold:
                 raise DrawError("Process draw hold cannot reveal without reveal_requested")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "process_kind": self.process_kind,
-            "process_id": self.process_id,
-            "player": self.player,
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "ref": self.ref,
-            "reveal_requested": self.reveal_requested,
-            "revealed": self.revealed,
-            "resolved": self.resolved,
-            "outcome": self.outcome,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> PendingProcessDrawHold:

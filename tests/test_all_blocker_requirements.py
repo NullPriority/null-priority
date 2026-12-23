@@ -1,4 +1,5 @@
 """CR509.1c: giver-owned requirements maximize legal, freely available blocks."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -223,9 +224,7 @@ class AllBlockerRequirementNativeTests(unittest.TestCase):
                 second = self.add(session.engine, "Memnite", seat="B", ref="roar-second-blocker")
                 hidden = self.add(session.engine, "Twiddle", seat="D", zone="hand", ref="roar-private-control")
                 attacker.acquired_control_turn_count = -1
-                self.assert_closed(session, original)
-                self.prepare(session, mana={"C": 2, "G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, original, mana={"C": 2, "G": 1})
                 self.cast(session, "A", original, [attacker.ref])
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.resolve(session))
@@ -327,8 +326,7 @@ class AllBlockerRequirementNativeTests(unittest.TestCase):
         source=self.add(session.engine,'Gift of the Deity',zone='hand')
         body=self.add(session.engine,'Llanowar Elves')
         moon=self.add(session.engine,'Turn to Frog',zone='hand')
-        self.assert_closed(session,source);self.assert_closed(session,moon)
-        self.prepare(session,mana={'C':5,'G':1,'U':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, moon, mana={'C':5,'G':1,'U':1})
         self.cast_reserved(session,source,[body.ref],reserve={'C':1,'U':1});self.assertIsNone(self.resolve(session))
         self.assertEqual(1,self.requirement_count(session,body))
         self.assertEqual(2,session.engine._numeric_stat(body.object_id,'power'))
@@ -440,8 +438,7 @@ class AllBlockerRequirementNativeTests(unittest.TestCase):
                 session=self.session(509613050+index)
                 source=self.add(session.engine,name,zone='hand')
                 body=self.add(session.engine,'Hill Giant',seat='B')
-                self.assert_closed(session,source)
-                self.prepare(session,mana={'C':5,'G':2});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C':5,'G':2})
                 if index==0:
                     offered=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
                         if row['id'].startswith('activate:'+source.ref+':'))

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.combat_damage_library_exile import COMBAT_DAMAGE_CAST_EXILE_CAPABILITY
@@ -22,17 +24,11 @@ PROFILE = "commander_review"
 
 
 class RagavanTopCastTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ragavan.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/ragavan-top-cast-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat damage cast access", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="ragavan.sqlite3",
+        sources=("ragavan-top-cast-cards.json",),
+        deck_name="Combat damage cast access",
+    )
 
     def test_native_dash_combat_treasure_and_exact_current_turn_cast_replay(self):
         for index, card_name in enumerate(("Lightning Bolt", "Plains")):
@@ -51,8 +47,7 @@ class RagavanTopCastTests(InheritedNativeFixture, unittest.TestCase):
                 unrelated = self.add(host, "Plains", seat="D", zone="exile", ref="ragavan-unrelated")
                 for land_index in range(2):
                     self.add(host, "Mountain", ref=f"ragavan-dash-mountain-{land_index}")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 for seat in "ACD":
                     self.assertNotIn(top.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
                 offer = self.action(game, "A", source)

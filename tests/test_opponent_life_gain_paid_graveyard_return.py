@@ -1,5 +1,6 @@
 """Original paid graveyard return from a committed opponent life gain."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -24,18 +26,14 @@ ORIGINAL = "Punishing Fire"
 
 
 class OpponentLifeGainPaidGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "opponent-life-gain-paid-graveyard-return.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "opponent-life-gain-paid-graveyard-return-cards.json",
-                                fixtures / "opponent-life-gain-to-loss-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid graveyard return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opponent-life-gain-paid-graveyard-return.sqlite3",
+        sources=(
+            "opponent-life-gain-paid-graveyard-return-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Paid graveyard return",
+    )
 
     def test_complete_original_requires_exact_graveyard_occurrence_payment_and_return(self):
         binding, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -85,8 +83,7 @@ class OpponentLifeGainPaidGraveyardReturnTests(InheritedNativeFixture, unittest.
         private = self.add(game.engine, "Humble", seat="B", zone="hand", ref="fire-unrelated-private")
         for card in (source, too_soon):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "R": 2, "G": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 2, "G": 2, "W": 2})
 
         self.cast_for(game, "A", too_soon, ["C"])
         self.resolve_top(game)
@@ -115,8 +112,7 @@ class OpponentLifeGainPaidGraveyardReturnTests(InheritedNativeFixture, unittest.
         newer = self.add(game.engine, "Heroes' Reunion", zone="hand", ref="fire-newer-trigger")
         for card in (source, older):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "R": 3, "G": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 3, "G": 2, "W": 2})
 
         self.cast_for(game, "A", older, ["B"])
         self.resolve_top(game)
@@ -153,8 +149,7 @@ class OpponentLifeGainPaidGraveyardReturnTests(InheritedNativeFixture, unittest.
         opposite = self.add(game.engine, "Heroes' Reunion", zone="hand", ref="fire-converted-gain")
         for card in (source, converter, own):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1, "G": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "G": 2, "W": 2})
         self.cast_for(game, "A", own, ["A"])
         self.resolve_top(game)
         self.assertEqual(0, self.trigger_count(game, source))
@@ -176,8 +171,7 @@ class OpponentLifeGainPaidGraveyardReturnTests(InheritedNativeFixture, unittest.
                 attacker.acquired_control_turn_count = -1
                 for card in (source, attacker):
                     self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(attacker, "C")])
                 self.until(game, lambda current: self.trigger_count(current, source) == 1)
                 self.assertEqual((42, 38), tuple(game.state.players[seat].life for seat in "AC"))

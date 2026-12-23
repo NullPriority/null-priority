@@ -1,4 +1,5 @@
 """Complete P1 Master of Cruelties: unblocked player life total -> 1, assigns no combat damage."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -58,8 +59,7 @@ class FamTailP1MasterOfCrueltiesTests(InheritedNativeFixture, unittest.TestCase)
             if dec is None:
                 game.engine.pump()
                 continue
-            res = game.act(f"pilot:{dec.actors[0]}", {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, f"pilot:{dec.actors[0]}", {"action_id": "pass"})
         self.fail("Did not reach combat.attackers")
 
     def _attack_with(self, game, attacker, target):
@@ -81,8 +81,7 @@ class FamTailP1MasterOfCrueltiesTests(InheritedNativeFixture, unittest.TestCase)
                     res = game.act(f"pilot:{dec.actors[0]}", {"action_id": "pass"})
                 self.assertTrue(res.ok, res.summary)
                 continue
-            res = game.act(f"pilot:{dec.actors[0]}", {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, f"pilot:{dec.actors[0]}", {"action_id": "pass"})
         self.fail(f"Did not reach postcombat_main (stuck at {game.state.phase}/{game.state.step})")
 
     def test_fam_tail_p1_master_of_cruelties_exact_trusted_and_fail_closed(self):
@@ -123,8 +122,7 @@ class FamTailP1MasterOfCrueltiesTests(InheritedNativeFixture, unittest.TestCase)
         master.entered_battlefield_turn_sequence = -1
         master.acquired_control_turn_count = -1
         master.tapped = False
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
 
         self._attack_with(game, master, "B")
         self._pass_until_postcombat(game)

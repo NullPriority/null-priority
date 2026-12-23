@@ -1,4 +1,6 @@
 """CR 401.4, 400.7 and the pinned owner-order ruling."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,19 +16,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class OwnerBottomTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        db = Path(cls.temporary.name) / "owners.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "fixed-public-zone-move-cards.json",
-            "precons-wave2-cards.json",
-        )], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Owners", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='owners.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fixed-public-zone-move-cards.json', 'precons-wave2-cards.json'),
+        deck_name='Owners',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_bottom_withdrawal(self):
         self.assert_requires_capability("3dd196b6-a85a-4e3e-bb57-ec34241f8117", "zone.move.owner_bottom_batch")
@@ -40,8 +36,7 @@ class OwnerBottomTests(InheritedNativeFixture, unittest.TestCase):
                   for seat in ("B", "C")}
         game.engine.change_control(groups["B"][0].object_id, "A")
         land = self.add(game.engine, "Forest", seat="B")
-        self.prepare(game, mana={"C": 4, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "W": 2})
         self.cast_for(game, "A", spell)
         self.assertEqual(["B"], self.resolve(game).actors)
         return game, groups, land

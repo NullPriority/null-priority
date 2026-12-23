@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.148: removing bracketed restrictions requires Cleave payment."""
@@ -238,9 +239,7 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
         source = self.add(engine, 'Fierce Retribution', zone='hand', ref='cleave-fierce-retribution')
         target = self.add(engine, 'Llanowar Elves', seat='B', ref='cleave-nonattacking-target')
         private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='cleave-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 5, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 5, 'W': 1})
         action_id = 'cast:' + source.ref
         offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             if row['id'] == action_id)
@@ -295,9 +294,7 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
         source = self.add(engine, "Alchemist's Retrieval", zone='hand', ref='cleave-normal-retrieval')
         own = self.add(engine, 'Generic Bound Body', ref='cleave-normal-own')
         enemy = self.add(engine, 'Llanowar Elves', seat='B', ref='cleave-normal-enemy')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'U': 1})
         self.reject(session, 'cast:' + source.ref, cost_option='normal', targets=[enemy.ref], pay='auto', cleave=True)
         self.reject(session, 'cast:' + source.ref, cost_option='cleave', targets=[enemy.ref], pay='auto')
         self.cast(session, 'A', source, [own.ref])
@@ -319,10 +316,7 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
         first = self.add(engine, 'Llanowar Elves', seat='B', ref='cleave-copy-first')
         second = self.add(engine, 'Llanowar Elves', seat='C', ref='cleave-copy-second')
         land = self.add(engine, 'Generic Bound Plains', seat='D', ref='cleave-copy-still-nonland')
-        self.assert_closed(session, source)
-        self.assert_closed(session, copy)
-        self.prepare(session, mana={'C': 1, 'U': 1, 'R': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, copy, mana={'C': 1, 'U': 1, 'R': 2})
         self.cast_cleaved(session, source, [first.ref], reserve={'R': 2})
         original = session.state.stack[-1]
         self.assertTrue(original.semantic_key.endswith(':cleave'))
@@ -358,9 +352,7 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
         reverberate = self.add(engine, 'Reverberate', zone='hand', ref='wash-copy-producer')
         normal = self.add(engine, 'Wash Away', zone='hand', ref='wash-normal')
         creature = self.add(engine, 'Llanowar Elves', ref='wash-retrieval-target')
-        self.assert_closed(session, normal)
-        self.prepare(session, mana={'U': 2, 'R': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, normal, mana={'U': 2, 'R': 2})
 
         self.cast(session, 'A', retrieval, [creature.ref])
         original = session.state.stack[-1]
@@ -383,8 +375,7 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
         retrieval = self.add(engine, "Alchemist's Retrieval", zone='hand', ref='cleave-wash-original')
         cleaved = self.add(engine, 'Wash Away', zone='hand', ref='wash-cleaved')
         creature = self.add(engine, 'Llanowar Elves', ref='cleave-wash-target')
-        self.prepare(session, mana={'C': 1, 'U': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'U': 3})
         self.cast(session, 'A', retrieval, [creature.ref])
         original = session.state.stack[-1]
         self.cast_cleaved(session, cleaved, [original.ref])

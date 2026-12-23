@@ -1,5 +1,6 @@
 """Native fixed pairs, separate mana-spending contexts and Game Record v3."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from itertools import combinations
 import json
@@ -79,8 +80,7 @@ class DistinctPlaneswalkerManaTests(InheritedNativeFixture, unittest.TestCase):
         return {row["id"]: row for row in game.packet("pilot:" + actor, full=True)["decision"]["ctx"]["legal"]["actions"]}
 
     def accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
@@ -111,8 +111,7 @@ class DistinctPlaneswalkerManaTests(InheritedNativeFixture, unittest.TestCase):
         naturalize = self.add(game.engine, "Naturalize", zone="hand")
         target = self.add(game.engine, "Sol Ring", seat="B")
         filter_land = self.add(game.engine, "Fetid Heath")
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         ability = self.paid(game, source)
         actions = self.actions(game)
         action = f"activate:{source.ref}:{ability.ability_id}"
@@ -161,8 +160,7 @@ class DistinctPlaneswalkerManaTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(178102)
         source = self.source(game)
         walker = self.add(game.engine, GRIST, zone="hand")
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         ability = self.paid(game, source)
         mode = next(mode for mode in typed_mana_modes_for_abilities(game.engine, "A", source, (ability,))
                     if mode.bundle["B"] == mode.bundle["G"] == 1)
@@ -191,8 +189,7 @@ class DistinctPlaneswalkerManaTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(178103)
         source = self.source(game)
         walker = self.add(game.engine, GRIST, zone="hand")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         ability = self.paid(game, source)
         action = f"activate:{source.ref}:{ability.ability_id}"
         options = self.actions(game)
@@ -341,8 +338,7 @@ class TapOnlyDistinctColorManaTests(unittest.TestCase):
                 deny("A", {**request, "mana_output": invalid})
         valid = {**request, "mana_output": {"W": 1, "U": 1}}
         deny("B", valid)
-        result = game.act("pilot:A", valid)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", valid)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertFalse(game.state.stack)
         self.assertEqual({"W": 1, "U": 1}, {key: count for key, count in game.state.players["A"].mana_pool.items() if count})
@@ -355,8 +351,7 @@ class TapOnlyDistinctColorManaTests(unittest.TestCase):
         while game.state.stack and count < 8:
             pending = game.state.pending_decision
             self.assertEqual("priority", pending.kind)
-            passed = game.act("pilot:" + pending.actors[0], {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, game.act, "pilot:" + pending.actors[0], {"action_id": "pass"})
             count += 1
         self.assertFalse(game.state.stack)
         self.assertEqual(41, game.state.players["A"].life)

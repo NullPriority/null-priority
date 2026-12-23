@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -157,11 +158,9 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         if payment is not None:
             command.update(pay='manual', payment=payment)
         before = authoritative_state_hash(s.state)
-        denied = s.act('pilot:D', command)
-        self.assertFalse(denied.ok)
+        denied = scenario.rejected_action_without_message(self, s.act, 'pilot:D', command)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        accepted = s.act('pilot:'+seat, command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:'+seat, command)
 
     def stats(self, s, card):
         return tuple(s.engine._numeric_stat(card.object_id, stat) for stat in ('power', 'toughness'))
@@ -193,8 +192,7 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         victim = self.add(s.engine, 'Generic Bound Body', seat='B', ref='deathtouch-victim')
         fight = self.add(s.engine, 'Generic Union Fight', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 1, 'B': 2, 'G': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 1, 'B': 2, 'G': 1})
         self.cast(s, source, payment={'C': 1, 'B': 2})
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
@@ -216,8 +214,7 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         foreign = self.add(s.engine, 'Forest', seat='B', ref='foreign-forest')
         murder = self.add(s.engine, 'Murder', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 7, 'G': 1, 'B': 4})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 7, 'G': 1, 'B': 4})
         self.cast(s, source)
         self.assertIsNone(self.resolve(s))
         self.assertEqual((3, 5), self.stats(s, tree))
@@ -229,8 +226,7 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         self.assertEqual('battlefield', s.state.cards[tree.object_id].zone)
         bounce = self.add(s.engine, 'Unsummon', zone='hand')
         # A new fixture boundary starts before the source-departure action.
-        self.prepare(s, mana={'U': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'U': 1})
         self.cast(s, bounce, [source.ref])
         self.assertIsNone(self.resolve(s))
         self.assertEqual((2, 4), self.stats(s, tree))
@@ -246,8 +242,7 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         foreign = self.add(s.engine, 'Generic Union Goblin Elemental', seat='B', ref='foreign-goblin-elemental')
         second = self.add(s.engine, 'Generic Bound Body', seat='B', ref='second-boggart-blocker')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 3, 'R': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 3, 'R': 1})
         self.cast(s, source)
         self.assertIsNone(self.resolve(s))
         for card in (source, overlap):
@@ -264,9 +259,8 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         self.block(s, {foreign.ref: [overlap.ref], second.ref: [overlap.ref]})
         self.advance(s, lambda current: current.state.pending_decision is not None
             and current.state.pending_decision.kind == 'combat.damage')
-        accepted = s.act('pilot:A', {'action_id': 'assign_damage', 'assignments': [
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'assign_damage', 'assignments': [
             {'source': overlap.ref, 'target': foreign.ref, 'amount': 2}]})
-        self.assertTrue(accepted.ok, accepted.summary)
         self.advance(s, lambda current: current.state.phase == 'postcombat_main')
         self.assertEqual(40, s.state.players['B'].life)
         self.assertEqual('graveyard', s.state.cards[overlap.object_id].zone)
@@ -281,8 +275,7 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         land = self.add(s.engine, 'Snow-Covered Forest')
         foreign = self.add(s.engine, 'Generic Union Snow Zombie', seat='B', ref='foreign-snow-zombie')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 3, 'U': 1, 'B': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 3, 'U': 1, 'B': 1})
         self.cast(s, source)
         self.assertIsNone(self.resolve(s))
         for card in (overlap, snow, zombie):
@@ -305,8 +298,7 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         for i in range(7):
             self.add(s.engine, 'Generic Bound Plains', zone='graveyard', ref='threshold-'+str(i))
-        self.prepare(s, mana={'C': 4, 'B': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 4, 'B': 1})
         self.cast(s, source)
         self.assertIsNone(self.resolve(s))
         for card in (green, white, overlap):
@@ -328,8 +320,7 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
                 operations=(ContinuousOperation('set_colors', ['G', 'W']),)),))
         self.assertEqual(1, len([f for f in s.engine._effective_ability_fragments(s.state.cards[overlap.object_id]) if isinstance(f, ProtectionSpec)]))
         # Start an explicit B-turn combat boundary after the earlier-layer controls.
-        self.prepare(s, actor='B', active='B')
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B')
         self.advance(s, lambda current: current.state.pending_decision is not None
             and current.state.pending_decision.kind == 'combat.attackers')
         accepted = s.act('pilot:B', {'action_id': 'attack', 'attacks': {green.ref: 'A'}})
@@ -339,8 +330,7 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         denied = s.act('pilot:A', {'action_id': 'block', 'blocks': {source.ref: [green.ref]}})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        accepted = s.act('pilot:A', {'action_id': 'block', 'blocks': {}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'block', 'blocks': {}})
         self.advance(s, lambda current: current.state.phase == 'postcombat_main')
         self.assertEqual(38, s.state.players['A'].life)
         self.private_replay(s, private)
@@ -380,8 +370,7 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         control = self.add(s.engine, 'Control Magic', seat='B', zone='hand')
         humble = self.add(s.engine, 'Humble', seat='B', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, actor='B', active='B', mana={'C': 3, 'U': 2, 'W': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B', mana={'C': 3, 'U': 2, 'W': 1})
         self.assertEqual((3, 3), self.stats(s, own))
         self.cast(s, control, [source.ref], seat='B')
         self.assertIsNone(self.resolve(s))
@@ -401,21 +390,18 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         overlap = self.add(s.engine, 'Generic Union Snow Zombie')
         lands = [self.add(s.engine, 'Snow-Covered Forest', ref='narfi-snow-'+str(i)) for i in range(3)]
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         for land in lands:
             actions = s.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             row = next(row for row in actions if row['id'].startswith('activate:'+land.ref+':'))
-            result = s.act('pilot:A', {'action_id': row['id'], 'pay': 'auto'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': row['id'], 'pay': 'auto'})
         actions = s.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         row = next((row for row in actions if row['id'].startswith('activate:'+source.ref+':')), None)
         self.assertIsNotNone(row)
         before = authoritative_state_hash(s.state)
         self.assertFalse(s.act('pilot:D', {'action_id': row['id'], 'pay': 'auto'}).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        accepted = s.act('pilot:A', {'action_id': row['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': row['id'], 'pay': 'auto'})
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
         self.assertEqual('battlefield', s.state.cards[source.object_id].zone)

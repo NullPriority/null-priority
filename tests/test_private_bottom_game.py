@@ -1,4 +1,5 @@
 """Original end-step trigger, private inspection, and paid permanent cast."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -108,8 +109,7 @@ class PrivateBottomGameTests(InheritedNativeFixture, unittest.TestCase):
         for card in bottoms[:2]:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = 'trusted_only'
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
         self.until(game, lambda s: s.state.step == 'end_step' and any(
             item.source_object_id == source.object_id for item in s.state.stack))
         self.assertIsNone(self.resolve(game))

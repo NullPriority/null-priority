@@ -1,5 +1,7 @@
 """Real modal entry, owner-relative targets and linked return."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -39,18 +41,13 @@ class OwnedCreatureModalReturnTests(InheritedNativeFixture, unittest.TestCase):
         database = folder / "owned-modal-return.sqlite3"
         build_fixture_database([support, fixtures / "owned-creature-modal-return-cards.json",
                                 fixtures / "next-personal-turn-protection-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Owned-creature modal return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Owned-creature modal return')
 
     def start(self, game, source, *support):
         game.state.config.semantic_policy = "trusted_only"
         for card in (source, *support):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
         self.cast_for(game, "A", source)
         pending = self.resolve(game)
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))

@@ -20,6 +20,7 @@ from quorune.attack_counter_triggers import (
 )
 from quorune.attack_transition_model import AttackObjectIdentity, AttackTransitionError
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.commander_pairing import (
     PAIRING_CAPABILITY_BY_KIND,
     CommanderPairingDeclaration,
@@ -106,7 +107,7 @@ def _make_card_record(
     power: str = "2",
     toughness: str = "2",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"b14w11-{name.lower().replace(' ', '-')}",
         name=name,
         mana_cost="{2}",
@@ -115,17 +116,7 @@ def _make_card_record(
         oracle_text=oracle_text,
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

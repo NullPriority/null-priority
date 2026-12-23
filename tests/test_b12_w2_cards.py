@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import os
 from pathlib import Path
@@ -491,21 +492,19 @@ class Batch12Wave2CardTests(unittest.TestCase):
         self.assertFalse(general.tapped)
         # Negative: cannot sacrifice a non-Orc/non-Goblin or Orc General itself (session rolls back atomically).
         engine._issue_priority("A")
-        bad_self = session.act(
+        bad_self = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": action_id, "source": general.ref, "ability": ability_id, "targets": [], "cost_cards": [general.ref]},
         )
-        self.assertFalse(bad_self.ok)
         self.assertNotIn("Unknown or stale", bad_self.summary)
         self.assertNotIn("No pending capability", bad_self.summary)
         self.assertFalse(engine.state.cards[general.object_id].tapped, "failed self-sacrifice activation must not tap source")
         if not session.pending_principals():
             engine._issue_priority("A")
-        bad_other = session.act(
+        bad_other = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": action_id, "source": general.ref, "ability": ability_id, "targets": [], "cost_cards": [opp_bear.ref]},
         )
-        self.assertFalse(bad_other.ok)
         self.assertNotIn("Unknown or stale", bad_other.summary)
         self.assertNotIn("No pending capability", bad_other.summary)
         self.assertFalse(engine.state.cards[general.object_id].tapped, "failed invalid-sacrifice activation must not tap source")
@@ -513,11 +512,10 @@ class Batch12Wave2CardTests(unittest.TestCase):
         # Positive: sacrifice own Goblin -> pumps both own and opponent's Orcs, excludes self and Bear.
         if not session.pending_principals():
             engine._issue_priority("A")
-        ok = session.act(
+        ok = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "source": general.ref, "ability": ability_id, "targets": [], "cost_cards": [own_goblin.ref]},
         )
-        self.assertTrue(ok.ok, ok.summary)
         self._drain_stack(session)
         cards = engine.state.cards
         self.assertEqual(cards[own_goblin.object_id].zone, "graveyard")

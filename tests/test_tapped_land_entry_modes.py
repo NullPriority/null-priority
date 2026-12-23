@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -18,17 +19,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TappedLandEntryModeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "tapped-land-entry-modes.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/tapped-land-entry-modes-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Tapped land modes", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="tapped-land-entry-modes.sqlite3",
+        sources=("tapped-land-entry-modes-cards.json",),
+        deck_name="Tapped land modes",
+    )
 
     def test_exact_tapped_land_entry_modal_text_and_native_owner(self):
         record = self.db.lookup("Tiller Engine", fuzzy=False)

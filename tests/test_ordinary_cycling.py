@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -335,8 +336,7 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("graveyard", source.zone)
         self.assertEqual(before_draws, len(engine.state.players["A"].draw_history))
         self.assertTrue(engine.state.stack)
@@ -403,9 +403,7 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         session.decisions.clear()
         mana_before = sum(engine.state.players["A"].mana_pool.values())
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertEqual("hand", source.zone)
         self.assertFalse(engine.state.stack)
@@ -433,11 +431,10 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
                 selected,
                 restarted_packet["ctx"]["options"][0]["id"],
             )
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A",
                 {"a": "choose", "replacement": selected},
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual(
                 "exile",
                 restarted.engine.state.cards[source.object_id].zone,
@@ -535,9 +532,7 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         )
         before = authoritative_state_hash(engine.state)
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", source.zone)
 
@@ -557,8 +552,7 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
             for seat, player in engine.state.players.items()
         }
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.resolve_until(
             session,
             lambda: len(engine.state.players["A"].draw_history)
@@ -621,8 +615,7 @@ class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, card.name, zone="hand")
                 self.assert_closed(game, source)
                 game.state.players["A"].life = life
-                self.prepare(game, mana={"C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2})
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 offers = [a for a in actions if a["id"].startswith(f"activate:{source.ref}:")]
                 self.assertEqual(int(life >= 2), len(offers))
@@ -633,8 +626,7 @@ class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 library = list(game.state.players["A"].zones["library"])
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
                 self.assertEqual(1, game.state.players["A"].life)
                 self.assertEqual(2, game.state.players["A"].mana_pool["C"])
@@ -654,9 +646,7 @@ class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
                 with self.subTest(name=name, color=color):
                     game = self.session(7022907)
                     card = self.add(game.engine, name, zone="hand")
-                    self.assert_closed(game, card)
-                    self.prepare(game, mana={color: 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, card, mana={color: 1})
                     actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                     offers = [a for a in actions if a["id"].startswith(f"activate:{card.ref}:")]
                     if color == "C":
@@ -673,8 +663,7 @@ class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
                         self.assertEqual(before, authoritative_state_hash(game.state))
                     player = game.state.players["A"]
                     library = list(player.zones["library"])
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
                     self.assertEqual(0, game.state.players["A"].mana_pool[color])
                     self.assertEqual(library, game.state.players["A"].zones["library"])
@@ -738,8 +727,7 @@ class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, payload):
         previous = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, payload)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, payload)
         self.assertEqual(previous, authoritative_state_hash(game.state))
 
     def verify_cycling_value(self, seed, x, profile, *, redirect=False):
@@ -753,9 +741,8 @@ class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "B", {"action_id": action, "x": x, "pay": "auto"})
         old_library = tuple(game.state.players["A"].zones["library"])
         old_hand = tuple(game.state.players["A"].zones["hand"])
-        chosen = game.act("pilot:A", {"action_id": action, "x": x, "pay": "manual",
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "x": x, "pay": "manual",
                                       "payment": {"C": 1 + x, "U": 1}})
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertEqual("exile" if redirect else "graveyard", game.state.cards[card.object_id].zone)
         self.assertEqual(0, game.state.players["A"].mana_pool["C"])
         self.assertEqual(0, game.state.players["A"].mana_pool["U"])
@@ -825,8 +812,7 @@ class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.state.stack)
         self.assertFalse(self.sharks(game))
         self.checkpoint(game)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         activation, trigger = game.state.stack
         self.assertEqual(activation.stack_id, trigger.context["event_id"])
         self.assertEqual(final, game.state.cards[card.object_id].logical_object_id)
@@ -872,8 +858,7 @@ class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
         ring = self.add(game.engine, "Sol Ring", zone="hand")
         bear = self.add(game.engine, "Grizzly Bears", zone="hand")
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
         self.cast_for(game, "A", ring, reserve={"C": 1, "G": 1})
         self.assertEqual(2, len(game.state.stack))
         self.resolve_top(game)

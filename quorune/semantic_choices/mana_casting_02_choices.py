@@ -38,6 +38,7 @@ from ..semantic_runtime.mana_casting_requiting_magical_runtime import (
     legal_requiting_hex_targets,
     requiting_hex_additional_cost_was_paid,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -81,6 +82,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b5_36_choices ===
@@ -199,8 +201,7 @@ class RequitingHexAdditionalCostChoiceHandler:
                 amount=amount,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": REQUITING_HEX_ADDITIONAL_COST_OP,
@@ -211,11 +212,8 @@ class RequitingHexAdditionalCostChoiceHandler:
                         "blight_ref": blight_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_blight_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_blight_choice",
             )
 
         if not legal:
@@ -226,8 +224,7 @@ class RequitingHexAdditionalCostChoiceHandler:
                 amount=amount,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": REQUITING_HEX_ADDITIONAL_COST_OP,
@@ -238,11 +235,8 @@ class RequitingHexAdditionalCostChoiceHandler:
                         "blight_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_creatures_to_blight",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_creatures_to_blight",
             )
 
         request = SemanticChoiceRequest(
@@ -255,9 +249,7 @@ class RequitingHexAdditionalCostChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
                 minimum=0,
-                maximum=1,
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -280,7 +272,6 @@ class RequitingHexAdditionalCostChoiceHandler:
                     "amount": amount,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -311,7 +302,7 @@ class RequitingHexAdditionalCostChoiceHandler:
             amount=amount,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -386,8 +377,7 @@ class RequitingHexChoiceHandler:
                 life_gain=life_gain,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": REQUITING_HEX_OP,
@@ -400,11 +390,8 @@ class RequitingHexChoiceHandler:
                         "additional_cost_paid": paid,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -416,8 +403,7 @@ class RequitingHexChoiceHandler:
                 life_gain=life_gain,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": REQUITING_HEX_OP,
@@ -430,11 +416,8 @@ class RequitingHexChoiceHandler:
                         "additional_cost_paid": paid,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -446,10 +429,6 @@ class RequitingHexChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -475,7 +454,6 @@ class RequitingHexChoiceHandler:
                     "additional_cost_paid": paid,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -512,7 +490,7 @@ class RequitingHexChoiceHandler:
             life_gain=life_gain,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -586,8 +564,7 @@ class MagicalHackChoiceHandler:
                     to_land_type=to_type,
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(
                         {
                             "op": MAGICAL_HACK_OP,
@@ -599,11 +576,8 @@ class MagicalHackChoiceHandler:
                             "to_land_type": to_type,
                         }
                     ),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="presupplied_text_change",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="presupplied_text_change",
                 )
             from_opt = (
                 _validate_land_type(_extract_str(effect, "from_land_type"), label="from_land_type")
@@ -622,8 +596,7 @@ class MagicalHackChoiceHandler:
                 from_land_type=from_opt,
                 to_land_type=to_opt,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": MAGICAL_HACK_OP,
@@ -633,15 +606,12 @@ class MagicalHackChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(followup,),
-                ),
+                reason="presupplied_target",
+                prepend_effects=(followup,),
             )
 
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": MAGICAL_HACK_OP,
@@ -650,10 +620,7 @@ class MagicalHackChoiceHandler:
                         "_source_ref": source_ref,
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -662,10 +629,6 @@ class MagicalHackChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("stack", "battlefield"),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -686,7 +649,6 @@ class MagicalHackChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -724,14 +686,14 @@ class MagicalHackChoiceHandler:
                 to_land_type=to_type,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         followup = _magical_hack_from_type_followup(
             actor=actor,
             source_ref=source_ref,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(intents=(), prepend_effects=(followup,))
+        return SemanticChoiceCompletion(prepend_effects=(followup,))
 
 
 # ---------------------------------------------------------------------------
@@ -795,8 +757,7 @@ class MagicalHackFromTypeChoiceHandler:
                 from_land_type=from_type,
                 to_land_type=to_opt,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": MAGICAL_HACK_FROM_TYPE_OP,
@@ -807,10 +768,8 @@ class MagicalHackFromTypeChoiceHandler:
                         "from_land_type": from_type,
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="presupplied_from_land_type",
-                    prepend_effects=(followup,),
-                ),
+                reason="presupplied_from_land_type",
+                prepend_effects=(followup,),
             )
 
         request = SemanticChoiceRequest(
@@ -818,7 +777,6 @@ class MagicalHackFromTypeChoiceHandler:
             choice=ScalarChoice(
                 field_name="from_land_type",
                 legal_values=BASIC_LAND_TYPE_OPTIONS,
-                optional=False,
             ),
             public_context=FrozenMap(
                 {
@@ -841,7 +799,6 @@ class MagicalHackFromTypeChoiceHandler:
                     "target_ref": target_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -873,7 +830,7 @@ class MagicalHackFromTypeChoiceHandler:
             from_land_type=from_type,
             to_land_type=to_opt,
         )
-        return SemanticChoiceCompletion(intents=(), prepend_effects=(followup,))
+        return SemanticChoiceCompletion(prepend_effects=(followup,))
 
 
 # ---------------------------------------------------------------------------
@@ -938,8 +895,7 @@ class MagicalHackApplyChoiceHandler:
                 to_land_type=to_type,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": MAGICAL_HACK_APPLY_OP,
@@ -951,11 +907,8 @@ class MagicalHackApplyChoiceHandler:
                         "to_land_type": to_type,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_to_land_type",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_to_land_type",
             )
 
         request = SemanticChoiceRequest(
@@ -966,7 +919,6 @@ class MagicalHackApplyChoiceHandler:
             choice=ScalarChoice(
                 field_name="to_land_type",
                 legal_values=BASIC_LAND_TYPE_OPTIONS,
-                optional=False,
             ),
             public_context=FrozenMap(
                 {
@@ -991,7 +943,6 @@ class MagicalHackApplyChoiceHandler:
                     "from_land_type": from_type,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1023,7 +974,7 @@ class MagicalHackApplyChoiceHandler:
             to_land_type=to_type,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_36_CHOICE_HANDLERS = (
@@ -1098,18 +1049,14 @@ class DemilichCostReductionChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         info = demilich_blue_cost_reduction(host_or_query, controller)
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="static_cost_reduction"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                DemilichCostReductionIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    instant_sorcery_cast_count=info["instant_sorcery_cast_count"],
-                    blue_reduction=info["blue_reduction"],
-                    remaining_blue_pips=info["remaining_blue_pips"],
-                ),
+        return automatic_preparation(
+            reason="static_cost_reduction",
+            intent=DemilichCostReductionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                instant_sorcery_cast_count=info["instant_sorcery_cast_count"],
+                blue_reduction=info["blue_reduction"],
+                remaining_blue_pips=info["remaining_blue_pips"],
             ),
         )
 
@@ -1124,15 +1071,13 @@ class DemilichCostReductionChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         info = demilich_blue_cost_reduction(host_or_query, controller)
-        return SemanticChoiceCompletion(
-            intents=(
-                DemilichCostReductionIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    instant_sorcery_cast_count=info["instant_sorcery_cast_count"],
-                    blue_reduction=info["blue_reduction"],
-                    remaining_blue_pips=info["remaining_blue_pips"],
-                ),
+        return intent_completion(
+            intent=DemilichCostReductionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                instant_sorcery_cast_count=info["instant_sorcery_cast_count"],
+                blue_reduction=info["blue_reduction"],
+                remaining_blue_pips=info["remaining_blue_pips"],
             ),
         )
 
@@ -1155,12 +1100,10 @@ class DemilichAttackChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = _legal_graveyard_instant_sorcery_refs(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_target",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{DEMILICH_NAME}: exile up to one target instant or sorcery card from your graveyard.",
             choice=ObjectChoice(
                 field_name="target_ref",
@@ -1175,10 +1118,6 @@ class DemilichAttackChoiceHandler:
                 "controller": controller,
                 "source_ref": source_ref,
             }),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1199,14 +1138,12 @@ class DemilichAttackChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal target for {DEMILICH_NAME}: {target_ref!r}"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                DemilichAttackIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    cast_copy=cast_copy and bool(target_ref),
-                ),
+        return intent_completion(
+            intent=DemilichAttackIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                cast_copy=cast_copy and bool(target_ref),
             ),
         )
 
@@ -1238,12 +1175,10 @@ class DemilichGraveyardCastChoiceHandler:
             exclude_object_id=source_object_id,
         )
         if len(legal_refs) < DEMILICH_GRAVEYARD_EXILE_COUNT:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="insufficient_graveyard_cards"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="insufficient_graveyard_cards",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{DEMILICH_NAME}: exile four instant and/or sorcery cards from your graveyard to cast {DEMILICH_NAME}.",
             choice=ObjectChoice(
                 field_name="exile_refs",
@@ -1260,10 +1195,6 @@ class DemilichGraveyardCastChoiceHandler:
                 "source_object_id": source_object_id,
                 "required_count": DEMILICH_GRAVEYARD_EXILE_COUNT,
             }),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1296,14 +1227,12 @@ class DemilichGraveyardCastChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal graveyard exile cost card for {DEMILICH_NAME}: {ref!r}"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                DemilichGraveyardCastIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    exile_refs=exile_refs,
-                ),
+        return intent_completion(
+            intent=DemilichGraveyardCastIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                exile_refs=exile_refs,
             ),
         )
 
@@ -1328,19 +1257,16 @@ class DevouringTendrilsChoiceHandler:
         source_refs = _legal_tendrils_source_refs(host_or_query, controller)
         victim_refs = _legal_tendrils_victim_refs(host_or_query, controller)
         if not source_refs or not victim_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_target",
             )
         if attacker_ref:
-            request = SemanticChoiceRequest(
+            return prepare_choice_request(effect,
                 prompt=f"{DEVOURING_TENDRILS_NAME}: choose target creature or planeswalker you don't control.",
                 choice=ObjectChoice(
                     field_name="victim_ref",
                     zones=("battlefield",),
                     legal_refs=victim_refs,
-                    minimum=1,
                     maximum=min(1, len(victim_refs)),
                 ),
                 public_context=FrozenMap({
@@ -1352,17 +1278,12 @@ class DevouringTendrilsChoiceHandler:
                     "step": 2,
                 }),
             )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(dict(effect)),
-            )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{DEVOURING_TENDRILS_NAME}: choose target creature you control.",
             choice=ObjectChoice(
                 field_name="attacker_ref",
                 zones=("battlefield",),
                 legal_refs=source_refs,
-                minimum=1,
                 maximum=min(1, len(source_refs)),
             ),
             public_context=FrozenMap({
@@ -1373,10 +1294,6 @@ class DevouringTendrilsChoiceHandler:
                 "victim_refs": victim_refs,
                 "step": 1,
             }),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1397,14 +1314,12 @@ class DevouringTendrilsChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal victim target for {DEVOURING_TENDRILS_NAME}: {victim_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    DevouringTendrilsResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        attacker_ref=existing_attacker,
-                        victim_ref=victim_ref,
-                    ),
+            return intent_completion(
+                intent=DevouringTendrilsResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    attacker_ref=existing_attacker,
+                    victim_ref=victim_ref,
                 ),
             )
 
@@ -1421,20 +1336,17 @@ class DevouringTendrilsChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal victim target for {DEVOURING_TENDRILS_NAME}: {victim_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    DevouringTendrilsResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        attacker_ref=attacker_ref,
-                        victim_ref=victim_ref,
-                    ),
+            return intent_completion(
+                intent=DevouringTendrilsResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    attacker_ref=attacker_ref,
+                    victim_ref=victim_ref,
                 ),
             )
         next_effect = dict(effect)
         next_effect["attacker_ref"] = attacker_ref
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(FrozenMap(next_effect),),
         )
 

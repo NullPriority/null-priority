@@ -6,6 +6,8 @@ eligible card is revealed. A declined or impossible selection still bottoms
 the unchosen window. Cards outside the window stay in their original order.
 """
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -39,23 +41,13 @@ OBSERVERS = ("pilot:B", "pilot:C", "pilot:D", "spectator")
 
 
 class RevealedLibraryWindowTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "revealed-library-windows.sqlite3"
-        build_fixture_database(
-            [ROOT / "tests/fixtures" / name for name in (
-                "bound-effect-program-cards.json", "revealed-library-window-cards.json",
-            )], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition(
-            "Private library window",
-            [DeckEntry(commander, 1, "commander"), DeckEntry(LAND, 30)],
-            [commander],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='revealed-library-windows.sqlite3',
+        sources=('bound-effect-program-cards.json', 'revealed-library-window-cards.json'),
+        deck_name='Private library window',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_compiler_rejects_unbound_amount_wrong_recipient_and_changed_disposition(self):
         def compile_record(record):
@@ -168,9 +160,7 @@ class RevealedLibraryWindowTests(InheritedNativeFixture, unittest.TestCase):
                 first, second, third, fourth, outside = self.set_window(game, names)
                 window = (first, second, third, fourth)
                 source = self.add(game.engine, WAYFINDER, zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"G": 1, "C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"G": 1, "C": 1})
                 self.cast(game, "A", source)
                 decision = self.resolve(game)
                 if mode == "no_match":
@@ -213,8 +203,7 @@ class RevealedLibraryWindowTests(InheritedNativeFixture, unittest.TestCase):
                     walker.counters["loyalty"] = 1
                     walker.annotations["loyalty_initialized"] = True
                     recipient = walker.ref
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(source, recipient)])
                 self.until(game, lambda current: self.trigger_count(current, source) == 1)
                 self.assertEqual(4, game.state.stack[-1].context["amount"])

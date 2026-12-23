@@ -91,6 +91,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_15_choices ===
@@ -155,65 +156,55 @@ class GilraenBlinkChoiceHandler:
             or type(expected_logical_id) is not str
             or not expected_logical_id
         ):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Gilraen target unavailable."),
+                reason="Gilraen target unavailable.",
             )
         target_row = _query_object_by_ref(context.query, target_ref)
         if target_row is None or getattr(target_row, "zone", None) != "battlefield":
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Gilraen target left the battlefield."),
+                reason="Gilraen target left the battlefield.",
             )
         if getattr(target_row, "controller", None) != actor:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Gilraen target no longer controlled by actor."),
+                reason="Gilraen target no longer controlled by actor.",
             )
         if getattr(target_row, "token", False):
             # Ruling 12765: token ceases to exist in exile, no return choice needed.
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    GilraenBlinkIntent(
-                        actor=actor,
-                        target_ref=target_ref,
-                        expected_target_logical_id=expected_logical_id,
-                        return_now=False,
-                        source_object_id=effect.get("_source_object_id"),
-                        source_logical_object_id=effect.get("_source_logical_object_id"),
-                        reason=GILRAEN_NAME,
-                    ),
+                intent=GilraenBlinkIntent(
+                    actor=actor,
+                    target_ref=target_ref,
+                    expected_target_logical_id=expected_logical_id,
+                    return_now=False,
+                    source_object_id=effect.get("_source_object_id"),
+                    source_logical_object_id=effect.get("_source_logical_object_id"),
+                    reason=GILRAEN_NAME,
                 ),
-                auto_continue=AutoContinue(
-                    reason="Exiled token ceases to exist and cannot return.",
-                ),
+                reason="Exiled token ceases to exist and cannot return.",
             )
         continuation = FrozenMap(dict(effect))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{GILRAEN_NAME}: Return the exiled card to the battlefield "
-                    "now (return_now), or wait until the beginning of the next end "
-                    "step with a vigilance counter and a lifelink counter "
-                    "(return_at_end_step)?"
-                ),
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=GILRAEN_CHOICES,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": GILRAEN_NAME,
-                        "target_ref": target_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{GILRAEN_NAME}: Return the exiled card to the battlefield "
+                "now (return_now), or wait until the beginning of the next end "
+                "step with a vigilance counter and a lifelink counter "
+                "(return_at_end_step)?"
+            ),
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=GILRAEN_CHOICES,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": GILRAEN_NAME,
+                    "target_ref": target_ref,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -246,18 +237,16 @@ class GilraenBlinkChoiceHandler:
                 f"Gilraen return choice must be one of {GILRAEN_CHOICES}, got {chosen!r}"
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                GilraenBlinkIntent(
-                    actor=actor,
-                    target_ref=target_ref,
-                    expected_target_logical_id=expected_logical_id,
-                    return_now=(chosen == "return_now"),
-                    source_object_id=effect.get("_source_object_id"),
-                    source_logical_object_id=effect.get("_source_logical_object_id"),
-                    reason=GILRAEN_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=GilraenBlinkIntent(
+                actor=actor,
+                target_ref=target_ref,
+                expected_target_logical_id=expected_logical_id,
+                return_now=(chosen == "return_now"),
+                source_object_id=effect.get("_source_object_id"),
+                source_logical_object_id=effect.get("_source_logical_object_id"),
+                reason=GILRAEN_NAME,
+            ),
         )
 
 
@@ -298,13 +287,10 @@ class GilraenDelayedReturnChoiceHandler:
             expected_zone_change_counter=int(effect["expected_zone_change_counter"]),
             reason=f"{GILRAEN_NAME} (next end step)",
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="Gilraen delayed trigger returns exiled card with vigilance and lifelink counters.",
-            ),
+            intent=intent,
+            reason="Gilraen delayed trigger returns exiled card with vigilance and lifelink counters.",
         )
 
     def complete(
@@ -351,44 +337,37 @@ class HithlainRopeSearchLandChoiceHandler:
             raise SemanticChoiceError("Hithlain Rope search requires a valid actor")
         candidates = _basic_land_candidates(context.query, actor)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    HithlainRopeSearchLandIntent(
-                        actor=actor,
-                        selected_ref=None,
-                        expected_logical_id=None,
-                        source_object_id=effect.get("_source_object_id"),
-                        source_logical_object_id=effect.get("_source_logical_object_id"),
-                        reason=HITHLAIN_ROPE_NAME,
-                    ),
+                intent=HithlainRopeSearchLandIntent(
+                    actor=actor,
+                    selected_ref=None,
+                    expected_logical_id=None,
+                    source_object_id=effect.get("_source_object_id"),
+                    source_logical_object_id=effect.get("_source_logical_object_id"),
+                    reason=HITHLAIN_ROPE_NAME,
                 ),
-                auto_continue=AutoContinue(
-                    reason="No basic land cards in library; shuffle and pass control right.",
-                ),
+                reason="No basic land cards in library; shuffle and pass control right.",
             )
         legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{HITHLAIN_ROPE_NAME}: Search your library for up to one basic "
-                    "land card to put onto the battlefield tapped, then shuffle."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("library",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": HITHLAIN_ROPE_NAME,
-                        "optional": True,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{HITHLAIN_ROPE_NAME}: Search your library for up to one basic "
+                "land card to put onto the battlefield tapped, then shuffle."
+            ),
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("library",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": HITHLAIN_ROPE_NAME,
+                    "optional": True,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -434,17 +413,15 @@ class HithlainRopeSearchLandChoiceHandler:
             selected_ref = ref
             expected_logical_id = str(candidates[ref])
 
-        return SemanticChoiceCompletion(
-            intents=(
-                HithlainRopeSearchLandIntent(
-                    actor=actor,
-                    selected_ref=selected_ref,
-                    expected_logical_id=expected_logical_id,
-                    source_object_id=effect.get("_source_object_id"),
-                    source_logical_object_id=effect.get("_source_logical_object_id"),
-                    reason=HITHLAIN_ROPE_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=HithlainRopeSearchLandIntent(
+                actor=actor,
+                selected_ref=selected_ref,
+                expected_logical_id=expected_logical_id,
+                source_object_id=effect.get("_source_object_id"),
+                source_logical_object_id=effect.get("_source_logical_object_id"),
+                reason=HITHLAIN_ROPE_NAME,
+            ),
         )
 
 
@@ -479,20 +456,15 @@ class HithlainRopeDrawChoiceHandler:
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("Hithlain Rope draw requires a valid actor")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(
-                HithlainRopeDrawIntent(
-                    actor=actor,
-                    source_object_id=effect.get("_source_object_id"),
-                    source_logical_object_id=effect.get("_source_logical_object_id"),
-                    reason=HITHLAIN_ROPE_NAME,
-                ),
+            intent=HithlainRopeDrawIntent(
+                actor=actor,
+                source_object_id=effect.get("_source_object_id"),
+                source_logical_object_id=effect.get("_source_logical_object_id"),
+                reason=HITHLAIN_ROPE_NAME,
             ),
-            auto_continue=AutoContinue(
-                reason="Draw a card and pass control of Hithlain Rope to the player to your right.",
-            ),
+            reason="Draw a card and pass control of Hithlain Rope to the player to your right.",
         )
 
     def complete(
@@ -599,8 +571,7 @@ class FieryGambitChoiceHandler:
                 flips=flips,
                 reason=FIERY_GAMBIT_NAME,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         **dict(effect),
@@ -612,10 +583,8 @@ class FieryGambitChoiceHandler:
                         "_flips": flips,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{FIERY_GAMBIT_NAME}: lost coin flip #{flip_index + 1}; spell has no effect.",
-                ),
+                intent=intent,
+                reason=f"{FIERY_GAMBIT_NAME}: lost coin flip #{flip_index + 1}; spell has no effect.",
             )
 
         new_wins = wins + 1
@@ -632,28 +601,26 @@ class FieryGambitChoiceHandler:
             }
         )
         reward = _reward_summary(new_wins)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{FIERY_GAMBIT_NAME}: You won flip #{flip_index + 1} "
-                    f"({new_wins} win(s) total — {reward}). Stop or flip again?"
-                ),
-                choice=ScalarChoice(
-                    field_name="flip_decision",
-                    legal_values=FIERY_GAMBIT_DECISIONS,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": FIERY_GAMBIT_NAME,
-                        "source_ref": source_ref,
-                        "wins": new_wins,
-                        "flip_index": flip_index + 1,
-                        "current_reward": reward,
-                        "legal_decisions": FIERY_GAMBIT_DECISIONS,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{FIERY_GAMBIT_NAME}: You won flip #{flip_index + 1} "
+                f"({new_wins} win(s) total — {reward}). Stop or flip again?"
+            ),
+            choice=ScalarChoice(
+                field_name="flip_decision",
+                legal_values=FIERY_GAMBIT_DECISIONS,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": FIERY_GAMBIT_NAME,
+                    "source_ref": source_ref,
+                    "wins": new_wins,
+                    "flip_index": flip_index + 1,
+                    "current_reward": reward,
+                    "legal_decisions": FIERY_GAMBIT_DECISIONS,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -686,24 +653,20 @@ class FieryGambitChoiceHandler:
         if decision == "stop":
             wins = int(effect.get("_wins", 0))
             flips = tuple(bool(x) for x in (effect.get("_flips") or ()))
-            return SemanticChoiceCompletion(
-                intents=(
-                    FieryGambitIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_creature_ref=effect.get("_target_creature_ref"),
-                        wins=wins,
-                        lost=False,
-                        flips=flips,
-                        reason=FIERY_GAMBIT_NAME,
-                    ),
+            return intent_completion(
+                intent=FieryGambitIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_creature_ref=effect.get("_target_creature_ref"),
+                    wins=wins,
+                    lost=False,
+                    flips=flips,
+                    reason=FIERY_GAMBIT_NAME,
                 ),
-                prepend_effects=(),
             )
 
         next_effect = FrozenMap(dict(effect))
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(next_effect,),
         )
 
@@ -747,13 +710,10 @@ class FreneticSliverGrantChoiceHandler:
             source_ref=source_ref,
             reason=FRENETIC_SLIVER_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{FRENETIC_SLIVER_NAME}: grant {{0}} coin-flip ability to all Slivers.",
-            ),
+            intent=intent,
+            reason=f"{FRENETIC_SLIVER_NAME}: grant {{0}} coin-flip ability to all Slivers.",
         )
 
     def complete(
@@ -814,13 +774,10 @@ class FreneticSliverActivateChoiceHandler:
             seed=seed,
             reason=FRENETIC_SLIVER_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{FRENETIC_SLIVER_NAME}: resolve {{0}} coin-flip ability on {source_ref}.",
-            ),
+            intent=intent,
+            reason=f"{FRENETIC_SLIVER_NAME}: resolve {{0}} coin-flip ability on {source_ref}.",
         )
 
     def complete(
@@ -843,35 +800,7 @@ P2_B3_53_CHOICE_HANDLERS = (
 
 
 # === p2_b4_42_choices ===
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "chosen_ref",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return None
-        return None
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
@@ -978,8 +907,7 @@ class ProgenitorMimicCloneChoiceHandler:
                 chosen_ref=chosen_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": PROGENITOR_MIMIC_OP,
@@ -989,11 +917,8 @@ class ProgenitorMimicCloneChoiceHandler:
                         "chosen_ref": chosen_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_choice",
             )
 
         legal = legal_copy_targets_for_mimic(context, source_ref)
@@ -1004,8 +929,7 @@ class ProgenitorMimicCloneChoiceHandler:
                 chosen_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": PROGENITOR_MIMIC_OP,
@@ -1015,11 +939,8 @@ class ProgenitorMimicCloneChoiceHandler:
                         "chosen_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creatures_on_battlefield",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creatures_on_battlefield",
             )
 
         choice = ObjectChoice(
@@ -1027,8 +948,6 @@ class ProgenitorMimicCloneChoiceHandler:
             legal_refs=legal,
             zones=("battlefield",),
             minimum=0,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -1055,7 +974,6 @@ class ProgenitorMimicCloneChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1085,9 +1003,8 @@ class ProgenitorMimicCloneChoiceHandler:
             chosen_ref=chosen_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1138,8 +1055,7 @@ class ProgenitorMimicUpkeepTokenChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": PROGENITOR_MIMIC_UPKEEP_OP,
@@ -1148,11 +1064,8 @@ class ProgenitorMimicUpkeepTokenChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="deterministic_upkeep_token_copy",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="deterministic_upkeep_token_copy",
         )
 
     def complete(
@@ -1176,9 +1089,8 @@ class ProgenitorMimicUpkeepTokenChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1252,8 +1164,7 @@ class ReadTheRunesChoiceHandler:
                 discard_refs=(),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": READ_THE_RUNES_OP,
@@ -1265,11 +1176,8 @@ class ReadTheRunesChoiceHandler:
                         "discard_refs": (),
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="x_is_zero",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="x_is_zero",
             )
 
         if "sacrifice_refs" in effect or "discard_refs" in effect:
@@ -1301,8 +1209,7 @@ class ReadTheRunesChoiceHandler:
                 discard_refs=disc_refs,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": READ_THE_RUNES_OP,
@@ -1314,11 +1221,8 @@ class ReadTheRunesChoiceHandler:
                         "discard_refs": disc_refs,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_choice",
             )
 
         legal_sac = legal_sacrifice_permanents(context, actor)
@@ -1331,8 +1235,7 @@ class ReadTheRunesChoiceHandler:
                 discard_refs=(),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": READ_THE_RUNES_OP,
@@ -1344,11 +1247,8 @@ class ReadTheRunesChoiceHandler:
                         "discard_refs": (),
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_permanents_to_sacrifice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_permanents_to_sacrifice",
             )
 
         choice = ObjectChoice(
@@ -1357,7 +1257,6 @@ class ReadTheRunesChoiceHandler:
             zones=("battlefield",),
             minimum=0,
             maximum=min(x_value, len(legal_sac)),
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -1386,7 +1285,6 @@ class ReadTheRunesChoiceHandler:
                     "x_value": x_value,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1429,9 +1327,8 @@ class ReadTheRunesChoiceHandler:
             discard_refs=disc_refs,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

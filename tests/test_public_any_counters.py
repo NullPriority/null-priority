@@ -1,5 +1,6 @@
 """CR122.1/122.2/611.3: any-kind presence and individual counter totals."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -201,8 +202,7 @@ class PublicAnyCounterRuntimeTests(unittest.TestCase):
         creature.counters.update({"+1/+1": 3, "charge": 7})
         land.counters.update({"+1/+1": 4, "charge": 2})
         foreign.counters["+1/+1"] = 6
-        self.prepare(session, mana={"C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4})
         for source in (formation, surveyor):
             self.assertTrue(self.binding(session, source)["strict_capability_ready"])
             self.cast(session, "A", source)

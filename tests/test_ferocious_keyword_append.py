@@ -1,5 +1,6 @@
 """Native Temur Battle Rage targets, live Ferocious, and combat replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -21,22 +23,17 @@ NAME = "Temur Battle Rage"
 
 
 class FerociousKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ferocious-keyword.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/equipped-color-upkeep-counter-cards.json",
-            ROOT / "tests/fixtures/resolution-mana-choice-cards.json",
-            ROOT / "tests/fixtures/ferocious-keyword-append-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Native Ferocious", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="ferocious-keyword.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "equipped-color-upkeep-counter-cards.json",
+            "resolution-mana-choice-cards.json",
+            "ferocious-keyword-append-cards.json",
+        ),
+        deck_name="Native Ferocious",
+        land="Generic Bound Plains",
+    )
 
     def setup(self, seed, *, target_seat="A"):
         game = self.session(seed)
@@ -78,8 +75,7 @@ class FerociousKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_temur_ordinary_double_strike_when_ferocious_is_lost(self):
         game, spell, target, qualifier, removal = self.setup(7021901, target_seat="B")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         self.cast_for(game, "A", spell, (target.ref,))
         self.cast_for(game, "B", removal, (qualifier.ref,))
         pending = self.replay(game, load=True)
@@ -91,8 +87,7 @@ class FerociousKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
     def test_temur_trample_uses_both_damage_steps_and_expires_at_cleanup(self):
         game, spell, target, qualifier, removal = self.setup(7021902)
         blocker = self.add(game.engine, "Grizzly Bears", seat="B", ref="ferocious-blocker")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         self.cast_for(game, "A", spell, (target.ref,))
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"double strike", "trample"}, self.keywords(game, target))
@@ -106,35 +101,31 @@ class FerociousKeywordAppendTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.until(game, lambda match: match.state.pending_decision.kind == "combat.damage")
         game = self.replay(game, load=True)
-        first = game.act("pilot:A", {"a": "dmg", "assignments": [
+        first = scenario.accepted_action(self, game.act, "pilot:A", {"a": "dmg", "assignments": [
             {"source": target.ref, "target": blocker.ref, "amount": 2},
         ]})
-        self.assertTrue(first.ok, first.summary)
         self.assertEqual(life, game.state.players["B"].life)
         self.assertEqual("graveyard", game.state.cards[blocker.object_id].zone)
         self.until(game, lambda match: (
             match.state.players["B"].life < life or match.state.pending_decision.kind == "combat.damage"
         ))
         if game.state.players["B"].life == life:
-            regular = game.act("pilot:A", {"a": "dmg", "assignments": [
+            regular = scenario.accepted_action(self, game.act, "pilot:A", {"a": "dmg", "assignments": [
                 {"source": target.ref, "target": "B", "amount": 2},
             ]})
-            self.assertTrue(regular.ok, regular.summary)
         self.assertEqual(life - 2, game.state.players["B"].life)
         self.until(game, lambda match: (
             match.state.active_player == "B" or match.state.pending_decision.kind == "cleanup.discard"
         ))
         if game.state.active_player == "A":
-            cleanup = game.act("pilot:A", {"a": "discard", "cards": [qualifier.ref]})
-            self.assertTrue(cleanup.ok, cleanup.summary)
+            cleanup = scenario.accepted_action(self, game.act, "pilot:A", {"a": "discard", "cards": [qualifier.ref]})
         self.until(game, lambda match: match.state.active_player == "B")
         self.assertFalse(self.keywords(game, target))
         self.replay(game, load=True)
 
     def test_temur_illegal_only_target_fizzles_both_grants(self):
         game, spell, target, _, removal = self.setup(7021903)
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row["id"] for row in actions if row["id"].startswith(f"cast:{spell.ref}")]

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -149,8 +150,7 @@ class CurrentTurnSpellCountLifeTests(InheritedNativeFixture, unittest.TestCase):
         self._add_islands(game, "B", 3)
         for card in (rug, seal, spell_a, spell_b, twincast):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
 
         self.cast(game, "A", spell_a, [targets["B"].ref])
         original = next(item for item in game.state.stack if item.card_object_id == spell_a.object_id)
@@ -227,9 +227,7 @@ class CurrentTurnSpellCountLifeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         target = self.add(game.engine, "Grizzly Bears")
         self._add_islands(game, "B", 1)
-        self.assert_closed(game, rug)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, rug)
         self.cast(game, "B", spell, [target.ref])
         self.priority(game, "B")
         self._accept(game, "B", {"action_id": "concede", "choices": {"confirm_concede": True}})

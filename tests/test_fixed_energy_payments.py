@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
@@ -148,8 +149,7 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
         siphoner = self.add(session.engine, "Glint-Sleeve Siphoner", zone="hand")
         offer = self.ready(session, siphoner, {"C": 1, "B": 1})
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(1, session.state.players["A"].energy)
         self.attack(session, [*attackers, session.state.cards[siphoner.object_id]])
@@ -219,8 +219,7 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
                     denied = session.act(principal, {'action_id': 'choose', 'pay': amount})
                     self.assertFalse(denied.ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
-                accepted = session.act('pilot:A', {'action_id': 'choose', 'pay': pay})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': pay})
                 self.resolve(session)
                 self.assertEqual(0 if pay else 2, session.state.players['A'].energy)
                 self.assertEqual(int(pay), session.state.cards[source.object_id].counters.get('+1/+1', 0))
@@ -237,8 +236,7 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
         self.attack(session, [session.state.cards[source.object_id]])
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         session = self.replay(session, load=True)
-        accepted = session.act('pilot:A', {'action_id': 'choose', 'pay': True})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': True})
         self.resolve(session)
         tokens = [c for c in session.state.cards.values() if c.zone == 'battlefield' and c.is_token]
         self.assertEqual(1, len(tokens))
@@ -265,8 +263,7 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         session = self.replay(session, load=True)
         self.assertEqual(4, session.state.players['A'].energy)
-        accepted = session.act('pilot:A', {'action_id': 'choose', 'pay': True})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': True})
         self.resolve(session)
         self.assertEqual(2, session.state.players['A'].energy)
         self.assertEqual(0, session.state.cards[source.object_id].counters.get('+1/+1', 0))
@@ -305,12 +302,10 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
             denied = session.act('pilot:A', {'action_id': 'choose', 'targets': [target]})
             self.assertFalse(denied.ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        chosen = session.act('pilot:A', {'action_id': 'choose', 'targets': [body.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'targets': [body.ref]})
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         session = self.replay(session, load=True)
-        paid = session.act('pilot:A', {'action_id': 'choose', 'pay': True})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': True})
         self.resolve(session)
         self.assertEqual(1, session.state.players['A'].energy)
         self.assertIn('flying', session.engine._combat_keywords(session.state.cards[body.object_id]))

@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import unittest
 
 from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
@@ -55,17 +57,13 @@ OID = "a7d4f5aa-26d4-4363-aa5a-a26d6f791b82"
 
 
 class FaceReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "return.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "precons-finish-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Return", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='return.sqlite3',
+        sources=('bound-effect-program-cards.json', 'precons-finish-cards.json'),
+        deck_name='Return',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_face_up_graveyard_withdrawal(self):
         self.assert_shared_capability_required(OID, GRAVEYARD_SELF_ENTRY_CAPABILITY)
@@ -83,9 +81,7 @@ class FaceReturnTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, "Deathmist Raptor", zone="graveyard", seat="B", ref="return-other")
                 body = self.add(game.engine, "Grizzly Bears", ref="return-turn")
                 mark_card_manifested(body, controller="A")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 8, "G": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 8, "G": 4})
                 result = game.act("pilot:A", {"action_id": f"turn-face-up:{body.ref}:manifest", "pay": "auto"})
                 self.assertTrue(result.ok, result.summary)
                 self.assertEqual([source.object_id], [item.source_object_id for item in game.state.stack])

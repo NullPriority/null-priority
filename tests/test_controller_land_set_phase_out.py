@@ -1,5 +1,6 @@
 """Phase the current land set through real successive Taniwha upkeeps."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,16 +24,11 @@ TANIWHA = "Taniwha"
 
 
 class ControllerLandSetPhaseOutTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-land-phase-out.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controller-land-set-phase-out-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controller land phasing", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controlled-land-phase-out.sqlite3",
+        sources=("controller-land-set-phase-out-cards.json",),
+        deck_name="Controller land phasing",
+    )
 
     def test_complete_original_keeps_phasing_trample_and_one_untargeted_land_set(self):
         card = self.db.lookup(TANIWHA, fuzzy=False)
@@ -96,8 +93,7 @@ class ControllerLandSetPhaseOutTests(InheritedNativeFixture, unittest.TestCase):
         secret = self.add(engine, "Counterspell", seat="D", zone="hand", ref="taniwha-private-card")
         for card in (source, stretch, warp, growth):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 18, "U": 12, "G": 12})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 18, "U": 12, "G": 12})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.assertIn("trample", game.engine._combat_keywords(game.state.cards[source.object_id]))

@@ -42,16 +42,12 @@ def compile_wand_of_wonder_faces(faces, *, material_line_for, capability_registr
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        blocked = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason="Wand of Wonder requires d20 exile-until-instant-or-sorcery and free-cast authority.",
-                blockers=gate.blockers,
-            ),
-        ) if gate.blockers else ()
+        blocked = gate.blocked_residuals(
+            residuals,
+            text=text,
+            span=span,
+            reason="Wand of Wonder requires d20 exile-until-instant-or-sorcery and free-cast authority.",
+        )
         closure = gate.closure
         node = OracleNode(
             node_id=f"{face.face_id}:n1",
@@ -67,10 +63,7 @@ def compile_wand_of_wonder_faces(faces, *, material_line_for, capability_registr
             effects=(effect_spec(),),
             mechanics=(MECHANIC, FIXED_TOP_EXILE_MECHANIC, "cr-706-rolling-a-die", "cr-118-9-without-paying-mana-cost"),
             residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
         updated.append(OracleFaceIR(
             face_id=face.face_id,

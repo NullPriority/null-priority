@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR702.16/400.7/602.2b: fixed protection on the actual source incarnation."""
@@ -112,8 +113,7 @@ class SourceFixedProtectionTests(unittest.TestCase):
         aura = self.add(session.engine, 'Pacifism', zone='hand')
         suns = [self.add(session.engine, 'Sunlance', zone='hand', ref='white-target-control-' + str(i)) for i in range(2)]
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'W': 3, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 3, 'C': 1})
         self.cast(session, 'A', aura, [source.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(source.object_id, session.state.cards[aura.object_id].attached_to)
@@ -168,8 +168,7 @@ class SourceFixedProtectionTests(unittest.TestCase):
         session = self.session(741122)
         source = self.add(session.engine, 'Keeper of Kookus')
         blink = self.add(session.engine, 'Ephemerate', zone='hand')
-        self.prepare(session, mana={'R': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 1, 'W': 1})
         result = session.act('pilot:A', {'action_id': self.activation(session, source)['id'], 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         old = source.logical_object_id

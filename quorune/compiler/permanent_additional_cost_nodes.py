@@ -76,10 +76,7 @@ def permanent_additional_cost_node(*, node_id, line, material_line, span: Source
         active_zone="stack", event="resolve", lowerable=True, exact=not gate.blockers,
         template_id=PERMANENT_ADDITIONAL_COST_TEMPLATE, cost=cost_schema,
         mechanics=mechanics, runtime_coverage=(PERMANENT_ADDITIONAL_COST_COVERAGE,),
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        residual_ids=residual_ids, **gate.node_capabilities(),)
 
 
 def is_closed_permanent_additional_cost_program(program: Any) -> bool:

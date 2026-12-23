@@ -1,4 +1,5 @@
 """Typed current-turn history conditions keep occurrence custody and time."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -475,9 +476,7 @@ class PublicHistoryQueryNativeTests(unittest.TestCase):
     def test_food_count_with_no_current_creature_entries_is_zero(self):
         game = self.session(60820092)
         source = self.add(game.engine, ENTRY_HISTORY_FOOD)
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.end_step(game)
         self.assertTrue(any(item.source_object_id == source.object_id for item in game.state.stack))
         self.assertIsNone(self.resolve(game))
@@ -490,8 +489,7 @@ class PublicHistoryQueryNativeTests(unittest.TestCase):
         tokens = self.add(game.engine, "Raise the Alarm", zone="hand")
         game.state.turn_history = replace(game.state.turn_history,
             permanent_entry_token_history_version=None, entry_creature_subtype_history_version=None)
-        self.prepare(game, mana={"C": 2, "G": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1, "W": 1})
         for card in (bear, tokens):
             self.cast_with_mana(game, "A", card)
             self.assertIsNone(self.resolve(game))

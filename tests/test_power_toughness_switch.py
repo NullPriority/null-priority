@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -145,8 +147,7 @@ class PowerToughnessSwitchRuntimeTests(unittest.TestCase):
         if session.state.turn_sequence == turn:
             context = session.packet("pilot:A", full=True)["decision"]["ctx"]
             cards = [row["id"] for row in context["hand"][:context["count"]]]
-            result = session.act("pilot:A", {"action_id": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "discard", "cards": cards})
         self.assertGreater(session.state.turn_sequence, turn)
         self.assertEqual((-1, 3), self.stats(session, target))
         self.replay(session, load=True)
@@ -192,9 +193,8 @@ class PowerToughnessSwitchRuntimeTests(unittest.TestCase):
         def double_source():
             actions_now = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             offer = next(row for row in actions_now if row["id"].startswith(f"activate:{source.ref}:"))
-            result = session.act("pilot:A", {"action_id": offer["id"], "pay": "manual",
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "manual",
                 "payment": {"C": 2, "R": 1, "G": 1}})
-            self.assertTrue(result.ok, result.summary)
         double_source()
         self.assertIsNone(self.resolve(session))
         self.assertEqual((4, 4), self.stats(session, source))
@@ -304,8 +304,7 @@ class PowerToughnessSwitchRuntimeTests(unittest.TestCase):
         self.until(session, lambda game: game.state.pending_decision.kind == "cleanup.discard")
         cleanup = session.packet("pilot:A", full=True)["decision"]["ctx"]
         discarded = [row["id"] for row in cleanup["hand"][:cleanup["count"]]]
-        result = session.act("pilot:A", {"a": "discard", "cards": discarded})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "discard", "cards": discarded})
         self.assertEqual("B", session.state.active_player)
         self.assertEqual((3, 7), self.stats(session, target))
         self.assertNotIn("temp_pt", session.projector._obj(target, "spectator"))
@@ -320,8 +319,7 @@ class PowerToughnessSwitchRuntimeTests(unittest.TestCase):
         self.fund(session, {"C": 1, "R": 1})
         actions_now = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions_now if row["id"].startswith(f"activate:{source.ref}:"))
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[protected.object_id].zone)
         self.assertEqual((6, 2), self.stats(session, target))
@@ -393,27 +391,22 @@ class StatMultiplierCompositionRuntimeTests(unittest.TestCase):
     trigger_count = declared_attacks.QualifiedAttackNativeTests.trigger_count
     stats = staticmethod(PowerToughnessSwitchRuntimeTests.stats)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "multiplier-compositions.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json",
-            "qualified-attack-cards.json",
-            "qualified-attack-batch-cards.json",
-            "attack-declaration-power-cards.json",
-            "fixed-stat-multiplier-composition-cards.json",
-            "power-toughness-switch-cards.json",
-            "attached-pt-keyword-removal-cards.json",
-            "restricted-mana-grant-cards.json",
-            "worldwagon-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Signed multiplier composition witness",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='multiplier-compositions.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'qualified-attack-cards.json',
+            'qualified-attack-batch-cards.json',
+            'attack-declaration-power-cards.json',
+            'fixed-stat-multiplier-composition-cards.json',
+            'power-toughness-switch-cards.json',
+            'attached-pt-keyword-removal-cards.json',
+            'restricted-mana-grant-cards.json',
+            'worldwagon-cards.json',
+        ),
+        deck_name='Signed multiplier composition witness',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -425,8 +418,7 @@ class StatMultiplierCompositionRuntimeTests(unittest.TestCase):
         return session.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
 
     def submit(self, session, command, seat="A"):
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def equip(self, session, equipment, creature):
         self.priority(session, "A")
@@ -449,9 +441,7 @@ class StatMultiplierCompositionRuntimeTests(unittest.TestCase):
         private = self.add(engine, "Twiddle", seat="D", zone="hand", ref="multiplier-private-card")
         for card in (first, second, other):
             card.acquired_control_turn_count = -1
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"R": 1})
         self.attack(session, [(first, "B"), (second, "C"), (other, "D")])
         self.assertEqual(2, self.trigger_count(session, source))
         self.cast(session, "A", pump, [first.ref])
@@ -473,9 +463,7 @@ class StatMultiplierCompositionRuntimeTests(unittest.TestCase):
         self.add(engine, "Wastes")
         attacker.acquired_control_turn_count = -1
         identity = attacker.logical_object_id
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"W": 1, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"W": 1, "C": 1})
         self.attack(session, [(attacker, "B")])
         self.assertEqual(1, self.trigger_count(session, source))
         self.cast(session, "A", blink, [attacker.ref])
@@ -495,9 +483,7 @@ class StatMultiplierCompositionRuntimeTests(unittest.TestCase):
         self.add(engine, "Wastes", seat="B")
         for card in (attacker, other):
             card.acquired_control_turn_count = -1
-        self.assert_closed(session, axe)
-        self.prepare(session, mana={"C": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, axe, mana={"C": 1, "R": 1})
         self.equip(session, axe, attacker)
         self.attack(session, [(attacker, "B"), (other, "C")])
         self.assertEqual(1, self.trigger_count(session, axe))
@@ -523,8 +509,7 @@ class StatMultiplierCompositionRuntimeTests(unittest.TestCase):
                 for card in (slasher, frontliner):
                     card.acquired_control_turn_count = -1
                     self.assert_closed(session, card)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 destinations = (battle.ref, "C") if slasher_attacks_battle else ("C", battle.ref)
                 self.attack(session, [(slasher, destinations[0]), (frontliner, destinations[1])])
                 self.assertEqual(int(slasher_attacks_battle), self.trigger_count(session, slasher))
@@ -543,9 +528,7 @@ class StatMultiplierCompositionRuntimeTests(unittest.TestCase):
         second = self.add(engine, "Darksteel Relic")
         removal = self.add(engine, "Naturalize", seat="B", zone="hand")
         session.state.players["B"].mana_pool.update({"G": 1, "C": 1})
-        self.assert_closed(session, jet)
-        self.prepare(session, mana={"C": 7})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, jet, mana={"C": 7})
         self.equip(session, jet, attacker)
         for sacrifice, expected in ((expendable, 4), (second, 8)):
             self.priority(session, "A")
@@ -573,9 +556,7 @@ class StatMultiplierCompositionRuntimeTests(unittest.TestCase):
                 engine = session.engine
                 target = self.add(engine, creature)
                 legion = self.add(engine, "Legion Leadership // Legion Stronghold", zone="hand")
-                self.assert_closed(session, legion)
-                self.prepare(session, mana={"C": 1, "R": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, legion, mana={"C": 1, "R": 1})
                 offer = next(row for row in self.actions(session)
                              if row.get("card") == legion.ref and row.get("face") == "Legion Leadership")
                 self.submit(session, {"action_id": offer["id"], "face": "Legion Leadership",
@@ -586,8 +567,7 @@ class StatMultiplierCompositionRuntimeTests(unittest.TestCase):
                 self.replay(session, load=True)
         session = self.session(70114038)
         legion = self.add(session.engine, "Legion Leadership // Legion Stronghold", zone="hand")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         offer = next(row for row in self.actions(session) if row["id"].startswith(f"play-land:{legion.ref}"))
         self.submit(session, {"action_id": offer["id"]})
         land = session.state.cards[legion.object_id]
@@ -604,9 +584,7 @@ class StatMultiplierCompositionRuntimeTests(unittest.TestCase):
                 opponent = self.add(engine, "Char-Rumbler", seat="B")
                 bounce = self.add(engine, "Unsummon", seat="B", zone="hand")
                 session.state.players["B"].mana_pool["U"] = 1
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"C": 6})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={"C": 6})
                 refs = [{"group": "fighter", "ref": fighter.ref}]
                 if outcome != "none":
                     refs.append({"group": "opponent", "ref": opponent.ref})

@@ -1,4 +1,6 @@
 """Native evidence for an exact permanent's own instant-speed loyalty permission."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -63,12 +65,7 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
             subsets.append(part)
         path = folder / "self-loyalty-instant-permission.sqlite3"
         build_fixture_database(subsets, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Self loyalty timing", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Self loyalty timing', land='Generic Bound Plains')
 
     def _original(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -142,8 +139,7 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
         older.counters["loyalty"] = 3
         own = self.add(game.engine, CREATURE, ref="loyalty-own-creature")
         opposed = self.add(game.engine, CREATURE, seat="B", ref="loyalty-opposed-creature")
-        self.prepare(game, mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 2})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(3, self._loyalty(game, source))
@@ -215,8 +211,7 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
         game = self.session(77161030)
         source = self.add(game.engine, EMPEROR, zone="hand")
         creature = self.add(game.engine, CREATURE)
-        self.prepare(game, mana={"C": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 2})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         offered, = [row for row in self._actions(game, source) if row["id"].endswith(":ab3")]

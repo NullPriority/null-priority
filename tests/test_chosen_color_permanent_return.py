@@ -1,5 +1,6 @@
 """A resolved color selects one live public permanent return batch."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,16 +28,11 @@ COLORS = ("W", "U", "B", "R", "G")
 
 
 class ChosenColorPermanentReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "chosen-color-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/chosen-color-permanent-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Chosen color permanent return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="chosen-color-return.sqlite3",
+        sources=("chosen-color-permanent-return-cards.json",),
+        deck_name="Chosen color permanent return",
+    )
 
     def program(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -104,8 +101,7 @@ class ChosenColorPermanentReturnTests(InheritedNativeFixture, unittest.TestCase)
         secret = self.add(engine, "Counterspell", seat="D", zone="hand", ref="wash-other-hand")
         for card in (source, donate, borrowed, hour, timing):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 2})
         self.cast_for(game, "A", donate, ["B", borrowed.ref], reserve={"C": 3, "U": 1})
         self.resolve_top(game)
         self.assertEqual(("A", "B"), (game.state.cards[borrowed.object_id].owner, game.state.cards[borrowed.object_id].controller))
@@ -123,8 +119,7 @@ class ChosenColorPermanentReturnTests(InheritedNativeFixture, unittest.TestCase)
             self.assertEqual(before, authoritative_state_hash(game.state))
 
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "B"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "B"})
         for returned in (borrowed, bear, lion, arena, hour):
             current = game.state.cards[returned.object_id]
             self.assertIn(current.object_id, game.state.players[returned.owner].zones["hand"])
@@ -139,13 +134,10 @@ class ChosenColorPermanentReturnTests(InheritedNativeFixture, unittest.TestCase)
         game = self.session(10540032)
         source = self.add(game.engine, NAME, zone="hand")
         ring = self.add(game.engine, "Sol Ring")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "U": 1})
         self.cast_for(game, "A", source)
         self.color_offer(game)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "W"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "W"})
         self.assertEqual("battlefield", game.state.cards[ring.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
 

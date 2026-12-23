@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -109,8 +110,7 @@ class TargetAnnouncementCounterPaymentTests(InheritedNativeFixture, unittest.Tes
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
         self.cast(game, "B", murder, [dragon.ref])
         original, trigger = game.state.stack
         self.assertEqual((original.ref, "B", dragon.ref),
@@ -139,8 +139,7 @@ class TargetAnnouncementCounterPaymentTests(InheritedNativeFixture, unittest.Tes
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool["C"] = 2
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         def activate(card, target):
             self.priority(game, "B")
@@ -212,8 +211,7 @@ class TargetAnnouncementCounterPaymentTests(InheritedNativeFixture, unittest.Tes
             self.assert_closed(game, counter)
         for card in (frost, murder):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B")
         with patch.object(game.engine, "_dispatch_semantic_event", wraps=game.engine._dispatch_semantic_event) as dispatch:
             self.cast(game, "B", murder, [frost.ref])
         original, trigger = game.state.stack
@@ -249,8 +247,7 @@ class TargetAnnouncementCounterPaymentTests(InheritedNativeFixture, unittest.Tes
         for seat in "ACD":
             self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
         game = self.replay(game, load=True)
-        paid = game.act("pilot:B", {"action_id": "choose", "pay": True})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": True})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(5, sum(game.state.cards[land.object_id].tapped for land in lands))
         self.assertEqual("graveyard", game.state.cards[frost.object_id].zone)
@@ -270,8 +267,7 @@ class TargetAnnouncementCounterPaymentTests(InheritedNativeFixture, unittest.Tes
         lands = [self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"frost-decline-land-{n}") for n in range(2)]
         for card in (frost, pyromancer):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B")
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith("activate:" + pyromancer.ref + ":")]
         accepted = game.act("pilot:B", {"action_id": offer["id"], "targets": [frost.ref], "pay": "auto"})
@@ -280,8 +276,7 @@ class TargetAnnouncementCounterPaymentTests(InheritedNativeFixture, unittest.Tes
         self.assertEqual(("activated_ability", pyromancer.object_id), (source.kind, source.source_object_id))
         self.assertEqual(frost.object_id, trigger.source_object_id)
         self.payment_offer(game, source)
-        declined = game.act("pilot:B", {"action_id": "choose", "pay": False})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": False})
         self.assertFalse(game.state.stack)
         self.assertTrue(game.state.cards[pyromancer.object_id].tapped)
         self.assertFalse(any(game.state.cards[land.object_id].tapped for land in lands))
@@ -308,9 +303,7 @@ class TargetAnnouncementCounterPaymentTests(InheritedNativeFixture, unittest.Tes
         frost = self.add(game.engine, FROST, zone="hand")
         for n in range(2):
             self.add(game.engine, "Island", ref=f"frost-actual-entry-island-{n}")
-        self.assert_closed(game, frost)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, frost, mana={"C": 4})
         self.cast(game, "A", frost)
         self.assertIsNotNone(self.resolve(game))
         current = game.state.cards[frost.object_id]
@@ -395,8 +388,7 @@ class DiffusionSliverTargetPaymentTests(InheritedNativeFixture, unittest.TestCas
                 if item.kind == "triggered_ability" and item.source_object_id == source.object_id]
 
     def choose(self, game, seat, **fields):
-        result = game.act(f"pilot:{seat}", {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "choose", **fields})
 
     def payment(self, game, controller, stack_ref):
         decision = self.resolve(game)
@@ -428,8 +420,7 @@ class DiffusionSliverTargetPaymentTests(InheritedNativeFixture, unittest.TestCas
                 bond = self.add(game.engine, "Common Bond", seat="B", zone="hand")
                 for card in (source, changeling, bond):
                     self.assert_closed(game, card)
-                self.prepare(game, active="B", actor="B", mana={"C": 5, "G": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C": 5, "G": 1, "W": 1})
                 targets = [source.ref, source.ref if same_target else changeling.ref]
                 self.cast(game, "B", bond, targets)
                 original, = (item for item in game.state.stack if item.card_object_id == bond.object_id)
@@ -528,8 +519,7 @@ class DiffusionSliverTargetPaymentTests(InheritedNativeFixture, unittest.TestCas
                 growth = self.add(game.engine, "Giant Growth", seat=caster, zone="hand")
                 for card in (source, target, growth):
                     self.assert_closed(game, card)
-                self.prepare(game, active=caster, actor=caster, mana={"G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, active=caster, actor=caster, mana={"G": 1})
                 power = game.engine._numeric_stat(target.object_id, "power")
                 self.cast(game, caster, growth, [target.ref])
                 self.assertEqual(["spell"], [item.kind for item in game.state.stack])
@@ -542,8 +532,7 @@ class DiffusionSliverTargetPaymentTests(InheritedNativeFixture, unittest.TestCas
         frost = self.add(game.engine, FROST, seat="B", zone="hand")
         for card in (source, frost):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B", mana={"C": 6, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C": 6, "U": 2})
         self.cast(game, "B", frost)
         self.assertIsNotNone(self.resolve(game))
         self.assertEqual([], self.triggers(game, source))
@@ -816,8 +805,7 @@ class OrderedCounterPowerTaxTests(InheritedNativeFixture, unittest.TestCase):
         for row in (source, original, dismiss):
             self.assert_closed(game, row)
         game.state.players["B"].mana_pool["C"] = 4
-        self.prepare(game, mana={"C": x, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": x, "G": 1, "U": 1})
         self.cast_for(game, "B", original)
         original_item = game.state.stack[-1]
         self.priority(game, "A")
@@ -850,8 +838,7 @@ class OrderedCounterPowerTaxTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(departed=departed, x=x):
                 game, spell = self._cast_then_tax(departed=departed, optional=False, x=x)
                 game = self.replay(game, load=True)
-                result = game.act("pilot:B", {"action_id": "choose", "pay": False})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": False})
                 self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
                 self.assertFalse(any(item.card_object_id == spell.object_id for item in game.state.stack))
                 self.replay(game, load=True)

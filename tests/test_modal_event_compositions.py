@@ -1,4 +1,6 @@
 """CR603.3c: typed modal event wrappers retain independent branch ownership."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -20,32 +22,24 @@ TEXT='Whenever this creature attacks or blocks, choose one —\n• Create a 3/3
 
 
 class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "nested-cards.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                                ROOT / "tests/fixtures/nested-rule-activation-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Nested rules", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='nested-cards.sqlite3',
+        sources=('bound-effect-program-cards.json', 'nested-rule-activation-cards.json'),
+        deck_name='Nested rules',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def entry(self, game, name, mana, modes, targets):
         source = self.add(game.engine, name, zone="hand", ref="modal-creature")
-        self.assert_closed(game, source)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana=mana)
         self.cast_for(game, "A", source)
         self.assertEqual("semantic.target", self.resolve(game).kind)
         command = {"action_id": "choose", "modes": modes, "targets": targets}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_counter_check_draws_only_if_a_controlled_permanent_has_a_counter(self):
         for index, seat in enumerate(("A", "B")):
@@ -95,8 +89,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
         refs = [game.state.cards[oid].ref for oid in sorted(drawn)]
         for ref in refs:
             self.assertNotIn(ref, json.dumps(game.packet("pilot:B", full=True)))
-        accepted = game.act("pilot:C", {"action_id": "choose", "cards": refs})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "cards": refs})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(before, set(game.state.players["C"].zones["hand"]))
         self.replay(game, load=True)
@@ -113,14 +106,12 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
             host = self.add(game.engine, recipient, seat="B")
             attach_objects(game.state.cards, attached, host, source_timestamp=game.engine._next_zone_timestamp())
             auras.append(attached)
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         command = {"action_id": "cast:" + source.ref, "modes": ["mode_1"], "pay": "auto"}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {**command, "targets": [auras[1].ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {**command, "targets": [auras[0].ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": [auras[0].ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(["graveyard", "battlefield"], [game.state.cards[c.object_id].zone for c in auras])
         self.replay(game, load=True)
@@ -129,9 +120,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
         game = self.session(603648015)
         spell = self.add(game.engine, "Sound the Call", zone="hand")
         self.add(game.engine, spell.printed_name, seat="B", zone="graveyard", ref="other-copy")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"G": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"G": 1, "C": 2})
         self.cast_for(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         wolf, = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token]
@@ -149,8 +138,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {**command, "x": x + 1}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(name, game.state.stack[-1].chosen_face)
         self.assertIsNone(self.resolve(game))
 
@@ -164,9 +152,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
                     spell = self.add(game.engine, name, zone="hand")
                     creature = self.add(game.engine, "Grizzly Bears", seat="B")
                     dragon = self.add(game.engine, "Scavenger Regent", seat="C", ref="DRAGON")
-                    self.assert_closed(game, spell)
-                    self.prepare(game, mana={"C": x, symbol: 2})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, spell, mana={"C": x, symbol: 2})
                     self.cast_variable_face(game, spell, face, x)
                     self.assertEqual(destination, game.state.cards[spell.object_id].zone)
                     self.assertEqual("battlefield", game.state.cards[dragon.object_id].zone)
@@ -199,8 +185,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
                         option, = [row for row in offer["cost_options"]
                                    if row.get("additional_life", 0) == (2 if index == 2 else 0)]
                         command["cost_option"] = option["id"]
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     game = self.replay(game, load=True)
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual(40 + (x if index == 0 else -2 if index == 2 else 0), game.state.players["A"].life)
@@ -223,9 +208,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
                 game = self.session(603648070 + index)
                 spell = self.add(game.engine, name, zone="hand")
                 creature = self.add(game.engine, "Grizzly Bears", seat="B")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 3, "B": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "B": 1, "U": 1})
                 self.priority(game, "A")
                 command = {"action_id": self.action(game, "A", spell)["id"], "pay": "auto"}
                 if name == "Bond of Agony":
@@ -234,8 +217,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
                     command["targets"] = ["C"]
                 if name == "Extended Absence":
                     command["targets"] = [creature.ref]
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(37 if name == "Bond of Agony" else 40, game.state.players["A"].life)
                 self.assertEqual(40, game.state.players["B"].life)
                 before = [len(game.state.players[s].zones["hand"]) for s in "ABCD"]
@@ -272,9 +254,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
                 game.engine.change_control(borrowed.object_id, "A")
                 game.engine.change_control(land.object_id, "B")
                 land.tapped = other.tapped = tower.tapped = True
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 1, "G": 2, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "G": 2, "U": 1})
                 if name == "Saving Grasp":
                     self.priority(game, "A")
                     action = self.action(game, "A", spell)
@@ -303,9 +283,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
             with self.subTest(face=face):
                 game = self.session(603648020 + index)
                 card = self.add(game.engine, name, zone="hand" if expected else "graveyard")
-                self.assert_closed(game, card)
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, card, mana=mana)
                 self.cast_variable_face(game, card, face, 2)
                 self.assertEqual("exile", game.state.cards[card.object_id].zone)
                 if expected:
@@ -323,9 +301,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
 
         game = self.session(603648025)
         card = self.add(game.engine, "Infirmary Healer", zone="hand")
-        self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, card, mana={"C": 3, "G": 2})
         self.cast_for(game, "A", card)
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[card.object_id]
@@ -343,9 +319,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
     def test_fixed_pair_draw_spell_requires_two_distinct_players_and_private_draws(self):
         game = self.session(603648017)
         spell = self.add(game.engine, "Huddle Up", zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "U": 1})
         before = {s: set(game.state.players[s].zones["hand"]) for s in "BCD"}
         action = self.action(game, "A", spell)
         command = {"action_id": action["id"], "pay": "auto"}
@@ -354,8 +328,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
             result = game.act("pilot:A", {**command, "targets": {"target_0": group}})
             self.assertFalse(result.ok)
             self.assertEqual(state, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {**command, "targets": {"target_0": ["D", "B"]}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": {"target_0": ["D", "B"]}})
         self.assertIsNone(self.resolve(game))
         for seat in "BD":
             drawn, = set(game.state.players[seat].zones["hand"]) - before[seat]
@@ -372,8 +345,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
                     self.assert_closed(game, producer)
                     multi = self.add(game.engine, "Watchwolf", zone="hand")
                     mono = self.add(game.engine, "Llanowar Elves", zone="hand")
-                    self.prepare(game, mana={"W": 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana={"W": 1})
                     if direct:
                         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                         choice = next(r for r in rows if r["id"].startswith("activate:" + producer.ref + ":")
@@ -395,9 +367,7 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
         game = self.session(603648016)
         source = self.add(game.engine, "Grollub")
         spell = self.add(game.engine, "Shock", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"R": 1})
         self.cast_for(game, "A", spell, [source.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual([40, 42, 42, 42], [game.state.players[s].life for s in "ABCD"])
@@ -494,9 +464,7 @@ class ModalEventNativeTests(actions.InheritedNativeFixture,unittest.TestCase):
                 shrouded = self.add(session.engine, "Grizzly Bears", ref="titan-shrouded-creature")
                 foreign = self.add(session.engine, "Grizzly Bears", seat="B", ref="titan-foreign-creature")
                 cloak = self.add(session.engine, "Alexi's Cloak", zone="hand")
-                self.assert_closed(session, titan)
-                self.prepare(session, mana={"C": 5, "G": 3, "U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, titan, mana={"C": 5, "G": 3, "U": 1})
                 self.cast_for(session, "A", cloak, [shrouded.ref], reserve={"C": 4, "G": 3})
                 self.resolve_top(session)
 
@@ -642,8 +610,7 @@ class ModalEventNativeTests(actions.InheritedNativeFixture,unittest.TestCase):
                     self.add(session.engine, name, ref=f"concord-response-land-{index}")
                 for original in (concord, spell):
                     self.assert_closed(session, original)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 self._await_end_step_modal_choice(session)
                 before = authoritative_state_hash(session.state)
                 command = {"action_id": "choose", "modes": ["mode_2", "mode_3"], "targets": []}
@@ -652,8 +619,7 @@ class ModalEventNativeTests(actions.InheritedNativeFixture,unittest.TestCase):
                 self.assertFalse(rejected.ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
-                selected = session.act("pilot:A", command)
-                self.assertTrue(selected.ok, selected.summary)
+                selected = scenario.accepted_action(self, session.act, "pilot:A", command)
                 if response == "Alexi's Cloak":
                     self.cast(session, "A", spell, [creature.ref])
                 else:
@@ -689,9 +655,7 @@ class ModalEventNativeTests(actions.InheritedNativeFixture,unittest.TestCase):
                 for attachment in (equipment, cloak):
                     attach_objects(session.state.cards, attachment, bearer,
                                    source_timestamp=attachment.zone_timestamp, players=session.state.players)
-                self.assert_closed(session, concord)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, concord)
                 self._await_end_step_modal_choice(session)
                 result = session.act("pilot:A", {"action_id": "choose", "modes": ["mode_1", "mode_2", "mode_3"],
                                                 "targets": [target.ref]})
@@ -716,9 +680,7 @@ class ModalEventNativeTests(actions.InheritedNativeFixture,unittest.TestCase):
                 bear = self.add(session.engine, "Grizzly Bears")
                 growth = self.add(session.engine, "Giant Growth", zone="hand")
                 self.add(session.engine, "Forest")
-                self.assert_closed(session, scavenging)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, scavenging)
                 self._await_end_step_modal_choice(session)
                 self.assertEqual(2, session.engine._numeric_stat(bear.object_id, "power"))
                 before = authoritative_state_hash(session.state)
@@ -746,18 +708,11 @@ class ModalEventNativeTests(actions.InheritedNativeFixture,unittest.TestCase):
 class GlissaCombatModesTests(actions.InheritedNativeFixture, unittest.TestCase):
     choose_mode = ModalEventNativeTests.choose_mode
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "glissa-combat-counter-modes.sqlite3"
-        fixture = ROOT / "tests/fixtures/combat-damage-modal-counter-removal-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Glissa combat choices", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='glissa-combat-counter-modes.sqlite3',
+        sources=('combat-damage-modal-counter-removal-cards.json',),
+        deck_name='Glissa combat choices',
+    )
 
     def position(self, seed):
         game = self.session(seed)
@@ -769,8 +724,7 @@ class GlissaCombatModesTests(actions.InheritedNativeFixture, unittest.TestCase):
         return game, source
 
     def ready_attack(self, game, source):
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
 
     def reject(self, game, seat, command):
@@ -817,14 +771,12 @@ class GlissaCombatModesTests(actions.InheritedNativeFixture, unittest.TestCase):
         for invalid in ({"charge": 3}, {"charge": 2, "shield": 2}, {"loyalty": 1}, {"charge": True}):
             self.reject(game, "A", {**selection, "counter_amounts": invalid})
         decline = self.replay(game, load=True)
-        applied = game.act("pilot:A", selection)
-        self.assertTrue(applied.ok, applied.summary)
+        applied = scenario.accepted_action(self, game.act, "pilot:A", selection)
         self.assertEqual({"charge": 1, "oil": 1}, game.state.cards[target.object_id].counters)
         removal, = (row for row in game.state.events if row.code == "permanent.counters_removed")
         self.assertEqual({"charge": 1, "shield": 2}, removal.details["removed"])
         self.assertEqual(3, removal.details["total_removed"])
-        zero = decline.act("pilot:A", {**selection, "counter_amounts": {}})
-        self.assertTrue(zero.ok, zero.summary)
+        zero = scenario.accepted_action(self, decline.act, "pilot:A", {**selection, "counter_amounts": {}})
         self.assertEqual(original, decline.state.cards[target.object_id].counters)
         self.assertFalse(any(row.code == "permanent.counters_removed" for row in decline.state.events))
         self.replay(game, load=True)
@@ -872,8 +824,7 @@ class GlissaCombatModesTests(actions.InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Forest", seat="B")
         for card in (ignition, fog):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.cast_for(game, "A", ignition, [source.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual([40, 37, 37, 37], [game.state.players[p].life for p in "ABCD"])

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -141,8 +142,7 @@ class SpellCasterLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Twincast", seat="D", zone="hand", ref="breach-private-copy")
         for card in (source, bounce, removal):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.cast(game, "B", bounce, [creature.ref])
         self.cast(game, "C", removal, [source.ref])
@@ -186,8 +186,7 @@ class SpellCasterLandReturnTests(InheritedNativeFixture, unittest.TestCase):
                  for seat in "AB"}
         for card in (source, original_spell, twincast):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast(game, "A", original_spell, [original_target.ref])
         original = next(item for item in game.state.stack if item.card_object_id == original_spell.object_id)
         self.cast(game, "B", twincast, [original.ref])

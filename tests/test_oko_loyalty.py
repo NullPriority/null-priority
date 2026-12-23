@@ -1,5 +1,6 @@
 """Native indefinite Elk layers and low-power loyalty control exchanges."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 import os
@@ -32,11 +33,7 @@ class OkoLoyaltyNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_OKO_FIXTURE", str(tracked)))
         database = Path(cls.temporary.name) / "oko-loyalty.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Loyalty results", [DeckEntry(commander, 1, "commander"),
-                                    DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Loyalty results')
 
     def world(self, seed, *, loyalty=None):
         game = self.session(seed)

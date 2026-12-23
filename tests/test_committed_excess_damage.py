@@ -1,5 +1,6 @@
 """Committed noncombat damage excess and its locked resolution follow-up."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -187,9 +188,7 @@ class CommittedExcessDamageTests(InheritedNativeFixture, unittest.TestCase):
                 target.marked_damage = 1
                 if shield:
                     target.counters["shield"] = 1
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 4, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "R": 1})
                 self.cast_for(game, "A", spell, [target.ref])
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))

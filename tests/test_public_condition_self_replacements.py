@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -583,8 +584,7 @@ class LifeGainGraveyardDestinationTests(InheritedNativeFixture, unittest.TestCas
                 self.add(game.engine, "Generic Bound Plains", ref="normal-unspent-payment-source")
                 for original in (source, first, more):
                     self.assert_closed(game, original)
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": 1})
                 if gained:
                     self.cast(game, "A", first)
                     self.assertIsNone(self.resolve(game))

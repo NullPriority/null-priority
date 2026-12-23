@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -45,16 +46,13 @@ class UpkeepPowerCounterBalanceTests(InheritedNativeFixture, unittest.TestCase):
 
     def ready_for_upkeep(self, game, current="D", following="A"):
         game.state.last_normal_turn_player = current
-        self.prepare(game, actor=current, active=current)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=current, active=current)
         self.until(game, lambda session: session.state.step == "upkeep" and session.state.active_player == following)
 
     def test_actual_entry_and_exact_boundary_double_current_counters_with_ordinary_placement(self):
         game = self.session(50316023)
         original = self.add(game.engine, CARD, zone="hand")
-        self.assert_closed(game, original)
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, original, mana={"C": 3, "G": 1})
         self.cast(game, "A", original)
         self.resolve_top(game)
         self.assertEqual(2, game.state.cards[original.object_id].counters["+1/+1"])

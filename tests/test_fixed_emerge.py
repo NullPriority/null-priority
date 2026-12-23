@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Fixed Emerge reduces total generic cost after increases (CR 702.119)."""
@@ -238,9 +240,7 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
                 session = self.session(70211911 + blue)
                 source = self.add(session.engine, 'Wretched Gryff', zone='hand')
                 victim = self.add(session.engine, name)
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 1, 'U': blue})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 1, 'U': blue})
                 base, = emerge_base_options(session.engine, 'A', source, commander_tax=0, enabled=True)
                 action = 'cast:' + source.ref
                 fields = {'cost_option': base['id'], 'sacrifice_cards': [victim.ref], 'pay': 'auto'}
@@ -253,8 +253,7 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
                 offer = next(row for row in actions if row['id'] == action)
                 option = next(row for row in offer['cost_options'] if row['id'] == base['id'])
                 self.assertEqual(mana_cost_to_vector(expected)[0], option['requirements'])
-                result = session.act('pilot:A', {'action_id': action, **fields})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action, **fields})
                 self.assertEqual('graveyard', session.state.cards[victim.object_id].zone)
                 self.assertEqual('stack', session.state.cards[source.object_id].zone)
                 pool = session.state.players['A'].mana_pool
@@ -268,9 +267,7 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
         source = self.add(engine, 'Wretched Gryff', zone='hand', ref='ordinary-emerge-card')
         creature = self.add(engine, 'Glass Golem', ref='ordinary-unsacrificed-creature')
         self.add(engine, 'Sphere of Resistance', ref='ordinary-emerge-increase')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 8})
         result = session.act('pilot:A', {'action_id': 'cast:' + source.ref, 'cost_option': 'normal', 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual('battlefield', session.state.cards[creature.object_id].zone)
@@ -325,10 +322,7 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
         template = self.add(engine, 'Glass Golem', ref='copied-emerge-template')
         clone = self.add(engine, 'Clone', zone='hand', ref='copied-emerge-creature')
         self.add(engine, 'Sphere of Resistance', ref='copied-emerge-increase')
-        self.assert_closed(session, source)
-        self.assert_closed(session, clone)
-        self.prepare(session, mana={'C': 5, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, clone, mana={'C': 5, 'U': 2})
         self.cast(session, 'A', clone)
         session = self.choose_copy(session, template)
         current = session.state.cards[clone.object_id]
@@ -433,8 +427,7 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
         self.assertEqual(original, option)
         self.assertEqual([], costs.emerge_base_options(engine, 'A', source, commander_tax=0, enabled=True))
 
-        self.prepare(session, mana={'B': 2, 'C': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 2, 'C': 2})
         for attempt in range(2):
             for seat in 'ABCD':
                 packet = json.dumps(session.packet('pilot:' + seat, full=True))
@@ -519,10 +512,7 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
         cantor = self.add(engine, 'Wild Cantor')
         other = self.add(engine, 'Generic Bound Body')
         private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='emerge-secret')
-        self.assert_closed(session, spell)
-        self.assert_closed(session, cantor)
-        self.prepare(session, mana={'C': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, cantor, mana={'C': 4})
         action = 'cast:' + spell.ref
         offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             if row['id'] == action)
@@ -643,24 +633,19 @@ PATRON = "Patron of the Kitsune"
 
 
 class OfferingNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        directory = ROOT / "tests/fixtures"
-        database = Path(cls.temporary.name) / "offering.sqlite3"
-        build_fixture_database([
-            directory / name for name in (
-                "bound-effect-program-cards.json", "fixed-emerge-cards.json",
-                "temporary-target-interaction-cards.json", "life-gain-counted-result-cards.json",
-                "additional-conditional-modifier-cards.json",
-            )
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Offering", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='offering.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'fixed-emerge-cards.json',
+            'temporary-target-interaction-cards.json',
+            'life-gain-counted-result-cards.json',
+            'additional-conditional-modifier-cards.json',
+        ),
+        deck_name='Offering',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_patron_exact_source_and_offering_mana_reduction_boundaries(self):
         from quorune.offering_model import (
@@ -712,8 +697,7 @@ class OfferingNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.record import authoritative_state_hash
 
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_patron_off_turn_offering_locks_color_reduction_and_precedes_counter_response(self):
@@ -746,8 +730,7 @@ class OfferingNativeTests(InheritedNativeFixture, unittest.TestCase):
         for wrong in ([], [mixed.ref], [foreign.ref], [other.ref], [twin.ref, mixed.ref]):
             self.reject_offer(game, "A", {**command, "sacrifice_cards": wrong})
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[twin.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[mixed.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[foreign.object_id].zone)
@@ -768,9 +751,7 @@ class OfferingNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(70248002)
         source = self.add(game.engine, PATRON, zone="hand")
         fox = self.add(game.engine, "Golden-Tail Disciple")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 2, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"W": 2, "C": 4})
         price, = [row for row in self.cast_options(game, "A", source) if row["id"] == "normal"]
         self.assertEqual(mana_cost_to_vector("{4}{W}{W}")[0], price["requirements"])
         response = game.act("pilot:A", {"action_id": "cast:" + source.ref, "cost_option": "normal", "pay": "auto"})

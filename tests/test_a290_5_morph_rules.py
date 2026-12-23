@@ -1,4 +1,5 @@
 """Recovered regression cases from test_morph_rules."""
+import scenario_protocol_fixture as scenario
 from tests.test_morph_rules import (
     CardInstance,
     ContinuousOperation,
@@ -131,11 +132,10 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             )["actions"]
             if value["id"] == f"cast-{method}:{card.ref}"
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{card.controller}",
             {"action_id": action["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_spell_with_passes(session, card)
         self.assertEqual("battlefield", card.zone)
         self.assertTrue(card.face_down)
@@ -191,10 +191,9 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act("pilot:B", {
+        cast = scenario.accepted_action(self, session.act, "pilot:B", {
             "action_id": "cast-disguise:" + card.ref, "pay": "manual", "payment": {"C": 3},
         })
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_spell_with_passes(session, card)
         self.assertTrue(card.face_down)
         checkpoint = authoritative_state_hash(session.state)
@@ -215,10 +214,9 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
                     self.assertNotIn(selected["id"], view)
                 # A different legal option is still the wrong payment for this action.
                 wrong = {"W": 2} if red else {"R": 2}
-                rejected = branch.act("pilot:B", {
+                rejected = scenario.rejected_action_without_message(self, branch.act, "pilot:B", {
                     "action_id": selected["id"], "pay": "manual", "payment": wrong,
                 })
-                self.assertFalse(rejected.ok)
                 self.assertEqual(checkpoint, authoritative_state_hash(branch.state))
                 accepted = branch.act("pilot:B", {"action_id": selected["id"], "pay": "auto"})
                 self.assertTrue(accepted.ok, accepted.summary)

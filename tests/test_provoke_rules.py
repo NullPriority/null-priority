@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 702.39/509.1c: one optional, targeted, combat-bound block requirement."""
 
 from pathlib import Path
@@ -101,8 +102,7 @@ class ProvokeTests(unittest.TestCase):
                 self.add(session.engine, 'Wind Drake', seat='B', ref='class-untargeted-blocker')
                 report = self.binding(session, source)
                 self.assertTrue(report['strict_capability_ready'], report['blockers'])
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 self.attack(session, {attacker.ref: 'B'})
 
                 if level == 3:

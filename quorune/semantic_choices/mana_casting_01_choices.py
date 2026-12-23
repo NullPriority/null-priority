@@ -38,6 +38,7 @@ from ..semantic_runtime.mana_casting_06_runtime import (
     legal_tapped_opponent_creatures,
     legal_waterbend_helpers,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -85,6 +86,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b5_54_choices ===
@@ -283,8 +285,7 @@ class CrashingWaveWaterbendChoiceHandler:
                 mana_paid=max(0, x_value - len(tapped_refs)),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRASHING_WAVE_WATERBEND_OP,
@@ -295,11 +296,8 @@ class CrashingWaveWaterbendChoiceHandler:
                         "tapped_refs": list(tapped_refs),
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_waterbend" if "tapped_refs" in effect else "no_waterbend_tap_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_waterbend" if "tapped_refs" in effect else "no_waterbend_tap_choice",
             )
 
         request = SemanticChoiceRequest(
@@ -314,7 +312,6 @@ class CrashingWaveWaterbendChoiceHandler:
                 minimum=0,
                 maximum=min(x_value, len(legal)),
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -337,7 +334,6 @@ class CrashingWaveWaterbendChoiceHandler:
                     "x_value": x_value,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -379,7 +375,7 @@ class CrashingWaveWaterbendChoiceHandler:
             mana_paid=max(0, x_value - len(tapped_refs)),
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -472,8 +468,7 @@ class CrashingWaveTapChoiceHandler:
                 target_refs=target_refs,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRASHING_WAVE_OP,
@@ -485,11 +480,9 @@ class CrashingWaveTapChoiceHandler:
                         "target_refs": list(target_refs),
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_targets" if "target_refs" in effect else "no_tap_targets",
-                    prepend_effects=(followup,),
-                ),
+                intent=intent,
+                reason="presupplied_targets" if "target_refs" in effect else "no_tap_targets",
+                prepend_effects=(followup,),
             )
 
         request = SemanticChoiceRequest(
@@ -503,7 +496,6 @@ class CrashingWaveTapChoiceHandler:
                 minimum=0,
                 maximum=min(x_value, len(legal)),
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -528,7 +520,6 @@ class CrashingWaveTapChoiceHandler:
                     "stun_counter_total": stun_total,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -577,7 +568,7 @@ class CrashingWaveTapChoiceHandler:
             source_ref=source_ref,
             stun_total=stun_total,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(followup,))
+        return intent_completion(intent=intent, prepend_effects=(followup,))
 
 
 # ---------------------------------------------------------------------------
@@ -638,8 +629,7 @@ class CrashingWaveStunChoiceHandler:
                 distribution=(),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRASHING_WAVE_STUN_OP,
@@ -649,11 +639,8 @@ class CrashingWaveStunChoiceHandler:
                         "stun_counter_total": stun_total,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_tapped_opponent_creatures",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_tapped_opponent_creatures",
             )
 
         if "stun_distribution" in effect or "target_refs" in effect or "target_ref" in effect:
@@ -664,8 +651,7 @@ class CrashingWaveStunChoiceHandler:
                 distribution=dist,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRASHING_WAVE_STUN_OP,
@@ -676,11 +662,8 @@ class CrashingWaveStunChoiceHandler:
                         "stun_distribution": {k: v for k, v in dist},
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_stun_distribution",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_stun_distribution",
             )
 
         request = SemanticChoiceRequest(
@@ -692,10 +675,7 @@ class CrashingWaveStunChoiceHandler:
                 field_name="target_refs",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(stun_total, len(legal)),
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -718,7 +698,6 @@ class CrashingWaveStunChoiceHandler:
                     "stun_counter_total": stun_total,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -748,7 +727,7 @@ class CrashingWaveStunChoiceHandler:
             distribution=dist,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -814,8 +793,7 @@ class FatalFissureChoiceHandler:
                 earthbend_amount=amount,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FATAL_FISSURE_OP,
@@ -826,11 +804,8 @@ class FatalFissureChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -841,8 +816,7 @@ class FatalFissureChoiceHandler:
                 earthbend_amount=amount,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FATAL_FISSURE_OP,
@@ -853,11 +827,8 @@ class FatalFissureChoiceHandler:
                         "target_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -869,10 +840,6 @@ class FatalFissureChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -895,7 +862,6 @@ class FatalFissureChoiceHandler:
                     "earthbend_amount": amount,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -930,7 +896,7 @@ class FatalFissureChoiceHandler:
             earthbend_amount=amount,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1000,8 +966,7 @@ class FatalFissureEarthbendChoiceHandler:
                 amount=amount,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FATAL_FISSURE_EARTHBEND_OP,
@@ -1012,11 +977,8 @@ class FatalFissureEarthbendChoiceHandler:
                         "land_ref": land_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_land",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_land",
             )
 
         if not legal:
@@ -1027,8 +989,7 @@ class FatalFissureEarthbendChoiceHandler:
                 amount=amount,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FATAL_FISSURE_EARTHBEND_OP,
@@ -1039,11 +1000,8 @@ class FatalFissureEarthbendChoiceHandler:
                         "land_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_controlled_lands",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_controlled_lands",
             )
 
         request = SemanticChoiceRequest(
@@ -1055,10 +1013,6 @@ class FatalFissureEarthbendChoiceHandler:
                 field_name="land_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1081,7 +1035,6 @@ class FatalFissureEarthbendChoiceHandler:
                     "earthbend_amount": amount,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1116,7 +1069,7 @@ class FatalFissureEarthbendChoiceHandler:
             amount=amount,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_54_CHOICE_HANDLERS = (
@@ -1158,17 +1111,13 @@ def _prepare_blitz_choice(
         from_graveyard=from_graveyard,
         check_mana=check_mana,
     ):
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason="cannot_cast_tenacious_underdog_blitz_from_graveyard"
-                if from_graveyard
-                else "cannot_cast_tenacious_underdog_blitz"
-            ),
-            continuation_effect=FrozenMap({}),
+        return automatic_preparation(
+            reason="cannot_cast_tenacious_underdog_blitz_from_graveyard"
+            if from_graveyard
+            else "cannot_cast_tenacious_underdog_blitz",
         )
     zone_label = "graveyard" if from_graveyard else "hand"
-    request = SemanticChoiceRequest(
+    return prepare_choice_request(effect,
         prompt=(
             f"{TENACIOUS_UNDERDOG_NAME}: Cast from {zone_label} using blitz "
             f"({TENACIOUS_UNDERDOG_BLITZ_MANA_COST}, Pay {TENACIOUS_UNDERDOG_BLITZ_LIFE_COST} life)?"
@@ -1189,10 +1138,6 @@ def _prepare_blitz_choice(
             }
         ),
     )
-    return SemanticChoicePreparation(
-        request=request,
-        continuation_effect=FrozenMap(dict(effect)),
-    )
 
 
 def _complete_blitz_choice(
@@ -1209,17 +1154,15 @@ def _complete_blitz_choice(
     if decision not in (TENACIOUS_UNDERDOG_CHOICE_CAST, TENACIOUS_UNDERDOG_CHOICE_DECLINE):
         raise SemanticChoiceError(f"Illegal blitz decision for {TENACIOUS_UNDERDOG_NAME}: {decision}")
     if decision == TENACIOUS_UNDERDOG_CHOICE_DECLINE:
-        return SemanticChoiceCompletion(intents=())
-    return SemanticChoiceCompletion(
-        intents=(
-            TenaciousUnderdogBlitzCastIntent(
-                controller=controller,
-                source_ref=source_ref,
-                from_graveyard=from_graveyard,
-                life_cost=int(effect.get("life_cost", TENACIOUS_UNDERDOG_BLITZ_LIFE_COST)),
-                pay_mana=bool(effect.get("pay_mana", False)),
-            ),
-        )
+        return SemanticChoiceCompletion()
+    return intent_completion(
+        intent=TenaciousUnderdogBlitzCastIntent(
+            controller=controller,
+            source_ref=source_ref,
+            from_graveyard=from_graveyard,
+            life_cost=int(effect.get("life_cost", TENACIOUS_UNDERDOG_BLITZ_LIFE_COST)),
+            pay_mana=bool(effect.get("pay_mana", False)),
+        ),
     )
 
 
@@ -1305,7 +1248,7 @@ class TenaciousUnderdogBlitzDieChoiceHandler:
     def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "source_object_id", None) or getattr(item, "ref", "") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TENACIOUS_UNDERDOG_NAME}: Resolve blitz death trigger (draw a card).",
             choice=ScalarChoice(field_name="decision", legal_values=(BRAZEN_BLADEMASTER_CHOICE_RESOLVE,)),
             public_context=FrozenMap(
@@ -1317,7 +1260,6 @@ class TenaciousUnderdogBlitzDieChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(request=request, continuation_effect=FrozenMap(dict(effect)))
 
     def complete(
         self,
@@ -1332,14 +1274,12 @@ class TenaciousUnderdogBlitzDieChoiceHandler:
         decision = _extract_scalar(response, "decision")
         if decision != BRAZEN_BLADEMASTER_CHOICE_RESOLVE:
             raise SemanticChoiceError(f"Illegal decision for blitz death trigger: {decision}")
-        return SemanticChoiceCompletion(
-            intents=(
-                TenaciousUnderdogBlitzDieIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    blitz_turn_sequence=int(effect.get("blitz_turn_sequence", 0) or 0),
-                ),
-            )
+        return intent_completion(
+            intent=TenaciousUnderdogBlitzDieIntent(
+                controller=controller,
+                source_ref=source_ref,
+                blitz_turn_sequence=int(effect.get("blitz_turn_sequence", 0) or 0),
+            ),
         )
 
 
@@ -1355,7 +1295,7 @@ class TenaciousUnderdogBlitzSacChoiceHandler:
     def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "source_object_id", None) or getattr(item, "ref", "") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TENACIOUS_UNDERDOG_NAME}: Resolve blitz end-step sacrifice trigger.",
             choice=ScalarChoice(field_name="decision", legal_values=(BRAZEN_BLADEMASTER_CHOICE_RESOLVE,)),
             public_context=FrozenMap(
@@ -1367,7 +1307,6 @@ class TenaciousUnderdogBlitzSacChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(request=request, continuation_effect=FrozenMap(dict(effect)))
 
     def complete(
         self,
@@ -1382,14 +1321,12 @@ class TenaciousUnderdogBlitzSacChoiceHandler:
         decision = _extract_scalar(response, "decision")
         if decision != BRAZEN_BLADEMASTER_CHOICE_RESOLVE:
             raise SemanticChoiceError(f"Illegal decision for blitz sacrifice trigger: {decision}")
-        return SemanticChoiceCompletion(
-            intents=(
-                TenaciousUnderdogBlitzSacIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    blitz_turn_sequence=int(effect.get("blitz_turn_sequence", 0) or 0),
-                ),
-            )
+        return intent_completion(
+            intent=TenaciousUnderdogBlitzSacIntent(
+                controller=controller,
+                source_ref=source_ref,
+                blitz_turn_sequence=int(effect.get("blitz_turn_sequence", 0) or 0),
+            ),
         )
 
 
@@ -1406,13 +1343,11 @@ class BrazenBlademasterAttackChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "source_object_id", None) or getattr(item, "ref", "") or "")
         if not brazen_blademaster_condition_met(host_or_query, controller):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="condition_not_met_fewer_than_two_artifacts"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="condition_not_met_fewer_than_two_artifacts",
             )
         artifact_count = count_controlled_artifacts(host_or_query, controller)
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BRAZEN_BLADEMASTER_NAME}: Resolve attack trigger (+2/+1 until end of turn).",
             choice=ScalarChoice(field_name="decision", legal_values=(BRAZEN_BLADEMASTER_CHOICE_RESOLVE,)),
             public_context=FrozenMap(
@@ -1424,10 +1359,6 @@ class BrazenBlademasterAttackChoiceHandler:
                     "artifact_count": artifact_count,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1443,13 +1374,11 @@ class BrazenBlademasterAttackChoiceHandler:
         decision = _extract_scalar(response, "decision")
         if decision != BRAZEN_BLADEMASTER_CHOICE_RESOLVE:
             raise SemanticChoiceError(f"Illegal decision for {BRAZEN_BLADEMASTER_NAME}: {decision}")
-        return SemanticChoiceCompletion(
-            intents=(
-                BrazenBlademasterAttackIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                ),
-            )
+        return intent_completion(
+            intent=BrazenBlademasterAttackIntent(
+                controller=controller,
+                source_ref=source_ref,
+            ),
         )
 
 

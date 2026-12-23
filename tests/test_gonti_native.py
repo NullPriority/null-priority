@@ -1,5 +1,7 @@
 """Gonti's native private selection, scoped casting authority, and replay."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -30,14 +32,7 @@ class GontiNativeTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = TemporaryDirectory()
         database = Path(cls.temporary.name) / "gonti.sqlite3"
         build_fixture_database(ROOT / "tests" / "fixtures" / "gonti-native-cards.json", database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Gonti private library witness",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+        native_fixture.finish_native_database(cls, database, deck_name='Gonti private library witness')
 
     def ready(self, game, *cards, mana=None, opposing_mana=None):
         game.state.config.semantic_policy = "trusted_only"
@@ -77,8 +72,7 @@ class GontiNativeTests(InheritedNativeFixture, unittest.TestCase):
         ))
 
     def target_opponent(self, game, seat="B"):
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [seat]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [seat]})
         item, = [item for item in game.state.stack if item.kind == "triggered_ability"]
         self.assertEqual(("A", [seat]), (item.controller, item.targets))
         return item
@@ -117,13 +111,11 @@ class GontiNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, principal, command):
         before = authoritative_state_hash(game.state)
-        result = game.act(principal, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, principal, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def pick(self, game, card):
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [card.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [card.ref]})
 
     def choose_for_cast(self, game, gonti, card, *, reserve=None):
         self.enter(game, gonti, reserve=reserve)
@@ -162,8 +154,7 @@ class GontiNativeTests(InheritedNativeFixture, unittest.TestCase):
             "action_id": "cast:" + self.current(game, card).ref,
             "pay": "manual", "payment": payment, "targets": list(targets),
         }
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         item, = [item for item in game.state.stack if item.card_object_id == card.object_id]
         self.assertEqual("A", item.controller)
         return item
@@ -229,10 +220,9 @@ class GontiNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual([], self.current(game, card).known_to)
 
         before = authoritative_state_hash(game.state)
-        rejected = game.engine.try_submit(
+        rejected = scenario.rejected_action(self, game.engine.try_submit,
             token=old_token, principal="pilot:A", action="choose", payload={"cards": [rest[0].ref]},
         )
-        self.assertFalse(rejected.ok, rejected.summary)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.replay(game, load=True)
 
@@ -399,12 +389,10 @@ class GontiNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "pilot:A", {"action_id": "cast:" + golem.ref, "pay": "manual", "payment": {"C": 1}})
 
         row, = (row for row in self.cast_actions(game, "A") if row.get("card") == snow_land.ref)
-        moved = game.act("pilot:A", {"action_id": row["id"]})
-        self.assertTrue(moved.ok, moved.summary)
+        moved = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": row["id"]})
         self.assertEqual("battlefield", self.current(game, snow_land).zone)
         self.assertTrue(self.cast_is_offered(game, "A", golem))
-        cast = game.act("pilot:A", {"action_id": "cast:" + golem.ref, "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast:" + golem.ref, "pay": "auto"})
         self.assertTrue(self.current(game, snow_land).tapped)
         self.assertEqual(1, game.state.players["A"].mana_pool["C"])
         self.resolve_top(game)

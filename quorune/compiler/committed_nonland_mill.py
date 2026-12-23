@@ -68,11 +68,10 @@ def creature_mill_token_node(*, node_id, line, span, material_line, capability_r
         return None
     gate = explicit_capabilities_gate(CREATURE_MILL_REQUIREMENTS, capability_registry=capability_registry,
                                       capability_profile=capability_profile)
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="The token requires a creature in this player's public committed mill result",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -81,7 +80,5 @@ def creature_mill_token_node(*, node_id, line, span, material_line, capability_r
         mechanics=("cr-603-handling-triggered-abilities", "cr-111-tokens", "fixed-token-production",
                    "trigger-event-normalized-public-action"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

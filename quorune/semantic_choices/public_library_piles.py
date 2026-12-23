@@ -39,6 +39,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 _STATE = "_public_library_piles"
@@ -311,18 +312,18 @@ def _prepare_searched_pile(effect, context):
         raise SemanticChoiceError("The searched public choice belongs to a different player")
     saved = FrozenMap(effect)
     if state.stage == "commit":
-        return SemanticChoicePreparation(
-            None, saved, preparation_intents=(_commit(state),),
-            auto_continue=AutoContinue(
-                reason=("Move the revealed cards to their assigned destinations" if state.chooses_for_graveyard
-                        else "Move the chosen card and the remainder"),
-                prepend_effects=(FrozenMap(searched_pile_effect(replace(state, stage="shuffle"))),),
-            ),
+        return automatic_preparation(
+            continuation_effect=saved,
+            intent=_commit(state),
+            reason=("Move the revealed cards to their assigned destinations" if state.chooses_for_graveyard
+                    else "Move the chosen card and the remainder"),
+            prepend_effects=(FrozenMap(searched_pile_effect(replace(state, stage="shuffle"))),),
         )
     if state.stage == "shuffle":
-        return SemanticChoicePreparation(
-            None, saved, preparation_intents=(ShuffleLibraryIntent(state.controller, state.controller, state.label),),
-            auto_continue=AutoContinue(reason="Shuffle the searched library"),
+        return automatic_preparation(
+            continuation_effect=saved,
+            intent=ShuffleLibraryIntent(state.controller, state.controller, state.label),
+            reason="Shuffle the searched library",
         )
     orders = _retained_order(effect, state)[0] if state.stage == "order_graveyard" else None
     return SemanticChoicePreparation(_searched_request(state, context.query, orders), saved)
@@ -349,8 +350,8 @@ def _complete_searched_pile(continuation, response, query):
             raise SemanticChoiceError("The searched placement order changed its issued schema")
         order = partition_refs(response[field], field="graveyard_order")
         accepted = orders.submit(state.controller, tuple(reversed(order)))
-        return SemanticChoiceCompletion(
-            intents=(replace(_commit(state), replacement_selections=selections, graveyard_orders=accepted),),
+        return intent_completion(
+            intent=replace(_commit(state), replacement_selections=selections, graveyard_orders=accepted),
             repeat_effect=FrozenMap(searched_pile_effect(replace(state, stage="shuffle"))),
         )
     return SemanticChoiceCompletion(repeat_effect=FrozenMap(searched_pile_effect(updated)))
@@ -428,9 +429,10 @@ class PublicLibraryPilesHandler:
             state = _bind(effect, spec, context.query, context.stack_controller, context.stack_ref)
             saved = FrozenMap(effect)
             if state.stage == "commit":
-                return SemanticChoicePreparation(
-                    None, saved, preparation_intents=(_commit(state, spec),),
-                    auto_continue=AutoContinue(reason="Move the exact public piles"),
+                return automatic_preparation(
+                    continuation_effect=saved,
+                    intent=_commit(state, spec),
+                    reason="Move the exact public piles",
                 )
             orders = _retained_order(effect, state)[0] if state.stage == "order_graveyard" else None
             return SemanticChoicePreparation(_request(state, context.query, orders, spec=spec), saved)
@@ -441,8 +443,9 @@ class PublicLibraryPilesHandler:
             raise SemanticChoiceError("Only the resolving controller can reveal their library for piles")
         looked = _capture(context.query, context.actor, spec.look_count)
         if not looked:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), auto_continue=AutoContinue(reason="No library cards to reveal"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No library cards to reveal",
             )
         opponents = _opponents(context.query, context.actor)
         state = PublicLibraryPileState(
@@ -462,17 +465,21 @@ class PublicLibraryPilesHandler:
         )
         prepared = (reveal, publish)
         if not opponents:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), preparation_intents=prepared,
-                auto_continue=AutoContinue(reason="No active opponent can make a pile choice"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=prepared,
+                reason="No active opponent can make a pile choice",
             )
         if spec.silver_split and len(looked) == 1:
             hand = LibrarySelectionIntent(actor=context.actor, player=context.actor,
                 arrangement=LibrarySelectionArrangement((looked[0].identity,), state.refs, (), "graveyard", "chosen"),
                 reason=context.stack_label, source_stack_ref=context.stack_ref,
                 looked_are_public=True, selected_are_public=True)
-            return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(*prepared, hand),
-                auto_continue=AutoContinue(reason="The sole revealed card goes to hand."))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=(*prepared, hand),
+                reason="The sole revealed card goes to hand.",
+            )
         if spec.silver_split:
             groups = state.split({"first": state.refs[:1], "second": state.refs[1:]})
             state = replace(state, groups=groups,
@@ -480,11 +487,12 @@ class PublicLibraryPilesHandler:
                 opponent=opponents[0] if len(opponents) == 1 else None)
         saved = _effect(effect, spec, state)
         if state.actor(spec) != context.actor:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), preparation_intents=prepared,
-                auto_continue=AutoContinue(reason="The sole opponent chooses a revealed card" if spec.silver_split
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=prepared,
+                reason="The sole opponent chooses a revealed card" if spec.silver_split
                                            else "The sole opponent divides the revealed cards",
-                                           prepend_effects=(saved,)),
+                prepend_effects=(saved,),
             )
         return SemanticChoicePreparation(_request(state, context.query, spec=spec), saved, preparation_intents=prepared)
 
@@ -550,7 +558,9 @@ class PublicLibraryPilesHandler:
                 raise SemanticChoiceError("The graveyard order response changed its issued schema")
             order = partition_refs(value, field="graveyard_order")
             accepted = orders.submit(state.controller, tuple(reversed(order)))
-            return SemanticChoiceCompletion(intents=(replace(
-                _commit(state), replacement_selections=selections, graveyard_orders=accepted,
-            ),))
+            return intent_completion(
+                intent=replace(
+                    _commit(state), replacement_selections=selections, graveyard_orders=accepted,
+                ),
+            )
         return SemanticChoiceCompletion(intents=events, repeat_effect=_effect(effect, spec, next_state))

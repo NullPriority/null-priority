@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -14,6 +15,7 @@ from common import (
     make_session,
     load_fixture_decks,
 )
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.combat_entry_activations import resolve_encore_tokens
 from quorune.continuous_effect_state import (
@@ -89,26 +91,15 @@ EXPECTED_TEMPLATES = {
 
 
 def token_multiplier_record(oracle_text: str, suffix: int) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"26000000-0000-4000-8000-{suffix:012d}",
         name=f"Generic token multiplier {suffix}",
         mana_cost="{3}{G}",
         mana_value=4.0,
         type_line="Enchantment",
         oracle_text=oracle_text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -425,10 +416,9 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         engine.state.step = "declare_attackers"
         engine.state.combat = CombatState()
         engine._issue_attackers()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"a": "attack", "atk": {source.ref: target}}
         )
-        self.assertTrue(result.ok, result.summary)
 
     @staticmethod
     def prepare_main(session, seat: str = "A") -> None:
@@ -483,7 +473,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertIn(
             "blitz", {option["id"] for option in action["cost_options"]}
         )
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -491,7 +481,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_stack_with_passes(session)
         self.assertEqual("battlefield", source.zone)
         marker = source.annotations.get("fixed_blitz_designation")
@@ -524,11 +513,10 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             and engine.state.pending_decision is not None
             and engine.state.pending_decision.kind == "state.commander_zone"
         ):
-            remained = session.act(
+            remained = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {"a": "choose", "choice": "remain"},
             )
-            self.assertTrue(remained.ok, remained.summary)
             self.prepare_main(session)
         action_id = f"activate:{source.ref}:ab1"
         legal = session.packet("pilot:A", full=True)["decision"]["ctx"][
@@ -537,10 +525,9 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertTrue(
             any(row["id"] == action_id for row in legal["actions"])
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": action_id, "pay": "auto"}
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(engine.state.stack)
         return session, source
 
@@ -696,8 +683,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         command = {"action_id":ninja_action,"cost_objects":[attacker.ref],"pay":"auto"}
         self.assertFalse(session.act("pilot:B",command).ok)
         self.assertEqual(before,authoritative_state_hash(session.state))
-        activated = session.act("pilot:A",command)
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A",command)
         self.assertEqual("hand", session.state.cards[attacker.object_id].zone)
         self.assertEqual("hand", session.state.cards[ninja.object_id].zone)
         self.assertFalse(any(session.state.players["A"].mana_pool.values()))
@@ -717,8 +703,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertIn(ninja_action,self._silver_fur_offer_ids(session))
         for seat,command in (("A",{"action_id":"pass"}),
                              ("B",{"action_id":f"cast:{shock.ref}","targets":[lord.ref],"pay":"auto"})):
-            accepted = session.act(f"pilot:{seat}",command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, f"pilot:{seat}",command)
         self.resolve_stack_with_passes(session)
         self.assertEqual("graveyard",session.state.cards[lord.object_id].zone)
         self.assertNotIn(ninja_action,self._silver_fur_offer_ids(session))
@@ -788,7 +773,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             action["cost_summary"]["choose_cost"][0]["legal_refs"],
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
@@ -796,7 +781,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", attacker.zone)
         self.assertEqual("hand", ninja.zone)
         self.assertEqual(set(engine.seats), set(ninja.revealed_to))
@@ -804,8 +788,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             if ninja.zone == "battlefield":
                 break
             principal = session.pending_principals()[0]
-            passed = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("battlefield", ninja.zone)
         self.assertTrue(ninja.tapped)
         self.assertEqual("B", ninja.attacking)
@@ -847,7 +830,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine._grant_priority("A")
         engine.pump()
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{ninja.ref}:ab1",
@@ -855,7 +838,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.assertEqual(set(engine.seats), set(ninja.revealed_to))
         engine._counter_stack_item(
             engine.state.stack[-1].ref,
@@ -912,7 +894,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertTrue(
             any(row["id"] == command_action for row in legal["actions"])
         )
-        result = commander_session.act(
+        result = scenario.accepted_action(self, commander_session.act,
             "pilot:A",
             {
                 "action_id": command_action,
@@ -920,7 +902,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_stack_with_passes(commander_session)
         self.assertEqual("battlefield", commander.zone)
         self.assertEqual("B", commander.attacking)
@@ -1003,10 +984,9 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         action_id = f"activate:{source.ref}:ab1"
         legal = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]
         self.assertTrue(any(row["id"] == action_id for row in legal["actions"]))
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": action_id, "pay": "auto"}
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("exile", source.zone)
 
         for _ in range(10):
@@ -1020,8 +1000,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             if len(copies) == 2:
                 break
             principal = session.pending_principals()[0]
-            passed = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(2, len(copies))
         self.assertTrue(all("Haste" in card.temporary_keywords for card in copies))
         self.assertEqual(
@@ -1140,11 +1119,10 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             "state.commander_zone",
             commander_engine.state.pending_decision.kind,
         )
-        replaced = commander_session.act(
+        replaced = scenario.accepted_action(self, commander_session.act,
             "pilot:A",
             {"a": "choose", "choice": "command"},
         )
-        self.assertTrue(replaced.ok, replaced.summary)
         self.assertEqual("command", commander.zone)
         commander_session.initial_checkpoint = checkpoint_envelope(
             commander_engine.state
@@ -1266,19 +1244,17 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         engine.state.players["A"].mana_pool.update({"B": 1, "C": 2})
         self.prepare_main(session)
         action_id = f"activate:{source.ref}:ab1"
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": action_id, "pay": "auto"}
         )
-        self.assertTrue(activated.ok, activated.summary)
         for _ in range(12):
             decision = engine.state.pending_decision
             if decision is not None and decision.kind == "replacement.order":
                 break
-            passed = session.act(
+            passed = scenario.accepted_action(self, session.act,
                 session.pending_principals()[0],
                 {"action_id": "pass"},
             )
-            self.assertTrue(passed.ok, passed.summary)
         self.assertIsNotNone(engine.state.pending_decision)
         self.assertEqual(
             "replacement.order",
@@ -1300,11 +1276,10 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         option = engine.state.pending_decision.payload_by_actor["A"][
             "options"
         ][0]["id"]
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "choices": {"replacement": option}},
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.resolve_stack_with_passes(session)
         copies = [
             card
@@ -1448,14 +1423,13 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             engine.state.pending_decision is not None
             and engine.state.pending_decision.kind == "trigger.order"
         ):
-            ordered = session.act(
+            ordered = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "order",
                     "triggers": [item.ref for item in trigger_items],
                 },
             )
-            self.assertTrue(ordered.ok, ordered.summary)
         for _ in range(2):
             self.resolve_top(engine)
         self.assertEqual(
@@ -1602,8 +1576,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             if decision is not None and decision.kind == "replacement.order":
                 break
             principal = session.pending_principals()[0]
-            passed = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertIsNotNone(engine.state.pending_decision)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertTrue(all(card.zone == "battlefield" for card in victims))
@@ -1630,11 +1603,10 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 ) or []
                 if event_options:
                     choices["replacement_event"] = event_options[0]
-                selected = resumed.act(
+                selected = scenario.accepted_action(self, resumed.act,
                     "pilot:A",
                     {"action_id": "choose", "choices": choices},
                 )
-                self.assertTrue(selected.ok, selected.summary)
             else:
                 self.fail("Encore grouped replacement did not converge")
             resumed_victims = tuple(
@@ -1695,7 +1667,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         )
         self.resolve_top(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -1705,15 +1677,13 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "attacking": {"myriad:C:0": walker_ref},
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         copies = [
             card
             for card in engine.state.cards.values()
@@ -1745,10 +1715,9 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                     "triggers"
                 ]
             ]
-            ordered = session.act(
+            ordered = scenario.accepted_action(self, session.act,
                 "pilot:A", {"action_id": "order", "triggers": refs}
             )
-            self.assertTrue(ordered.ok, ordered.summary)
         while engine.state.stack:
             self.resolve_top(engine)
         self.assertEqual("outside", copy.zone)
@@ -1831,7 +1800,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
 
         self.declare_attack(session, source, target="B")
         self.resolve_top(engine)
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -1841,7 +1810,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         decision = engine.state.pending_decision
         self.assertIsNotNone(decision)
         schema = decision.payload_by_actor["A"]["legal_actions"][0][
@@ -1851,7 +1819,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             {"myriad:C:0", "myriad:C:1"},
             set(schema["legal_refs"]),
         )
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -1861,7 +1829,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         copies = [
             card
             for card in engine.state.cards.values()
@@ -1893,10 +1860,9 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                     "triggers"
                 ]
             ]
-            ordered = session.act(
+            ordered = scenario.accepted_action(self, session.act,
                 "pilot:A", {"action_id": "order", "triggers": refs}
             )
-            self.assertTrue(ordered.ok, ordered.summary)
         while engine.state.stack:
             self.resolve_top(engine)
         self.assertTrue(all(card.zone == "outside" for card in copies))
@@ -1924,7 +1890,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         )[0]
         self.declare_attack(session, source, target="B")
         self.resolve_top(engine)
-        optional = session.act(
+        optional = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -1934,7 +1900,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(optional.ok, optional.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         projector = StateProjector(self.db, engine.state)
         self.assertIsNotNone(projector._decision("pilot:A"))
@@ -1957,14 +1922,13 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         option = engine.state.pending_decision.payload_by_actor["A"]["options"][0][
             "id"
         ]
-        ordered = session.act(
+        ordered = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": option},
             },
         )
-        self.assertTrue(ordered.ok, ordered.summary)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         refs = engine.state.pending_decision.payload_by_actor["A"][
             "legal_actions"
@@ -1976,7 +1940,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 for card in engine.state.cards.values()
             )
         )
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -1986,7 +1950,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         copies = [
             card
             for card in engine.state.cards.values()
@@ -2028,7 +1991,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         walker = engine._resolve_object("C", walker_ref)
         self.declare_attack(session, source, target="B")
         self.resolve_top(engine)
-        optional = session.act(
+        optional = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -2038,14 +2001,13 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(optional.ok, optional.summary)
         engine.move_card(
             walker.object_id,
             "graveyard",
             reason="stale Myriad destination witness",
         )
         before = authoritative_state_hash(engine.state)
-        stale = session.act(
+        stale = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -2055,7 +2017,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertFalse(stale.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertFalse(
             any(
@@ -2137,8 +2098,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertEqual("stack", session.state.cards[giant.object_id].zone)
         original_ref = session.state.stack[-1].ref
         if session.pending_principals()[0] == "pilot:A":
-            passed = session.act("pilot:A", {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         self.assertEqual(["pilot:B"], list(session.pending_principals()))
         self.henzie_cast(session, bounce, principal="pilot:B", targets=[henzie.ref])
         for _ in range(10):
@@ -2172,14 +2132,12 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             else:
                 self.assertEqual("priority", decision.kind)
                 command = {"action_id": "pass"}
-            res = session.act(session.pending_principals()[0], command)
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, session.pending_principals()[0], command)
         self.assertEqual("end_step", engine.state.step)
         self.assertFalse(engine.state.stack)
         self.assertEqual("battlefield", session.state.cards[giant.object_id].zone)
         self.assertEqual(["pilot:A"], list(session.pending_principals()))
-        passed = session.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         self.assertEqual(["pilot:B"], list(session.pending_principals()))
         self.henzie_cast(session, murder, principal="pilot:B", targets=[giant.ref])
         self.resolve_stack_with_passes(session)
@@ -2237,8 +2195,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:A", {**command, "x": 1}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        result = session.act("pilot:A", {**command, "x": 2})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "x": 2})
         self.assertEqual(0, session.state.players["A"].mana_pool["C"])
         self.resolve_stack_with_passes(session)
         ballista = session.state.cards[ballista.object_id]
@@ -2266,7 +2223,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertIn(
             "blitz", {option["id"] for option in action["cost_options"]}
         )
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -2274,7 +2231,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_stack_with_passes(session)
         self.assertEqual("battlefield", source.zone)
         self.assertIn("haste", engine._effective_card_data(source)["keywords"])
@@ -2474,8 +2430,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         replay_session.commands.clear()
         replay_session.decisions.clear()
         before_rejection = authoritative_state_hash(replay_engine.state)
-        rejected = replay_session.act("pilot:B", {"action_id": "pass"})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, replay_session.act, "pilot:B", {"action_id": "pass"})
         self.assertEqual(
             before_rejection,
             authoritative_state_hash(replay_engine.state),
@@ -2544,7 +2499,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         web_engine.state.players["A"].mana_pool.update({"C": 1, "G": 1})
         self.prepare_main(web_session)
         web_action = self.cast_action(web_engine, web)
-        web_cast = web_session.act(
+        web_cast = scenario.accepted_action(self, web_session.act,
             "pilot:A",
             {
                 "action_id": web_action["id"],
@@ -2553,7 +2508,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(web_cast.ok, web_cast.summary)
         self.assertEqual("hand", tapped.zone)
         self.resolve_stack_with_passes(web_session)
         self.assertEqual("battlefield", web.zone)
@@ -2596,7 +2550,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         sneak_engine._grant_priority("A")
         sneak_engine.pump()
         sneak_action = self.cast_action(sneak_engine, sneak)
-        sneak_cast = sneak_session.act(
+        sneak_cast = scenario.accepted_action(self, sneak_session.act,
             "pilot:A",
             {
                 "action_id": sneak_action["id"],
@@ -2605,7 +2559,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(sneak_cast.ok, sneak_cast.summary)
         self.assertEqual("hand", attacker.zone)
         self.resolve_stack_with_passes(sneak_session)
         self.assertEqual("battlefield", sneak.zone)
@@ -2630,8 +2583,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         session, ninja, _, _, _, command, _ = self._prepare_permanent_ninjutsu(
             False, "hand", "planeswalker"
         )
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         item = session.state.stack[-1]
         original = item.context["ninjutsu_reveal"]["source_logical_object_id"]
         session.engine.move_card(ninja.object_id, "exile", reason="Move revealed card")
@@ -2756,11 +2708,9 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             fault.assert_called_once()
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual([True, False, False, False], [known(seat) for seat in "ABCD"])
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(known("A"))
-        passed = session.act(session.pending_principals()[0], {"action_id": "pass"})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, session.act, session.pending_principals()[0], {"action_id": "pass"})
         self.assertTrue(all(known(seat) for seat in "ABCD"))
         session.engine._counter_stack_item(session.state.stack[-1].ref, reason="Counter", countered_by="B")
         self.assertEqual("hand", session.state.cards[ninja.object_id].zone)
@@ -2773,8 +2723,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 session, ninja, _, recipient, _, command, _ = self._prepare_permanent_ninjutsu(
                     False, "hand", kind
                 )
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 session.engine.move_card(recipient.object_id, "exile", reason="Lost defender")
                 self.resolve_stack_with_passes(session)
                 entered = session.state.cards[ninja.object_id]
@@ -2791,8 +2740,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         session, ninja, attacker, recipient, expected, command, known = self._prepare_permanent_ninjutsu(
             commander, zone, kind
         )
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
         self.assertEqual("hand", session.state.cards[attacker.object_id].zone)
         self.assertIn(attacker.object_id, session.state.players["B"].zones["hand"])
@@ -2870,7 +2818,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{ninja.ref}:ab1",
@@ -2878,7 +2826,6 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         for observer in ("B", "C", "D"):
             self.assertIn(
                 "Generic Ninjutsu Adept",

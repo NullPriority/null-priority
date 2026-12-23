@@ -14,6 +14,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation
 
 
 def _nontoken_artifact_refs(query, seat: str) -> tuple[str, ...]:
@@ -46,9 +47,9 @@ class BalorArtifactSacrificeChoiceHandler:
             raise SemanticChoiceError("Balor mode 2 requires a resolved opponent seat")
         candidates = _nontoken_artifact_refs(context.query, opponent)
         if not candidates:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect),
-                auto_continue=AutoContinue("Target opponent controls no nontoken artifacts."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Target opponent controls no nontoken artifacts.",
             )
         continuation = FrozenMap({
             "op": MODE_2_OPERATION,

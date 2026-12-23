@@ -1,4 +1,5 @@
 """The names and controller of the original spell targeted by an exile scan."""
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -32,12 +33,7 @@ class StackSpellNameScan:
             raise ValueError("Target spell names must be unique canonical name characteristics")
 
     def to_dict(self):
-        return {
-            "resolution_ref": self.resolution_ref,
-            "target_ref": self.target_ref,
-            "actor": self.actor,
-            "excluded_names": list(self.excluded_names),
-        }
+        return _value_record_to_dict(self, __class__, convert={'excluded_names': 'list'})
 
     @classmethod
     def from_dict(cls, value):

@@ -1,5 +1,7 @@
 """Native equipped attack, one committed die, growth and private draw replay."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -9,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,19 +29,15 @@ WYLL = "Wyll, Blade of Frontiers"
 
 
 class RetainedDiceRuntimeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "retained-dice.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "equipped-attack-die-cards.json",
-                                fixtures / "single-d20-draw-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Retained dice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 37),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="retained-dice.sqlite3",
+        sources=(
+            "equipped-attack-die-cards.json",
+            "single-d20-draw-cards.json",
+        ),
+        deck_name="Retained dice",
+        land_count=37,
+    )
 
     def _act(self, game, actor="A", *, valid=True, **command):
         before = authoritative_state_hash(game.state)
@@ -63,8 +62,7 @@ class RetainedDiceRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         guide = self.add(game.engine, "Pixie Guide")
         for source in (hammer, wyll, guide):
             self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         equip, = [offer["id"] for offer in offers if offer["id"].startswith(f"activate:{hammer.ref}:")]
         self._act(game, action_id=equip, targets=[attacker.ref], pay="auto")
@@ -139,8 +137,7 @@ class RetainedDiceRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             wyll = self.add(game.engine, WYLL)
             for source in (dragon, wyll):
                 self.assert_closed(game, source)
-            self.prepare(game)
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game)
             self.attack(game, [(dragon, "D")])
             self.until(game, lambda current: self.trigger_count(current, dragon) == 1)
             trigger, = [item for item in game.state.stack if item.source_object_id == dragon.object_id]
@@ -159,17 +156,11 @@ class RetainedDiceRuntimeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class EquippedAttackDieTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-attack-die.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/equipped-attack-die-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Equipped attack die", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="equipped-attack-die.sqlite3",
+        sources=("equipped-attack-die-cards.json",),
+        deck_name="Equipped attack die",
+    )
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -222,8 +213,7 @@ class EquippedAttackDieTests(InheritedNativeFixture, unittest.TestCase):
         for card in (hammer, response):
             if card:
                 self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         equip, = [offer for offer in offers if offer["id"].startswith(f"activate:{hammer.ref}:")]
         result = game.act("pilot:A", {"action_id": equip["id"], "targets": [attacker.ref], "pay": "auto"})
@@ -267,8 +257,7 @@ class EquippedAttackDieTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(value, self.roll(game, trigger))
         library = game.state.players["A"].zones["library"]
         library_size, library_head = len(library), library[-1]
-        choice = game.act("pilot:A", {"action_id": "choose", "card": private.ref})
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": private.ref})
         self.assertIn(library_head, game.state.players["A"].zones["hand"])
         self.assertEqual(library_size - 1, len(game.state.players["A"].zones["library"]))
         self.assertEqual("graveyard", game.state.cards[private.object_id].zone)
@@ -296,24 +285,13 @@ class EquippedAttackDieTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class NightShiftDiceTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        fixtures = ROOT / "tests" / "fixtures"
-        path = Path(cls.temporary.name) / "night-shift-dice.sqlite3"
-        build_fixture_database([
-            fixtures / "night-shift-dice-cards.json",
-            fixtures / "thunderwave-cards.json",
-            fixtures / "equipped-attack-die-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Night Shift dice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='night-shift-dice.sqlite3',
+        sources=('night-shift-dice-cards.json', 'thunderwave-cards.json', 'equipped-attack-die-cards.json'),
+        deck_name='Night Shift dice',
+        cleanup_temporary=True,
+        cleanup_database=True,
+    )
 
     def scene(self, natural, *, retained_tie=False, source_controller="A", second=False, two_sources=False):
         from quorune.rules.random_selection import roll_fixed_die
@@ -340,8 +318,7 @@ class NightShiftDiceTests(InheritedNativeFixture, unittest.TestCase):
             if card:
                 self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 9, "R": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 9, "R": 5})
         self.cast(game, "A", wave)
         self.assertEqual("S1", game.state.stack[-1].ref)
         self.assertEqual([], self.rolls(game))
@@ -365,8 +342,7 @@ class NightShiftDiceTests(InheritedNativeFixture, unittest.TestCase):
                 if card.zone == "battlefield" and card.is_token and card.printed_name == name]
 
     def choose(self, game, option):
-        result = game.act("pilot:A", {"action_id": "choose", "choice": option})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": option})
 
     def adjustment_choice(self, game, value, source):
         choice = self.resolve(game)
@@ -651,8 +627,7 @@ class NightShiftDiceTests(InheritedNativeFixture, unittest.TestCase):
         if pending is not None and pending.kind == "trigger.order":
             order = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
             self.assertEqual(2, len(order))
-            result = game.act("pilot:A", {"action_id": "order", "triggers": order})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": order})
             self.assertIsNone(self.resolve(game))
         self.assertEqual([6], self.rolls(game))
         self.assertEqual(1, len(self.paid(game)))

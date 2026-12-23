@@ -21,6 +21,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 from .revealed_entry_choices import (
     ENTRY_INPUTS,
     PENDING_ENTRY_CHOICE,
@@ -142,10 +143,9 @@ class AuroraAwakenerVividChoice:
         if phase is None:
             color_count = _vivid_color_count(context.query, actor)
             if color_count <= 0 or not context.query.library_refs(actor, top_first=True):
-                return SemanticChoicePreparation(
-                    None,
-                    FrozenMap(effect),
-                    auto_continue=AutoContinue("Vivid color count is zero or library is empty."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="Vivid color count is zero or library is empty.",
                 )
             rows, matched_refs = read_reveal_until_prefix(
                 context.query,
@@ -172,14 +172,11 @@ class AuroraAwakenerVividChoice:
                     "_stack_ref": context.stack_ref,
                     "_looked": looked,
                 })
-                return SemanticChoicePreparation(
-                    None,
-                    FrozenMap(effect),
-                    preparation_intents=(reveal,),
-                    auto_continue=AutoContinue(
-                        "No permanent cards revealed; put the revealed cards on the bottom in a random order.",
-                        (next_effect,),
-                    ),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intent=reveal,
+                    reason="No permanent cards revealed; put the revealed cards on the bottom in a random order.",
+                    prepend_effects=(next_effect,),
                 )
             next_effect = FrozenMap({
                 "op": OPERATION,
@@ -190,27 +187,24 @@ class AuroraAwakenerVividChoice:
                 "_looked": looked,
                 "_matched": matched_refs,
             })
-            return SemanticChoicePreparation(
-                SemanticChoiceRequest(
-                    "Choose any number of the revealed permanent cards to put onto the battlefield.",
-                    ObjectChoice(
-                        field_name="cards",
-                        legal_refs=matched_refs,
-                        zones=("library",),
-                        minimum=0,
-                        maximum=len(matched_refs),
-                        optional=True,
-                        visibility="public",
-                        owner_relation="actor",
-                    ),
-                    FrozenMap({
-                        "operation": OPERATION,
-                        "stack": context.stack_ref,
-                        "revealed": tuple(row.ref for row in rows),
-                        "objects": tuple({"id": row.ref, "name": row.printed_name} for row in rows),
-                    }),
+            return requested_preparation(
+                prompt="Choose any number of the revealed permanent cards to put onto the battlefield.",
+                choice=ObjectChoice(
+                    field_name="cards",
+                    legal_refs=matched_refs,
+                    zones=("library",),
+                    minimum=0,
+                    maximum=len(matched_refs),
+                    optional=True,
+                    owner_relation="actor",
                 ),
-                next_effect,
+                public_context=FrozenMap({
+                    "operation": OPERATION,
+                    "stack": context.stack_ref,
+                    "revealed": tuple(row.ref for row in rows),
+                    "objects": tuple({"id": row.ref, "name": row.printed_name} for row in rows),
+                }),
+                continuation_effect=next_effect,
                 preparation_intents=(reveal,),
             )
 
@@ -228,20 +222,17 @@ class AuroraAwakenerVividChoice:
                 "_looked": looked,
             })
             if not selected:
-                return SemanticChoicePreparation(
-                    None,
-                    FrozenMap(effect),
-                    auto_continue=AutoContinue("Put the revealed cards on the bottom in a random order.", (remainder_effect,)),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="Put the revealed cards on the bottom in a random order.",
+                    prepend_effects=(remainder_effect,),
                 )
             intent = _entry_intent(effect, actor, selected, context.stack_label)
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(effect),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    "Put the remaining revealed cards on the bottom in a random order.",
-                    (remainder_effect,),
-                ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=intent,
+                reason="Put the remaining revealed cards on the bottom in a random order.",
+                prepend_effects=(remainder_effect,),
             )
 
         if phase == "remainder":
@@ -249,11 +240,10 @@ class AuroraAwakenerVividChoice:
                 raise SemanticChoiceError("Aurora Awakener remainder continuation changed stack item")
             looked = tuple(effect.get("_looked") or ())
             intent = _bottom_remainder_intent(context.query, actor, looked, context)
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(effect),
-                preparation_intents=(intent,) if intent is not None else (),
-                auto_continue=AutoContinue("Finish Aurora Awakener vivid reveal."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=(intent,) if intent is not None else (),
+                reason="Finish Aurora Awakener vivid reveal.",
             )
 
         raise SemanticChoiceError(f"Unknown Aurora Awakener continuation phase: {phase!r}")

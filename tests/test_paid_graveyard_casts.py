@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -379,8 +380,7 @@ class PaidGraveyardRuntimeTests(unittest.TestCase):
         self.add(s.engine, 'Grizzly Bears', seat='C', zone='battlefield', ref='surcharge-other-battlefield')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         removal = self.add(s.engine, 'Cremate', zone='hand')
-        self.prepare(s, mana={'C': 4, 'B': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 4, 'B': 3})
         self.assertTrue(self.binding(s, source)['strict_capability_ready'])
 
         initial_action = self.action(s, source)
@@ -394,10 +394,9 @@ class PaidGraveyardRuntimeTests(unittest.TestCase):
         )
         validate_paid_graveyard_option(s.engine, 'A', source, sealed_option, origin='graveyard')
 
-        removed = s.act('pilot:A', {
+        removed = scenario.accepted_action(self, s.act, 'pilot:A', {
             'action_id': 'cast:' + removal.ref, 'targets': [first.ref], 'pay': 'auto',
         })
-        self.assertTrue(removed.ok, removed.summary)
         self.assertIsNone(self.resolve(s))
         self.assertEqual('exile', s.state.cards[first.object_id].zone)
         with self.assertRaisesRegex(ValueError, 'creature count changed'):
@@ -409,8 +408,7 @@ class PaidGraveyardRuntimeTests(unittest.TestCase):
         command = {'action_id': current_action['id'], 'cost_option': current_option['id'], 'pay': 'auto'}
         self.reject(s, command, 'pilot:C')
         self.reject(s, {**command, 'cost_option': 'normal'})
-        cast = s.act('pilot:A', command)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertEqual('stack', s.state.cards[source.object_id].zone)
         self.assertEqual(1, s.state.players['A'].mana_pool['C'])
         self.assertEqual(0, s.state.players['A'].mana_pool['B'])
@@ -432,10 +430,9 @@ class PaidGraveyardRuntimeTests(unittest.TestCase):
                 self.assertIn('battlefield-alternative:', option['id'])
                 self.assertEqual(origin == 'graveyard', 'graveyard-fixed-payment:' in option['id'])
                 self.assertEqual(expected, option['requirements']['GENERIC'])
-                cast = s.act('pilot:A', {
+                cast = scenario.accepted_action(self, s.act, 'pilot:A', {
                     'action_id': 'cast:' + source.ref, 'cost_option': option['id'], 'pay': 'auto',
                 })
-                self.assertTrue(cast.ok, cast.summary)
                 self.assertEqual(1 - expected, s.state.players['A'].mana_pool['C'])
                 self.assertEqual('stack', s.state.cards[source.object_id].zone)
                 self.replay(s)

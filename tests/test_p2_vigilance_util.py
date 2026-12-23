@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 import json
 
@@ -205,11 +206,9 @@ class RegisteredParleyTests(InheritedNativeFixture, unittest.TestCase):
             top.revealed_to.clear()
         if bounce:
             self.add(game.engine, "Island", seat="B", ref="blue-land")
-        self.prepare(game, actor=active, active=active)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=active, active=active)
         for _ in range(4):
-            res = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         self.assertEqual("beginning_combat", game.state.step)
         return game, source, tops, removal
 
@@ -233,8 +232,7 @@ class RegisteredParleyTests(InheritedNativeFixture, unittest.TestCase):
         reveals = [event for event in game.state.events if event.code == "library.reveal_top"]
         self.assertEqual(4, len(reveals))
         for _ in range(4):
-            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         result = game.act("pilot:A", {"action_id": "attack", "attackers": {source.ref: "B"}})
         self.assertTrue(result.ok, result.summary)
         self.assertFalse(game.state.cards[source.object_id].tapped)
@@ -251,8 +249,7 @@ class RegisteredParleyTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "B")
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         mana = next(r for r in actions if r.get("source") == "blue-land" and r.get("mana_ability"))
-        paid = game.act("pilot:B", {"action_id": mana["id"], "mana_output": {"U": 1}})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": mana["id"], "mana_output": {"U": 1}})
         result = game.act("pilot:B", {"action_id": self.action(game, "B", removal)["id"],
                                       "targets": [source.ref], "pay": "auto"})
         self.assertTrue(result.ok, result.summary)

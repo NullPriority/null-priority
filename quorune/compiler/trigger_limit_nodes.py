@@ -48,9 +48,8 @@ def _limited_life_gain_counter_node(line, material_line, arguments):
     gate = explicit_capabilities_gate(trigger_limit_capabilities(limit),
         capability_registry=arguments["capability_registry"], capability_profile=arguments["capability_profile"])
     span = arguments["span"]
-    residual_ids = (append_residual(arguments["residuals"], kind="dependency_contract", text=line, span=span,
-        reason="The optional counter result requires its life-gain amount and once-per-turn usage", blockers=gate.blockers),
-    ) if gate.blockers else ()
+    residual_ids = gate.blocked_residuals(arguments["residuals"], text=line, span=span,
+        reason="The optional counter result requires its life-gain amount and once-per-turn usage",)
     closure = gate.closure
     return OracleNode(
         node_id=arguments["node_id"], kind="triggered_ability", text=line, span=span,
@@ -59,9 +58,7 @@ def _limited_life_gain_counter_node(line, material_line, arguments):
         template_id="fixed-optional-life-gain-counter-set-v1", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-life-gain", "cr-122-counters",
                    "fixed-optional-effect-choice", "scalar-effect-amount"),
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=residual_ids, **gate.node_capabilities(),
     )
 
 
@@ -80,9 +77,8 @@ def _limited_mill_token_node(line, material_line, arguments):
     gate = explicit_capabilities_gate(trigger_limit_capabilities(limit),
         capability_registry=arguments["capability_registry"], capability_profile=arguments["capability_profile"])
     span = arguments["span"]
-    pending = (append_residual(arguments["residuals"], kind="dependency_contract", text=line, span=span,
-        reason="The optional tokens require the sealed Mill total and once-per-turn result authority",
-        blockers=gate.blockers),) if gate.blockers else ()
+    pending = gate.blocked_residuals(arguments["residuals"], text=line, span=span,
+        reason="The optional tokens require the sealed Mill total and once-per-turn result authority",)
     closure = gate.closure
     return OracleNode(
         node_id=arguments["node_id"], kind="triggered_ability", text=line, span=span,
@@ -91,9 +87,7 @@ def _limited_mill_token_node(line, material_line, arguments):
         template_id=MILL_OPTIONAL_TOKEN_TEMPLATE, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities", "cr-111-tokens", "fixed-token-production",
                    "fixed-optional-effect-choice", MILL_MECHANIC),
-        residual_ids=pending, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=pending, **gate.node_capabilities(),
     )
 
 
@@ -231,9 +225,7 @@ def _graveyard_entry_copy_trigger(line, body, arguments):
         template_id="grouped-graveyard-creature-entry-copy-v1", effects=effects,
         event_condition=graveyard_copy_condition(), trigger_limit=TriggerLimitSpec().to_dict(),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        residual_ids=residual_ids, **gate.node_capabilities(),)
 
 
 def _graveyard_departure_draw_node(line, body, arguments):
@@ -259,7 +251,5 @@ def _graveyard_departure_draw_node(line, body, arguments):
         trigger_limit=TriggerLimitSpec().to_dict(),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch", DEPARTURE_DRAW_COVERAGE),
         mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card"),
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=residual_ids, **gate.node_capabilities(),
     )

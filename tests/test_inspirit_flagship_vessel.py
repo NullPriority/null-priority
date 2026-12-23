@@ -1,5 +1,6 @@
 """A committed Station unlocks Inspirit's one-target combat counter choice."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -47,9 +48,7 @@ class InspiritFlagshipVesselTests(StationSymbolFixture, unittest.TestCase):
                 source = self.add(game.engine, SOURCE, ref="inspirit-ship")
                 worker = self.add(game.engine, "Grizzly Bears", ref="inspirit-worker")
                 artifact = self.add(game.engine, "Sol Ring", seat="B", ref="inspirit-foreign-artifact")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 if mode != "no_station":
                     self.station(game, source, worker)
                     self.assertEqual(2, game.state.cards[source.object_id].counters["charge"])

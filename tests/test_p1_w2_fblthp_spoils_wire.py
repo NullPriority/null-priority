@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """Live E2E hook tests for Fblthp, Lost on the Range (#108) and Share the Spoils (#73)."""
 
 import os
@@ -306,8 +307,7 @@ class LibraryPlotSessionTests(InheritedNativeFixture, unittest.TestCase):
             card.revealed_to = []
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 1})
         self.assertIn(top.ref, json.dumps(game.packet("pilot:A", full=True)))
         self.assertNotIn(lower.ref, json.dumps(game.packet("pilot:A", full=True)))
         for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
@@ -317,8 +317,7 @@ class LibraryPlotSessionTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertFalse(game.state.stack)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertEqual("exile", game.state.cards[top.object_id].zone)
@@ -330,8 +329,7 @@ class LibraryPlotSessionTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.move_card(source.object_id, "graveyard", reason="Provider left before next turn")
         self.assertIsNone(library_top_visibility(game.engine, "A", "A"))
         advance_fixture_turn(game.engine)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         result = game.act("pilot:A", {"action_id": "cast:" + top.ref, "cost_option": "plot", "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
@@ -344,10 +342,7 @@ class LibraryPlotSessionTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(108022)
                 source = self.add(game.engine, FBLTHP_NAME)
                 top = self.add(game.engine, "Djinn of Fool's Fall", zone="library")
-                self.assert_closed(game, source)
-                self.assert_closed(game, top)
-                self.prepare(game, mana={"C": 4, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, top, mana={"C": 4, "U": 1})
                 offers = self.stage_actions(game, top)
                 self.assertEqual([3, 4], sorted(row["requirements"]["GENERIC"] for row in offers))
                 selected, = [row for row in offers if row["requirements"]["GENERIC"] == amount]
@@ -401,8 +396,7 @@ class SharedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         for card in (*cards, next_top):
             card.known_to = []
             card.revealed_to = []
-        self.prepare(game, mana={"R": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 2, "G": 2})
         self.cast_for(game, "A", source, reserve={"G": 2})
         self.resolve_top(game)
         self.assertEqual(1, self.trigger_count(game, source))
@@ -437,8 +431,7 @@ class SharedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
                     and row.get("card") == cards[2].ref)
         cmd = {"action_id": spell["id"], "targets": ["C"], "pay": "auto"}
         self.reject(game, "B", cmd)
-        accepted = game.act("pilot:A", cmd)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", cmd)
         self.assertEqual(1, game.state.players["A"].mana_pool.get("G"))
         self.assertEqual(1, self.trigger_count(game, source))
         self.assertEqual("library", game.state.cards[refill.object_id].zone)
@@ -457,8 +450,7 @@ class SharedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         game, source, cards, refill = self.opened(6072202)
         land = next(row for row in self.offers(game, "A") if row.get("action") == "play_land"
                     and row.get("card") == cards[2].ref)
-        accepted = game.act("pilot:A", {"action_id": land["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land["id"]})
         moved = game.state.cards[cards[2].object_id]
         self.assertEqual(("A", "C", "battlefield"), (moved.controller, moved.owner, moved.zone))
         self.assertEqual(1, self.trigger_count(game, source))
@@ -468,8 +460,7 @@ class SharedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
         land = next(row for row in self.offers(game, "B") if row.get("action") == "play_land"
                     and row.get("card") == cards[0].ref)
-        result = game.act("pilot:B", {"action_id": land["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": land["id"]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("B", game.state.cards[cards[0].object_id].controller)
         self.replay(game, load=True)
@@ -497,8 +488,7 @@ class SharedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         engine = game.engine
         source = self.add(engine, SHARE_THE_SPOILS_NAME, seat="B", ref="borrowed")
         agent = self.add(engine, "Agent of Treachery", zone="hand", ref="agent")
-        self.prepare(game, mana={"U": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 7})
         self.cast_for(game, "A", agent)
         self.target(game, "A", [source.ref])
         self.assertIsNone(self.resolve(game))

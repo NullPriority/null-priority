@@ -66,6 +66,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_3b3656ea as _extract_str_tuple
 from ..semantic_runtime.combat_triggers_19_runtime import (
@@ -161,18 +162,14 @@ class EtchingsSacrificeChoiceHandler:
         raw_chosen = effect.get("_chosen_creature_type")
         chosen_subtype = canonical_creature_subtype(raw_chosen) if isinstance(raw_chosen, str) else None
         if chosen_subtype is None:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "_candidates": FrozenMap({})}),
-                auto_continue=AutoContinue(
-                    reason="No creature type was chosen for Etchings of the Chosen.",
-                ),
+                reason="No creature type was chosen for Etchings of the Chosen.",
             )
 
         candidates = _eligible_chosen_type_creatures(context.query, actor, chosen_subtype)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         **dict(effect),
@@ -180,24 +177,20 @@ class EtchingsSacrificeChoiceHandler:
                         "_candidates": candidates,
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"No {chosen_subtype} creature you control to sacrifice.",
-                ),
+                reason=f"No {chosen_subtype} creature you control to sacrifice.",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Sacrifice a {chosen_subtype} creature you control.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({"chosen_creature_type": chosen_subtype}),
+        return requested_preparation(
+            prompt=f"Sacrifice a {chosen_subtype} creature you control.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
             ),
+            public_context=FrozenMap({"chosen_creature_type": chosen_subtype}),
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
@@ -236,7 +229,7 @@ class EtchingsSacrificeChoiceHandler:
                 keyword=str(effect.get("keyword") or "Indestructible"),
                 reason=ETCHINGS_NAME,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         selected = response.get("cards", ())
         if not isinstance(selected, (list, tuple)) or len(selected) != 1:
@@ -272,7 +265,7 @@ class EtchingsSacrificeChoiceHandler:
             keyword=str(effect.get("keyword") or "Indestructible"),
             reason=ETCHINGS_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B2_31_CHOICE_HANDLERS = (EtchingsSacrificeChoiceHandler(),)
@@ -330,9 +323,10 @@ class FamilysFavorAttackChoiceHandler:
                 raise SemanticChoiceError("Only the trigger controller can resolve the shield instruction")
             if "_announced_target" in effect:
                 grant = FamilysFavorAttackIntent(actor, effect["_announced_target"], source_ref, source_oid)
-                return SemanticChoicePreparation(
-                    request=None, continuation_effect=FrozenMap(effect), preparation_intents=(grant,),
-                    auto_continue=AutoContinue(reason="Place the shield and grant the combat damage ability."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intent=grant,
+                    reason="Place the shield and grant the combat damage ability.",
                 )
             row = context.query.object(source_ref, zones=("battlefield",))
             children = ()
@@ -343,9 +337,10 @@ class FamilysFavorAttackChoiceHandler:
                                "amount": 1, "source": source_ref}),
                     FrozenMap({"op": "draw", "player": actor, "count": 1, "private": True}),
                 )
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Remove one available shield to draw.", prepend_effects=children),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Remove one available shield to draw.",
+                prepend_effects=children,
             )
 
         preset = effect.get("_legal_refs")
@@ -357,9 +352,8 @@ class FamilysFavorAttackChoiceHandler:
             legal_refs = ()
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_attacking_creatures"),
+            return automatic_preparation(
+                reason="no_legal_attacking_creatures",
                 continuation_effect=FrozenMap(dict(effect)),
             )
 
@@ -372,27 +366,22 @@ class FamilysFavorAttackChoiceHandler:
                 "_legal_refs": legal_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{FAMILYS_FAVOR_NAME}: Choose a target attacking creature "
-                    "to put a shield counter on."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    visibility="public",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": FAMILYS_FAVOR_NAME,
-                        "source_ref": source_ref,
-                        "legal_refs": legal_refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{FAMILYS_FAVOR_NAME}: Choose a target attacking creature "
+                "to put a shield counter on."
+            ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": FAMILYS_FAVOR_NAME,
+                    "source_ref": source_ref,
+                    "legal_refs": legal_refs,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -419,7 +408,7 @@ class FamilysFavorAttackChoiceHandler:
             source_ref=source_ref,
             source_object_id=source_oid,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -468,9 +457,8 @@ class IdentityThiefAttackChoiceHandler:
             legal_refs = ()
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_nontoken_creatures"),
+            return automatic_preparation(
+                reason="no_legal_nontoken_creatures",
                 continuation_effect=FrozenMap(dict(effect)),
             )
 
@@ -484,27 +472,23 @@ class IdentityThiefAttackChoiceHandler:
                 "_legal_refs": legal_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{IDENTITY_THIEF_NAME}: You may exile another target nontoken "
-                    "creature to become a copy of it until end of turn."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    visibility="public",
-                    minimum=0,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": IDENTITY_THIEF_NAME,
-                        "source_ref": source_ref,
-                        "legal_refs": legal_refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{IDENTITY_THIEF_NAME}: You may exile another target nontoken "
+                "creature to become a copy of it until end of turn."
+            ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                minimum=0,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": IDENTITY_THIEF_NAME,
+                    "source_ref": source_ref,
+                    "legal_refs": legal_refs,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -523,33 +507,29 @@ class IdentityThiefAttackChoiceHandler:
 
         selected = _extract_selected_refs(response, "target_ref")
         if not selected:
-            return SemanticChoiceCompletion(
-                intents=(
-                    IdentityThiefAttackIntent(
-                        actor=actor,
-                        source_object_id=source_oid,
-                        source_logical_object_id=source_lid,
-                        source_ref=source_ref,
-                        target_ref="",
-                        may_exile=False,
-                    ),
-                )
+            return intent_completion(
+                intent=IdentityThiefAttackIntent(
+                    actor=actor,
+                    source_object_id=source_oid,
+                    source_logical_object_id=source_lid,
+                    source_ref=source_ref,
+                    target_ref="",
+                    may_exile=False,
+                ),
             )
         if len(selected) != 1 or selected[0] not in legal_refs:
             raise SemanticChoiceError(
                 f"Identity Thief target_ref must be empty or one of {legal_refs!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                IdentityThiefAttackIntent(
-                    actor=actor,
-                    source_object_id=source_oid,
-                    source_logical_object_id=source_lid,
-                    source_ref=source_ref,
-                    target_ref=selected[0],
-                    may_exile=True,
-                ),
-            )
+        return intent_completion(
+            intent=IdentityThiefAttackIntent(
+                actor=actor,
+                source_object_id=source_oid,
+                source_logical_object_id=source_lid,
+                source_ref=source_ref,
+                target_ref=selected[0],
+                may_exile=True,
+            ),
         )
 
 
@@ -611,8 +591,7 @@ class SlimyPiperChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": SLIMY_PIPER_OP,
@@ -621,11 +600,8 @@ class SlimyPiperChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="slimy_piper_attack_resolved",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="slimy_piper_attack_resolved",
         )
 
     def complete(
@@ -641,15 +617,12 @@ class SlimyPiperChoiceHandler:
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
-        return SemanticChoiceCompletion(
-            intents=(
-                SlimyPiperAttackIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=SlimyPiperAttackIntent(
+                actor=actor,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -708,8 +681,7 @@ class BattlefieldScavengerExertChoiceHandler:
                 exert=(raw_decision == "exert"),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BATTLEFIELD_SCAVENGER_EXERT_OP,
@@ -719,11 +691,8 @@ class BattlefieldScavengerExertChoiceHandler:
                         "exert_decision": raw_decision,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_exert_decision",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_exert_decision",
             )
 
         request = SemanticChoiceRequest(
@@ -749,7 +718,6 @@ class BattlefieldScavengerExertChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -770,16 +738,13 @@ class BattlefieldScavengerExertChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal exert_decision for {BATTLEFIELD_SCAVENGER_NAME}: {decision!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                BattlefieldScavengerExertIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    exert=(decision == "exert"),
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=BattlefieldScavengerExertIntent(
+                actor=actor,
+                source_ref=source_ref,
+                exert=(decision == "exert"),
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -844,8 +809,7 @@ class BattlefieldScavengerLootChoiceHandler:
                 discard_ref=chosen_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BATTLEFIELD_SCAVENGER_LOOT_OP,
@@ -855,11 +819,8 @@ class BattlefieldScavengerLootChoiceHandler:
                         "discard_ref": chosen_ref or BATTLEFIELD_SCAVENGER_OPTION_DECLINE,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_discard_ref",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_discard_ref",
             )
 
         if not legal_refs:
@@ -869,8 +830,7 @@ class BattlefieldScavengerLootChoiceHandler:
                 discard_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BATTLEFIELD_SCAVENGER_LOOT_OP,
@@ -880,11 +840,8 @@ class BattlefieldScavengerLootChoiceHandler:
                         "discard_ref": BATTLEFIELD_SCAVENGER_OPTION_DECLINE,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="empty_hand",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="empty_hand",
             )
 
         request = SemanticChoiceRequest(
@@ -920,7 +877,6 @@ class BattlefieldScavengerLootChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -952,16 +908,13 @@ class BattlefieldScavengerLootChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal discard selection for {BATTLEFIELD_SCAVENGER_NAME}: {selected!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                BattlefieldScavengerLootIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    discard_ref=chosen_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=BattlefieldScavengerLootIntent(
+                actor=actor,
+                source_ref=source_ref,
+                discard_ref=chosen_ref,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -973,22 +926,7 @@ P2_B6_01_CHOICE_HANDLERS = (
 
 
 # === p2_b7_22_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if (
-        isinstance(response, (list, tuple))
-        and len(response) == 1
-        and isinstance(response[0], str)
-    ):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 def _normalize_selections(raw: Any) -> tuple[tuple[str, str], ...]:
@@ -1053,17 +991,13 @@ class WildwoodTrackerChoiceHandler:
             source_ref=source_ref,
             condition_met=condition_met,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason=(
-                    "wildwood_tracker_pump_plus_1_plus_1"
-                    if condition_met
-                    else "wildwood_tracker_intervening_if_not_met"
-                )
+        return automatic_preparation(
+            reason=(
+                "wildwood_tracker_pump_plus_1_plus_1"
+                if condition_met
+                else "wildwood_tracker_intervening_if_not_met"
             ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+            intent=intent,
         )
 
     def complete(
@@ -1126,17 +1060,13 @@ class ExhumeChoiceHandler:
                 source_ref=source_ref,
                 selections=selections,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=(
-                        "exhume_no_more_choices"
-                        if selections
-                        else "exhume_no_creature_cards_in_graveyards"
-                    )
+            return automatic_preparation(
+                reason=(
+                    "exhume_no_more_choices"
+                    if selections
+                    else "exhume_no_creature_cards_in_graveyards"
                 ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+                intent=intent,
             )
 
         continuation = dict(effect)
@@ -1157,7 +1087,6 @@ class ExhumeChoiceHandler:
                 field_name="creature_card_ref",
                 zones=("graveyard",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1225,13 +1154,11 @@ class ExhumeChoiceHandler:
                 prepend_effects=(FrozenMap(next_effect),),
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ExhumeIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    selections=selections,
-                ),
+        return intent_completion(
+            intent=ExhumeIntent(
+                controller=controller,
+                source_ref=source_ref,
+                selections=selections,
             ),
         )
 
@@ -1243,24 +1170,7 @@ P2_B7_22_CHOICE_HANDLERS = (
 
 
 # === p2_b7_28_choices ===
-def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError(
-                f"Expected string refs for '{field_name}', got {response!r}"
-            )
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_ref_tuple(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected ref list response for '{field_name}', got {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
 
 
 class MassManipulationChoiceHandler:
@@ -1286,17 +1196,15 @@ class MassManipulationChoiceHandler:
         cont["x_value"] = x_value
 
         if x_value <= 0:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="x_is_zero"),
+            return automatic_preparation(
+                reason="x_is_zero",
                 continuation_effect=FrozenMap(cont),
             )
 
         legal_refs = _legal_mass_manipulation_refs(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -1340,16 +1248,13 @@ class MassManipulationChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         x_value = _resolve_x_value(effect, item)
         if request is None:
-            return SemanticChoiceCompletion(
-                intents=(
-                    MassManipulationResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        x_value=x_value,
-                        target_refs=(),
-                    ),
+            return intent_completion(
+                intent=MassManipulationResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    x_value=x_value,
+                    target_refs=(),
                 ),
-                prepend_effects=(),
             )
         legal_refs = tuple(request.choice.legal_refs)
         selected = _extract_ref_tuple(response, "target_refs")
@@ -1367,16 +1272,13 @@ class MassManipulationChoiceHandler:
             raise SemanticChoiceError(
                 f"{MASS_MANIPULATION_NAME} requires {expected} target(s), got {len(selected)}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                MassManipulationResolveIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    x_value=x_value,
-                    target_refs=selected,
-                ),
+        return intent_completion(
+            intent=MassManipulationResolveIntent(
+                controller=controller,
+                source_ref=source_ref,
+                x_value=x_value,
+                target_refs=selected,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1416,33 +1318,29 @@ class CavalcadeOfCalamityChoiceHandler:
 
         if attacker is not None and getattr(attacker, "controller", None) != controller:
             cont["trigger_valid"] = False
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="attacker_not_controlled"),
+            return automatic_preparation(
+                reason="attacker_not_controlled",
                 continuation_effect=FrozenMap(cont),
             )
 
         power = _card_power(host_or_query, attacker, effect, item)
         if power is None or power > 1:
             cont["trigger_valid"] = False
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="attacker_power_above_one"),
+            return automatic_preparation(
+                reason="attacker_power_above_one",
                 continuation_effect=FrozenMap(cont),
             )
 
         if not (defender_kind and defender_id):
             cont["trigger_valid"] = False
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_attacked_defender"),
+            return automatic_preparation(
+                reason="no_attacked_defender",
                 continuation_effect=FrozenMap(cont),
             )
 
         cont["trigger_valid"] = True
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="cavalcade_damage_auto_resolve"),
+        return automatic_preparation(
+            reason="cavalcade_damage_auto_resolve",
             continuation_effect=FrozenMap(cont),
         )
 
@@ -1455,7 +1353,7 @@ class CavalcadeOfCalamityChoiceHandler:
         response: Any,
     ) -> SemanticChoiceCompletion:
         if effect.get("trigger_valid") is False:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
+            return SemanticChoiceCompletion()
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         attacker_ref = str(effect.get("attacker_ref") or "")
@@ -1464,19 +1362,16 @@ class CavalcadeOfCalamityChoiceHandler:
         if not (defender_kind and defender_id):
             defender_kind, defender_id = _resolve_attacked_defender(host_or_query, effect, item)
         if not (defender_kind and defender_id):
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
-        return SemanticChoiceCompletion(
-            intents=(
-                CavalcadeOfCalamityDamageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    attacker_ref=attacker_ref,
-                    defender_kind=defender_kind,
-                    defender_id=defender_id,
-                    amount=CAVALCADE_OF_CALAMITY_DAMAGE,
-                ),
+            return SemanticChoiceCompletion()
+        return intent_completion(
+            intent=CavalcadeOfCalamityDamageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                attacker_ref=attacker_ref,
+                defender_kind=defender_kind,
+                defender_id=defender_id,
+                amount=CAVALCADE_OF_CALAMITY_DAMAGE,
             ),
-            prepend_effects=(),
         )
 
 

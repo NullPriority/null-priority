@@ -1,4 +1,5 @@
 """Original reveal-to-hand effects quote the actual revealed card mana value."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -29,16 +31,11 @@ YURIKO = "Yuriko, the Tiger's Shadow"
 
 
 class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "revealed-top-card-mana-value.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/revealed-top-card-mana-value-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Reveal exact library top", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="revealed-top-card-mana-value.sqlite3",
+        sources=("revealed-top-card-mana-value-cards.json",),
+        deck_name="Reveal exact library top",
+    )
 
     def test_complete_originals_share_the_public_transfer_and_bound_mana_value(self):
         for name, event in ((CONFIDANT, "step.begin"), (TUTELAGE, "step.begin"),
@@ -66,9 +63,7 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertNotEqual("exact", ir.status)
 
     def _ad_nauseam_start(self, game, source):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "B": 2})
         self.cast_for(game, "A", source, [])
 
     def _ad_nauseam_choice(self, game, choice):
@@ -77,8 +72,7 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", payload).ok)
         self.assertFalse(game.act("pilot:A", {**payload, "choice": "unoffered"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", payload)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", payload)
 
     def test_ad_nauseam_reveals_and_moves_each_chosen_top_before_offering_the_next_iteration(self):
         game = self.session(20203101)
@@ -199,10 +193,9 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
                 break
             principal = game.pending_principals()[0]
             ctx = game.packet(principal, full=True)["decision"]["ctx"]
-            result = game.act(principal, {
+            result = scenario.accepted_action(self, game.act, principal, {
                 "action_id": "discard", "cards": [row["id"] for row in ctx["hand"][:ctx["count"]]],
             })
-            self.assertTrue(result.ok, result.summary)
         self.assertTrue(triggered(game))
         self.assertEqual(("A", "upkeep"), (game.state.active_player, game.state.step))
         self.assertTrue(all(not item.targets for item in game.state.stack))
@@ -212,9 +205,7 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, CONFIDANT)
         deeper = self.add(game.engine, "Swamp", zone="library", ref="confidant-unrevealed-deeper")
         card = self.add(game.engine, "Feral Hydra", zone="library", ref="confidant-revealed-physical-top")
-        self.assert_closed(game, source)
-        self.prepare(game, actor="D", active="D")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, actor="D", active="D")
         self.wait_for_upkeep(game, (source,))
         observer = json.dumps(game.packet("pilot:B", full=True))
         self.assertNotIn(card.ref, observer)
@@ -244,9 +235,7 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
                 if empty:
                     for oid in list(game.state.players["A"].zones["library"]):
                         game.engine.move_card(oid, "exile", log=False, semantic_events=False)
-                self.assert_closed(game, source)
-                self.prepare(game, actor="D", active="D")
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, actor="D", active="D")
                 self.wait_for_upkeep(game, (source,))
                 life = game.state.players["A"].life
                 hand = list(game.state.players["A"].zones["hand"])
@@ -266,10 +255,7 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
         wisps = self.add(game.engine, "Cerulean Wisps", zone="hand")
         reveal = self.add(game.engine, "Fire // Ice", zone="library", ref="next-after-wisps")
         drawn = self.add(game.engine, "Island", zone="library", ref="drawn-by-wisps")
-        self.assert_closed(game, source)
-        self.assert_closed(game, wisps)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, wisps, mana={"U": 1})
         life = game.state.players["A"].life
         self.cast_for(game, "A", wisps, [source.ref])
         self.resolve_top(game)
@@ -294,17 +280,14 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
         second = self.add(game.engine, "Plains", zone="library", ref="augur-second-public-top")
         first = self.add(game.engine, "Feral Hydra", zone="library", ref="augur-first-public-top")
         self.assertEqual(AUGUR_ORACLE, original.oracle_id)
-        self.assert_closed(game, original)
-        self.prepare(game, mana={"C": 2, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, original, mana={"C": 2, "B": 2})
         action = self.action(game, "A", original)
         option, = (item for item in action["cost_options"] if "+offspring:" in item["id"])
         command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        cast = game.act("pilot:A", command)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         copy, = (row for row in game.state.cards.values() if row.zone == "battlefield" and row.is_token
                  and row.oracle_id == original.oracle_id)
@@ -389,8 +372,7 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(game.engine, "Swamp", zone="library", ref="prophet-private-next-card")
         split = self.add(game.engine, "Fire // Ice", zone="library", ref="prophet-public-split-top")
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="D", active="D")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="D", active="D")
         self.wait_for_upkeep(game, (prophet,))
         self.assertTrue(game.state.players["A"].stats["citys_blessing"])
         packet = json.dumps(game.packet("pilot:B", full=True))
@@ -428,8 +410,7 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
                         game.engine.move_card(oid, "exile", log=False, semantic_events=False)
                 top = self.add(game.engine, "Swamp", zone="library", ref="prophet-zero-top") if mode != "empty" else None
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, actor="D", active="D")
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="D", active="D")
                 if mode == "unblessed":
                     for _ in game.state.players:
                         if game.state.active_player == "A":
@@ -478,8 +459,7 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
         split = self.add(game.engine, "Fire // Ice", zone="library", ref="yuriko-split-mana-value")
         x_card = self.add(game.engine, "Feral Hydra", zone="library", ref="yuriko-x-mana-value")
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(returned, "B"), (changeling, "C"), (mistaken, "D")])
         self.until(game, lambda current: current.state.step == "declare_blockers"
                    and current.state.combat.blockers_declared and current.state.pending_decision.kind == "priority")
@@ -487,8 +467,7 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
         action, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                    if row["id"].startswith(f"activate:{yuriko.ref}:")]
         command = {"action_id": action["id"], "cost_objects": [returned.ref], "pay": "auto"}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.resolve_top(game)
         self.assertEqual(("battlefield", "B", True),
                          (game.state.cards[identity].zone, game.state.cards[identity].attacking, game.state.cards[identity].tapped))

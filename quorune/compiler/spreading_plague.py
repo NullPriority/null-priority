@@ -35,19 +35,15 @@ def spreading_plague_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=line,
-            span=span,
-            reason=(
-                "Color-sharing entry destruction requires sealed entering-creature "
-                "color matching and non-regenerable mass destruction authority."
-            ),
-            blockers=gate.blockers,
+    blocked = gate.blocked_residuals(
+        residuals,
+        text=line,
+        span=span,
+        reason=(
+            "Color-sharing entry destruction requires sealed entering-creature "
+            "color matching and non-regenerable mass destruction authority."
         ),
-    ) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id,
@@ -63,8 +59,5 @@ def spreading_plague_node(
         mechanics=(MECHANIC, "cr-105-colors", "cr-701-8-destroy"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

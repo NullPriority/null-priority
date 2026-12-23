@@ -1,11 +1,13 @@
 """Pirate triggers spend only the announced mode and its legal targets."""
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -14,21 +16,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class PirateAttackModeChoicesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "pirate-attack-mode-choice.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "pirate-attack-mode-choice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Pirate attack modes", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="pirate-attack-mode-choice.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "pirate-attack-mode-choice-cards.json",
+        ),
+        deck_name="Pirate attack modes",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_breeches_chooses_each_mode_once_and_announces_only_its_target(self):
         game = self.session(60367840)
@@ -38,9 +35,7 @@ class PirateAttackModeChoicesTests(InheritedNativeFixture, unittest.TestCase):
             card.acquired_control_turn_count = -1
         restricted = self.add(game.engine, "Grizzly Bears", seat="B", ref="target-blocker")
         allowed = self.add(game.engine, "Grizzly Bears", seat="B", ref="other-blocker")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         exile_id = game.state.players["A"].zones["library"][-1]
         self.attack(game, [(card, "B") for card in (source, *pirates)])
         cases = [

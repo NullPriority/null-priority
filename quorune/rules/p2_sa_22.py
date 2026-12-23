@@ -12,6 +12,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -56,15 +57,10 @@ class GloriousPurposeResult:
     triggered_sixth: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "plan_counters": self.plan_counters,
-            "creature_plus_one_delta": self.creature_plus_one_delta,
-            "sacrificed": self.sacrificed,
-            "exiled_cards": list(self.exiled_cards),
-            "cast_free_cards": list(self.cast_free_cards),
-            "cards_to_hand": list(self.cards_to_hand),
-            "triggered_sixth": self.triggered_sixth,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'exiled_cards': 'list', 'cast_free_cards': 'list', 'cards_to_hand': 'list'},
+        )
 
 
 def resolve_glorious_purpose_connive(
@@ -203,14 +199,7 @@ class HeartShapedHerbResult:
     new_monarch: str | None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "artifact_sacrificed": self.artifact_sacrificed,
-            "sacrificed_creature_id": self.sacrificed_creature_id,
-            "returned_to_battlefield": self.returned_to_battlefield,
-            "returned_under_controller": self.returned_under_controller,
-            "plus_one_counters_added": self.plus_one_counters_added,
-            "new_monarch": self.new_monarch,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_heart_shaped_herb_activation(

@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -23,16 +24,11 @@ from test_controller_creature_keyword_absence import register_card
 class OptionalControlledSourceUntapTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-controlled-source-untap.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/optional-controlled-source-untap-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Optional controlled-source untap", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="optional-controlled-source-untap.sqlite3",
+        sources=("optional-controlled-source-untap-cards.json",),
+        deck_name="Optional controlled-source untap",
+    )
 
     def test_complete_ty_lee_preserves_flash_prowess_and_the_exact_optional_creature_target(self):
         report, semantics = register_card(self.db, self.registry, "Ty Lee, Chi Blocker")

@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import QueryPowerToughnessDefinitionSpec
 from quorune.deck import DeckDefinition, DeckEntry
@@ -20,17 +21,11 @@ ORIGINAL = "Malignus"
 
 
 class HalfHighestOpponentLifeDefiningStatsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "half-highest-opponent-life-defining-stats.sqlite3"
-        fixture = ROOT / "tests/fixtures/half-highest-opponent-life-defining-stats-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Rounded opponent life statistics", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="half-highest-opponent-life-defining-stats.sqlite3",
+        sources=("half-highest-opponent-life-defining-stats-cards.json",),
+        deck_name="Rounded opponent life statistics",
+    )
 
     def stats(self, game, source):
         values = game.engine._effective_card_data(game.state.cards[source.object_id])

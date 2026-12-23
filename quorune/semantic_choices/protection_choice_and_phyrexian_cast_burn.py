@@ -36,6 +36,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _optional_int(raw: Any) -> int | None:
@@ -137,8 +138,7 @@ class ApostlesBlessingChoiceHandler:
         )
 
         if not target_legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": APOSTLES_BLESSING_OP,
@@ -149,25 +149,20 @@ class ApostlesBlessingChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(
-                    ApostlesBlessingProtectionIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        quality="",
-                        target_legal=False,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=ApostlesBlessingProtectionIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    quality="",
+                    target_legal=False,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="apostles_blessing_target_illegal",
-                ),
+                reason="apostles_blessing_target_illegal",
             )
 
         preset_quality = str(effect.get("quality") or "").strip().lower()
         if preset_quality in PROTECTION_QUALITY_OPTIONS:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": APOSTLES_BLESSING_OP,
@@ -179,19 +174,15 @@ class ApostlesBlessingChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(
-                    ApostlesBlessingProtectionIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        quality=preset_quality,
-                        target_legal=True,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=ApostlesBlessingProtectionIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    quality=preset_quality,
+                    target_legal=True,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="apostles_blessing_quality_preset",
-                ),
+                reason="apostles_blessing_quality_preset",
             )
 
         request = SemanticChoiceRequest(
@@ -225,8 +216,6 @@ class ApostlesBlessingChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -257,19 +246,15 @@ class ApostlesBlessingChoiceHandler:
         target_legal = is_apostles_blessing_target_legal(
             host_or_query, controller, target_ref
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                ApostlesBlessingProtectionIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    quality=quality,
-                    target_legal=target_legal,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=ApostlesBlessingProtectionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                quality=quality,
+                target_legal=target_legal,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 
@@ -335,8 +320,7 @@ class RageExtractorChoiceHandler:
         if target_ref:
             target_kind = classify_any_target(host_or_query, target_ref)
             target_legal = bool(target_kind)
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": RAGE_EXTRACTOR_OP,
@@ -351,32 +335,27 @@ class RageExtractorChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(
-                    RageExtractorDamageIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        spell_ref=spell_ref,
-                        spell_mana_cost=mana_cost,
-                        damage_amount=damage_amount,
-                        target_ref=target_ref,
-                        target_kind=target_kind,
-                        target_legal=target_legal,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=RageExtractorDamageIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    spell_ref=spell_ref,
+                    spell_mana_cost=mana_cost,
+                    damage_amount=damage_amount,
+                    target_ref=target_ref,
+                    target_kind=target_kind,
+                    target_legal=target_legal,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason=(
-                        "rage_extractor_target_bound"
-                        if target_legal
-                        else "rage_extractor_target_illegal"
-                    ),
+                reason=(
+                    "rage_extractor_target_bound"
+                    if target_legal
+                    else "rage_extractor_target_illegal"
                 ),
             )
 
         legal_targets = legal_any_target_refs(host_or_query)
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": RAGE_EXTRACTOR_OP,
@@ -391,22 +370,18 @@ class RageExtractorChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(
-                    RageExtractorDamageIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        spell_ref=spell_ref,
-                        spell_mana_cost=mana_cost,
-                        damage_amount=damage_amount,
-                        target_ref="",
-                        target_kind="",
-                        target_legal=False,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=RageExtractorDamageIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    spell_ref=spell_ref,
+                    spell_mana_cost=mana_cost,
+                    damage_amount=damage_amount,
+                    target_ref="",
+                    target_kind="",
+                    target_legal=False,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="rage_extractor_no_legal_targets",
-                ),
+                reason="rage_extractor_no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -442,8 +417,6 @@ class RageExtractorChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -468,22 +441,18 @@ class RageExtractorChoiceHandler:
             raise SemanticChoiceError(
                 f"Invalid damage target {target_ref!r} for {RAGE_EXTRACTOR_NAME}."
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                RageExtractorDamageIntent(
-                    controller=controller,
-                    source_ref=str(continuation_effect.get("source_ref") or ""),
-                    spell_ref=str(continuation_effect.get("spell_ref") or ""),
-                    spell_mana_cost=str(continuation_effect.get("spell_mana_cost") or ""),
-                    damage_amount=int(continuation_effect.get("damage_amount", 0) or 0),
-                    target_ref=target_ref,
-                    target_kind=target_kind,
-                    target_legal=True,
-                    turn_sequence=_optional_int(continuation_effect.get("turn_sequence")),
-                ),
+        return intent_completion(
+            intent=RageExtractorDamageIntent(
+                controller=controller,
+                source_ref=str(continuation_effect.get("source_ref") or ""),
+                spell_ref=str(continuation_effect.get("spell_ref") or ""),
+                spell_mana_cost=str(continuation_effect.get("spell_mana_cost") or ""),
+                damage_amount=int(continuation_effect.get("damage_amount", 0) or 0),
+                target_ref=target_ref,
+                target_kind=target_kind,
+                target_legal=True,
+                turn_sequence=_optional_int(continuation_effect.get("turn_sequence")),
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 

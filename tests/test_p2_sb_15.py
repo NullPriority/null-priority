@@ -24,6 +24,7 @@ Covers:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -482,8 +483,7 @@ class P2Sb15LuckBobbleheadEngineTests(unittest.TestCase):
         for _ in range(16):
             if not session.state.stack:
                 break
-            res = session.act(session.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, session.pending_principals()[0], {"action_id": "pass"})
 
         roll_events = [e for e in engine.state.events if e.code == "die.roll"]
         self.assertEqual(len(roll_events), 3)
@@ -674,8 +674,7 @@ class P2Sb15PerceptionBobbleheadEngineTests(unittest.TestCase):
         )
         dec = _push_and_pass_until_choice_or_clear(session, item)
         self.assertIsNotNone(dec)
-        res = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
 
         lib = engine.state.players["A"].zones["library"]
         self.assertEqual(set(lib[:2]), {sol_ring.object_id, bears.object_id})
@@ -701,8 +700,7 @@ class P2Sb15PerceptionBobbleheadEngineTests(unittest.TestCase):
             if session.state.pending_decision is not None and session.state.pending_decision.kind != "priority":
                 dec = session.state.pending_decision
                 break
-            res = session.act(session.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, session.pending_principals()[0], {"action_id": "pass"})
         self.assertIsNotNone(dec)
         looked_ids = {row["id"] for row in dec.payload_by_actor["A"]["looked_cards"]}
         self.assertEqual(looked_ids, {c1.ref, c2.ref, c3.ref})
@@ -773,8 +771,7 @@ class P2Sb15PerceptionBobbleheadEngineTests(unittest.TestCase):
             )
             dec = _push_and_pass_until_choice_or_clear(session, item)
             self.assertIsNotNone(dec)
-            res = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
             bottom_oids = list(engine.state.players["A"].zones["library"][:3])
             bottom_names.append([engine.state.cards[oid].printed_name for oid in bottom_oids])
             h_before = authoritative_state_hash(engine.state)

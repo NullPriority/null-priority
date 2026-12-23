@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -117,8 +118,7 @@ class NonlegendaryLibraryGraveyardTests(InheritedNativeFixture, unittest.TestCas
         legend = self.add(game.engine, "Isamaru, Hound of Konda", zone="library", ref="private-legendary-card")
         self.assert_closed(game, spell)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 1})
         self.cast(game, "A", spell)
         self.assertEqual([], game.state.stack[-1].targets)
         pending = self.resolve(game)

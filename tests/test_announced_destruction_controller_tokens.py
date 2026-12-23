@@ -1,5 +1,6 @@
 """Actual any-number target revalidation and simultaneous former-controller tokens."""
 
+import scenario_protocol_fixture as scenario
 from collections import Counter
 from dataclasses import replace
 import json
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -27,18 +29,11 @@ PROFILE = "commander_review"
 
 
 class AnnouncedDestructionControllerTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "announced-destruction-controller-tokens.sqlite3"
-        fixture = ROOT / "tests/fixtures/announced-destruction-controller-tokens-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Announced destruction and controller tokens", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="announced-destruction-controller-tokens.sqlite3",
+        sources=("announced-destruction-controller-tokens-cards.json",),
+        deck_name="Announced destruction and controller tokens",
+    )
 
     def ready(self, game, *cards, mana=None):
         game.state.config.semantic_policy = "trusted_only"
@@ -61,8 +56,7 @@ class AnnouncedDestructionControllerTokenTests(InheritedNativeFixture, unittest.
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_martial_coup_lowering_requires_the_protection_and_locked_x(self):
@@ -134,8 +128,7 @@ class AnnouncedDestructionControllerTokenTests(InheritedNativeFixture, unittest.
         self.reject(game, "A", {"action_id": "choose", "cards": refs})
         self.reject(game, "B", {"action_id": "choose", "cards": [refs[0], refs[0]]})
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "choose", "cards": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": refs})
         self.assertIsNone(self.resolve(game))
         self.assertEqual([card.object_id for card in reversed(victims)], game.state.players["B"].zones["graveyard"][-2:])
         self.assertEqual("battlefield", game.state.cards[indestructible.object_id].zone)
@@ -221,8 +214,7 @@ class AnnouncedDestructionControllerTokenTests(InheritedNativeFixture, unittest.
         self.priority(game, "B")
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         activate, = (row for row in actions if row["id"].startswith(f"activate:{skeletons.ref}:"))
-        paid = game.act("pilot:B", {"action_id": activate["id"], "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": activate["id"], "pay": "auto"})
         self.resolve_top(game)
         pending = self.resolve(game)
         self.assertEqual(("replacement.order", ["C"]), (pending.kind, pending.actors))
@@ -237,8 +229,7 @@ class AnnouncedDestructionControllerTokenTests(InheritedNativeFixture, unittest.
         command = {"action_id": "choose", "replacement": options[0]["id"]}
         self.reject(game, "A", command)
         self.reject(game, "C", {**command, "replacement": "unoffered"})
-        result = game.act("pilot:C", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", command)
         pending = self.resolve(game)
         if pending is not None:
             self.assertEqual("replacement.order", pending.kind)

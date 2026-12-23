@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -130,8 +131,7 @@ class LifeAndLandAlternativePriceTests(InheritedNativeFixture, unittest.TestCase
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        refused = game.act("pilot:" + seat, command)
-        self.assertFalse(refused.ok, refused.summary)
+        refused = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _no_price(self, game, trap, targets):
@@ -146,8 +146,7 @@ class LifeAndLandAlternativePriceTests(InheritedNativeFixture, unittest.TestCase
         command = {"action_id": action["id"], "targets": list(targets), "pay": "auto"}
         if payment is not None:
             command.update(pay="manual", payment=payment)
-        cast = game.act("pilot:" + seat, command)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         self.assertIsNone(self.resolve(game))
 
     def test_actual_needlebite_checks_committed_gain_below_starting_life_and_targets_another_player(self):
@@ -197,8 +196,7 @@ class LifeAndLandAlternativePriceTests(InheritedNativeFixture, unittest.TestCase
         selected = {} if choice is None else {"search_card": choice.ref}
         if choice is not None:
             self.assertNotIn(choice.ref, json.dumps(game.packet("pilot:A", full=True)))
-        result = game.act("pilot:" + seat, {"action_id": "choose", **selected})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **selected})
         self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
         if choice is not None:
             moved = game.state.cards[choice.object_id]
@@ -224,8 +222,7 @@ class LifeAndLandAlternativePriceTests(InheritedNativeFixture, unittest.TestCase
         self.checkpoint(game)
         self._search(game, "C", lands["C"], finds["C"])
         self.priority(game, "B")
-        played = game.act("pilot:B", {"action_id": "play-land:" + plays.ref})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "play-land:" + plays.ref})
         self.assertEqual("battlefield", game.state.cards[plays.object_id].zone)
         self.cast(game, "D", response, ["B"])
         target_refs = [land.ref for land in targets]

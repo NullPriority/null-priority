@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -69,8 +70,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
         land = self.add(s.engine, 'Generic Bound Plains')
         self.assertTrue(self.binding(s, spell)['strict_capability_ready'])
         mana = {'C': 3, 'G': 1, 'U': 1}
-        self.prepare(s, mana=mana)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana=mana)
         self.reject(s, {'action_id':'cast:'+spell.ref, 'pay':'manual', 'payment':mana}, 'pilot:D')
         self.normal(s, spell, mana)
         s = self.replay(s, load=True)
@@ -103,8 +103,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
         self.assertFalse(binding['strict'])
         self.assertIn('capability:undeclared_runtime_dependency:' + CAP, binding['blockers'])
         mana = {'C': 3, 'G': 1, 'U': 1}
-        self.prepare(s, mana=mana)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana=mana)
         self.normal(s, spell, mana)
         self.assertIsNone(self.settle(s))
         self.assertEqual(len(s.state.players), sum(e.code == 'token.create' for e in s.state.events))
@@ -260,8 +259,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
                 if x:
                     self.add(s.engine, 'Parallel Lives')
                 price = {'C': x, 'W': 2}
-                self.prepare(s, mana=price)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana=price)
                 self.normal(s, spell, price, x=x)
                 self.assertEqual([], s.state.stack[-1].targets)
                 self.assertEqual(x, s.state.stack[-1].x_value)
@@ -299,8 +297,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
             self.assertTrue(self.binding(s, card)['strict_capability_ready'])
         before_life = s.state.players['A'].life
         price = {'C': 5, 'W': 2}
-        self.prepare(s, mana=price)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana=price)
         self.normal(s, spell, price, x=5)
         decision = self.settle(s)
         self.assertEqual('replacement.order', decision.kind)
@@ -323,12 +320,10 @@ class CreatedTokenCounterTests(unittest.TestCase):
             raise DestructionError('Injected failure after Twilight destruction committed')
 
         with patch.object(owner, 'commit_destruction_plan', fail_after_destruction):
-            rejected = s.act('pilot:A', command)
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, s.act, 'pilot:A', command)
         self.assertEqual([destroyed], partial)
         self.assertEqual(old_state, authoritative_state_hash(s.state))
-        accepted = s.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertIsNone(self.settle(s))
         self.assertEqual(before_life + 5, s.state.players['A'].life)
         self.assertTrue(all(s.state.cards[card.object_id].zone == 'graveyard' for card in (own, opposing, chatterfang)))

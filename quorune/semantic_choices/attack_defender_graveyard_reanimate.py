@@ -27,6 +27,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -78,24 +79,18 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
         combat_id = str(effect.get("combat_id") or "")
 
         if not had_target or target_illegal:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="attack_defender_gy_reanimate_target_illegal"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    AttackDefenderGraveyardReanimateIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        defending_player=defending_player,
-                        target_card_ref=target_ref,
-                        target_zone_change_counter=target_zcc,
-                        had_target=had_target,
-                        target_illegal=True,
-                        turn_sequence=turn_sequence,
-                        combat_id=combat_id,
-                    ),
+            return automatic_preparation(
+                reason="attack_defender_gy_reanimate_target_illegal",
+                intent=AttackDefenderGraveyardReanimateIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    target_card_ref=target_ref,
+                    target_zone_change_counter=target_zcc,
+                    had_target=had_target,
+                    target_illegal=True,
+                    turn_sequence=turn_sequence,
+                    combat_id=combat_id,
                 ),
             )
 
@@ -103,23 +98,17 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
         if not defending_player:
             opponents = legal_opponent_seats(host_or_query, controller)
             if not opponents:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="attack_defender_gy_reanimate_no_defending_player"
-                    ),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        AttackDefenderGraveyardReanimateIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            defending_player="",
-                            target_card_ref="",
-                            had_target=False,
-                            target_illegal=True,
-                            turn_sequence=turn_sequence,
-                            combat_id=combat_id,
-                        ),
+                return automatic_preparation(
+                    reason="attack_defender_gy_reanimate_no_defending_player",
+                    intent=AttackDefenderGraveyardReanimateIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        defending_player="",
+                        target_card_ref="",
+                        had_target=False,
+                        target_illegal=True,
+                        turn_sequence=turn_sequence,
+                        combat_id=combat_id,
                     ),
                 )
             if len(opponents) == 1:
@@ -154,9 +143,7 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
                 )
                 return SemanticChoicePreparation(
                     request=request,
-                    auto_continue=None,
                     continuation_effect=FrozenMap(continuation),
-                    preparation_intents=(),
                 )
 
         # Step 2: if target is already bound, revalidate legality (CR 400.7/608.2b).
@@ -169,44 +156,32 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
                 expected_zone_change_counter=target_zcc,
             )
             if not still_legal:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="attack_defender_gy_reanimate_target_no_longer_legal"
-                    ),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        AttackDefenderGraveyardReanimateIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            defending_player=defending_player,
-                            target_card_ref=target_ref,
-                            target_zone_change_counter=target_zcc,
-                            had_target=had_target,
-                            target_illegal=True,
-                            turn_sequence=turn_sequence,
-                            combat_id=combat_id,
-                        ),
-                    ),
-                )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="attack_defender_gy_reanimate_target_bound"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    AttackDefenderGraveyardReanimateIntent(
+                return automatic_preparation(
+                    reason="attack_defender_gy_reanimate_target_no_longer_legal",
+                    intent=AttackDefenderGraveyardReanimateIntent(
                         controller=controller,
                         source_ref=source_ref,
                         defending_player=defending_player,
                         target_card_ref=target_ref,
                         target_zone_change_counter=target_zcc,
-                        had_target=True,
-                        target_illegal=False,
+                        had_target=had_target,
+                        target_illegal=True,
                         turn_sequence=turn_sequence,
                         combat_id=combat_id,
                     ),
+                )
+            return automatic_preparation(
+                reason="attack_defender_gy_reanimate_target_bound",
+                intent=AttackDefenderGraveyardReanimateIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    target_card_ref=target_ref,
+                    target_zone_change_counter=target_zcc,
+                    had_target=True,
+                    target_illegal=False,
+                    turn_sequence=turn_sequence,
+                    combat_id=combat_id,
                 ),
             )
 
@@ -228,23 +203,17 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
             defending_player=defending_player,
         )
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="attack_defender_gy_reanimate_no_legal_target"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    AttackDefenderGraveyardReanimateIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        defending_player=defending_player,
-                        target_card_ref="",
-                        had_target=False,
-                        target_illegal=True,
-                        turn_sequence=turn_sequence,
-                        combat_id=combat_id,
-                    ),
+            return automatic_preparation(
+                reason="attack_defender_gy_reanimate_no_legal_target",
+                intent=AttackDefenderGraveyardReanimateIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    target_card_ref="",
+                    had_target=False,
+                    target_illegal=True,
+                    turn_sequence=turn_sequence,
+                    combat_id=combat_id,
                 ),
             )
 
@@ -268,8 +237,6 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
                 field_name="target_card_ref",
                 legal_refs=legal_refs,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -282,9 +249,7 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -310,7 +275,6 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
                     f"{RAKSHASA_DEBASER_NAME}: illegal defending player {chosen_player!r}"
                 )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -336,19 +300,17 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
                     f"{RAKSHASA_DEBASER_NAME}: illegal target card ref {chosen_ref!r}"
                 )
             zcc = card_zone_change_counter(host_or_query, chosen_ref)
-            return SemanticChoiceCompletion(
-                intents=(
-                    AttackDefenderGraveyardReanimateIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        defending_player=defending_player,
-                        target_card_ref=chosen_ref,
-                        target_zone_change_counter=zcc,
-                        had_target=True,
-                        target_illegal=False,
-                        turn_sequence=turn_sequence,
-                        combat_id=combat_id,
-                    ),
+            return intent_completion(
+                intent=AttackDefenderGraveyardReanimateIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    target_card_ref=chosen_ref,
+                    target_zone_change_counter=zcc,
+                    had_target=True,
+                    target_illegal=False,
+                    turn_sequence=turn_sequence,
+                    combat_id=combat_id,
                 ),
             )
 

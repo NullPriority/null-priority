@@ -1,5 +1,6 @@
 """Focused F3 Pass #6 tests for Samwise the Stouthearted, Terror of Towashi, and Uba Mask."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -107,8 +108,7 @@ class F3Pass6CardsTests(InheritedNativeFixture, unittest.TestCase):
             if decision is None or decision.kind != "priority":
                 return
             seat = decision.actors[0]
-            result = game.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
         raise AssertionError("Stack did not empty within 40 passes")
 
     def advance_to(self, game, *, target_player: str, target_step: str) -> None:
@@ -204,28 +204,22 @@ class F3Pass6CardsTests(InheritedNativeFixture, unittest.TestCase):
         bears = self.add(game.engine, "Grizzly Bears", seat="A", zone="battlefield", ref="bears-a")
         bolt = self.add(game.engine, "Lightning Bolt", seat="A", zone="hand", ref="bolt-a")
         self.add(game.engine, "Mountain", seat="A", ref="mtn-a")
-        self.assert_closed(game, samwise)
-        self.assert_closed(game, bears)
-        self.assert_closed(game, bolt)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, samwise, bears, bolt, mana={}, active="A")
         self.priority(game, "A")
 
         # Put Grizzly Bears into A's graveyard from the battlefield this turn via Lightning Bolt.
         bolt_offer = self.action(game, "A", bolt)
-        cast_bolt = game.act(
+        cast_bolt = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": bolt_offer["id"], "targets": [bears.ref], "pay": "auto"},
         )
-        self.assertTrue(cast_bolt.ok, cast_bolt.summary)
         self.pass_stack(game)
         self.assertEqual("graveyard", bears.zone)
 
         # Cast Samwise; when ETB trigger prompts for targets, pick Grizzly Bears.
         self.priority(game, "A")
         sam_offer = self.action(game, "A", samwise)
-        cast_sam = game.act("pilot:A", {"action_id": sam_offer["id"], "pay": "auto"})
-        self.assertTrue(cast_sam.ok, cast_sam.summary)
+        cast_sam = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": sam_offer["id"], "pay": "auto"})
         self._drive_decisions(game, targets=[bears.ref], accept=True)
         self.assertEqual("hand", bears.zone)
         ring1 = current_ring_state(game.engine, "A")
@@ -238,13 +232,10 @@ class F3Pass6CardsTests(InheritedNativeFixture, unittest.TestCase):
         sam2 = self.add(game2.engine, "Samwise the Stouthearted", seat="A", zone="hand", ref="sam-a-2")
         self.add(game2.engine, "Plains", seat="A", ref="plains-a2-0")
         self.add(game2.engine, "Plains", seat="A", ref="plains-a2-1")
-        self.assert_closed(game2, sam2)
-        self.prepare(game2, mana={}, active="A")
-        self.checkpoint(game2)
+        scenario.prepare_checkpoint(self, game2, sam2, mana={}, active="A")
         self.priority(game2, "A")
         sam2_offer = self.action(game2, "A", sam2)
-        cast2 = game2.act("pilot:A", {"action_id": sam2_offer["id"], "pay": "auto"})
-        self.assertTrue(cast2.ok, cast2.summary)
+        cast2 = scenario.accepted_action(self, game2.act, "pilot:A", {"action_id": sam2_offer["id"], "pay": "auto"})
         self._drive_decisions(game2, targets=[], accept=True)
         self.assertEqual("battlefield", sam2.zone)
         ring2 = current_ring_state(game2.engine, "A")
@@ -282,10 +273,7 @@ class F3Pass6CardsTests(InheritedNativeFixture, unittest.TestCase):
         bears = self.add(game.engine, "Grizzly Bears", seat="A", zone="graveyard", ref="bears-gy-a")
         for i in range(4):
             self.add(game.engine, "Swamp", seat="A", ref=f"swamp-a-{i}")
-        self.assert_closed(game, terror)
-        self.assert_closed(game, bears)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, terror, bears, mana={}, active="A")
         self.advance_to(game, target_player="A", target_step="declare_attackers")
         atk = game.act("pilot:A", {"action_id": "attack", "attacks": {terror.ref: "B"}})
         self.assertTrue(atk.ok, atk.summary)

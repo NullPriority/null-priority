@@ -1,5 +1,6 @@
 """The equipped damage trigger transforms only its original Equipment incarnation."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -21,18 +23,11 @@ ORIGINAL = "Dowsing Dagger // Lost Vale"
 
 
 class EquippedOptionalTransformTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "equipped-optional-transform.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/equipped-optional-transform-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped optional transform", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipped-optional-transform.sqlite3",
+        sources=("equipped-optional-transform-cards.json",),
+        deck_name="Equipped optional transform",
+    )
 
     def test_complete_original_keeps_both_faces_and_the_original_transform_snapshot(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -71,9 +66,7 @@ class EquippedOptionalTransformTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Island", ref="dagger-cost-island")
             self.add(game.engine, "Wastes")
             self.assert_closed(game, removal)
-        self.assert_closed(game, dagger)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, dagger, mana={"C": 4})
         self.cast(game, "A", dagger)
         self.target(game, "A", ["B"])
         self.assertIsNone(self.resolve(game))

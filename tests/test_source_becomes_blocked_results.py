@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -115,9 +116,7 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
             mana = "Generic Bound Plains" if reply == "Cloudshift" else "Island"
             self.add(game.engine, mana, seat=response.controller)
             self.assert_closed(game, response)
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, seat)])
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.blockers")
         command = {"action_id": "block", "blocks": {blocker.ref: source.ref for blocker in blockers}}

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict, record_from_dict as _value_record_from_dict
 
 """Typed fixed library selection arrangements and authoritative commit."""
 
@@ -48,29 +49,18 @@ class LibrarySelectionObjectIdentity:
             )
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "ref": self.ref,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(
         cls,
         value: Mapping[str, Any],
     ) -> "LibrarySelectionObjectIdentity":
-        if not isinstance(value, Mapping) or set(value) != {
-            "object_id",
-            "logical_object_id",
-            "ref",
-        }:
-            raise LibrarySelectionError(
-                "Library selection identity fields are malformed"
-            )
-        return cls(
-            object_id=value["object_id"],
-            logical_object_id=value["logical_object_id"],
-            ref=value["ref"],
+        return _value_record_from_dict(
+            cls, value, __class__,
+            mapping_type=Mapping,
+            shape_error='Library selection identity fields are malformed',
+            error_type=LibrarySelectionError,
         )
 
 

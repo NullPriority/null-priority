@@ -1,5 +1,6 @@
 """Native end-step ordering, copied blink and exact Game Record replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.additional_end_step_model import (
     ADDITIONAL_END_STEP_CAPABILITY, ADDITIONAL_END_STEPS_FIELD, END_STEP_INSTANCE_FIELD,
@@ -26,17 +28,11 @@ YSHTOLA = "Y'shtola Rhul"
 
 
 class AdditionalEndStepTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "additional-end-steps.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/additional-end-step-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("End step witnesses", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="additional-end-steps.sqlite3",
+        sources=("additional-end-step-cards.json",),
+        deck_name="End step witnesses",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -87,8 +83,7 @@ class AdditionalEndStepTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("priority", decision.kind)
                 if not game.state.stack:
                     return
-                result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         self.fail("The end-step triggers did not settle")
 
     def test_actual_copied_and_original_blinks_insert_lifo_and_resolve_later_delays(self):
@@ -126,14 +121,12 @@ class AdditionalEndStepTests(InheritedNativeFixture, unittest.TestCase):
         self.tap_mana(game, islands[0], "A")
         for mountain in mountains:
             self.tap_mana(game, mountain, "B")
-        result = game.act("pilot:B", {
+        result = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": "cast:" + favor.ref, "modes": ["mode_1"], "targets": [original.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
-        result = game.act("pilot:B", {"action_id": "choose", "targets": [foreign.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "targets": [foreign.ref]})
         copy = game.state.stack[-1]
         self.assertEqual(("B", original.ref, "A"),
                          (copy.controller, copy.context["copied_from_stack"], copy.context["player"]))

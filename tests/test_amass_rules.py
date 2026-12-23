@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -14,6 +15,7 @@ from quorune.amass import (
     plural_amass_subtype,
 )
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.compiler.amass_templates import fixed_amass_effect_template
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import (
@@ -63,7 +65,7 @@ def amass_record(
     suffix: int,
     type_line: str = "Sorcery",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-9001-{suffix:012d}",
         name=f"Generic Amass Fixture {suffix}",
         mana_cost="{2}",
@@ -72,17 +74,6 @@ def amass_record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -406,7 +397,7 @@ class AmassRuntimeTests(unittest.TestCase):
             self.database, session.engine.state
         )._decision(f"pilot:{seat}")
         selected = packet["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {
                 "action_id": "choose",
@@ -415,7 +406,6 @@ class AmassRuntimeTests(unittest.TestCase):
                 "reason": "Choose the next applicable replacement effect.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
     def effective_subtypes(self, engine, card: CardInstance) -> set[str]:
         return engine._type_parts(
@@ -611,8 +601,7 @@ class AmassRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = self.choose_army(session, "A", second.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose_army, session, "A", second.ref)
         self.assertNotIn("+1/+1", first.counters)
         self.assertEqual(2, second.counters["+1/+1"])
         expected_hash = authoritative_state_hash(engine.state)
@@ -645,9 +634,7 @@ class AmassRuntimeTests(unittest.TestCase):
         engine.move_card(first.object_id, "battlefield", controller="A")
         before = authoritative_state_hash(engine.state)
 
-        result = self.choose_army(session, "A", first.ref)
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, self.choose_army, session, "A", first.ref)
         self.assertIn("identity set changed", result.summary)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertNotIn("+1/+1", first.counters)
@@ -853,8 +840,7 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Lazotep Plating", zone="hand")
         for card in (spell, replacement):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
         self.cast(game, "A", spell)
         with observe_amass(game.engine) as seen:
             self.assertIsNone(self.resolve(game))
@@ -890,8 +876,7 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (spell, prohibition):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
         self.cast(game, "A", spell)
         self.assertIsNotNone(self.resolve(game))
         completed = "keyword_action.amass.completed"
@@ -905,8 +890,7 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         for seat, ref in (("B", first.ref), ("A", private.ref)):
             before = authoritative_state_hash(game.state)
-            rejected = AmassRuntimeTests.choose_army(game, seat, ref)
-            self.assertFalse(rejected.ok)
+            rejected = scenario.rejected_action_without_message(self, AmassRuntimeTests.choose_army, game, seat, ref)
             self.assertEqual(before, authoritative_state_hash(game.state))
         with observe_amass(game.engine) as seen:
             result = AmassRuntimeTests.choose_army(game, "A", chosen.ref)
@@ -952,8 +936,7 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, spell)
         self.assert_closed(game, shock)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         army, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")

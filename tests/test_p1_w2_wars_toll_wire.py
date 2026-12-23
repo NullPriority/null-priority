@@ -1,6 +1,7 @@
 """P1-22 end-to-end wiring tests for War's Toll front:n2 conditional all-or-nothing attack."""
 
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -341,8 +342,7 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
                     walker.counters["loyalty"] = 3
                 if destination == "cost":
                     self.add(engine, "Propaganda", ref="tax")
-                self.prepare(game, mana={"R": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"R": 4})
                 self.cast(game, "A", source)
                 self.assertIsNone(self.resolve(game))
                 self.until(game, lambda s: s.state.active_player == "B" and s.state.pending_decision is not None
@@ -370,8 +370,7 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
         first = self.add(engine, "Memnite", seat="B", ref="first")
         other = self.add(engine, "Grizzly Bears", seat="B", ref="other")
         hidden = self.add(engine, "Forest", seat="D", zone="hand", ref="private-forest")
-        self.prepare(game, mana={"R": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 8})
         for source in (toll, trove):
             self.cast(game, "A", source)
             self.assertIsNone(self.resolve(game))

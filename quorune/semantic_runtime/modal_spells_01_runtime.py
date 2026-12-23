@@ -15,6 +15,7 @@ from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from ..entity_models import StackItem
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b2_11_runtime ===
@@ -234,14 +235,9 @@ def execute_cult_of_skaro_attack_intent(sink: Any, intent: CultOfSkaroAttackInte
     from ..effect_runtime.life_effects import _apply_lose_life_each_opponent
     from ..token_creation import create_tokens
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Cult of Skaro attack trigger requires its current resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'Cult of Skaro attack trigger requires its current resolving stack item'
+    )
 
     rng = Random(
         f"{sink.state.config.seed}|p2_b2_11:cult_of_skaro:v1|"
@@ -382,14 +378,9 @@ def execute_cyber_conversion_intent(sink: Any, intent: CyberConversionIntent) ->
     from ..zone_transitions import ZoneTransitionOwner
     from .bounce_exile_03_runtime import CYBERSHIP_EFFECT_PREFIX
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Cyber Conversion requires its current resolving stack spell")
+    item = _require_current_resolving_item(
+        sink, intent, 'Cyber Conversion requires its current resolving stack spell'
+    )
 
     try:
         card = sink._resolve_object(intent.actor, intent.target_ref, zones={"battlefield"})

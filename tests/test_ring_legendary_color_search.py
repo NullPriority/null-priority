@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
@@ -54,9 +55,7 @@ class RingLegendaryColorSearchNativeTests(InheritedNativeFixture, unittest.TestC
         self.add(game.engine, "Red Watcher", seat="B")
         green = self.add(game.engine, "Fern Folio", zone="library", ref="green-private-pick")
         red = self.add(game.engine, "Cinder Folio", zone="library", ref="foreign-color-pick")
-        self.assert_closed(game, spell)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell)
         self.cast_for(game, "A", spell)
         ring = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (ring.kind, list(ring.actors)))

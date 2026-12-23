@@ -1,4 +1,5 @@
 """Public sacrifice eligibility follows current type/color and player control."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
@@ -277,9 +278,7 @@ class AllColoredPermanentSacrificeNativeTests(InheritedNativeFixture, unittest.T
 
     def cast_dust(self, game):
         source = self.add(game.engine, "All Is Dust", zone="hand", ref="dust-spell")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 7})
         self.cast(game, "A", source)
 
     def order(self, game, owner, cards, *, private_ref=None):

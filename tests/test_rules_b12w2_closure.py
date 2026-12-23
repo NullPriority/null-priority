@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -26,30 +27,18 @@ class B12w2MeldCommanderReplacementTests(InheritedNativeFixture, unittest.TestCa
 
     register_fixture_cards_on_add = True
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "b12w2-meld-commander.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [
-                fixtures / "bound-effect-program-cards.json",
-                fixtures / "hanweir-meld-cards.json",
-                fixtures / "composition-commander-cards.json",
-                fixtures / "composition-commander-replacement-cards.json",
-            ],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Hanweir commander meld",
-            [
-                DeckEntry(PARTNER, 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            [PARTNER],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='b12w2-meld-commander.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'hanweir-meld-cards.json',
+            'composition-commander-cards.json',
+            'composition-commander-replacement-cards.json',
+        ),
+        deck_name='Hanweir commander meld',
+        commander='Hanweir Garrison',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

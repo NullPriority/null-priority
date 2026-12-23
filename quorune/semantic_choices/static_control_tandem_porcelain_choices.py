@@ -34,6 +34,7 @@ from ..semantic_runtime.static_control_tandem_porcelain_runtime import (
     legal_own_creatures,
     legal_tandem_takedown_targets,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -42,30 +43,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "creature_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -116,18 +97,14 @@ class TandemTakedownChoiceHandler:
         own_refs = legal_own_creatures(host_or_query, controller)
         all_targets = legal_tandem_takedown_targets(host_or_query)
         if not all_targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
         if not own_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_own_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_own_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TANDEM_TAKEDOWN_NAME}: Choose up to two target creatures you control.",
             choice=ObjectChoice(
                 field_name="own_creature_refs",
@@ -145,10 +122,6 @@ class TandemTakedownChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -205,18 +178,15 @@ class TandemTakedownTargetChoiceHandler:
         own_refs = tuple(str(r) for r in (effect.get("own_creature_refs") or ()))
         candidates = legal_tandem_takedown_targets(host_or_query, excluded_refs=own_refs)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_another_target"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_another_target",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TANDEM_TAKEDOWN_NAME}: Choose another target creature, planeswalker, or battle.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=candidates,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(candidates)),
             ),
             public_context=FrozenMap(
@@ -228,10 +198,6 @@ class TandemTakedownTargetChoiceHandler:
                     "own_creature_refs": list(own_refs),
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -259,7 +225,7 @@ class TandemTakedownTargetChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -281,18 +247,15 @@ class PorcelainZealotChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         own_refs = legal_own_creatures(host_or_query, controller)
         if not own_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_own_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_own_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{PORCELAIN_ZEALOT_NAME}: Choose target creature you control.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=own_refs,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(own_refs)),
                 controller_relation="self",
             ),
@@ -304,10 +267,6 @@ class PorcelainZealotChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -333,7 +292,7 @@ class PorcelainZealotChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_40_CHOICE_HANDLERS: tuple[Any, ...] = (

@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from collections import Counter
 from copy import deepcopy
@@ -145,8 +147,7 @@ class StackSpellExileTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, command, seat="A"):
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:" + seat, command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _no_zero_price(self, game, trap, valid_target):
@@ -253,15 +254,12 @@ class StackSpellExileTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_mindbreak_can_pay_printed_price_with_no_targets_on_empty_stack(self):
         game = self.session(77129003)
         trap = self.add(game.engine, TARGETED, zone="hand")
-        self.assert_closed(game, trap)
-        self.prepare(game, mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, trap, mana={"C": 2, "U": 2})
         self.assertFalse(game.state.stack)
         action = self.action(game, "A", trap)
         self.assertEqual(["mana"], [price["kind"] for price in action["cost_options"]])
-        result = game.act("pilot:A", {"action_id": action["id"], "targets": [],
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "targets": [],
                                       "pay": "manual", "payment": {"C": 2, "U": 2}})
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[trap.object_id].zone)
         self.assertFalse(self._countered_refs(game))
@@ -309,19 +307,12 @@ class AvenInterrupterTests(InheritedNativeFixture, unittest.TestCase):
     _reject = StackSpellExileTests._reject
     aven_name = "Aven Interrupter"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "aven-interrupter.sqlite3"
-        build_fixture_database([FIXTURES / name for name in (
-            "bound-effect-program-cards.json", "aven-interrupter-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Aven Interrupter", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='aven-interrupter.sqlite3',
+        sources=('bound-effect-program-cards.json', 'aven-interrupter-cards.json'),
+        deck_name='Aven Interrupter',
+        land='Generic Bound Plains',
+    )
 
     def test_aven_external_plot_and_origin_price_are_independently_closed(self):
         from quorune.cast_lifecycles import (
@@ -360,8 +351,7 @@ class AvenInterrupterTests(InheritedNativeFixture, unittest.TestCase):
         self._reject(game, {"action_id": "choose", "targets": [target]}, seat="B")
         # Loading the pending target proves the selected stack incarnation and source spell survive restore.
         game = self.replay(game, load=True)
-        answer = game.act("pilot:A", {"action_id": "choose", "targets": [target]})
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [target]})
         return game
 
     def advance_to_main(self, game, seat, after_turn):
@@ -375,9 +365,8 @@ class AvenInterrupterTests(InheritedNativeFixture, unittest.TestCase):
                 return
             principal, = game.pending_principals()
             context = game.packet(principal, full=True)["decision"]["ctx"]
-            result = game.act(principal, {"action_id": "discard",
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard",
                                           "cards": [row["id"] for row in context["hand"][:context["count"]]]})
-            self.assertTrue(result.ok, result.summary)
         self.fail("The later owner's main phase did not arrive")
 
     def test_actual_aven_plots_uncounterable_spell_and_taxes_its_later_owner_cast(self):
@@ -391,8 +380,7 @@ class AvenInterrupterTests(InheritedNativeFixture, unittest.TestCase):
         for card in (aven, spell, target, fuel):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"B": 1, "G": 1})
-        self.prepare(game, mana={"W": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2, "C": 1})
         self.cast(game, "B", spell, [target.ref])
         old_stack_ref = self._spell(game, spell).ref
         game = self.aven_target(game, aven, old_stack_ref)
@@ -413,9 +401,8 @@ class AvenInterrupterTests(InheritedNativeFixture, unittest.TestCase):
         plot, = (option for option in action["cost_options"] if option["id"] == "plot")
         self.assertEqual(2, plot["requirements"]["GENERIC"])
         self.assertEqual(2, sum(plot["requirements"].values()))
-        paid = game.act("pilot:B", {"action_id": action["id"], "cost_option": "plot",
+        paid = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": action["id"], "cost_option": "plot",
                                      "targets": [target.ref], "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
         self.assertTrue(game.state.cards[fuel.object_id].tapped)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
@@ -439,8 +426,7 @@ class AvenInterrupterTests(InheritedNativeFixture, unittest.TestCase):
                     self.assert_closed(game, card)
                 game.state.players["B"].mana_pool.update({"U": 2, "C": 5})
                 game.state.players["C"].mana_pool["U"] = 2
-                self.prepare(game, mana={"W": 2, "C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": 2, "C": 1})
                 self.cast(game, "B", original)
                 original_ref = self._spell(game, original).ref
                 target = original_ref
@@ -479,8 +465,7 @@ class AvenInterrupterTests(InheritedNativeFixture, unittest.TestCase):
         from_hand = self.add(game.engine, "Think Twice", seat="B", zone="hand", ref="aven-hand-price")
         self.assert_closed(game, aven)
         game.state.players["B"].mana_pool.update({"C": 4, "U": 1})
-        self.prepare(game, mana={"C": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1})
         own_option, = (row for row in self.action(game, "A", own)["cost_options"] if row["id"] == "flashback")
         self.assertEqual(2, own_option["requirements"]["GENERIC"])
         self.priority(game, "B")
@@ -491,8 +476,7 @@ class AvenInterrupterTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((4, 1), (flashback["requirements"]["GENERIC"], flashback["requirements"]["U"]))
         command = {"action_id": action["id"], "cost_option": "flashback", "pay": "manual"}
         self._reject(game, {**command, "payment": {"C": 2, "U": 1}}, seat="B")
-        result = game.act("pilot:B", {**command, "payment": {"C": 4, "U": 1}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {**command, "payment": {"C": 4, "U": 1}})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[foreign.object_id].zone)
         self.replay(game, load=True)

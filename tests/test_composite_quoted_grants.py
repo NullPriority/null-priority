@@ -1,4 +1,5 @@
 """CR613: coupled removal/addition and distinct independently compiled quotes."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -326,8 +327,7 @@ class CompositeQuotedGrantNativeTests(unittest.TestCase):
         self.add(session.engine,'Island',seat='B',ref='type-layer-opponent-land')
         opponent=self.add(session.engine,'Llanowar Elves',seat='B')
         private=self.add(session.engine,'Twiddle',seat='D',zone='hand')
-        self.assert_closed(session,ashaya);self.assert_closed(session,toxic)
-        self.prepare(session);self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, ashaya, toxic)
         for card in (ashaya,body,toxic):
             data=session.engine._effective_card_data(session.state.cards[card.object_id])
             types,subtypes,_=session.engine._type_parts(data['type_line'])

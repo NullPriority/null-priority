@@ -26,6 +26,7 @@ No locked engine, compiler, or capability-registry shard files are modified.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -221,18 +222,7 @@ class WastelandSurvivalGuideToken:
     attached_to: str | None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "token_id": self.token_id,
-            "name": self.name,
-            "controller": self.controller,
-            "owner": self.owner,
-            "colors": list(self.colors),
-            "type_line": self.type_line,
-            "rules_text": self.rules_text,
-            "equip_cost": self.equip_cost,
-            "is_token": self.is_token,
-            "attached_to": self.attached_to,
-        }
+        return _value_record_to_dict(self, __class__, convert={'colors': 'list'})
 
 
 def create_wasteland_survival_guide_token(
@@ -430,11 +420,7 @@ class StrongEnrageResult:
     plus_one_counters_placed: int
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "triggers": self.triggers,
-            "rad_counters_gained": self.rad_counters_gained,
-            "plus_one_counters_placed": self.plus_one_counters_placed,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_strong_enrage_damage(
@@ -586,19 +572,10 @@ class MasterTranscendentResult:
     cda_overridden: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "card_id": self.card_id,
-            "controller": self.controller,
-            "zone": self.zone,
-            "colors": list(self.colors),
-            "card_types": list(self.card_types),
-            "creature_subtypes": list(self.creature_subtypes),
-            "base_power": self.base_power,
-            "base_toughness": self.base_toughness,
-            "effective_power": self.effective_power,
-            "effective_toughness": self.effective_toughness,
-            "cda_overridden": self.cda_overridden,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'colors': 'list', 'card_types': 'list', 'creature_subtypes': 'list'},
+        )
 
 
 def resolve_the_master_transcendent_activate(
@@ -723,15 +700,7 @@ class Vault101ChapterResult:
     card_kind: str | None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "chapter": self.chapter,
-            "put_onto_battlefield": self.put_onto_battlefield,
-            "card_id": self.card_id,
-            "from_zone": self.from_zone,
-            "attached_to": self.attached_to,
-            "targeted": self.targeted,
-            "card_kind": self.card_kind,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_vault_101_chapter_2_or_3(

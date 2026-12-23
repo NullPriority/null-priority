@@ -1,5 +1,6 @@
 """CR 107.1b and 603.4 for public creature power thresholds."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from pathlib import Path
 import tempfile
@@ -172,9 +173,7 @@ class PublicPowerThresholdNativeTests(InheritedNativeFixture, unittest.TestCase)
                 enemy = self.add(engine, "Grizzly Bears", seat="B", ref="formidable-enemy")
                 self.add(engine, "Island", seat="B")
                 response = self.add(engine, "Unsummon", seat="B", zone="hand")
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.attack(session, [(attacker, "C")])
                 if mode == "below":
                     self.assertEqual(0, self.trigger_count(session, source))
@@ -295,9 +294,7 @@ class PublicPowerThresholdNativeTests(InheritedNativeFixture, unittest.TestCase)
                 self.add(engine, "Grizzly Bears", ref="might-bear-two")
                 giant = self.add(engine, "Hill Giant")
                 source = self.add(engine, "Might of the Old Ways", zone="hand")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 1, "G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 1, "G": 1})
                 before = len(session.state.players["A"].zones["hand"])
                 target = first if choose_duplicate else giant
                 self.cast(session, "A", source, [target.ref])

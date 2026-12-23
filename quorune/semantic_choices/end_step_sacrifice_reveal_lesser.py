@@ -12,6 +12,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _eligible_creatures(query, player: str, *, exclude_object_id: str | None):
@@ -55,16 +56,14 @@ class EndStepSacrificeRevealLesserHandler:
         source_oid = getattr(stack, "source_object_id", None) if stack is not None else None
         candidates = _eligible_creatures(context.query, player, exclude_object_id=source_oid)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="You control no other creatures to sacrifice."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="You control no other creatures to sacrifice.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may sacrifice another creature to reveal a nonlegendary creature with lesser mana value.",
-                choice=ObjectChoice("cards", tuple(sorted(candidates)), ("battlefield",),
-                                    minimum=0, maximum=1, optional=True),
-            ),
+        return requested_preparation(
+            prompt="You may sacrifice another creature to reveal a nonlegendary creature with lesser mana value.",
+            choice=ObjectChoice("cards", tuple(sorted(candidates)), ("battlefield",),
+                                minimum=0, maximum=1, optional=True),
             continuation_effect=FrozenMap({**effect, "candidates": candidates, "source_object_id": source_oid}),
         )
 

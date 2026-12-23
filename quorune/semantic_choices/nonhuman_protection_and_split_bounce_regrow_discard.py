@@ -42,6 +42,7 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 def _optional_int(raw: Any) -> int | None:
@@ -89,8 +90,7 @@ class SpareFromEvilChoiceHandler:
         turn_seq = _optional_int(effect.get("turn_sequence"))
         granted_refs = creature_refs_controlled_by(host_or_query, controller)
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": SPARE_FROM_EVIL_OP,
@@ -100,17 +100,13 @@ class SpareFromEvilChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-            preparation_intents=(
-                SpareFromEvilIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    granted_refs=granted_refs,
-                    turn_sequence=turn_seq,
-                ),
+            intent=SpareFromEvilIntent(
+                controller=controller,
+                source_ref=source_ref,
+                granted_refs=granted_refs,
+                turn_sequence=turn_seq,
             ),
-            auto_continue=AutoContinue(
-                reason="spare_from_evil_no_choice_required",
-            ),
+            reason="spare_from_evil_no_choice_required",
         )
 
     def complete(
@@ -186,8 +182,7 @@ class RiseBounceRegrowChoiceHandler:
             else "rise_no_choice_required"
         )
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": RISE_OP,
@@ -200,18 +195,16 @@ class RiseBounceRegrowChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-            preparation_intents=(
-                RiseBounceRegrowIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    graveyard_card_ref=gy_ref,
-                    battlefield_card_ref=bf_ref,
-                    gy_legal=gy_legal,
-                    bf_legal=bf_legal,
-                    turn_sequence=turn_seq,
-                ),
+            intent=RiseBounceRegrowIntent(
+                controller=controller,
+                source_ref=source_ref,
+                graveyard_card_ref=gy_ref,
+                battlefield_card_ref=bf_ref,
+                gy_legal=gy_legal,
+                bf_legal=bf_legal,
+                turn_sequence=turn_seq,
             ),
-            auto_continue=AutoContinue(reason=reason),
+            reason=reason,
         )
 
     def complete(
@@ -277,8 +270,7 @@ class FallRandomDiscardChoiceHandler:
 
         player_legal = is_fall_player_target_legal(host_or_query, target_player)
         if not player_legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FALL_OP,
@@ -291,18 +283,16 @@ class FallRandomDiscardChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(
-                    FallRandomDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        revealed_refs=(),
-                        player_legal=False,
-                        random_seed=raw_seed,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=FallRandomDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    revealed_refs=(),
+                    player_legal=False,
+                    random_seed=raw_seed,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(reason="fall_target_player_illegal_fizzle"),
+                reason="fall_target_player_illegal_fizzle",
             )
 
         revealed_refs, seed_used = choose_fall_random_reveals(
@@ -315,8 +305,7 @@ class FallRandomDiscardChoiceHandler:
             explicit_revealed_refs=explicit_revealed,
         )
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": FALL_OP,
@@ -329,18 +318,16 @@ class FallRandomDiscardChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-            preparation_intents=(
-                FallRandomDiscardIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_player=target_player,
-                    revealed_refs=revealed_refs,
-                    player_legal=True,
-                    random_seed=seed_used,
-                    turn_sequence=turn_seq,
-                ),
+            intent=FallRandomDiscardIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_player=target_player,
+                revealed_refs=revealed_refs,
+                player_legal=True,
+                random_seed=seed_used,
+                turn_sequence=turn_seq,
             ),
-            auto_continue=AutoContinue(reason="fall_no_choice_required"),
+            reason="fall_no_choice_required",
         )
 
     def complete(

@@ -1,5 +1,6 @@
 """Original unique-name copy and committed Aura aftercare tests."""
 
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -54,8 +55,7 @@ class CommittedAuraCopyWitnesses(InheritedNativeFixture, unittest.TestCase):
         attach_objects(game.state.cards, aura, source, source_timestamp=aura.zone_timestamp, players=game.state.players)
         for card in (source, enchantment, aura, other):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         ability = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                        if row["id"].startswith(f"activate:{source.ref}:"))
         return game, source, enchantment, aura, other, ability

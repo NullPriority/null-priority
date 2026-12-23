@@ -75,11 +75,10 @@ def _linked_nodes(node_id, line, span, cost, capability_registry, capability_pro
          "trigger.placement.apnap", *extra),
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    residual_ids = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Miracle requires the complete reveal, linked-trigger and casting lifecycle",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     common = dict(
         text=line, span=span, lowerable=True, exact=not residual_ids,

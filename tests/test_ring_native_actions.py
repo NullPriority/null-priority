@@ -1,5 +1,7 @@
 """Pinned CR701.54 originals through normal binding, commands and records."""
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -124,17 +126,14 @@ class RingNativeActionTests(unittest.TestCase):
     resolve = actions.JobSelectRuntimeTests.resolve
     replay = actions.JobSelectRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'ring.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-                                ROOT / 'tests/fixtures/ring-original-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Ring originals', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 24)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='ring.sqlite3',
+        sources=('bound-effect-program-cards.json', 'ring-original-cards.json'),
+        deck_name='Ring originals',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=24,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -170,8 +169,7 @@ class RingNativeActionTests(unittest.TestCase):
                 command = {'action_id': 'order', 'triggers': [item.ref for item in group.items]}
             else:
                 self.fail('Unexpected native Ring decision: ' + decision.kind)
-            result = session.act(principal, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, command)
         self.fail('Native Ring action did not reach the expected state')
 
     def birthday_fixture(self, seed, *, count=0, borrowed=False):
@@ -220,8 +218,7 @@ class RingNativeActionTests(unittest.TestCase):
         response = {'action_id': 'choose', 'objects': [bearer.ref]}
         self.assertFalse(session.act('pilot:D', response).ok)
         self.assertEqual(unchanged, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', response)
         self.assertIsNone(self.resolve(session))
         state = current_ring_state(session.engine, 'A')
         self.assertEqual(1, state.temptation_count)
@@ -236,8 +233,7 @@ class RingNativeActionTests(unittest.TestCase):
         self.assert_original_closed('Birthday Escape')
         session = self.session(701_054_102)
         source = self.add(session.engine, 'Birthday Escape', zone='hand', ref='native-ring-empty')
-        self.prepare(session, mana={'U': 3, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 3, 'C': 3})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         state = current_ring_state(session.engine, 'A')
@@ -250,8 +246,7 @@ class RingNativeActionTests(unittest.TestCase):
         session = self.session(701_054_103)
         source = self.add(session.engine, 'Claim the Precious', zone='hand', ref='native-ring-claim')
         target = self.add(session.engine, 'Generic Bound Body', seat='B', ref='native-ring-destroyed')
-        self.prepare(session, mana={'B': 4, 'C': 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 4, 'C': 8})
         self.cast(session, 'A', source, [target.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard', session.state.cards[target.object_id].zone)
@@ -299,8 +294,7 @@ class RingNativeActionTests(unittest.TestCase):
         response = {'action_id': 'choose', 'cards': [drawn_ref]}
         self.assertFalse(session.act('pilot:C', response).ok)
         self.assertEqual(unchanged, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', response)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(before, len(session.state.players['A'].zones['hand']))
         return session
@@ -358,8 +352,7 @@ class RingNativeActionTests(unittest.TestCase):
         other_call = self.add(session.engine, 'Call of the Ring', seat='B', ref='native-ring-other-call')
         claim = self.add(session.engine, 'Claim the Precious', zone='hand', ref='native-ring-rechoice')
         target = self.add(session.engine, 'Generic Bound Body', seat='B', ref='native-ring-rechoice-target')
-        self.prepare(session, mana={'U': 4, 'B': 4, 'C': 20})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 4, 'B': 4, 'C': 20})
         self.cast(session, 'A', call)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield', session.state.cards[call.object_id].zone)
@@ -378,8 +371,7 @@ class RingNativeActionTests(unittest.TestCase):
             response = {'action_id': 'choose', 'pay': pay}
             self.assertFalse(session.act('pilot:B', response).ok)
             self.assertEqual(unchanged, authoritative_state_hash(session.state))
-            result = session.act('pilot:A', response)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:A', response)
             self.assertIsNone(self.resolve(session))
             for seat in 'ABCD':
                 self.assertEqual(life[seat] - (2 if pay and seat == 'A' else 0), session.state.players[seat].life)
@@ -395,8 +387,7 @@ class RingNativeActionTests(unittest.TestCase):
         session = self.session(701_054_108)
         self.add(session.engine, 'Call of the Ring', ref='native-ring-no-choice-call')
         birthday = self.add(session.engine, 'Birthday Escape', zone='hand', ref='native-ring-no-choice-birthday')
-        self.prepare(session, mana={'U': 3, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 3, 'C': 3})
         life = {seat: session.state.players[seat].life for seat in 'ABCD'}
         self.cast(session, 'A', birthday)
         self.assertIsNone(self.resolve(session))
@@ -411,8 +402,7 @@ class RingNativeActionTests(unittest.TestCase):
         larger = self.add(session.engine, 'Generic Bound Body', seat='B', ref='native-ring-larger-blocker')
         session.engine.apply_effect({'op': 'modify_stats_until_end_of_turn', 'card': larger.ref,
                                      'power': 1, 'toughness': 0}, actor='B')
-        self.prepare(session, mana={'U': 4, 'C': 20})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 4, 'C': 20})
         self.resolve_birthday(session, birthday, bearer)
         self.until(session, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == 'combat.attackers')

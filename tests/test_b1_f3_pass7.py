@@ -1,6 +1,7 @@
 """Focused F3 Pass #7 tests for Unbury and Yawgmoth's Vile Offering."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -54,8 +55,7 @@ class F3Pass7CardsTests(InheritedNativeFixture, unittest.TestCase):
             if decision is None or decision.kind != "priority":
                 return
             seat = decision.actors[0]
-            result = game.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
         raise AssertionError("Stack did not empty within 40 passes")
 
     def test_unbury_compiles_strict_and_rejects_invalid_shapes(self) -> None:
@@ -97,28 +97,21 @@ class F3Pass7CardsTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Swamp", seat="A", ref="swamp-a-0")
         self.add(game.engine, "Plains", seat="A", ref="plains-a-0")
 
-        self.assert_closed(game, unbury)
-        self.assert_closed(game, bear1)
-        self.assert_closed(game, bear2)
-        self.assert_closed(game, hound)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, unbury, bear1, bear2, hound, mana={}, active="A")
         self.priority(game, "A")
 
         offer = self.action(game, "A", unbury)
         # Mode 2 rejects non-matching creature types (Bear + Dog).
-        bad = game.act(
+        bad = scenario.rejected_action_without_message(self, game.act,
             "pilot:A",
             {"action_id": offer["id"], "modes": ["mode_2"], "targets": [bear1.ref, hound.ref], "pay": "auto"},
         )
-        self.assertFalse(bad.ok)
 
         # Mode 2 accepts matching creature types (Bear + Bear), returns both, and replays.
-        good = game.act(
+        good = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": offer["id"], "modes": ["mode_2"], "targets": [bear1.ref, bear2.ref], "pay": "auto"},
         )
-        self.assertTrue(good.ok, good.summary)
         self.pass_stack(game)
         self.assertEqual("hand", game.state.cards[bear1.object_id].zone)
         self.assertEqual("hand", game.state.cards[bear2.object_id].zone)
@@ -162,15 +155,11 @@ class F3Pass7CardsTests(InheritedNativeFixture, unittest.TestCase):
         for i in range(4):
             self.add(game.engine, "Plains", seat="A", ref=f"plains-a-{i}")
 
-        self.assert_closed(game, yvo)
-        self.assert_closed(game, bears)
-        self.assert_closed(game, mystic)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, yvo, bears, mystic, mana={}, active="A")
         self.priority(game, "A")
 
         offer = self.action(game, "A", yvo)
-        cast = game.act(
+        cast = scenario.accepted_action(self, game.act,
             "pilot:A",
             {
                 "action_id": offer["id"],
@@ -178,7 +167,6 @@ class F3Pass7CardsTests(InheritedNativeFixture, unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.pass_stack(game)
         self.assertEqual("battlefield", bears.zone)
         self.assertEqual("A", bears.controller)
@@ -195,14 +183,11 @@ class F3Pass7CardsTests(InheritedNativeFixture, unittest.TestCase):
         for i in range(4):
             self.add(game2.engine, "Plains", seat="A", ref=f"plains-a2-{i}")
 
-        self.assert_closed(game2, yvo2)
-        self.assert_closed(game2, mystic2)
-        self.prepare(game2, mana={}, active="A")
-        self.checkpoint(game2)
+        scenario.prepare_checkpoint(self, game2, yvo2, mystic2, mana={}, active="A")
         self.priority(game2, "A")
 
         offer2 = self.action(game2, "A", yvo2)
-        cast2 = game2.act(
+        cast2 = scenario.accepted_action(self, game2.act,
             "pilot:A",
             {
                 "action_id": offer2["id"],
@@ -210,7 +195,6 @@ class F3Pass7CardsTests(InheritedNativeFixture, unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(cast2.ok, cast2.summary)
         self.pass_stack(game2)
         self.assertEqual("graveyard", mystic2.zone)
         self.assertEqual("exile", yvo2.zone)

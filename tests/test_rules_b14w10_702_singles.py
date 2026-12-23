@@ -16,7 +16,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, load_fixture_decks, make_session
+from common import minimal_card_record
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.commander_pairing import (
@@ -44,7 +46,7 @@ def _make_card_record(
     power: str | None = None,
     toughness: str | None = None,
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"b14w10-{name.lower().replace(' ', '-')}",
         name=name,
         mana_cost=mana_cost,
@@ -53,17 +55,7 @@ def _make_card_record(
         oracle_text=oracle_text,
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -91,16 +83,7 @@ def _attach_session(db, mishra, zimone, prepared_cache, seed: int):
         prepared_rules_by_players=prepared_cache,
     )
     keep_all(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
-    engine.state.priority_player = None
-    engine.state.priority_passes = []
-    engine.state.pending_trigger_batches.clear()
-    engine.state.stack.clear()
-    session.commands.clear()
-    session.decisions.clear()
-    return session
+    return reset_rules_fixture_session_with_empty_triggers(session)
 
 
 def _add_registered_card(db, registry, engine, *, seat: str, name: str, ref: str, zone: str) -> CardInstance:

@@ -1,4 +1,5 @@
 """Cast-conditioned player protection and source-current burden results."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_personal_turn_protection as prior_protection
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -36,24 +38,18 @@ PROFILE = "commander_review"
 class CastEntryPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
     until_following_turn = prior_protection.NextPersonalTurnProtectionTests.until_following_turn
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cast-entry-player-protection.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "source-entry-cast-cards.json",
-            fixtures / "combat-removal-cards.json",
-            fixtures / "next-personal-turn-protection-cards.json",
-            fixtures / "all-kind-counter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cast-entry protection", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="cast-entry-player-protection.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "source-entry-cast-cards.json",
+            "combat-removal-cards.json",
+            "next-personal-turn-protection-cards.json",
+            "all-kind-counter-cards.json",
+        ),
+        deck_name="Cast-entry protection",
+        land="Generic Bound Plains",
+    )
 
     def test_cast_entry_shape_and_authority_fail_closed(self):
         card = self.db.lookup(CARD)
@@ -98,10 +94,7 @@ class CastEntryPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         ring = self.add(game.engine, CARD)
         blink = self.add(game.engine, "Planar Incision", zone="hand")
         original = ring.logical_object_id
-        self.assert_closed(game, ring)
-        self.assert_closed(game, blink)
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, ring, blink, mana={"C": 1, "U": 1})
         self.cast(game, "A", blink, [ring.ref])
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[ring.object_id]
@@ -127,9 +120,7 @@ class CastEntryPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
             game = self.session(603_702_162)
             game.state.config.semantic_policy = "trusted_only"
             ring = self.add(game.engine, CARD, zone="hand")
-            self.assert_closed(game, ring)
-            self.prepare(game, mana={"C": 4})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, ring, mana={"C": 4})
             self.cast(game, "A", ring)
             self.resolve_top(game)
             self.assertEqual(1, self.trigger_count(game, ring))

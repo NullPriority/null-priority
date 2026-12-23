@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ...value_codec import record_to_dict as _value_record_to_dict
 
 """Price one selected library spell face under a live battlefield permission."""
 
@@ -32,12 +33,7 @@ class LibraryTopLifePrice:
             raise ValueError("A library-top life price must be a nonnegative whole amount")
 
     def to_dict(self) -> dict[str, str | int]:
-        return {
-            "source_ref": self.source_ref,
-            "source_logical_object_id": self.source_logical_object_id,
-            "source_program": self.source_program,
-            "life": self.life,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: object) -> LibraryTopLifePrice:

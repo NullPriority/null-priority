@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -16,15 +18,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class PostExchangeTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "post-exchange-token.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/post-exchange-token-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Life gap token", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="post-exchange-token.sqlite3",
+        sources=("post-exchange-token-cards.json",),
+        deck_name="Life gap token",
+    )
 
     def board(self, seed, *, life=(10, 23)):
         game = self.session(seed)
@@ -35,8 +33,7 @@ class PostExchangeTokenTests(InheritedNativeFixture, unittest.TestCase):
         return game, spell
 
     def cast_exchange(self, game, spell):
-        self.prepare(game, mana={"B": 9})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 9})
         self.cast_for(game, "A", spell, ["B", "C"])
 
     def lives(self, game):

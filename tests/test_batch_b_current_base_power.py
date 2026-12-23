@@ -1,4 +1,5 @@
 """Original independent attack-power witnesses; execution belongs to the lead."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -60,8 +61,7 @@ class ControllerCurrentBasePowerWitnesses(InheritedNativeFixture, unittest.TestC
         foreign.counters["+1/+1"] = 3
         for card in (source, first, second, untouched, foreign):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "C")])
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -117,9 +117,7 @@ class ControllerCurrentBasePowerWitnesses(InheritedNativeFixture, unittest.TestC
         old = self.add(game.engine, "Cedar Ward", ref="OLD")
         old.counters["+1/+1"] = 1
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "C")])
         game.engine.move_card(source.object_id, "graveyard", reason="Remove the trigger source")
         late = self.add(game.engine, "Cedar Tower", ref="LATE")
@@ -142,8 +140,7 @@ class ControllerCurrentBasePowerWitnesses(InheritedNativeFixture, unittest.TestC
         source.acquired_control_turn_count = -1
         for card in (source, doubler):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(6, game.state.cards[first.object_id].counters["+1/+1"])

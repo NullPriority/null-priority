@@ -87,18 +87,12 @@ def compile_whole_modal_face(*, record, face_id, face_name, type_line, keywords,
         material_rows[0][2].line,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=oracle_text,
-                span=span,
-                reason="fixed modal spell depends on untrusted rules dependencies",
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=oracle_text,
+            span=span,
+            reason="fixed modal spell depends on untrusted rules dependencies",
         )
-        if gate.blockers
-        else ()
     )
     node = OracleNode(
         node_id=f"{face_id}:n{original_rows.index(material_rows[0])+1}",
@@ -115,22 +109,7 @@ def compile_whole_modal_face(*, record, face_id, face_name, type_line, keywords,
         mechanics=mechanics,
         cost=cost_schema,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable
-            if gate.closure is not None
-            else ()
-        ),
-        capability_profile=(
-            gate.closure.profile
-            if gate.closure is not None
-            else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint
-            if gate.closure is not None
-            else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
     return OracleFaceIR(
         face_id=face_id,

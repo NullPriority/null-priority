@@ -1,5 +1,6 @@
 """An any-kind removal cost reads effective nonland characteristics at payment."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -63,9 +64,7 @@ class NonlandSelectedCounterCostTests(InheritedNativeFixture, unittest.TestCase)
         artifact.counters.update({"+1/+1": 1, "charge": 1})
         arbor.counters["charge"] = 1
         foreign.counters["charge"] = 1
-        self.assert_closed(game, merchant)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, merchant, mana={})
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in rows if row["id"].startswith(f"activate:{merchant.ref}:"))
         option = offer["choice_schema"]["source_counter_payment"]
@@ -77,12 +76,10 @@ class NonlandSelectedCounterCostTests(InheritedNativeFixture, unittest.TestCase)
         base = {"action_id": offer["id"], "pay": "auto"}
         before = authoritative_state_hash(game.state)
         for payment in illegal:
-            result = game.act("pilot:A", {**base, "source_counter_payment": payment})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:A", {**base, "source_counter_payment": payment})
             self.assertEqual(before, authoritative_state_hash(game.state))
         hand_count = len(game.state.players["A"].zones["hand"])
-        result = game.act("pilot:A", {**base, "source_counter_payment": chosen})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**base, "source_counter_payment": chosen})
         self.assertTrue(game.state.cards[merchant.object_id].tapped)
         self.assertEqual({"+1/+1": 1}, game.state.cards[artifact.object_id].counters)
         self.assertEqual({"charge": 1}, game.state.cards[arbor.object_id].counters)

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.native_rules import native
@@ -16,20 +18,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class MilledLandReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "milled-land-return.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/milled-land-return-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Committed milled land return", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="milled-land-return.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "milled-land-return-cards.json",
+        ),
+        deck_name="Committed milled land return",
+        land="Generic Bound Plains",
+    )
 
     def test_native_recognition_requires_both_results_and_the_exact_milled_land_filter(self):
         record = self.db.lookup("Tato Farmer", fuzzy=False)
@@ -55,9 +52,7 @@ class MilledLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         old_land = self.add(game.engine, "Swamp", seat="B", zone="graveyard", ref="tato-not-milled")
         fresh_land = self.add(game.engine, "Island", seat="B", zone="library", ref="tato-milled-land")
         fresh_creature = self.add(game.engine, "Grizzly Bears", seat="B", zone="library", ref="tato-milled-creature")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1})
 
         self.cast(game, "A", mill, ["B"])
         self.assertIsNone(self.resolve(game))

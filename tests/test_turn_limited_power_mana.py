@@ -1,5 +1,6 @@
 """Native source-power mana and noncreature cast trigger evidence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.activation_condition_model import ActivationConditionKind, ActivationLimit
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -18,17 +20,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TurnLimitedPowerManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "turn-limited-power-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/turn-limited-power-mana-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Turn-limited power mana", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="turn-limited-power-mana.sqlite3",
+        sources=("turn-limited-power-mana-cards.json",),
+        deck_name="Turn-limited power mana",
+    )
 
     def compile(self, card):
         return compile_oracle_card(
@@ -92,8 +88,7 @@ class TurnLimitedPowerManaTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Mountain")
         for card in (source, creature, first_bolt, second_bolt, bounce):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.cast_for(game, "A", creature)
         self.assertEqual(0, self.trigger_count(game, source))
@@ -147,9 +142,7 @@ class TurnLimitedPowerManaTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(735433002)
         source = self.add(game.engine, "Vivi Ornitier")
         source.counters["+1/+1"] = 2
-        self.assert_closed(game, source)
-        self.prepare(game, active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, active="B")
         self.priority(game, "A")
         self.assertIsNone(self.activation_offer(game, source))
         self.assertEqual((0, 0), self.pool_colors(game))
@@ -166,9 +159,7 @@ class TurnLimitedPowerManaTests(InheritedNativeFixture, unittest.TestCase):
                 for i in range(2 + departed):
                     self.add(game.engine, "Island", seat="B", ref=f"response-island-{i}")
                 removal = self.add(game.engine, "Unsummon", seat="B", zone="hand") if departed else None
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
 
                 self.cast_for(game, "A", bolt, ["C"])
                 spell, trigger = game.state.stack

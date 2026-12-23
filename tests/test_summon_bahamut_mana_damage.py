@@ -1,5 +1,6 @@
 """The original final chapter snapshots one public mana-value total for every opponent."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
@@ -24,23 +26,16 @@ PROFILE = "commander_review"
 
 
 class SummonBahamutManaDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "summon-bahamut.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "fixed-mana-result-cards.json",
-            fixtures / "intrinsic-permanent-death-return-cards.json",
-            fixtures / "summon-bahamut-mana-damage-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Summon Bahamut", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="summon-bahamut.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "fixed-mana-result-cards.json",
+            "intrinsic-permanent-death-return-cards.json",
+            "summon-bahamut-mana-damage-cards.json",
+        ),
+        deck_name="Summon Bahamut",
+    )
 
     def test_mana_total_requires_its_original_chapter_source_and_opponents(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -91,8 +86,7 @@ class SummonBahamutManaDamageTests(InheritedNativeFixture, unittest.TestCase):
         previous = game.state.turn_order[game.state.turn_order.index("A") - 1]
         game.state.last_normal_turn_player = previous
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor=previous, active=previous)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=previous, active=previous)
         self.until(game, lambda current: any(item.context.get("event") == "saga.chapter.4"
                                             for item in current.state.stack))
         before = {seat:player.life for seat,player in game.state.players.items()}

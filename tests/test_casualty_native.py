@@ -1,4 +1,5 @@
 """Actual Casualty casts sacrifice before one independently retargetable copy."""
+import scenario_protocol_fixture as scenario
 import unittest
 import casualty_fixture as fixtures
 from quorune.record import authoritative_state_hash
@@ -47,16 +48,14 @@ class CasualtyNativeTests(fixtures.CasualtyFixture, unittest.TestCase):
             before = authoritative_state_hash(s.state)
             self.assertFalse(s.act('pilot:D', {'action_id': 'choose', 'replacement': option}).ok)
             self.assertEqual(before, authoritative_state_hash(s.state))
-            accepted = s.act(principal, {'action_id': 'choose', 'replacement': option})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, s.act, principal, {'action_id': 'choose', 'replacement': option})
         self.assertEqual('exile', s.state.cards[price.object_id].zone)
         for _ in range(8):
             self.resolve(s)
             if s.state.pending_decision.kind != 'replacement.order':break
             principal = s.pending_principals()[0]
             option = s.packet(principal, full=True)['decision']['ctx']['options'][0]['id']
-            accepted = s.act(principal, {'action_id': 'choose', 'replacement': option})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, s.act, principal, {'action_id': 'choose', 'replacement': option})
         self.settle(s)
         tokens = [c for c in s.state.cards.values() if c.zone == 'battlefield' and c.is_token and c.controller == 'A']
         self.assertEqual(2, len(tokens))
@@ -250,8 +249,7 @@ class CasualtyNativeTests(fixtures.CasualtyFixture, unittest.TestCase):
                         self.assertEqual(before, authoritative_state_hash(s.state))
                 self.assertFalse(s.act('pilot:D', command).ok)
                 self.assertEqual(before, authoritative_state_hash(s.state))
-                result = s.act('pilot:A', command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, s.act, 'pilot:A', command)
                 self.assertEqual('graveyard', s.state.cards[elf.object_id].zone)
                 self.assertEqual('graveyard' if count == 2 else 'battlefield', s.state.cards[bears.object_id].zone)
                 self.private(s)

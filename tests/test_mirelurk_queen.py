@@ -1,5 +1,6 @@
 """Mirelurk Queen observes committed nonland Mill globally once per turn."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -45,11 +46,7 @@ class MirelurkQueenTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "mirelurk-queen.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(QUEEN, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Mirelurk Queen', land='Generic Bound Plains')
 
     def test_queen_uses_committed_foreign_mill_and_ignores_the_second_same_turn_mill(self):
         game = self.session(9343447)

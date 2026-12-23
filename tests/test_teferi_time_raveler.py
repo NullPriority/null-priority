@@ -1,5 +1,7 @@
 """The printed Teferi timing restrictions and loyalty results use native actions."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -117,21 +119,18 @@ class TeferiTimeRavelerNativeTests(unittest.TestCase):
     assert_closed = native_helpers.SourceAttackAloneNativeTests.assert_closed
     until = turn_helpers.QualifiedPublicHistoryNativeTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "teferi.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "event-spell-copy-cards.json", "bounded-hand-cast-cards.json",
-            "ability-source-counter-cards.json", "teferi-time-raveler-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Teferi timing", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='teferi.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'event-spell-copy-cards.json',
+            'bounded-hand-cast-cards.json',
+            'ability-source-counter-cards.json',
+            'teferi-time-raveler-cards.json',
+        ),
+        deck_name='Teferi timing',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -251,9 +250,7 @@ class TeferiTimeRavelerNativeTests(unittest.TestCase):
         artifact = self.add(engine, "Sol Ring", zone="hand")
         for n in range(6):
             self.add(engine, "Island", ref=f"teferi-island-{n}")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"U": 2})
 
         action_id = self.activate_loyalty(session, "A", source, 1)
         self.cast_for(session, "A", bounce, [source.ref])
@@ -295,9 +292,7 @@ class TeferiTimeRavelerNativeTests(unittest.TestCase):
                 bounce = self.add(engine, "Boomerang", zone="hand")
                 target = self.add(engine, "Sol Ring", seat="B")
                 engine.change_control(target.object_id, "A", reason="Borrowed artifact fixture")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"U": 3, "W": 1, "C": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"U": 3, "W": 1, "C": 1})
                 if selection == "zero":
                     self.cast_for(session, "A", source)
                     self.assertIsNone(self.resolve(session))

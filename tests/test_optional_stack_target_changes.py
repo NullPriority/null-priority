@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -180,10 +181,9 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
     def _cast_mode(self, game, actor, spell, mode, targets):
         self.priority(game, actor)
         offered = self.action(game, actor, spell)
-        result = game.act("pilot:" + actor, {
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {
             "action_id": offered["id"], "modes": [mode], "targets": targets, "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
 
     def _choice(self, game, actor):
         decision = self.resolve(game)
@@ -195,8 +195,7 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
         return schema
 
     def _choose(self, game, actor, fields):
-        result = game.act("pilot:" + actor, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", **fields})
 
     def test_actual_redirect_keeps_a_lost_incarnation_or_selects_the_returned_object(self):
         for change in (False, True):
@@ -211,8 +210,7 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
                 self._lands(game, "C", ("Island", "Island"))
                 for card in (growth, bear, bounce, redirect):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 1, "G": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 2})
                 old_id = bear.logical_object_id
                 self.cast(game, "A", growth, [bear.ref])
                 original = self._spell(game, growth)
@@ -249,8 +247,7 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
         self._lands(game, "C", ("Island", "Island", "Forest", "Forest"))
         for card in (twin, bounce, spell, bear):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         action = self.action(game, "A", twin)
         response = {"action_id": action["id"], "targets": ["B", bear.ref], "pay": "auto",
                     "damage_allocation": {"B": 1, bear.ref: 1}}
@@ -264,8 +261,7 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
         schema = self._choice(game, "C")
         self.assertEqual(["B", bear.ref], schema["default"])
         before = authoritative_state_hash(game.state)
-        bad = game.act("pilot:C", {"action_id": "choose", "targets": ["C"]})
-        self.assertFalse(bad.ok, bad.summary)
+        bad = scenario.rejected_action(self, game.act, "pilot:C", {"action_id": "choose", "targets": ["C"]})
         self.assertEqual(before, authoritative_state_hash(game.state))
         self._choose(game, "C", {"targets": ["C", {"retain": 1}]})
         current = self._spell(game, twin)
@@ -284,8 +280,7 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
         self._lands(game, "B", ("Island", "Island"))
         for card in (original, redirect):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
         self.cast(game, "A", original)
         original_ref = self._spell(game, original).ref
         self.priority(game, "B")
@@ -308,8 +303,7 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.move_card(commander_id, "battlefield", controller="B", log=False)
         for card in (sorcerer, swat, terror):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         action, = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                    if row["id"].startswith("activate:" + sorcerer.ref + ":"))
         accepted = game.act("pilot:A", {"action_id": action["id"], "targets": ["D"], "pay": "auto"})
@@ -344,8 +338,7 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
                 self._lands(game, "C", ("Island", "Island", "Forest", "Forest"))
                 for card in (shock, will):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"R": 1})
                 self.cast(game, "A", shock, ["D"])
                 self._cast_mode(game, "C", will, mode, [self._spell(game, shock).ref])
                 if mode == "mode_3":
@@ -366,8 +359,7 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
         self._lands(game, "B", ("Mountain", "Forest", "Forest"))
         for card in (original, swat):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self.cast(game, "A", original, ["D"])
         subject = self._spell(game, original).ref
         self.priority(game, "B")
@@ -376,11 +368,9 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("mana", option["kind"])
         command = {"action_id": action["id"], "targets": [subject], "pay": "auto"}
         before = authoritative_state_hash(game.state)
-        declined = game.act("pilot:B", {**command, "cost_option": "commander_free"})
-        self.assertFalse(declined.ok, declined.summary)
+        declined = scenario.rejected_action(self, game.act, "pilot:B", {**command, "cost_option": "commander_free"})
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", {**command, "cost_option": option["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {**command, "cost_option": option["id"]})
         self._choice(game, "B")
         self._choose(game, "B", {})
         self.assertIsNone(self.resolve(game))
@@ -470,8 +460,7 @@ class OriginalCoinSpellControlTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Night Porter", seat="C", ref="alternate-bounce-target")
         for card in (toss, bounce):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "B", bounce, [first.ref])
         target = game.state.stack[-1]
         self.cast_for(game, "A", toss, [target.ref])
@@ -495,8 +484,7 @@ class OriginalCoinSpellControlTests(InheritedNativeFixture, unittest.TestCase):
             saved = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:B", command).ok)
             self.assertEqual(saved, authoritative_state_hash(game.state))
-            changed = game.act("pilot:A", command)
-            self.assertTrue(changed.ok, changed.summary)
+            changed = scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertIsNone(self.resolve(game))
             self.assertEqual("hand", game.state.cards[other.object_id].zone)
         else:

@@ -28,6 +28,7 @@ from ..semantic_runtime.damage_removal_bane_boneyard_runtime import (
     graveyard_creature_refs,
     ordered_opponents,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -37,6 +38,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_host_from_context_29cd3880 as _host_from_context
 from ..semantic_runtime.damage_removal_whirlwind_flame_runtime import (
     FLAME_SPILL_CAPABILITY,
@@ -147,11 +149,10 @@ class BaneOfTheLivingMorphXChoiceHandler:
             source_object_id=str(effect.get("_source_object_id") or "") or None,
             announced_x=announced_x,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="bane_of_the_living_morph_x_recorded"),
+        return automatic_preparation(
+            reason="bane_of_the_living_morph_x_recorded",
             continuation_effect=None,
-            preparation_intents=(intent,),
+            intent=intent,
         )
 
     def complete(
@@ -208,11 +209,10 @@ class BaneOfTheLivingTriggerChoiceHandler:
             source_stack_ref=str(effect.get("_source_stack_ref") or "") or None,
             announced_x=announced_x,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="bane_of_the_living_trigger_resolved"),
+        return automatic_preparation(
+            reason="bane_of_the_living_trigger_resolved",
             continuation_effect=None,
-            preparation_intents=(intent,),
+            intent=intent,
         )
 
     def complete(
@@ -279,9 +279,8 @@ class BoneyardParleyChoiceHandler:
             legal_targets = graveyard_creature_refs(host)
             opponents = ordered_opponents(host, controller)
             if not legal_targets or not opponents:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="boneyard_parley_no_targets_or_opponents"),
+                return automatic_preparation(
+                    reason="boneyard_parley_no_targets_or_opponents",
                     continuation_effect=None,
                 )
             continuation = FrozenMap(
@@ -294,21 +293,17 @@ class BoneyardParleyChoiceHandler:
                     "_opponents": opponents,
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="boneyard_parley_begin_targeting",
-                    prepend_effects=(continuation,),
-                ),
+            return automatic_preparation(
+                reason="boneyard_parley_begin_targeting",
+                prepend_effects=(continuation,),
                 continuation_effect=continuation,
             )
 
         if phase == "target":
             legal_targets = tuple(effect.get("_legal_targets") or ())
             if not legal_targets:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="boneyard_parley_no_targets"),
+                return automatic_preparation(
+                    reason="boneyard_parley_no_targets",
                     continuation_effect=None,
                 )
             max_targets = min(BONEYARD_PARLEY_MAX_TARGETS, len(legal_targets))
@@ -321,27 +316,24 @@ class BoneyardParleyChoiceHandler:
                     "_legal_targets": legal_targets,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{BONEYARD_PARLEY_NAME}: Exile up to {max_targets} target creature card(s) "
-                        "from graveyards."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="targets",
-                        legal_refs=legal_targets,
-                        zones=("graveyard",),
-                        visibility="public",
-                        minimum=0,
-                        maximum=max_targets,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": BONEYARD_PARLEY_NAME,
-                            "phase": "target",
-                            "legal_refs": legal_targets,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{BONEYARD_PARLEY_NAME}: Exile up to {max_targets} target creature card(s) "
+                    "from graveyards."
+                ),
+                choice=ObjectChoice(
+                    field_name="targets",
+                    legal_refs=legal_targets,
+                    zones=("graveyard",),
+                    minimum=0,
+                    maximum=max_targets,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": BONEYARD_PARLEY_NAME,
+                        "phase": "target",
+                        "legal_refs": legal_targets,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -358,22 +350,20 @@ class BoneyardParleyChoiceHandler:
                     "_phase": "choose_opponent",
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{BONEYARD_PARLEY_NAME}: Choose an opponent to separate the cards into two piles.",
-                    choice=ScalarChoice(
-                        field_name="opponent",
-                        legal_values=opponents,
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": BONEYARD_PARLEY_NAME,
-                            "phase": "choose_opponent",
-                            "opponents": opponents,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{BONEYARD_PARLEY_NAME}: Choose an opponent to separate the cards into two piles.",
+                choice=ScalarChoice(
+                    field_name="opponent",
+                    legal_values=opponents,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": BONEYARD_PARLEY_NAME,
+                        "phase": "choose_opponent",
+                        "opponents": opponents,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -393,28 +383,25 @@ class BoneyardParleyChoiceHandler:
                     "_exiled_refs": exiled_refs,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{BONEYARD_PARLEY_NAME}: {opp}, select exiled cards to place in Pile 1 "
-                        "(remaining cards go in Pile 2; piles can be empty)."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="pile_1",
-                        legal_refs=exiled_refs,
-                        zones=("exile",),
-                        visibility="public",
-                        minimum=0,
-                        maximum=len(exiled_refs),
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": BONEYARD_PARLEY_NAME,
-                            "phase": "separate",
-                            "opponent": opp,
-                            "legal_refs": exiled_refs,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{BONEYARD_PARLEY_NAME}: {opp}, select exiled cards to place in Pile 1 "
+                    "(remaining cards go in Pile 2; piles can be empty)."
+                ),
+                choice=ObjectChoice(
+                    field_name="pile_1",
+                    legal_refs=exiled_refs,
+                    zones=("exile",),
+                    minimum=0,
+                    maximum=len(exiled_refs),
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": BONEYARD_PARLEY_NAME,
+                        "phase": "separate",
+                        "opponent": opp,
+                        "legal_refs": exiled_refs,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -431,27 +418,25 @@ class BoneyardParleyChoiceHandler:
                     "_phase": "choose",
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{BONEYARD_PARLEY_NAME}: Choose a pile to put onto the battlefield "
-                        "under your control (the other pile goes to owners' graveyards)."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="chosen_pile",
-                        legal_values=BONEYARD_PARLEY_PILE_CHOICES,
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": BONEYARD_PARLEY_NAME,
-                            "phase": "choose",
-                            "opponent": opp,
-                            "pile_1": pile_1,
-                            "pile_2": pile_2,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{BONEYARD_PARLEY_NAME}: Choose a pile to put onto the battlefield "
+                    "under your control (the other pile goes to owners' graveyards)."
+                ),
+                choice=ScalarChoice(
+                    field_name="chosen_pile",
+                    legal_values=BONEYARD_PARLEY_PILE_CHOICES,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": BONEYARD_PARLEY_NAME,
+                        "phase": "choose",
+                        "opponent": opp,
+                        "pile_1": pile_1,
+                        "pile_2": pile_2,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -484,7 +469,7 @@ class BoneyardParleyChoiceHandler:
                     f"Boneyard Parley can target at most {BONEYARD_PARLEY_MAX_TARGETS} creature cards"
                 )
             if not chosen:
-                return SemanticChoiceCompletion(intents=(), prepend_effects=())
+                return SemanticChoiceCompletion()
 
             exile_intent = BoneyardParleyExileIntent(
                 controller=controller,
@@ -514,8 +499,8 @@ class BoneyardParleyChoiceHandler:
                         "_exiled_refs": chosen,
                     }
                 )
-            return SemanticChoiceCompletion(
-                intents=(exile_intent,),
+            return intent_completion(
+                intent=exile_intent,
                 prepend_effects=(next_eff,),
             )
 
@@ -535,7 +520,7 @@ class BoneyardParleyChoiceHandler:
                     "_opponent": opp,
                 }
             )
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(next_eff,))
+            return SemanticChoiceCompletion(prepend_effects=(next_eff,))
 
         if phase == "separate":
             exiled_refs = tuple(continuation.get("_exiled_refs") or ())
@@ -568,7 +553,7 @@ class BoneyardParleyChoiceHandler:
                     "_pile_2": pile_2,
                 }
             )
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(next_eff,))
+            return SemanticChoiceCompletion(prepend_effects=(next_eff,))
 
         if phase == "choose":
             chosen_pile = response.get("chosen_pile")
@@ -584,7 +569,7 @@ class BoneyardParleyChoiceHandler:
                 chosen_pile=chosen_pile,
                 source_ref=source_ref,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         raise SemanticChoiceError(f"Unknown Boneyard Parley phase: {phase!r}")
 
@@ -657,17 +642,15 @@ class WhirlwindDenialChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         remaining = _remaining_stack_refs(host_or_query, controller, source_ref, effect)
         if not remaining:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_opponent_stack_items"),
+            return automatic_preparation(
+                reason="no_opponent_stack_items",
                 continuation_effect=None,
             )
         target_ref = remaining[0]
         target_item = _stack_item_by_ref(host_or_query, target_ref)
         if target_item is None:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="stack_item_gone"),
+            return automatic_preparation(
+                reason="stack_item_gone",
                 continuation_effect=None,
             )
         target_controller = str(getattr(target_item, "controller", "") or "")
@@ -721,7 +704,7 @@ class WhirlwindDenialChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         remaining = _remaining_stack_refs(host_or_query, controller, source_ref, effect)
         if not remaining:
-            return SemanticChoiceCompletion(intents=())
+            return SemanticChoiceCompletion()
         target_ref = remaining[0]
         target_item = _stack_item_by_ref(host_or_query, target_ref)
         target_controller = str(getattr(target_item, "controller", "") or "") if target_item is not None else ""
@@ -755,7 +738,7 @@ class WhirlwindDenialChoiceHandler:
                     }
                 ),
             )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=prepend)
+        return intent_completion(intent=intent, prepend_effects=prepend)
 
 
 @dataclass(frozen=True)
@@ -777,20 +760,16 @@ class FlameSpillChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_target"),
+            return automatic_preparation(
+                reason="no_legal_creature_target",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FLAME_SPILL_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=creatures,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                controller_relation="any",
             ),
             public_context=FrozenMap(
                 {
@@ -801,10 +780,6 @@ class FlameSpillChoiceHandler:
                     "damage": FLAME_SPILL_DAMAGE,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -827,7 +802,7 @@ class FlameSpillChoiceHandler:
             target_ref=target_ref,
             damage=FLAME_SPILL_DAMAGE,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_11_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -948,16 +923,13 @@ class CorporealProjectionChoiceHandler:
 
         controlled = legal_controlled_creatures(host_or_query, controller)
         if not controlled:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_controlled_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_controlled_creatures",
             )
 
         if overloaded is True:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="overload_already_chosen"),
+            return automatic_preparation(
+                reason="overload_already_chosen",
                 continuation_effect=FrozenMap(
                     {
                         **dict(effect),
@@ -969,29 +941,26 @@ class CorporealProjectionChoiceHandler:
             )
 
         if overloaded is False:
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{CORPOREAL_PROJECTION_NAME}: Choose target creature "
-                        "you control to gain myriad until end of turn."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="target_creature_ref",
-                        legal_refs=controlled,
-                        zones=("battlefield",),
-                        minimum=1,
-                        maximum=min(1, len(controlled)),
-                        controller_relation="self",
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": CORPOREAL_PROJECTION_NAME,
-                            "capability": self.capability,
-                            "controller": controller,
-                            "source_ref": source_ref,
-                            "overloaded": False,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{CORPOREAL_PROJECTION_NAME}: Choose target creature "
+                    "you control to gain myriad until end of turn."
+                ),
+                choice=ObjectChoice(
+                    field_name="target_creature_ref",
+                    legal_refs=controlled,
+                    zones=("battlefield",),
+                    maximum=min(1, len(controlled)),
+                    controller_relation="self",
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": CORPOREAL_PROJECTION_NAME,
+                        "capability": self.capability,
+                        "controller": controller,
+                        "source_ref": source_ref,
+                        "overloaded": False,
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -1054,30 +1023,26 @@ class CorporealProjectionChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal target creature for Corporeal Projection: {target_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    CorporealProjectionIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        overloaded=False,
-                        target_creature_refs=(target_ref,),
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=CorporealProjectionIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    overloaded=False,
+                    target_creature_refs=(target_ref,),
+                    turn_sequence=turn_seq,
                 ),
             )
 
         mode = _extract_scalar(response, "cast_mode")
         if mode == CORPOREAL_PROJECTION_MODE_OVERLOAD:
             controlled = legal_controlled_creatures(host_or_query, controller)
-            return SemanticChoiceCompletion(
-                intents=(
-                    CorporealProjectionIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        overloaded=True,
-                        target_creature_refs=controlled,
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=CorporealProjectionIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    overloaded=True,
+                    target_creature_refs=controlled,
+                    turn_sequence=turn_seq,
                 ),
             )
         if mode == CORPOREAL_PROJECTION_MODE_NORMAL:
@@ -1119,10 +1084,8 @@ class CorporealProjectionTargetChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         controlled = legal_controlled_creatures(host_or_query, controller)
         if not controlled:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_controlled_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_controlled_creatures",
             )
         request = SemanticChoiceRequest(
             prompt=(
@@ -1133,7 +1096,6 @@ class CorporealProjectionTargetChoiceHandler:
                 field_name="target_creature_ref",
                 legal_refs=controlled,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(controlled)),
                 controller_relation="self",
             ),
@@ -1177,15 +1139,13 @@ class CorporealProjectionTargetChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target creature for Corporeal Projection: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                CorporealProjectionIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    overloaded=False,
-                    target_creature_refs=(target_ref,),
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
+        return intent_completion(
+            intent=CorporealProjectionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                overloaded=False,
+                target_creature_refs=(target_ref,),
+                turn_sequence=_current_turn_sequence(host_or_query),
             ),
         )
 
@@ -1277,9 +1237,8 @@ class CovetousElegyChoiceHandler:
             chosen_by_player[seat] = ()
             remaining.pop(0)
 
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="no_players_with_creatures"),
+        return automatic_preparation(
+            reason="no_players_with_creatures",
             continuation_effect=FrozenMap(
                 {
                     "op": COVETOUS_ELEGY_OP,
@@ -1355,14 +1314,12 @@ class CovetousElegyChoiceHandler:
         kept_tuple = tuple(
             (seat, tuple(refs)) for seat, refs in chosen_by_player.items()
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                CovetousElegyIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    kept_by_player=kept_tuple,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
+        return intent_completion(
+            intent=CovetousElegyIntent(
+                controller=controller,
+                source_ref=source_ref,
+                kept_by_player=kept_tuple,
+                turn_sequence=_current_turn_sequence(host_or_query),
             ),
         )
 

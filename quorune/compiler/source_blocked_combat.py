@@ -20,17 +20,14 @@ def blocked_extra_combat_node(*, node_id, line, material_line, span, card_name, 
         return None
     gate = explicit_capabilities_gate(blocked_extra_combat_dependencies(),
         capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="The blocked source requires a committed blocking occurrence and its controlled extra combat effect",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="The blocked source requires a committed blocking occurrence and its controlled extra combat effect",)
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="creature.becomes_blocked", event_condition=blocked_extra_combat_condition(), effects=(blocked_extra_combat_effect(),),
         lowerable=True, exact=not blocked, residual_ids=blocked, template_id=BLOCKED_EXTRA_COMBAT_TEMPLATE,
         mechanics=("fixed-extra-combat-after-untap", "trigger-event-normalized-public-action", "cr-603-handling-triggered-abilities"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), **gate.node_capabilities(),)
 
 
 def must_block_source_activation(ability, text, *, source_name, public_timing):

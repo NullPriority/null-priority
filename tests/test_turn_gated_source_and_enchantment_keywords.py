@@ -1,5 +1,6 @@
 """A current-turn compound keyword grant has disjoint live recipients."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.conditional_granted_ability_templates import TURN_SOURCE_ENCHANTMENT_CREATURE_KEYWORDS_TEMPLATE
@@ -27,16 +29,11 @@ PROFILE = "commander_review"
 
 
 class TurnGatedSourceAndEnchantmentKeywordsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "turn-source-enchantment-keywords.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/turn-gated-source-and-enchantment-keywords-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current enchantment creatures", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="turn-source-enchantment-keywords.sqlite3",
+        sources=("turn-gated-source-and-enchantment-keywords-cards.json",),
+        deck_name="Current enchantment creatures",
+    )
 
     def programs(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -107,8 +104,7 @@ class TurnGatedSourceAndEnchantmentKeywordsTests(InheritedNativeFixture, unittes
             self.add(engine, "Island", seat="B", ref=f"enchantment-ward-payment-{index}")
         for card in (yuna, evening, response):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "G": 1, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "G": 1, "W": 3})
         self.cast_for(game, "A", yuna, reserve={"C": 3, "W": 2})
         self.resolve_top(game)
         self.assertEqual({"trample", "lifelink"}, self.granted_keywords(game, yuna))
@@ -176,8 +172,7 @@ class TurnGatedSourceAndEnchantmentKeywordsTests(InheritedNativeFixture, unittes
             self.add(engine, "Plains", seat="B", ref=f"enchantment-finality-payment-{index}")
         for card in (yuna, fervor, destroy):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "G": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1, "W": 1})
         self.cast_for(game, "A", yuna)
         self.resolve_top(game)
         self.assertEqual({"trample", "lifelink"}, self.granted_keywords(game, courser))

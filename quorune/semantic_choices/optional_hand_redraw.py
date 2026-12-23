@@ -8,6 +8,7 @@ from .model import (
     ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,11 +40,11 @@ class OptionalHandRedraw:
         if context.actor != context.stack_controller:
             raise SemanticChoiceError("Only the trigger controller may choose to discard")
         # Even an empty hand can be discarded. Do not gate the offer on size.
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest("Discard your hand and draw a card for each card discarded this way?",
-                                  ScalarChoice("choice", (ACCEPT, DECLINE)),
-                                  FrozenMap({"operation": self.operation})),
-            FrozenMap(effect),
+        return requested_preparation(
+            prompt="Discard your hand and draw a card for each card discarded this way?",
+            choice=ScalarChoice("choice", (ACCEPT, DECLINE)),
+            public_context=FrozenMap({"operation": self.operation}),
+            continuation_effect=FrozenMap(effect),
         )
 
     def complete(self, continuation, response, query):

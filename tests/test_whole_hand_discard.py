@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR701/121/608: all discard destinations precede following draws."""
@@ -104,16 +105,14 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
             incumbents[seat] = self.add(engine, "Generic Bound Plains", seat=seat, zone="graveyard", ref="before-" + seat)
         action = self.ready(session, source, {"C": 5, "B": 3})
         self.checkpoint(session)
-        done = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(done.ok, done.summary)
+        done = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[source.object_id]
         self.assertEqual(1, current.counters.get("divinity"))
         self.assertIn("indestructible", session.engine._combat_keywords(current))
         activate, = (row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                      if row["id"].startswith(f"activate:{current.ref}:"))
-        done = session.act("pilot:A", {"action_id": activate["id"], "pay": "auto"})
-        self.assertTrue(done.ok, done.summary)
+        done = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": activate["id"], "pay": "auto"})
         self.assertNotIn("divinity", session.state.cards[source.object_id].counters)
         self.assertNotIn("indestructible", session.engine._combat_keywords(session.state.cards[source.object_id]))
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -236,8 +235,7 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
         for _ in range(8):
             if engine.state.priority_player == 'B':
                 break
-            result = session.act(session.pending_principals()[0], {'action_id':'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], {'action_id':'pass'})
         self.assertEqual('B', engine.state.priority_player)
         departed = session.act('pilot:B', {'action_id':'concede', 'choices':{'confirm_concede':True}})
         self.assertTrue(departed.ok, departed.summary)
@@ -261,8 +259,7 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
         before=authoritative_state_hash(session.state)
         rejected=session.act('pilot:C',{'action_id':action['id'],'pay':'auto'})
         self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(session.state))
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         original=engine.move_objects_simultaneously_intent
         batches=[]
         def observe(intent):
@@ -311,8 +308,7 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
         originals={s:tuple(engine.state.players[s].zones['hand']) for s in 'ABCD'}
         originals['A']=tuple(i for i in originals['A'] if i!=spell.object_id)
         action=self.ready(session,spell,{'R':1,'C':2});self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         pending=self.resolve(session);self.assertEqual('replacement.order',pending.kind)
         self.assertNotIn(private.ref,str(session.packet('pilot:C',full=True)))
         self.assertTrue(all(engine.state.cards[i].zone=='hand' for ids in originals.values() for i in ids))
@@ -397,8 +393,7 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
         self.add(engine,'Dauthi Voidwalker');self.add(engine,'Dauthi Voidwalker',ref='pending-second-voidwalker')
         spell=self.add(engine,'Wheel of Fortune',zone='hand')
         action=self.ready(session,spell,{'R':1,'C':2})
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         pending=self.resolve(session);self.assertEqual('replacement.order',pending.kind)
         principal=session.pending_principals()[0];packet=session.packet(principal,full=True)['decision']
         # Owner diagnostic: introduce a new hand member behind a pending

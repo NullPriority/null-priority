@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -118,8 +119,7 @@ class LinkedExileAndLifeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         if reply is not None:
             self.assert_closed(game, reply)
-        self.prepare(game, active=active, actor="A", mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, actor="A", mana={"C": 6})
         life = game.state.players["A"].life
         self.cast(game, "A", source)
         pending = self.resolve(game)

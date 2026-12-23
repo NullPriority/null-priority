@@ -1,5 +1,7 @@
 """Native Burning-Rune Demon search, reveal, opponent choice and replay."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -26,24 +28,17 @@ DEMON = "Burning-Rune Demon"
 
 
 class BurningRuneDemonTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "searched-library-pair.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/searched-library-pair-cards.json",
-            ROOT / "tests/fixtures/hand-library-redraw-cards.json",
-            ROOT / "tests/fixtures/library-search-rules-cards.json",
-            ROOT / "tests/fixtures/graveyard-exile-replacement-cards.json",
-            ROOT / "tests/fixtures/entry-x-result-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Searched library pair",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='searched-library-pair.sqlite3',
+        sources=(
+            'searched-library-pair-cards.json',
+            'hand-library-redraw-cards.json',
+            'library-search-rules-cards.json',
+            'graveyard-exile-replacement-cards.json',
+            'entry-x-result-cards.json',
+        ),
+        deck_name='Searched library pair',
+    )
 
     def typed_ir(self, record):
         return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
@@ -59,8 +54,7 @@ class BurningRuneDemonTests(InheritedNativeFixture, TestCase):
     def announce(self, game, source):
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 4, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 2})
         self.cast_for(game, "A", source)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.assertEqual(["A"], list(game.state.pending_decision.actors))

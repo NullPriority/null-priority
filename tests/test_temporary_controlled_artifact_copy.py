@@ -1,5 +1,6 @@
 """Native mode and temporary-copy evidence for a controlled artifact set."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,16 +24,11 @@ SPELL = "Masterful Replication"
 class TemporaryControlledArtifactCopyTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "temporary-artifact-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/temporary-controlled-artifact-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Temporary artifact copy", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="temporary-artifact-copy.sqlite3",
+        sources=("temporary-controlled-artifact-copy-cards.json",),
+        deck_name="Temporary artifact copy",
+    )
 
     def cast_action(self, game, card):
         self.priority(game, "A")
@@ -57,9 +54,7 @@ class TemporaryControlledArtifactCopyTests(InheritedNativeFixture, unittest.Test
         game = self.playing(61127271)
         spell = self.add(game.engine, SPELL, zone="hand")
         foreign = self.add(game.engine, "Sol Ring", seat="B")
-        self.assert_closed(game, spell)
-        self.prepare(game, actor="A", active="A", mana={"C": 4, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, actor="A", active="A", mana={"C": 4, "U": 2})
         offered = self.cast_action(game, spell)
         self.assertEqual(["mode_1"], offered["target_schema"]["legal_modes"])
         self.cast_mode(game, offered, "mode_2", [foreign.ref], allowed=False)
@@ -86,8 +81,7 @@ class TemporaryControlledArtifactCopyTests(InheritedNativeFixture, unittest.Test
         late = self.add(game.engine, "Arcane Signet", zone="hand")
         for card in (token_spell, copy_spell, model, sword, creature, foreign, late):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"C": 15, "U": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 15, "U": 4})
 
         self.cast_mode(game, self.cast_action(game, token_spell), "mode_1")
         self.assertIsNone(self.resolve(game))

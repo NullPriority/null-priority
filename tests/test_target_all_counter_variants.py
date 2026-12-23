@@ -1,4 +1,5 @@
 """CR122/608 and original Hapatra/Omen rulings, with complete printed sources."""
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
@@ -167,15 +168,13 @@ class TargetAllCounterRuntimeTests(unittest.TestCase):
     resolve = controls.AttachmentFollowupRuntimeTests.resolve
     replay = controls.AttachmentFollowupRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'target-all-native.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('All-counter target variants', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='target-all-native.sqlite3',
+        sources=('bound-effect-program-cards.json', 'target-all-counter-variants-cards.json'),
+        deck_name='All-counter target variants',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()

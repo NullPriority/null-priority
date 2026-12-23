@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -121,10 +122,7 @@ class TargetedZeroManaCounterTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Mind Stone", zone="hand")
         nix = self.add(game.engine, NAME, seat="B", zone="hand")
         island, = self._islands(game, "B", 1)
-        self.assert_closed(game, spell)
-        self.assert_closed(game, nix)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, nix, mana={"C": 2})
         self.cast(game, "A", spell)
         original = self._spell(game, spell)
         self.assertEqual(2, sum(original.mana_spent_counts.amounts))
@@ -157,8 +155,7 @@ class TargetedZeroManaCounterTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Ornithopter", ref=f"nix-affinity-source-{index}")
         for card in (frogmite, nix):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.cast(game, "A", frogmite)
         original = self._spell(game, frogmite)
@@ -187,8 +184,7 @@ class TargetedZeroManaCounterTests(InheritedNativeFixture, unittest.TestCase):
         self._islands(game, "C", 1)
         for card in (spell, twincast, nix):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
 
         self.cast(game, "A", spell, [first.ref])
         original = self._spell(game, spell)
@@ -220,9 +216,7 @@ class TargetedZeroManaCounterTests(InheritedNativeFixture, unittest.TestCase):
         counter = self.add(game.engine, "Counterspell", seat="C", zone="hand")
         island, = self._islands(game, "B", 1)
         self._islands(game, "C", 2)
-        self.assert_closed(game, nix)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, nix)
         self.cast(game, "A", spell)
         target = self._spell(game, spell)
         self.cast(game, "B", nix, [target.ref])

@@ -1,5 +1,7 @@
 """Original public target shares survive replacement, target loss and replay."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,22 +28,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SagaAnnouncedCounterAllocationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "saga-counter-allocation.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "reflexive-payment-cards.json",
-            fixtures / "saga-announced-counter-allocation-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Saga announced shares", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='saga-counter-allocation.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'reflexive-payment-cards.json',
+            'saga-announced-counter-allocation-cards.json',
+        ),
+        deck_name='Saga announced shares',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_original_allocations_retain_slot_authority_after_a_target_is_lost(self):
         schema = announced_counter_target_schema()
@@ -115,8 +112,7 @@ class SagaAnnouncedCounterAllocationTests(InheritedNativeFixture, unittest.TestC
         programs = session.engine.semantics.programs_for_oracle(source.oracle_id)
         chapter = next(program for program in programs if program.event == "saga.chapter.2")
         self.assertIn(ANNOUNCED_COUNTER_CAPABILITY, chapter.capability_dependencies)
-        self.prepare(session, mana={"C": 1, "W": 1, "B": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "W": 1, "B": 1, "G": 1})
 
         self.cast(session, "A", source)
         self.assertIsNone(self.resolve(session))

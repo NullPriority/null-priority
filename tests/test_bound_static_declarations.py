@@ -1,4 +1,6 @@
 """CR611.1/611.3: rules supplied by a giver are not granted receiver abilities."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -120,19 +122,16 @@ class BoundStaticDeclarationNativeTests(unittest.TestCase):
     until=native.EnchantedPlayerStaticNativeTests.until
     stats=native.EnchantedPlayerStaticNativeTests.stats
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'bound-rules.sqlite3'
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/bound-static-declaration-cards.json",
-                ROOT / "tests/fixtures/whispersilk-cloak-cards.json",
-            ],
-            path,
-        )
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Bound rules',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='bound-rules.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'bound-static-declaration-cards.json',
+            'whispersilk-cloak-cards.json',
+        ),
+        deck_name='Bound rules',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
@@ -198,8 +197,7 @@ class BoundStaticDeclarationNativeTests(unittest.TestCase):
     def test_actual_whispersilk_cloak_reequip_moves_shroud_and_the_blocking_restriction(self):
         session, source, first, second, blocker = self.cloak_scene(336_611_249)
         friendly = self.add(session.engine, "Unsummon", zone="hand", ref="cloak-friendly-probe")
-        self.prepare(session, mana={"C": 7, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 7, "U": 1})
         self.cast_for(session, "A", source, reserve={"C": 4, "U": 1})
         self.assertIsNone(self.resolve(session))
         self.assert_cloak_targeting(session, "A", friendly, protected=None, exposed=first)
@@ -231,8 +229,7 @@ class BoundStaticDeclarationNativeTests(unittest.TestCase):
         self.add(session.engine, "Plains", seat="B", ref="cloak-removal-generic")
         self.add(session.engine, "Island", seat="B", ref="cloak-removal-island")
         self.add(session.engine, "Island", seat="B", ref="cloak-targeting-island")
-        self.prepare(session, mana={"C": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5})
         self.cast_for(session, "A", source)
         self.assertIsNone(self.resolve(session))
         self.equip_cloak(session, source, first, blocker)

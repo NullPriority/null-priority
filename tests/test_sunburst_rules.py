@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, StackItem
@@ -540,15 +542,7 @@ class SunburstRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def add_card(
         self,
@@ -640,11 +634,10 @@ class SunburstRuntimeTests(unittest.TestCase):
         return [option["id"] for option in decision["ctx"]["options"]]
 
     def choose(self, session, seat: str, selection: str) -> None:
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {"action_id": "choose", "choices": {"replacement": selection}},
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_cast_payment_colors_create_entry_counters(self):
         cases = (
@@ -783,8 +776,7 @@ class SunburstRuntimeTests(unittest.TestCase):
                     break
                 seat = engine.state.priority_player
                 self.assertIsNotNone(seat)
-                result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
             permanent = engine.state.cards[card.object_id]
             self.assertEqual("battlefield", permanent.zone)
             self.assertEqual({"+1/+1": 2}, permanent.counters)
@@ -824,8 +816,7 @@ class SunburstRuntimeTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual("hand", session.state.cards[card.object_id].zone)
         self.assertFalse(session.state.stack)
-        retry = session.act("pilot:C", command)
-        self.assertTrue(retry.ok, retry.summary)
+        retry = scenario.accepted_action(self, session.act, "pilot:C", command)
         self.assertEqual(1, len(session.state.stack))
         self.assertEqual(("W", "U"), session.state.stack[0].mana_colors_spent)
 
@@ -1052,8 +1043,7 @@ class SunburstRuntimeTests(unittest.TestCase):
                 break
             seat = engine.state.priority_player
             self.assertIsNotNone(seat)
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual("battlefield", card.zone)
         self.assertEqual("C", card.controller)
         self.assertEqual(3, card.counters["+1/+1"])

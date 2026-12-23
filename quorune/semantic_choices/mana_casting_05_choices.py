@@ -22,6 +22,7 @@ from ..semantic_runtime.mana_casting_sixth_toymaker_runtime import (
     ToymakersTrapResolveGuessIntent,
     ToymakersTrapSecretChosenIntent,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ScalarChoice,
@@ -86,6 +87,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.mana_casting_experimental_pollywog_runtime import (
     EXPERIMENTAL_OVERLOAD_CAPABILITY,
     EXPERIMENTAL_OVERLOAD_HANDLER_ID,
@@ -164,10 +166,9 @@ class ToymakersTrapSecretChoiceHandler:
 
         available = tuple(int(n) for n in (effect.get("available_numbers") or ()) if int(n) in THE_TOYMAKERS_TRAP_NUMBERS)
         if not available:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                auto_continue=AutoContinue(reason="All numbers 1 through 5 have already been chosen for The Toymaker's Trap."),
+                reason="All numbers 1 through 5 have already been chosen for The Toymaker's Trap.",
             )
 
         cont = FrozenMap({
@@ -183,13 +184,11 @@ class ToymakersTrapSecretChoiceHandler:
             "previously_revealed": tuple(int(n) for n in (effect.get("previously_revealed") or ())),
             "living_opponents": tuple(str(s) for s in (effect.get("living_opponents") or ())),
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{THE_TOYMAKERS_TRAP_NAME}: Secretly choose a number between 1 and 5 that hasn't been chosen.",
-                choice=ScalarChoice(
-                    field_name="number",
-                    legal_values=available,
-                ),
+        return requested_preparation(
+            prompt=f"{THE_TOYMAKERS_TRAP_NAME}: Secretly choose a number between 1 and 5 that hasn't been chosen.",
+            choice=ScalarChoice(
+                field_name="number",
+                legal_values=available,
             ),
             continuation_effect=cont,
         )
@@ -212,7 +211,7 @@ class ToymakersTrapSecretChoiceHandler:
             living_opponents=opponents,
             reason=THE_TOYMAKERS_TRAP_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,10 +243,9 @@ class ToymakersTrapOpponentChoiceHandler:
         controller = str(effect.get("controller") or context.stack_controller)
         opponents = tuple(str(s) for s in (effect.get("living_opponents") or ()) if str(s) != controller)
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                auto_continue=AutoContinue(reason="No living opponent to guess for The Toymaker's Trap."),
+                reason="No living opponent to guess for The Toymaker's Trap.",
             )
         if len(opponents) == 1:
             sole_opp = opponents[0]
@@ -259,11 +257,10 @@ class ToymakersTrapOpponentChoiceHandler:
                 chosen_opponent=sole_opp,
                 reason=THE_TOYMAKERS_TRAP_NAME,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                auto_continue=AutoContinue(reason=f"Auto-selected sole opponent {sole_opp} for The Toymaker's Trap."),
-                preparation_intents=(intent,),
+                reason=f"Auto-selected sole opponent {sole_opp} for The Toymaker's Trap.",
+                intent=intent,
             )
 
         cont = FrozenMap({
@@ -278,13 +275,11 @@ class ToymakersTrapOpponentChoiceHandler:
             "living_opponents": opponents,
             "continuation": True,
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{THE_TOYMAKERS_TRAP_NAME}: Choose an opponent to guess which number you chose.",
-                choice=ScalarChoice(
-                    field_name="player",
-                    legal_values=opponents,
-                ),
+        return requested_preparation(
+            prompt=f"{THE_TOYMAKERS_TRAP_NAME}: Choose an opponent to guess which number you chose.",
+            choice=ScalarChoice(
+                field_name="player",
+                legal_values=opponents,
             ),
             continuation_effect=cont,
         )
@@ -304,7 +299,7 @@ class ToymakersTrapOpponentChoiceHandler:
             chosen_opponent=chosen,
             reason=THE_TOYMAKERS_TRAP_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,10 +333,9 @@ class ToymakersTrapGuessChoiceHandler:
         controller = str(effect.get("controller") or context.stack_controller)
         guessing_opp = str(effect.get("guessing_opponent") or effect.get("player") or "")
         if not guessing_opp or guessing_opp not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                auto_continue=AutoContinue(reason="Guessing opponent is no longer in the game."),
+                reason="Guessing opponent is no longer in the game.",
             )
 
         revealed = tuple(int(n) for n in (effect.get("previously_revealed") or ()))
@@ -360,13 +354,11 @@ class ToymakersTrapGuessChoiceHandler:
             "guess_options": options,
             "continuation": True,
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{THE_TOYMAKERS_TRAP_NAME}: Guess which number {controller} secretly chose (1-5).",
-                choice=ScalarChoice(
-                    field_name="number",
-                    legal_values=options,
-                ),
+        return requested_preparation(
+            prompt=f"{THE_TOYMAKERS_TRAP_NAME}: Guess which number {controller} secretly chose (1-5).",
+            choice=ScalarChoice(
+                field_name="number",
+                legal_values=options,
             ),
             continuation_effect=cont,
         )
@@ -388,7 +380,7 @@ class ToymakersTrapGuessChoiceHandler:
             guessed_number=guess,
             reason=THE_TOYMAKERS_TRAP_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B3_02_CHOICE_HANDLERS = (
@@ -449,17 +441,15 @@ class CryptekTargetChoiceHandler:
         })
 
         if target_object_id or target_ref:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"{CRYPTEK_NAME} target is already bound."),
+                reason=f"{CRYPTEK_NAME} target is already bound.",
             )
 
         if not eligible_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"No eligible artifact creatures controlled by {controller}."),
+                reason=f"No eligible artifact creatures controlled by {controller}.",
             )
 
         request = SemanticChoiceRequest(
@@ -468,9 +458,6 @@ class CryptekTargetChoiceHandler:
                 field_name="target_ref",
                 legal_refs=eligible_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
                 controller_relation="controller",
             ),
         )
@@ -504,7 +491,7 @@ class CryptekTargetChoiceHandler:
                     target_object_id = eligible_oids[idx]
 
         if not selected_ref and not target_object_id:
-            return SemanticChoiceCompletion(intents=())
+            return SemanticChoiceCompletion()
 
         intent = CryptekRegisterDelayedReturnIntent(
             actor=controller,
@@ -514,7 +501,7 @@ class CryptekTargetChoiceHandler:
             source_object_id=continuation_effect.get("source_object_id"),
             source_ref=continuation_effect.get("source_ref"),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -567,12 +554,9 @@ class EpistolaryLibrarianCastChoiceHandler:
         })
 
         if not eligible_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(
-                    reason=f"No eligible spells in hand with mana value {attacking_count} or less."
-                ),
+                reason=f"No eligible spells in hand with mana value {attacking_count} or less.",
             )
 
         request = SemanticChoiceRequest(
@@ -585,7 +569,6 @@ class EpistolaryLibrarianCastChoiceHandler:
                 legal_refs=eligible_refs,
                 zones=("hand",),
                 minimum=0,
-                maximum=1,
                 visibility="actor_private",
                 controller_relation="controller",
             ),
@@ -618,7 +601,7 @@ class EpistolaryLibrarianCastChoiceHandler:
                 source_object_id=continuation_effect.get("source_object_id"),
                 source_ref=continuation_effect.get("source_ref"),
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         card_ref = str(selected)
         if card_ref not in eligible_refs:
@@ -637,7 +620,7 @@ class EpistolaryLibrarianCastChoiceHandler:
             source_object_id=continuation_effect.get("source_object_id"),
             source_ref=continuation_effect.get("source_ref"),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B3_33_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -698,14 +681,10 @@ class TurtleDuckChoiceHandler:
             keyword=keyword,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=continuation,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="no_choice_required",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="no_choice_required",
         )
 
     def complete(
@@ -726,7 +705,7 @@ class TurtleDuckChoiceHandler:
             keyword=keyword,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -780,14 +759,10 @@ class DesperatePleaAdditionalCostChoiceHandler:
                 sacrificed_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_creature_to_sacrifice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_creature_to_sacrifice",
             )
 
         request = SemanticChoiceRequest(
@@ -796,9 +771,6 @@ class DesperatePleaAdditionalCostChoiceHandler:
                 field_name="sacrificed_ref",
                 legal_refs=legal_sac,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -812,7 +784,6 @@ class DesperatePleaAdditionalCostChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -850,7 +821,7 @@ class DesperatePleaAdditionalCostChoiceHandler:
             sacrificed_ref=sac_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -930,13 +901,9 @@ class DesperatePleaChoiceHandler:
         )
 
         if not legal_modes:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                auto_continue=AutoContinue(
-                    reason="no_legal_modes",
-                    prepend_effects=(),
-                ),
+                reason="no_legal_modes",
             )
 
         request = SemanticChoiceRequest(
@@ -961,7 +928,6 @@ class DesperatePleaChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1044,7 +1010,7 @@ class DesperatePleaChoiceHandler:
             sacrificed_power=sacrificed_power,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_47_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -1055,18 +1021,7 @@ P2_B5_47_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_19_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
@@ -1128,11 +1083,9 @@ class ExperimentalOverloadChoiceHandler:
                 return_card_ref=None,
                 source_object_id=source_oid,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_instant_or_sorcery_in_graveyard"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="no_instant_or_sorcery_in_graveyard",
+                intent=intent,
             )
 
         continuation = dict(effect)
@@ -1187,14 +1140,12 @@ class ExperimentalOverloadChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal graveyard card choice for {EXPERIMENTAL_OVERLOAD_NAME}: {chosen_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                ExperimentalOverloadIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    return_card_ref=chosen_ref,
-                    source_object_id=source_oid,
-                ),
+        return intent_completion(
+            intent=ExperimentalOverloadIntent(
+                controller=controller,
+                source_ref=source_ref,
+                return_card_ref=chosen_ref,
+                source_object_id=source_oid,
             ),
         )
 
@@ -1241,13 +1192,9 @@ class PollywogSymbioteCostReductionChoiceHandler:
             reduction=reduction,
             qualifying_spell=qualifying,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason="mutate_cost_reduced" if qualifying else "not_mutate_creature_spell"
-            ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason="mutate_cost_reduced" if qualifying else "not_mutate_creature_spell",
+            intent=intent,
         )
 
     def complete(
@@ -1316,11 +1263,9 @@ class PollywogSymbioteLootChoiceHandler:
                 spell_ref=spell_ref,
                 qualifying_spell=False,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="pollywog_intervening_if_not_met"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="pollywog_intervening_if_not_met",
+                intent=intent,
             )
         continuation = dict(effect)
         continuation["controller"] = controller
@@ -1365,14 +1310,12 @@ class PollywogSymbioteLootChoiceHandler:
                 "source_ref": source_ref,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                PollywogSymbioteDrawIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    spell_ref=spell_ref,
-                    qualifying_spell=True,
-                ),
+        return intent_completion(
+            intent=PollywogSymbioteDrawIntent(
+                controller=controller,
+                source_ref=source_ref,
+                spell_ref=spell_ref,
+                qualifying_spell=True,
             ),
             prepend_effects=(next_effect,),
         )
@@ -1403,18 +1346,15 @@ class PollywogSymbioteDiscardChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         hand_refs = legal_hand_refs(host_or_query, controller)
         if not hand_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_hand_no_discard"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="empty_hand_no_discard",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{POLLYWOG_SYMBIOTE_NAME}: Discard a card.",
             choice=ObjectChoice(
                 field_name="discard_ref",
                 zones=("hand",),
                 legal_refs=hand_refs,
-                minimum=1,
                 maximum=min(1, len(hand_refs)),
             ),
             public_context=FrozenMap(
@@ -1425,10 +1365,6 @@ class PollywogSymbioteDiscardChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1446,13 +1382,11 @@ class PollywogSymbioteDiscardChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal discard choice for {POLLYWOG_SYMBIOTE_NAME}: {discard_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                PollywogSymbioteDiscardIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    discard_ref=discard_ref,
-                ),
+        return intent_completion(
+            intent=PollywogSymbioteDiscardIntent(
+                controller=controller,
+                source_ref=source_ref,
+                discard_ref=discard_ref,
             ),
         )
 

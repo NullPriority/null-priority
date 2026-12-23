@@ -1,4 +1,5 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 113.7a/608.2b-c/609.3/701.3: a bound target outlives attachment success."""
@@ -165,17 +166,13 @@ class AttachmentFollowupRuntimeTests(unittest.TestCase):
     replay = witnesses.BoundEffectProgramRuntimeTests.replay
     advance = turn_controls.TemporaryKeywordRemovalRuntimeTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "attachment-followup.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/attachment-followup-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attachment followup witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='attachment-followup.sqlite3',
+        sources=('bound-effect-program-cards.json', 'attachment-followup-cards.json'),
+        deck_name='Attachment followup witnesses',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

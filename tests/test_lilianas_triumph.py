@@ -1,5 +1,7 @@
 """Liliana's Triumph settles sacrifice before checking the resolving controller's planeswalker."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,21 +23,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class LilianasTriumphTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "lilianas-triumph.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "lilianas-triumph-cards.json"], database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Liliana's Triumph",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='lilianas-triumph.sqlite3',
+        sources=('bound-effect-program-cards.json', 'lilianas-triumph-cards.json'),
+        deck_name="Liliana's Triumph",
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -69,9 +63,7 @@ class LilianasTriumphTests(InheritedNativeFixture, unittest.TestCase):
                                    ref=f"triumph-private-{seat}")
                     for seat in "ABCD"
                 }
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"B": 1, "C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"B": 1, "C": 1})
                 self.cast(game, "A", spell)
                 pending = self.resolve(game)
                 self.assertEqual(("choice.apnap", ["B"]), (pending.kind, pending.actors))

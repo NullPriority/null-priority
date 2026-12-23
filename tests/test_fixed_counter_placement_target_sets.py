@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks, add_fixture_permanent
 from quorune.carddb import CardDatabase
 from quorune.compiler.counter_placement_templates import (
@@ -437,14 +439,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     def add_permanent(
         self,
@@ -847,8 +842,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         projector = StateProjector(self.db, engine.state)
         projected = projector._decision("pilot:A")
@@ -859,14 +853,13 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
         self.assertNotIn(target.object_id, serialized)
         self.assertTrue(all(ref not in serialized for ref in hidden_refs))
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertGreater(target.counters["+1/+1"], 1)
         expected_hash = authoritative_state_hash(engine.state)
 
@@ -930,11 +923,10 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": []},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(4, source.counters["loyalty"])
         self.assertEqual([], engine.state.stack[-1].targets)
 

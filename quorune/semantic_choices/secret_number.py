@@ -11,6 +11,7 @@ from ..semantic_runtime.intents import RecordChoiceIntent
 from .model import (
     ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import intent_completion, requested_preparation
 
 
 def _read_choices(response, seats):
@@ -65,13 +66,11 @@ class SecretNumberExtremesHandler:
         seats = context.query.apnap_order
         if context.actor != context.stack_controller or effect["player"] != context.actor or not seats:
             raise SemanticChoiceError("Secret number choices require the resolving controller and active seats")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                "Secretly choose a whole number 0 or greater.",
-                ScalarChoice(field_name="number", value_type="string", nonempty=True),
-                FrozenMap({"stack": context.stack_ref, "operation": OPERATION}),
-                simultaneous_actors=seats,
-            ),
+        return requested_preparation(
+            prompt="Secretly choose a whole number 0 or greater.",
+            choice=ScalarChoice(field_name="number", value_type="string", nonempty=True),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": OPERATION}),
+            simultaneous_actors=seats,
             continuation_effect=FrozenMap(effect),
         )
 
@@ -93,6 +92,7 @@ class SecretNumberExtremesHandler:
             effect["player"], REVEAL_EVENT, REVEAL_EVENT,
             FrozenMap(details),
         )
-        return SemanticChoiceCompletion(
-            intents=(reveal,), prepend_effects=_extreme_effects(effect, choices, lowest, highest),
+        return intent_completion(
+            intent=reveal,
+            prepend_effects=_extreme_effects(effect, choices, lowest, highest),
         )

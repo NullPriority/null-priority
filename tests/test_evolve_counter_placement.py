@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from runtime_card_fixture import RuntimeCardFixture
 from quorune.carddb import CardDatabase
@@ -269,16 +271,7 @@ class EvolveRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -410,8 +403,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual([], observed)
-        result = session.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "order", "triggers": refs})
         self.assertEqual(2, len(engine.state.stack))
         self.assertEqual({p.key for p in programs}, {i.semantic_key for i in engine.state.stack})
         second, first = (item.ref for item in engine.state.stack)
@@ -536,11 +528,10 @@ class EvolveRuntimeTests(unittest.TestCase):
         trigger_refs = [
             item.ref for item in engine.state.pending_trigger_batches[0].items
         ]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "order", "triggers": trigger_refs},
         )
-        self.assertTrue(result.ok, result.summary)
 
         self.assertEqual(
             {program.key for program in programs},
@@ -928,8 +919,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         for number, trigger in enumerate(triggers, start=1):
             self.assertEqual(trigger, engine.state.stack[-1].ref)
             for seat in engine.seats:
-                result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
             self.assertEqual(number, engine.state.cards[source.object_id].counters["+1/+1"])
             self.assertEqual(triggers[:number], [event["trigger"] for event in observed])
 

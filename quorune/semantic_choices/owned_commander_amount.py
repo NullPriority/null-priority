@@ -10,6 +10,7 @@ from .model import (
     AutoContinue, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 CANDIDATES_FIELD = "_owned_commander_amount_candidates"
@@ -64,12 +65,10 @@ def prepare_owned_commander_amount(effect, context):
     snapshot = offer.snapshot()
     if len(snapshot) <= 1:
         value = snapshot[0][2] if snapshot else 0
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(
-                reason="Use the sole eligible commander or zero",
-                prepend_effects=_ordered_results(actor, value),
-            ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Use the sole eligible commander or zero",
+            prepend_effects=_ordered_results(actor, value),
         )
     return SemanticChoicePreparation(
         request=offer.request(

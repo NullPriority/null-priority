@@ -1,5 +1,7 @@
 """Protean Hulk resolves a private combined-mana-value search through normal player actions."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -34,13 +36,7 @@ class CreatureSubsetManaValueSearchTests(InheritedNativeFixture, unittest.TestCa
         build_fixture_database(
             ROOT / "tests/fixtures/creature-subset-mana-value-search-cards.json", path,
         )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Creature subset search",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+        native_fixture.finish_native_database(cls, path, deck_name='Creature subset search')
 
     def scene(self, seed):
         game = self.session(seed)
@@ -67,8 +63,7 @@ class CreatureSubsetManaValueSearchTests(InheritedNativeFixture, unittest.TestCa
         return game, hulk, outlet, cards
 
     def start_search(self, game, hulk, outlet):
-        self.prepare(game, active="B", actor="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B")
         current_hulk = game.state.cards[hulk.object_id]
         self.assertEqual(("A", "B"), (current_hulk.owner, current_hulk.controller))
         legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]

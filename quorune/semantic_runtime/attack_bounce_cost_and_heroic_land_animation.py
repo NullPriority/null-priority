@@ -109,29 +109,10 @@ ATTACK_BOUNCE_COST_AND_HEROIC_LAND_ANIMATION_INTENT_TYPES: tuple[type[Any], ...]
 # ---------------------------------------------------------------------------
 
 
-def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, (list, tuple)):
-        return list(cards)
-    return []
+from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
 
 
-def _current_turn_sequence(host_or_query: Any, explicit: int | None = None) -> int:
-    if explicit is not None:
-        return int(explicit)
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return 1
-    for attr in ("turn_sequence", "turn_number", "turn"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
-            return val
-    return 1
+from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
 
 
 def _current_combat_index(host_or_query: Any, explicit: int | None = None) -> int:
@@ -147,34 +128,7 @@ def _current_combat_index(host_or_query: Any, explicit: int | None = None) -> in
     return 1
 
 
-def _card_type_parts(
-    host_or_query: Any,
-    card: Any,
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    if card is None:
-        return frozenset(), frozenset(), frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, subtypes, supertypes = type_parts(type_line)
-        return (
-            frozenset(str(t).casefold() for t in types),
-            frozenset(str(s).casefold() for s in subtypes),
-            frozenset(str(s).casefold() for s in supertypes),
-        )
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        types = frozenset(str(t).casefold() for t in (ann.get("types") or ()) if t)
-        subtypes = frozenset(str(s).casefold() for s in (ann.get("subtypes") or ()) if s)
-        supertypes = frozenset(str(s).casefold() for s in (ann.get("supertypes") or ()) if s)
-        return types, subtypes, supertypes
-    return frozenset(), frozenset(), frozenset()
+from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
 
 
 def _is_phased_out(card: Any) -> bool:

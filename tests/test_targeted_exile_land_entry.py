@@ -1,5 +1,6 @@
 """A self-cast trigger exiles one opponent's library top and then recruits land cards."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -45,21 +46,16 @@ class TargetedExileLandEntryShapeTests(unittest.TestCase):
 
 
 class TargetedExileLandEntryNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "targeted-exile-land-entry.sqlite3"
-        names = (
-            "targeted-exile-land-entry-cards.json", "targeted-opponent-library-top-exile-cards.json",
-            "color-cast-land-entry-cards.json", "activation-paid-creature-subtype-cards.json",
-        )
-        build_fixture_database([ROOT / "tests" / "fixtures" / name for name in names], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Public exile land entry", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='targeted-exile-land-entry.sqlite3',
+        sources=(
+            'targeted-exile-land-entry-cards.json',
+            'targeted-opponent-library-top-exile-cards.json',
+            'color-cast-land-entry-cards.json',
+            'activation-paid-creature-subtype-cards.json',
+        ),
+        deck_name='Public exile land entry',
+    )
 
     def add_hidden(self, game, name, seat, zone, ref):
         card = self.add(game.engine, name, seat=seat, zone=zone, ref=ref)

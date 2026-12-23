@@ -1,5 +1,6 @@
 """Live type and combat predicates for one target, a power source, or a sacrifice choice."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -16,21 +18,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TypedLandAndFlyingTargetsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "qualified.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/independent-target-clause-cards.json",
-            ROOT / "tests/fixtures/typed-land-and-flying-targets.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Qualified targets", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="qualified.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "independent-target-clause-cards.json",
+            "typed-land-and-flying-targets.json",
+        ),
+        deck_name="Qualified targets",
+        land="Generic Bound Plains",
+    )
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -57,9 +54,7 @@ class TypedLandAndFlyingTargetsTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Island", seat="C", ref="second")
         forest = self.add(game.engine, "Forest", seat="D")
         body = self.add(game.engine, "Grizzly Bears", seat="D")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"R": 3, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"R": 3, "C": 3})
         self.reject(game, "A", {"action_id": "cast:" + spell.ref, "targets": [body.ref], "pay": "auto"})
         self.cast(game, "A", spell, [first.ref])
         game = self.replay(game, load=True)
@@ -79,9 +74,7 @@ class TypedLandAndFlyingTargetsTests(InheritedNativeFixture, unittest.TestCase):
                 ground = self.add(game.engine, "Grizzly Bears", seat="C", ref="ground")
                 response = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
                 self.add(game.engine, "Plains", seat="B")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"G": 1})
                 for targets in ([fighter.ref, ground.ref], [ground.ref, drake.ref]):
                     self.reject(game, "A", {"action_id": "cast:" + spell.ref, "targets": targets, "pay": "auto"})
                 self.cast(game, "A", spell, [fighter.ref, drake.ref])
@@ -105,9 +98,7 @@ class TypedLandAndFlyingTargetsTests(InheritedNativeFixture, unittest.TestCase):
                 for i in range(3):
                     self.add(game.engine, "Plains", ref=f"mana-{i}")
                 prior = self.add(game.engine, "Phyrexian Walker", zone="hand")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={})
                 if storm:
                     self.cast(game, "A", prior)
                     self.assertIsNone(self.resolve(game))

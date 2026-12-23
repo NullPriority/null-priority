@@ -60,6 +60,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
 
 
@@ -118,12 +119,9 @@ class SummonsOfSarumanCastChoiceHandler:
         })
 
         if not eligible:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(
-                    reason=f"{SUMMONS_NAME}: no eligible instant or sorcery with mana value {x_value} or less was milled.",
-                ),
+                reason=f"{SUMMONS_NAME}: no eligible instant or sorcery with mana value {x_value} or less was milled.",
             )
 
         request = SemanticChoiceRequest(
@@ -136,9 +134,7 @@ class SummonsOfSarumanCastChoiceHandler:
                 legal_refs=eligible,
                 zones=("graveyard", "exile"),
                 minimum=0,
-                maximum=1,
                 optional=True,
-                distinct=True,
                 visibility="actor_private",
             ),
             public_context=FrozenMap({
@@ -175,7 +171,7 @@ class SummonsOfSarumanCastChoiceHandler:
             candidate_refs=eligible,
             reason=SUMMONS_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B3_17_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -232,24 +228,21 @@ class RiseAndShineTargetChoiceHandler:
         })
 
         if overloaded:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"{RISE_AND_SHINE_NAME} was overloaded; affects each noncreature artifact you control."),
+                reason=f"{RISE_AND_SHINE_NAME} was overloaded; affects each noncreature artifact you control.",
             )
 
         if target_object_id or target_ref:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"{RISE_AND_SHINE_NAME} target is already bound."),
+                reason=f"{RISE_AND_SHINE_NAME} target is already bound.",
             )
 
         if not eligible_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"No eligible noncreature artifacts controlled by {controller}."),
+                reason=f"No eligible noncreature artifacts controlled by {controller}.",
             )
 
         request = SemanticChoiceRequest(
@@ -258,9 +251,6 @@ class RiseAndShineTargetChoiceHandler:
                 field_name="target_ref",
                 legal_refs=eligible_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
                 controller_relation="controller",
             ),
         )
@@ -301,7 +291,7 @@ class RiseAndShineTargetChoiceHandler:
             target_object_id=target_object_id,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B3_23_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -364,13 +354,9 @@ class TheFantasticFourChoiceHandler:
         )
 
         if not legal_modes:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                auto_continue=AutoContinue(
-                    reason="no_unchosen_modes_this_turn",
-                    prepend_effects=(),
-                ),
+                reason="no_unchosen_modes_this_turn",
             )
 
         request = SemanticChoiceRequest(
@@ -394,7 +380,6 @@ class TheFantasticFourChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -444,7 +429,7 @@ class TheFantasticFourChoiceHandler:
             trigger_spell_ref=trigger_spell_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -463,13 +448,9 @@ class TooEvilToStayDeadKeywordChoiceHandler:
     replay_fixture: str = "too_evil_to_stay_dead_keyword"
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            auto_continue=AutoContinue(
-                reason="teamwork_keyword_cast_time_cost",
-                prepend_effects=(),
-            ),
+            reason="teamwork_keyword_cast_time_cost",
         )
 
     def complete(
@@ -478,7 +459,7 @@ class TooEvilToStayDeadKeywordChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -547,14 +528,10 @@ class TooEvilToStayDeadChoiceHandler:
                 teamwork_already_paid=already_paid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -567,9 +544,6 @@ class TooEvilToStayDeadChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_targets,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -585,7 +559,6 @@ class TooEvilToStayDeadChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -630,7 +603,7 @@ class TooEvilToStayDeadChoiceHandler:
             teamwork_already_paid=already_paid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_34_CHOICE_HANDLERS: tuple[Any, ...] = (

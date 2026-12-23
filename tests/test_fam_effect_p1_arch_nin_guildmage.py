@@ -4,6 +4,7 @@
 - Duskmantle Guildmage (#33)
 """
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -292,8 +293,7 @@ class ThreeP1ArchNinGuildmageRuntimeReplayTests(unittest.TestCase):
         b1 = self.add(session.engine, "Grizzly Bears", ref="arch-b1")
         b2 = self.add(session.engine, "Grizzly Bears", ref="arch-b2")
         big = self.add(session.engine, "Hill Giant", ref="arch-big")
-        self.prepare(session, mana={"C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2})
         arch_binding = self.binding(session, arch)
         self.assertTrue(arch_binding["strict_capability_ready"], arch_binding)
 
@@ -326,8 +326,7 @@ class ThreeP1ArchNinGuildmageRuntimeReplayTests(unittest.TestCase):
         session = self.session(740045)
         nin = self.add(session.engine, "Nin, the Pain Artist")
         bear = self.add(session.engine, "Grizzly Bears", seat="B", ref="nin-bear")
-        self.prepare(session, mana={"C": 2, "U": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 1, "R": 1})
         nin_binding = self.binding(session, nin)
         self.assertTrue(nin_binding["strict_capability_ready"], nin_binding)
 
@@ -345,8 +344,7 @@ class ThreeP1ArchNinGuildmageRuntimeReplayTests(unittest.TestCase):
     def test_fameff_p1_duskmantle_guildmage_turn_graveyard_loss_expires_and_replays(self) -> None:
         session = self.session(740033)
         gm = self.add(session.engine, "Duskmantle Guildmage")
-        self.prepare(session, mana={"C": 3, "U": 2, "B": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "U": 2, "B": 2})
         gm_binding = self.binding(session, gm)
         self.assertTrue(gm_binding["strict_capability_ready"], gm_binding)
 
@@ -357,8 +355,7 @@ class ThreeP1ArchNinGuildmageRuntimeReplayTests(unittest.TestCase):
 
         b_life_before = session.state.players["B"].life
         a_life_before = session.state.players["A"].life
-        res = session.act("pilot:A", {"action_id": ab_loss["id"], "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": ab_loss["id"], "pay": "auto"})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(len(session.state.delayed_triggers), 1)
@@ -371,8 +368,7 @@ class ThreeP1ArchNinGuildmageRuntimeReplayTests(unittest.TestCase):
         self.assertEqual(order_decision.kind, "trigger.order")
         trig_ids = [t["id"] for t in order_decision.payload_by_actor["A"]["triggers"]]
         self.assertEqual(len(trig_ids), 2)
-        ord_res = session.act("pilot:A", {"action_id": "order", "triggers": trig_ids})
-        self.assertTrue(ord_res.ok, ord_res.summary)
+        ord_res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "order", "triggers": trig_ids})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(session.state.players["B"].life, b_life_before - 2)
         self.assertEqual(session.state.players["A"].life, a_life_before)

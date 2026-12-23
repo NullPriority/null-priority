@@ -1,5 +1,6 @@
 """CR 608.2b. An optional counter recipient does not own the player effects."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -16,21 +18,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class OrderedDrawLossCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-counter.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/independent-target-clause-cards.json",
-            ROOT / "tests/fixtures/ordered-draw-loss-counter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Optional counter", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="optional-counter.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "independent-target-clause-cards.json",
+            "ordered-draw-loss-counter-cards.json",
+        ),
+        deck_name="Optional counter",
+        land="Generic Bound Plains",
+    )
 
     def test_loss_shares_draw_target_and_foreign_loss_stays_residual(self):
         source = self.db.lookup("Cost of Brilliance")
@@ -55,9 +52,7 @@ class OrderedDrawLossCounterTests(InheritedNativeFixture, unittest.TestCase):
                 body = self.add(game.engine, "Phyrexian Walker", seat="B")
                 blink = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
                 self.add(game.engine, "Plains", seat="B")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"B": 1, "C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"B": 1, "C": 2})
                 self.priority(game, "A")
                 player = {"group": "clause_0", "ref": "C"}
                 command = {"action_id": "cast:" + spell.ref, "pay": "auto"}

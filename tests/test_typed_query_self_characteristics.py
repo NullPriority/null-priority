@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -8,6 +9,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.ability_fragments import ability_fragment_to_dict
 from quorune.card_programs import bind_card_program_runtime, compile_card_program
 from quorune.carddb import CardRecord
@@ -101,7 +103,7 @@ class _NoRulingsDatabase:
 
 
 def permanent(text: str, *, suffix: int, name: str = "Query Source") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{1}",
@@ -110,17 +112,6 @@ def permanent(text: str, *, suffix: int, name: str = "Query Source") -> CardReco
         oracle_text=text,
         power="1",
         toughness="2",
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -139,7 +130,7 @@ def transforming_query_saga(
         "under your control."
     )
     back_text = f"{back_keyword}\n{query_text}"
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"{front_name} // {back_name}",
         mana_cost=f"{{3}}{{{color}}} // ",
@@ -148,17 +139,9 @@ def transforming_query_saga(
         oracle_text=(
             f"{front_name}: {front_text}\n//\n{back_name}: {back_text}"
         ),
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
         color_identity=(color,),
         keywords=(back_keyword, "Transform"),
-        produced_mana=(),
         layout="transform",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
         faces=(
             {
                 "name": front_name,
@@ -183,7 +166,6 @@ def transforming_query_saga(
                 "defense": None,
             },
         ),
-        raw={},
     )
 
 
@@ -649,8 +631,7 @@ class SelfCollectionQuantityRuntimeTests(unittest.TestCase):
         action = self.ready(session, a, {"C": 2})
         engine.state.phase_index = TURN_STEPS.index(("precombat_main", "main"))
         self.checkpoint(session)
-        cast = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         until = EventPlayerSubjectActionTests.until
         until(self, session, lambda live: live.state.pending_decision is not None
@@ -662,8 +643,7 @@ class SelfCollectionQuantityRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:C", attack).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         life = session.state.players["B"].life
-        result = session.act("pilot:A", attack)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", attack)
         expected = ((1, 1), (2, 2), (3, 3))
         self.assertEqual(expected, tuple(stats(session, card) for card in (a, b, c)))
         session = self.replay(session, load=True)
@@ -735,8 +715,7 @@ class SelfCollectionQuantityRuntimeTests(unittest.TestCase):
         action = self.ready(session, source, {"C": 2})
         engine.state.phase_index = TURN_STEPS.index(("precombat_main", "main"))
         self.checkpoint(session)
-        cast = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(2, engine._numeric_stat(source.object_id, "power"))
         until = EventPlayerSubjectActionTests.until
@@ -748,8 +727,7 @@ class SelfCollectionQuantityRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         life = session.state.players["B"].life
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(4, engine._numeric_stat(source.object_id, "power"))
         session = self.replay(session, load=True)
         self.assertEqual(4, session.engine._numeric_stat(source.object_id, "power"))
@@ -966,10 +944,9 @@ class TypedQuerySelfCharacteristicRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        attacked = session.act("pilot:A", {
+        attacked = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "attack", "attackers": {first.ref: walker.ref, second.ref: "C"},
         })
-        self.assertTrue(attacked.ok, attacked.summary)
         self.assertEqual(("4", "3"), powers())
         self.assertEqual("2", engine._effective_card_data(first, maximum_layer=Layer.ABILITY)["power"])
         stale = replace(first, zone_change_counter=first.zone_change_counter + 1)
@@ -1305,21 +1282,19 @@ class TypedQuerySelfCharacteristicRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
                 "cost_cards": [artifacts[0].ref, artifacts[1].ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         for _ in range(48):
             if not engine.state.stack:
                 break
             principals = session.pending_principals()
             self.assertTrue(principals)
-            passed = session.act(principals[0], {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, principals[0], {"action_id": "pass"})
         else:
             self.fail("Selected-tap draw resolution did not converge")
 
@@ -1426,8 +1401,7 @@ class TypedQuerySelfCharacteristicRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"a": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"a": "pass"})
         with tempfile.TemporaryDirectory() as directory:
             record_dir = Path(directory) / "query-characteristic-replay"
             session.save(record_dir)

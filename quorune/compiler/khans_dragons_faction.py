@@ -64,10 +64,10 @@ def paired_trigger_compiler(fallback, choices, branch, coverage):
         gate = explicit_capabilities_gate(required, capability_registry=fields["capability_registry"],
                                           capability_profile=fields["capability_profile"])
         span = fields["span"]
-        blocked = (append_residual(
-            fields["residuals"], kind="dependency_contract", text=line, span=span,
-            reason="The faction trigger requires the entry choice and its full result", blockers=gate.blockers,
-        ),) if gate.blockers else ()
+        blocked = gate.blocked_residuals(
+            fields["residuals"], text=line, span=span,
+            reason="The faction trigger requires the entry choice and its full result",
+        )
         closure = gate.closure
         return OracleNode(
             node_id=fields["node_id"], kind="triggered_ability", text=line, span=span,
@@ -75,10 +75,7 @@ def paired_trigger_compiler(fallback, choices, branch, coverage):
             target_schema=targets, lowerable=True, exact=not blocked, template_id=template,
             mechanics=("cr-603-handling-triggered-abilities", "fixed-typed-event-effect-trigger", *mechanics),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, coverage), residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
 
     return compile_ability

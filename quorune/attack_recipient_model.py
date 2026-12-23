@@ -1,4 +1,5 @@
 """Stable reference and incarnation identity for an attack recipient."""
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 from enum import Enum
@@ -62,12 +63,7 @@ class AttackRecipient:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "kind": self.kind.value,
-            "reference": self.reference,
-            "defending_player": self.defending_player,
-            "logical_object_id": self.logical_object_id,
-        }
+        return _value_record_to_dict(self, __class__, convert={'kind': 'enum_value'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AttackRecipient":

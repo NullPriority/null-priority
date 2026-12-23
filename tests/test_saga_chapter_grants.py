@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -234,8 +235,7 @@ class CreatureSagaCombatLossGrantTests(InheritedNativeFixture, unittest.TestCase
         walker.counters['loyalty'] = 5
         for card in (source,lore,bounce):
             self.assert_closed(game,card)
-        self.prepare(game,mana={'W':4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'W':4})
         self.cast(game,'A',source)
         self.assertIsNone(self.resolve(game))
         original = game.state.cards[source.object_id].logical_object_id
@@ -363,8 +363,7 @@ class SagaLoreRewardNativeTests(InheritedNativeFixture, unittest.TestCase):
                     saga.counters["lore"] = 2
                 for card in (attacker, first, bounce):
                     self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(attacker, "B")])
                 if departure:
                     self.cast(game, "B", bounce, [attacker.ref])

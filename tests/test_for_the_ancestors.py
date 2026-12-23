@@ -10,6 +10,7 @@ from typing import Any
 import unittest
 
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
@@ -60,7 +61,7 @@ FOR_THE_ANCESTORS_ORACLE_TEXT = (
 
 
 def _for_the_ancestors_record() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         name=FOR_THE_ANCESTORS_NAME,
         oracle_id=FOR_THE_ANCESTORS_ORACLE_ID,
         mana_cost="{2}{G}",
@@ -70,16 +71,7 @@ def _for_the_ancestors_record() -> CardRecord:
         colors=("G",),
         color_identity=("G",),
         keywords=("Flashback",),
-        layout="normal",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        produced_mana=(),
         released_at="2023-08-04",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

@@ -1,5 +1,6 @@
 """Native Strive and one-per-opponent targeting over one existing control owner."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -25,16 +27,11 @@ MUTINY = "Mass Mutiny"
 class AnnouncedTargetCreatureControlTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "announced-target-creature-control.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/announced-target-creature-control-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced creature control", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="announced-target-creature-control.sqlite3",
+        sources=("announced-target-creature-control-cards.json",),
+        deck_name="Announced creature control",
+    )
 
     def cast_action(self, game, spell):
         self.priority(game, "A")
@@ -151,9 +148,7 @@ class AnnouncedTargetCreatureControlTests(InheritedNativeFixture, unittest.TestC
     def test_actual_zero_strive_targets_pay_the_base_price_and_resolve_without_a_set(self):
         game = self.playing(61127285)
         spell = self.add(game.engine, HARNESS, zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, actor="A", active="A", mana={"C": 1, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, actor="A", active="A", mana={"C": 1, "R": 2})
         self.submit(game, self.cast_action(game, spell), [])
         self.assertEqual([], list(game.state.stack[-1].targets))
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
@@ -170,9 +165,7 @@ class AnnouncedTargetCreatureControlTests(InheritedNativeFixture, unittest.TestC
                 second = self.add(game.engine, "Rumbling Baloth", seat="B")
                 third = self.add(game.engine, "Centaur Courser", seat="C")
                 first.tapped = second.tapped = third.tapped = True
-                self.assert_closed(game, source)
-                self.prepare(game, actor="A", active="A", mana={"C": 5, "R": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, actor="A", active="A", mana={"C": 5, "R": 2})
                 self.submit(game, self.cast_action(game, source), [])
                 self.assertEqual("semantic.target", self.resolve(game).kind)
                 self.assertEqual("battlefield", self.current(game, source).zone)

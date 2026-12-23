@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 import json
 import os
@@ -496,10 +497,9 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
         self.assertIn("pilot:A", session.pending_principals())
 
         before_denial = authoritative_state_hash(engine.state)
-        denied = session.act("pilot:A", {
+        denied = scenario.rejected_action(self, session.act, "pilot:A", {
             "a": "cast", "card": other.ref, "cost_option": GRANTED_EVOKE_OPTION_ID,
         })
-        self.assertFalse(denied.ok, denied.summary)
         self.assertEqual(before_denial, authoritative_state_hash(engine.state))
         self.assertEqual("hand", engine.state.cards[other.object_id].zone)
         creature = engine.state.cards[creature.object_id]
@@ -589,8 +589,7 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
         self.assertEqual(session.initial_checkpoint["state_hash"], authoritative_state_hash(restored))
 
         def act(seat, action):
-            result = session.act(f"pilot:{seat}", action)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", action)
 
         def pass_stack():
             for _ in range(24):
@@ -637,12 +636,10 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
             self.assertEqual(["pilot:A"], list(session.pending_principals()))
             before_denial = authoritative_state_hash(engine.state)
             for principal, choice in (("pilot:B", False), ("pilot:A", "yes")):
-                denied = session.act(principal, {"action_id": "choose", "pay": choice})
-                self.assertFalse(denied.ok, denied.summary)
+                denied = scenario.rejected_action(self, session.act, principal, {"action_id": "choose", "pay": choice})
                 self.assertEqual(before_denial, authoritative_state_hash(engine.state))
             if outcome == "decline":
-                denied = session.act("pilot:A", {"action_id": "choose", "pay": True})
-                self.assertFalse(denied.ok, denied.summary)
+                denied = scenario.rejected_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": True})
                 self.assertEqual(before_denial, authoritative_state_hash(engine.state))
             act("A", {"action_id": "choose", "pay": outcome == "pay"})
             if outcome == "pay":
@@ -694,8 +691,7 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
         initial_life = {seat: engine.state.players[seat].life for seat in engine.seats}
 
         def act(principal, action):
-            result = session.act(principal, action)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, action)
 
         def advance():
             decision = engine.state.pending_decision
@@ -779,8 +775,7 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
         engine.pump()
 
         def act(seat, action):
-            result = session.act(f"pilot:{seat}", action)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", action)
 
         act("A", {"a": "cast", "card": barter.ref})
         for _ in range(32):

@@ -20,6 +20,7 @@ from ..semantic_runtime.tokens_counters_02_runtime import (
     VAULT_87_NAME,
     Vault87Ch2Intent,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -57,6 +58,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_12_runtime import (
     BILL_FERNY_CAPABILITY,
     BILL_FERNY_HANDLER_ID,
@@ -161,29 +163,24 @@ class Vault87Ch2ChoiceHandler:
             raise SemanticChoiceError("Vault 87 chapter II effect is malformed")
         candidates = _eligible_vault_87_ch2_targets(context.query, player)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No legal creature you control to target for Vault 87 chapter II.",
-                ),
+                reason="No legal creature you control to target for Vault 87 chapter II.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Target a creature you control to get a +1/+1 counter "
-                    "and become a Mutant in addition to its other types."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({}),
+        return requested_preparation(
+            prompt=(
+                "Target a creature you control to get a +1/+1 counter "
+                "and become a Mutant in addition to its other types."
             ),
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+            ),
+            public_context=FrozenMap({}),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
 
@@ -229,7 +226,7 @@ class Vault87Ch2ChoiceHandler:
                 else VAULT_87_NAME
             ),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,26 +260,21 @@ class ConcoctReanimateChoiceHandler:
             raise SemanticChoiceError("Concoct reanimate effect is malformed")
         candidates = _eligible_concoct_candidates(context.query, player)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No creature card in your graveyard to return.",
-                ),
+                reason="No creature card in your graveyard to return.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Return a creature card from your graveyard to the battlefield.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("graveyard",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({}),
+        return requested_preparation(
+            prompt="Return a creature card from your graveyard to the battlefield.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("graveyard",),
+                minimum=1,
+                maximum=1,
+                optional=False,
             ),
+            public_context=FrozenMap({}),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
 
@@ -327,7 +319,7 @@ class ConcoctReanimateChoiceHandler:
                 else CONCOCT_FACE_NAME
             ),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B2_32_CHOICE_HANDLERS = (
@@ -450,11 +442,10 @@ class AdventureAwaitsChoiceHandler:
                 selected_card_ref="",
                 looked_card_refs=looked_refs,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_creature_among_top_five"),
+            return automatic_preparation(
+                reason="no_creature_among_top_five",
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
+                intent=intent,
             )
         continuation = dict(effect)
         continuation["looked_card_refs"] = list(looked_refs)
@@ -468,7 +459,6 @@ class AdventureAwaitsChoiceHandler:
                 legal_refs=creature_refs,
                 zones=("library",),
                 minimum=0,
-                maximum=1,
                 controller_relation="self",
             ),
             public_context=FrozenMap(
@@ -514,7 +504,7 @@ class AdventureAwaitsChoiceHandler:
             selected_card_ref=selected_ref,
             looked_card_refs=looked_refs,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -536,12 +526,11 @@ class DefendTheCelestusChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         own_creatures = legal_own_creatures(host_or_query, controller)
         if not own_creatures:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target_creature"),
+            return automatic_preparation(
+                reason="no_legal_target_creature",
                 continuation_effect=FrozenMap(dict(effect)),
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{DEFEND_THE_CELESTUS_NAME}: Choose one, two, or three target "
                 "creatures you control."
@@ -550,7 +539,6 @@ class DefendTheCelestusChoiceHandler:
                 field_name="target_refs",
                 legal_refs=own_creatures,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(DEFEND_THE_CELESTUS_MAX_TARGETS, len(own_creatures)),
                 controller_relation="self",
             ),
@@ -563,10 +551,6 @@ class DefendTheCelestusChoiceHandler:
                     "total_counters": DEFEND_THE_CELESTUS_TOTAL_COUNTERS,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -599,7 +583,7 @@ class DefendTheCelestusChoiceHandler:
                 source_ref=source_ref,
                 allocations=((selected[0], DEFEND_THE_CELESTUS_TOTAL_COUNTERS),),
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         if len(selected) == 3:
             intent = DefendTheCelestusIntent(
@@ -607,7 +591,7 @@ class DefendTheCelestusChoiceHandler:
                 source_ref=source_ref,
                 allocations=tuple((ref, 1) for ref in selected),
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         # len(selected) == 2: prompt for (2,1) or (1,2) split.
         next_effect = FrozenMap(
@@ -643,7 +627,7 @@ class DefendTheCelestusDistributeChoiceHandler:
             raise SemanticChoiceError(
                 f"Expected exactly 2 target_refs for distribution, got {len(target_refs)}"
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{DEFEND_THE_CELESTUS_NAME}: Choose how to distribute three +1/+1 "
                 "counters between the two targets."
@@ -661,10 +645,6 @@ class DefendTheCelestusDistributeChoiceHandler:
                     "target_refs": list(target_refs),
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -688,7 +668,7 @@ class DefendTheCelestusDistributeChoiceHandler:
             source_ref=source_ref,
             allocations=((target_refs[0], first_amt), (target_refs[1], second_amt)),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_08_CHOICE_HANDLERS = (
@@ -753,7 +733,7 @@ class BillFernyChoiceHandler:
         )
         modes = legal_bill_ferny_modes(host_or_query, controller)
         if modes == (BILL_FERNY_MODE_TREASURE,):
-            request = SemanticChoiceRequest(
+            return prepare_choice_request(effect,
                 prompt=f"{BILL_FERNY_NAME}: Choose mode (only Create a Treasure token is legal).",
                 choice=ScalarChoice(
                     field_name="mode",
@@ -768,11 +748,7 @@ class BillFernyChoiceHandler:
                     }
                 ),
             )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(dict(effect)),
-            )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BILL_FERNY_NAME}: Choose one — create a Treasure token, or donate a Horse you control.",
             choice=ScalarChoice(
                 field_name="mode",
@@ -786,10 +762,6 @@ class BillFernyChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -812,14 +784,12 @@ class BillFernyChoiceHandler:
         if mode not in legal:
             raise SemanticChoiceError(f"Illegal Bill Ferny mode: {mode}")
         if mode == BILL_FERNY_MODE_TREASURE:
-            return SemanticChoiceCompletion(
-                intents=(
-                    BillFernyIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=BILL_FERNY_MODE_TREASURE,
-                    ),
-                )
+            return intent_completion(
+                intent=BillFernyIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=BILL_FERNY_MODE_TREASURE,
+                ),
             )
         next_effect = FrozenMap(
             {
@@ -855,12 +825,10 @@ class BillFernyOpponentChoiceHandler:
         )
         opponents = legal_bill_ferny_opponents(host_or_query, controller)
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_opponent"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_opponent",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BILL_FERNY_NAME}: Choose target opponent to gain control of a Horse you control.",
             choice=ScalarChoice(
                 field_name="opponent_seat",
@@ -874,10 +842,6 @@ class BillFernyOpponentChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -935,18 +899,15 @@ class BillFernyHorseChoiceHandler:
         opponent_seat = str(effect.get("opponent_seat") or "")
         horses = legal_bill_ferny_horses(host_or_query, controller)
         if not horses:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_horse"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_horse",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BILL_FERNY_NAME}: Choose target Horse you control.",
             choice=ObjectChoice(
                 field_name="horse_ref",
                 legal_refs=horses,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(horses)),
                 controller_relation="self",
             ),
@@ -959,10 +920,6 @@ class BillFernyHorseChoiceHandler:
                     "opponent_seat": opponent_seat,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -985,16 +942,14 @@ class BillFernyHorseChoiceHandler:
         legal = set(legal_bill_ferny_horses(host_or_query, controller))
         if horse_ref not in legal:
             raise SemanticChoiceError(f"Illegal Bill Ferny Horse target: {horse_ref}")
-        return SemanticChoiceCompletion(
-            intents=(
-                BillFernyIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    mode=BILL_FERNY_MODE_DONATE_HORSE,
-                    opponent_seat=opponent_seat,
-                    horse_ref=horse_ref,
-                ),
-            )
+        return intent_completion(
+            intent=BillFernyIntent(
+                controller=controller,
+                source_ref=source_ref,
+                mode=BILL_FERNY_MODE_DONATE_HORSE,
+                opponent_seat=opponent_seat,
+                horse_ref=horse_ref,
+            ),
         )
 
 
@@ -1024,16 +979,11 @@ class FairgroundsTrumpeterChoiceHandler:
         if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):
             turn_seq = _current_turn_sequence(host_or_query)
         if not plus_one_counter_placed_this_turn(host_or_query, controller, turn_sequence=turn_seq):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_plus_one_counter_placed_this_turn"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_plus_one_counter_placed_this_turn",
             )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason="fairgrounds_trumpeter_triggered",
-            ),
+        return automatic_preparation(
+            reason="fairgrounds_trumpeter_triggered",
             continuation_effect=FrozenMap(
                 {
                     "op": FAIRGROUNDS_TRUMPETER_OP,
@@ -1062,14 +1012,12 @@ class FairgroundsTrumpeterChoiceHandler:
         turn_seq = effect.get("turn_sequence")
         if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):
             turn_seq = _current_turn_sequence(host_or_query)
-        return SemanticChoiceCompletion(
-            intents=(
-                FairgroundsTrumpeterIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
-            )
+        return intent_completion(
+            intent=FairgroundsTrumpeterIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
+            ),
         )
 
 
@@ -1082,18 +1030,7 @@ P2_B6_29_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_04_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 def _extract_scalar_str(response: Any, field_name: str) -> str:
@@ -1219,10 +1156,8 @@ class LightUpTheNightDamageChoiceHandler:
         x_value = _extract_x_value(item, effect, default=0)
         legal_targets = legal_light_up_the_night_targets(host_or_query)
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_target",
             )
         request = SemanticChoiceRequest(
             prompt=(
@@ -1269,14 +1204,12 @@ class LightUpTheNightDamageChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target for {LIGHT_UP_THE_NIGHT_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                LightUpTheNightDamageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    x_value=x_value,
-                ),
+        return intent_completion(
+            intent=LightUpTheNightDamageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                x_value=x_value,
             ),
         )
 
@@ -1306,15 +1239,11 @@ class LightUpTheNightFlashbackChoiceHandler:
         pw_pairs = legal_controlled_planeswalkers_with_loyalty(host_or_query, controller)
         total_loyalty = sum(count for _, count in pw_pairs)
         if total_loyalty <= 0:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="no_planeswalker_loyalty_counters_for_flashback"
-                ),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_planeswalker_loyalty_counters_for_flashback",
             )
         legal_x = tuple(range(1, total_loyalty + 1))
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{LIGHT_UP_THE_NIGHT_NAME} Flashback: Pay {{3}}{{R}} and remove "
                 "X >= 1 loyalty counters from among planeswalkers you control."
@@ -1337,10 +1266,6 @@ class LightUpTheNightFlashbackChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -1357,16 +1282,14 @@ class LightUpTheNightFlashbackChoiceHandler:
         x_value, removals = _parse_loyalty_removals(response, legal_pws)
         enforce_mana = bool(effect.get("enforce_mana", False))
         move_to_stack = bool(effect.get("move_to_stack", False))
-        return SemanticChoiceCompletion(
-            intents=(
-                LightUpTheNightFlashbackIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    x_value=x_value,
-                    removals=removals,
-                    enforce_mana=enforce_mana,
-                    move_to_stack=move_to_stack,
-                ),
+        return intent_completion(
+            intent=LightUpTheNightFlashbackIntent(
+                controller=controller,
+                source_ref=source_ref,
+                x_value=x_value,
+                removals=removals,
+                enforce_mana=enforce_mana,
+                move_to_stack=move_to_stack,
             ),
         )
 
@@ -1396,18 +1319,15 @@ class SearingBloodChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_searing_blood_targets(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_target"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creature_target",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{SEARING_BLOOD_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1418,10 +1338,6 @@ class SearingBloodChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1439,13 +1355,11 @@ class SearingBloodChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target for {SEARING_BLOOD_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                SearingBloodIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                ),
+        return intent_completion(
+            intent=SearingBloodIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
             ),
         )
 

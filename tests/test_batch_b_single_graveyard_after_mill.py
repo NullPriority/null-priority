@@ -1,5 +1,6 @@
 """Original mill sequence, public selection, provenance and replay witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -55,8 +56,7 @@ class SingleGraveyardAfterMillWitnesses(InheritedNativeFixture, unittest.TestCas
         new = self.add(game.engine, "Mudflat Grazer", seat="B", zone="library", ref="TIDE-FRESH") if eligible else None
         if new:
             self.assertEqual(new.object_id, game.state.players["B"].zones["library"][-1])
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         before = {seat: len(game.state.players[seat].zones["library"]) for seat in "ABCD"}
         self.cast(game, "A", spell)
         result = self.resolve(game)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.impulse_spawn_settlement import UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY
@@ -457,17 +459,16 @@ class FixedImpulseAccessRuntimeTests(unittest.TestCase):
         self.assertIn(f"play-land:{land.ref}", {row["id"] for row in actions})
         self.assertIn(f"cast:{spell.ref}", {row["id"] for row in actions})
 
-        played = session.act(
+        played = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"play-land:{land.ref}"},
         )
-        self.assertTrue(played.ok, played.summary)
         self.assertEqual("battlefield", land.zone)
         self.assertEqual(0, engine.state.players["A"].land_plays_remaining)
         self.assertNotIn("temporary_play_permission", land.annotations)
 
         self.issue_main_priority(engine)
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"cast:{spell.ref}",
@@ -475,7 +476,6 @@ class FixedImpulseAccessRuntimeTests(unittest.TestCase):
                 "payment": {"C": 4},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("stack", spell.zone)
         self.assertNotIn("temporary_play_permission", spell.annotations)
 
@@ -805,7 +805,7 @@ class FixedImpulseAccessRuntimeTests(unittest.TestCase):
             if row["id"] == f"cast:{spell.ref}"
         )
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -814,7 +814,6 @@ class FixedImpulseAccessRuntimeTests(unittest.TestCase):
                 "payment": {"C": 1, "R": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("stack", spell.zone)
 
         engine.move_card(
@@ -909,22 +908,17 @@ PROFILE = "commander_review"
 class UpkeepExileTypeTokensTests(InheritedNativeFixture, unittest.TestCase):
     start_upkeep = native_upkeep.GreatestArtifactUpkeepTests.start_upkeep
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "upkeep-exile-types.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "event-damage-source-cards.json",
-            fixtures / "upkeep-exile-type-tokens-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Upkeep exile types", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="upkeep-exile-types.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "event-damage-source-cards.json",
+            "upkeep-exile-type-tokens-cards.json",
+        ),
+        deck_name="Upkeep exile types",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def scene(self, seed, first, second):
         game = self.session(seed)
@@ -944,8 +938,7 @@ class UpkeepExileTypeTokensTests(InheritedNativeFixture, unittest.TestCase):
             actor = principal.removeprefix("pilot:")
             decision = game.state.pending_decision.payload_by_actor[actor]
             cards = [row["id"] for row in decision["hand"][:decision["count"]]]
-            action = game.act(principal, {"action_id": "discard", "cards": cards})
-            self.assertTrue(action.ok, action.summary)
+            action = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
         self.fail("Unable to finish ordinary cleanup discards")
 
     def actions_for_a(self, game):
@@ -1017,8 +1010,7 @@ class UpkeepExileTypeTokensTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(current.annotations["temporary_play_permission"]["without_mana_cost"])
         self.until(game, lambda current: current.state.phase == "precombat_main")
         self.assertIn("play-land:" + land.ref, self.actions_for_a(game))
-        result = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
         self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
         self.priority(game, "A")
         offer = self.action(game, "A", spell)
@@ -1166,9 +1158,7 @@ class CurrentResultImpulseNativeTests(InheritedNativeFixture, unittest.TestCase)
         bottom = self.add(game.engine, self.SPELL, zone="library", ref="third-impulse")
         middle = self.add(game.engine, "Generic Bound Plains", zone="library", ref="impulse-land")
         top = self.add(game.engine, self.SPELL, zone="library", ref="impulse-spell")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"R": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"R": 1, "C": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)

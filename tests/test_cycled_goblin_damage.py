@@ -1,4 +1,6 @@
 """Native evidence for optional cycled-source damage from the current Goblin count."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -63,12 +65,7 @@ class CycledGoblinDamageTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(path)
         path = folder / "cycled-goblin-damage.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cycled Goblin damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Cycled Goblin damage', land='Generic Bound Plains')
 
     def _original(self):
         card = self.db.lookup(INCINERATOR, fuzzy=False)
@@ -142,8 +139,7 @@ class CycledGoblinDamageTests(InheritedNativeFixture, unittest.TestCase):
         pending = game.state.pending_decision
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
         self.assertEqual(set(legal), set(pending.payload_by_actor["A"]["target_schema"]["legal_refs"]))
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [selected]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [selected]})
         self.assertEqual(["activated_ability", "triggered_ability"], [item.kind for item in game.state.stack])
 
     def _optional(self, game, choice, *, verify_foreign=False):
@@ -156,8 +152,7 @@ class CycledGoblinDamageTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(denied.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": choice})
         return game
 
     def test_actual_gempalm_counts_current_goblins_including_kindred_after_source_departure(self):
@@ -201,8 +196,7 @@ class CycledGoblinDamageTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, INCINERATOR, zone="hand")
         goblin = self.add(game.engine, GOBLIN, seat="B")
         target = self.add(game.engine, SPIDER, seat="C")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         before = self._hand(game)
         self._cycle(game, source)
         self._target(game, target.ref, [goblin.ref, target.ref])
@@ -216,8 +210,7 @@ class CycledGoblinDamageTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(77160030)
         source = self.add(game.engine, INCINERATOR, zone="hand")
         target = self.add(game.engine, SPIDER, seat="B")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         before = self._hand(game)
         self._cycle(game, source)
         self._target(game, target.ref, [target.ref])

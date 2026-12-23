@@ -1,5 +1,6 @@
 """Independent native witnesses for the shared-type sacrifice instruction."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -28,28 +30,21 @@ PROFILE = "commander_review"
 
 
 class SharedTypeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "shared-type-sacrifice.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "committed-apnap-sacrifice-token-count-cards.json",
-            fixtures / "shared-type-sacrifice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Shared-type sacrifice", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="shared-type-sacrifice.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "committed-apnap-sacrifice-token-count-cards.json",
+            "shared-type-sacrifice-cards.json",
+        ),
+        deck_name="Shared-type sacrifice",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def begin(self, game, source):
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.until(game, lambda g: g.state.step == "end_step" and self.trigger_count(g, source) == 1)
         decision = self.resolve(game)
         self.assertEqual(("choice.apnap", ["A"]), (decision.kind, decision.actors))
@@ -153,9 +148,7 @@ class SharedTypeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         copy_payment = self.add(game.engine, "Forest", seat="B", ref="copy-controller-land")
         original_payment = self.add(game.engine, "Forest", ref="original-controller-land")
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.until(game, lambda g: g.state.step == "end_step" and self.trigger_count(g, source) == 1)
         original = game.state.stack[-1]
         # Seed the canonical copy boundary without admitting a utility card.

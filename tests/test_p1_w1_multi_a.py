@@ -1,6 +1,7 @@
 """P1-4 multi-residual card tests: Chandra, Awakened Inferno; Plunge into Darkness; Balor; Wand of Wonder."""
 
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -170,9 +171,7 @@ class PlungeNativeTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(game.engine, "Goblin Piker", seat="C")
                 hidden = [self.add(game.engine, n, zone="library", ref=f"looked-{index}")
                           for index, n in enumerate(("Shivan Dragon", "Lightning Bolt", "Memnite"))]
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 1, "B": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "B": 2})
                 self.priority(game, "A")
                 action = self.action(game, "A", spell)
                 life = game.state.players["A"].life

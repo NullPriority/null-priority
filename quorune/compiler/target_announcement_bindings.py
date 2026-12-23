@@ -34,17 +34,15 @@ def target_announcing_player_damage_node(*, node_id, line, material_line, span, 
 
     gate = explicit_capabilities_gate(TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES,
         capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="The controlled Dragon trigger requires the sealed opposing target announcement and fixed damage",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="The controlled Dragon trigger requires the sealed opposing target announcement and fixed damage",)
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event=TARGET_ANNOUNCEMENT_EVENT, event_condition=controlled_dragon_opponent_target_condition(),
         effects=(target_announcing_player_damage_effect(),), lowerable=True, exact=not blocked, residual_ids=blocked,
         mechanics=("cr-120-damage", "cr-603-handling-triggered-abilities", "trigger-event-normalized-target-announcement"),
         template_id="controlled-dragon-target-announcing-player-damage-v1", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
+        **gate.node_capabilities(),)
 
 
 def target_announcement_result(binding, body: str, *, card_name: str) -> str:

@@ -6,6 +6,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_restrictions import (
@@ -18,21 +19,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ShrineTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "shrine.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/special-restricted-mana-cards.json",
-            ROOT / "tests/fixtures/precons-wave3-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Shrine", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="shrine.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "special-restricted-mana-cards.json",
+            "precons-wave3-cards.json",
+        ),
+        deck_name="Shrine",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_withdrawal(self):
         import json

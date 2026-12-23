@@ -1,4 +1,5 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2b-c/h and 611.2c: same target, current trait, then a locked grant."""
@@ -167,17 +168,13 @@ class ConditionalTargetCharacteristicRuntimeTests(unittest.TestCase):
     advance = attachment_controls.AttachmentFollowupRuntimeTests.advance
     until = attachment_controls.AttachmentFollowupRuntimeTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "conditional-traits.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/conditional-target-characteristic-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Conditional target witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='conditional-traits.sqlite3',
+        sources=('bound-effect-program-cards.json', 'conditional-target-characteristic-cards.json'),
+        deck_name='Conditional target witnesses',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

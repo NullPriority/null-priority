@@ -1,5 +1,6 @@
 """Proof of source-controller draw and life-gain replacement conditions."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -34,24 +36,18 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class ConditionalReplacementTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "conditional-replacements.sqlite3"
-        root = ROOT / "tests/fixtures"
-        build_fixture_database([
-            root / "conditional-replacement-cards.json",
-            root / "opponent-life-gain-to-loss-cards.json",
-            root / "opponent-draw-cards.json",
-            root / "redirected-draw-cards.json",
-            root / "life-total-setting-cards.json",
-            root / "legend-rule-exemption-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Conditional replacements", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="conditional-replacements.sqlite3",
+        sources=(
+            "conditional-replacement-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+            "opponent-draw-cards.json",
+            "redirected-draw-cards.json",
+            "life-total-setting-cards.json",
+            "legend-rule-exemption-cards.json",
+        ),
+        deck_name="Conditional replacements",
+    )
 
     def test_printed_descriptor_and_conditions_are_closed(self):
         card = self.db.lookup("Phial of Galadriel", fuzzy=False)
@@ -174,8 +170,7 @@ class ConditionalReplacementTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Reach Through Mists", zone="library", ref="phial-private-draw")
         for card in (phial, skeins):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
 
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = (action for action in actions if action["id"].startswith(f"activate:{phial.ref}:"))
@@ -198,8 +193,7 @@ class ConditionalReplacementTests(InheritedNativeFixture, unittest.TestCase):
         self.empty_hands(game)
         first, _ = self.two_phials(game)
         draw = self.add(game.engine, "Reach Through Mists", zone="hand")
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
         self.cast_for(game, "A", draw)
         game = self.choose_replacement(game, "draw.replacement", "choice", first.ref)
         self.assertEqual(3, len(game.state.players["A"].zones["hand"]))
@@ -216,8 +210,7 @@ class ConditionalReplacementTests(InheritedNativeFixture, unittest.TestCase):
                 draw = self.add(game.engine, "Reach Through Mists", zone="hand")
                 for source in (phial, thief, draw):
                     self.assert_closed(game, source)
-                self.prepare(game, mana={"U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"U": 1})
                 self.cast_for(game, "A", draw)
                 game = self.choose_replacement(game, "draw.replacement", "choice", first)
                 self.assertEqual((0, received), tuple(len(game.state.players[s].zones["hand"]) for s in "AB"))
@@ -233,8 +226,7 @@ class ConditionalReplacementTests(InheritedNativeFixture, unittest.TestCase):
                 for card in (phial, gain):
                     self.assert_closed(game, card)
                 game.state.players[recipient].life = before
-                self.prepare(game, mana={"G": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"G": 1, "W": 1})
                 self.cast_for(game, "A", gain, [recipient])
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(after, game.state.players[recipient].life)
@@ -246,8 +238,7 @@ class ConditionalReplacementTests(InheritedNativeFixture, unittest.TestCase):
         wind = self.add(game.engine, "Blessed Wind", zone="hand")
         self.assert_closed(game, wind)
         game.state.players["A"].life = 3
-        self.prepare(game, mana={"C": 8, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "W": 1})
         self.cast_for(game, "A", wind, ["A"])
         game = self.choose_replacement(game, "replacement.order", "replacement", first.ref)
         self.assertEqual(3 + (20 - 3) * 4, game.state.players["A"].life)
@@ -263,8 +254,7 @@ class ConditionalReplacementTests(InheritedNativeFixture, unittest.TestCase):
                 for card in (phial, remedy, gain):
                     self.assert_closed(game, card)
                 game.state.players["A"].life = 5
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": 1})
                 self.cast_for(game, "A", gain)
                 game = self.choose_replacement(game, "replacement.order", "replacement", first)
                 self.assertEqual(total, game.state.players["A"].life)

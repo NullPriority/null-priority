@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,6 +6,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.excess_damage import BITE_EXCESS_ELF_CAPABILITY
@@ -14,20 +16,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class WindswiftSliceTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "windswift-slice.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "windswift-slice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Windswift Slice", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="windswift-slice.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "windswift-slice-cards.json",
+        ),
+        deck_name="Windswift Slice",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_slice_uses_damage_actually_dealt(self):
         for mode, expected in (("ordinary", 6), ("prevention", 2), ("source_leaves", 0)):
@@ -43,9 +41,7 @@ class WindswiftSliceTests(InheritedNativeFixture, unittest.TestCase):
                 elif mode == "source_leaves":
                     response = self.add(session.engine, "Unsummon", seat="B", zone="hand")
                     self.add(session.engine, "Island", seat="B", ref="slice-bounce-mana")
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"C": 2, "G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={"C": 2, "G": 1})
                 self.cast_for(session, "A", spell, [source.ref, target.ref])
                 if mode != "ordinary":
                     self.cast_for(session, "B", response, [(target if mode == "prevention" else source).ref])

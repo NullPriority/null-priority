@@ -1,5 +1,6 @@
 """Own-turn creature cards satisfy the first eligible graveyard arrival trigger."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -102,8 +103,7 @@ class OwnTurnCreatureArrivalNativeTests(InheritedNativeFixture, unittest.TestCas
         }
         for source in (first, off_turn, *spells):
             self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.assertEqual("A", game.state.active_player)
 
         for seat, spell, observer, expected in zip(

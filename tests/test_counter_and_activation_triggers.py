@@ -1,5 +1,7 @@
 """Four-player tests for controller experience, death counters and artifact activations."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,17 +16,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CounterActivationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        db = Path(cls.temporary.name) / "triggers.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                                ROOT / "tests/fixtures/public-damage-links.json",
-                                ROOT / "tests/fixtures/counter-and-activation-triggers.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Triggers", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                              DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='triggers.sqlite3',
+        sources=('bound-effect-program-cards.json', 'public-damage-links.json', 'counter-and-activation-triggers.json'),
+        deck_name='Triggers',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_linked_graveyard_choice_checks_land_and_spell_types(self):
         for card_name in ("Forest", "Grizzly Bears"):
@@ -35,20 +33,16 @@ class CounterActivationTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, "Murder", seat="C", zone="graveyard")
                 land = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="played-plains")
                 spell = self.add(game.engine, "Generic Bound Body", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"R": 3, "W": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"R": 3, "W": 4})
                 self.cast(game, "A", source)
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 command = {"action_id": "choose", "objects": [selected.ref]}
                 self.assertFalse(game.act("pilot:B", command).ok)
-                response = game.act("pilot:A", command)
-                self.assertTrue(response.ok, response.summary)
+                response = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("exile", game.state.cards[selected.object_id].zone)
                 before = game.state.players["A"].life
-                result = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(before - (2 if card_name == "Forest" else 0), game.state.players["A"].life)
                 self.cast(game, "A", spell)
@@ -61,9 +55,7 @@ class CounterActivationTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Ezuri, Claw of Progress")
         other = self.add(game.engine, "Grizzly Bears", zone="hand")
         enemy = self.add(game.engine, "Generic Bound Body", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"G": 1, "C": 1})
         self.cast(game, "A", other)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, game.state.players["A"].counters["experience"])
@@ -105,9 +97,7 @@ class CounterActivationTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Omarthis, Ghostfire Initiate")
         source.counters.update({"+1/+1": 2, "charge": 1})
         murder = self.add(game.engine, "Murder", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"B": 3})
         self.cast(game, "A", murder, [source.ref])
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
@@ -124,15 +114,12 @@ class CounterActivationTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Avalanche of Sector 7", seat="B")
         self.add(game.engine, "Sol Ring")
         tome = self.add(game.engine, "Jayemdae Tome")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         self.assertEqual(2, game.engine._numeric_stat(source.object_id, "power"))
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [action for action in actions if action["id"].startswith(f"activate:{tome.ref}:")]
         life = game.state.players["A"].life
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("trigger.order", self.resolve(game).kind)
         triggers = game.packet("pilot:B", full=True)["decision"]["ctx"]["triggers"]
         self.assertEqual(2, len(triggers))

@@ -1,4 +1,5 @@
 """Opponents-only activation permission (Detention Vortex exact + Oft-Nabbed Goat {1}: exact)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -133,12 +134,10 @@ class FamTailP1OpponentsOnlyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self._offer_for(game, "A", vortex))
 
         # Opponent B activates as a sorcery during B's main phase and destroys A's Aura.
-        self.prepare(game, actor="B", active="B", mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 3})
         offer = self._offer_for(game, "B", vortex)
         self.assertIsNotNone(offer)
-        res = game.act("pilot:B", {"action_id": offer["id"]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"]})
         self.resolve(game)
         self.assertEqual("graveyard", game.state.cards[vortex.object_id].zone)
         self.replay(game, load=True)
@@ -159,8 +158,7 @@ class FamTailP1OpponentsOnlyTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         offer = self._offer_for(game, "B", goat)
         self.assertIsNotNone(offer)
-        res = game.act("pilot:B", {"action_id": offer["id"]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"]})
         self.resolve(game)
         self.assertEqual(hand_before + 1, len(game.state.players["B"].zones["hand"]))
         self.assertEqual("B", game.state.cards[goat.object_id].controller)

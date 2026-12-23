@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 """CR 118.3/601.2h/602.2b: remove three counters and sacrifice the same source."""
 
 from dataclasses import replace
@@ -36,17 +38,13 @@ class QuestCounterSacrificeTests(unittest.TestCase):
     actions = controls.CompoundDamageRuntimeTests.actions
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'quest-costs.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/quest-counter-sacrifice-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Joined source cost witnesses',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='quest-costs.sqlite3',
+        sources=('bound-effect-program-cards.json', 'quest-counter-sacrifice-cards.json'),
+        deck_name='Joined source cost witnesses',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -109,8 +107,7 @@ class QuestCounterSacrificeTests(unittest.TestCase):
             source = self.add(session.engine, name)
             source.counters['quest'] = 3
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-            self.prepare(session)
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session)
             hand = len(session.state.players['A'].zones['hand'])
             self.activate(session, source)
             self.assertEqual(40, session.state.players['A'].life)
@@ -144,8 +141,7 @@ class QuestCounterSacrificeTests(unittest.TestCase):
         source.counters['quest'] = 2
         forest = self.add(session.engine, 'Forest', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action = next(row for row in self.actions(session) if row.get('card') == forest.ref and row['action'] == 'play_land')
         self.assertTrue(session.act('pilot:A', {'action_id': action['id']}).ok)
         pending = self.resolve(session)
@@ -176,8 +172,7 @@ class QuestCounterSacrificeTests(unittest.TestCase):
         response = self.add(session.engine, 'Cremate', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool['B'] = 1
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action = self.activation(session, source)
         before = authoritative_state_hash(session.state)
         for targets in ([selected[0].ref, selected[0].ref], [selected[0].ref, foreign.ref]):
@@ -199,8 +194,7 @@ class QuestCounterSacrificeTests(unittest.TestCase):
         source = self.add(session.engine, 'Khalni Heart Expedition')
         source.counters['quest'] = 3
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.activate(session, source)
         pending = self.resolve(session)
         self.assertIsNotNone(pending)
@@ -231,8 +225,7 @@ class QuestCounterSacrificeTests(unittest.TestCase):
         response = self.add(session.engine, 'Stifle', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool['U'] = 1
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         hand = len(session.state.players['A'].zones['hand'])
         self.activate(session, source)
         ability, = session.state.stack

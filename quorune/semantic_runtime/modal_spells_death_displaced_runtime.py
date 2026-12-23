@@ -26,6 +26,7 @@ from typing import Any, Mapping, Sequence
 from ..replacement.immutable import FrozenMap, thaw_value
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card, template, capability, and op constants
@@ -259,14 +260,9 @@ def execute_death_in_heaven_mill_exile_intent(
     from ..zone_transitions import ZoneTransitionOwner
     from ..zone_trigger_events import ZoneTransitionKind
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Death in Heaven chapter I/II requires its current resolving trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Death in Heaven chapter I/II requires its current resolving trigger'
+    )
 
     target_state = sink.state.players.get(intent.target_player)
     if target_state is None or not target_state.in_game:
@@ -395,14 +391,9 @@ def execute_death_in_heaven_reanimate_cybermen_intent(
     from ..zone_trigger_events import ZoneTransitionKind
     from .bounce_exile_03_runtime import CYBERSHIP_EFFECT_PREFIX
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Death in Heaven chapter III requires its current resolving trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Death in Heaven chapter III requires its current resolving trigger'
+    )
 
     linked_creatures: list[Any] = []
     for card in sorted(sink.state.cards.values(), key=lambda c: c.object_id):

@@ -31,11 +31,10 @@ def end_step_total_toughness_node(
     gate = explicit_capabilities_gate(
         CAPABILITIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="End-step total toughness thresholds require aggregate toughness, draw, untap set, and half-life loss",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -54,7 +53,5 @@ def end_step_total_toughness_node(
             "cr-119-life",
         ),
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

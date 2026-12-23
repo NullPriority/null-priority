@@ -105,6 +105,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b1_24_choices ===
@@ -166,31 +167,22 @@ class LonisRevealPutChoiceHandler:
             raise SemanticChoiceError("Lonis reveal-put effect is malformed")
 
         if fizzled or target_player == player or target_player not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Target opponent is no longer legal; Lonis's ability does nothing.",
-                ),
+                reason="Target opponent is no longer legal; Lonis's ability does nothing.",
             )
 
         if x_value == 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="X is 0; no cards are revealed.",
-                ),
+                reason="X is 0; no cards are revealed.",
             )
 
         lib_refs = tuple(context.query.library_refs(target_player, top_first=True)[:x_value])
         if not lib_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason=f"{target_player}'s library is empty; no cards are revealed.",
-                ),
+                reason=f"{target_player}'s library is empty; no cards are revealed.",
             )
 
         revealed_refs: list[str] = []
@@ -206,12 +198,9 @@ class LonisRevealPutChoiceHandler:
                 eligible_map[row.ref] = row.logical_object_id
 
         if not revealed_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No cards could be revealed.",
-                ),
+                reason="No cards could be revealed.",
             )
 
         reason = LONIS_NAME
@@ -227,46 +216,41 @@ class LonisRevealPutChoiceHandler:
                 chosen_logical_id=None,
                 reason=reason,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     **dict(effect),
                     "_revealed_refs": list(revealed_refs),
                     "_revealed_logical_ids": list(revealed_logical_ids),
                     "_eligible_map": {},
                 }),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=(
-                        f"No revealed nonland permanent card had mana value {x_value} or less; "
-                        f"all {len(revealed_refs)} revealed card(s) go to the bottom randomly."
-                    ),
+                intent=intent,
+                reason=(
+                    f"No revealed nonland permanent card had mana value {x_value} or less; "
+                    f"all {len(revealed_refs)} revealed card(s) go to the bottom randomly."
                 ),
             )
 
         legal_refs = tuple(sorted(eligible_map))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"You may put a nonland permanent card with mana value {x_value} or less "
-                    f"from among the revealed cards onto the battlefield under your control. "
-                    f"The rest go on the bottom of {target_player}'s library in a random order."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("library",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="public",
-                ),
-                public_context=FrozenMap({
-                    "target_player": target_player,
-                    "x_value": x_value,
-                    "revealed_refs": list(revealed_refs),
-                }),
+        return requested_preparation(
+            prompt=(
+                f"You may put a nonland permanent card with mana value {x_value} or less "
+                f"from among the revealed cards onto the battlefield under your control. "
+                f"The rest go on the bottom of {target_player}'s library in a random order."
             ),
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("library",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="public",
+            ),
+            public_context=FrozenMap({
+                "target_player": target_player,
+                "x_value": x_value,
+                "revealed_refs": list(revealed_refs),
+            }),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "_revealed_refs": list(revealed_refs),
@@ -325,7 +309,7 @@ class LonisRevealPutChoiceHandler:
             chosen_logical_id=chosen_logical_id,
             reason=LONIS_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # === p2_b2_01_choices ===
@@ -397,56 +381,47 @@ class TaggerdyBattalionEntryChoiceHandler:
         if step == "select_defender":
             defenders = effect.get("_defenders") or ()
             if not defenders:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(reason="No legal defending recipient."),
+                    reason="No legal defending recipient.",
                 )
             option_ids = tuple(ref for ref, _ in defenders)
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="Choose which player, planeswalker, or battle the entering creature is attacking.",
-                    choice=ScalarChoice(
-                        "defender",
-                        option_ids,
-                    ),
-                    public_context=FrozenMap({"max_mana_value": max_mv}),
+            return requested_preparation(
+                prompt="Choose which player, planeswalker, or battle the entering creature is attacking.",
+                choice=ScalarChoice(
+                    "defender",
+                    option_ids,
                 ),
+                public_context=FrozenMap({"max_mana_value": max_mv}),
                 continuation_effect=FrozenMap(dict(effect)),
             )
         if max_mv < 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason=f"No creature card in your hand has mana value {max_mv} or less."),
+                reason=f"No creature card in your hand has mana value {max_mv} or less.",
             )
         candidates = _eligible_hand_creatures(context.query, player, max_mv)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason=f"No creature card in your hand has mana value {max_mv} or less.",
-                ),
+                reason=f"No creature card in your hand has mana value {max_mv} or less.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"You may put a creature card with mana value {max_mv} or less "
-                    f"from your hand onto the battlefield tapped and attacking."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="self",
-                ),
-                public_context=FrozenMap({"max_mana_value": max_mv}),
+        return requested_preparation(
+            prompt=(
+                f"You may put a creature card with mana value {max_mv} or less "
+                f"from your hand onto the battlefield tapped and attacking."
             ),
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("hand",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="self",
+            ),
+            public_context=FrozenMap({"max_mana_value": max_mv}),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "_step": "select_card",
@@ -494,7 +469,7 @@ class TaggerdyBattalionEntryChoiceHandler:
                 defender_logical_object_id=defender_map[chosen_defender],
                 reason=reason,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         candidates = effect.get("_candidates")
         if not isinstance(candidates, Mapping):
@@ -520,33 +495,29 @@ class TaggerdyBattalionEntryChoiceHandler:
 
         defenders = _defender_options(query, player)
         if len(defenders) == 0:
-            return SemanticChoiceCompletion(
-                intents=(
-                    TaggerdyBattalionEntryIntent(
-                        actor=player,
-                        stack_ref=continuation.stack_ref,
-                        card_ref=ref,
-                        expected_logical_object_id=expected_logical,
-                        defender_ref=None,
-                        defender_logical_object_id=None,
-                        reason=reason,
-                    ),
-                )
+            return intent_completion(
+                intent=TaggerdyBattalionEntryIntent(
+                    actor=player,
+                    stack_ref=continuation.stack_ref,
+                    card_ref=ref,
+                    expected_logical_object_id=expected_logical,
+                    defender_ref=None,
+                    defender_logical_object_id=None,
+                    reason=reason,
+                ),
             )
         if len(defenders) == 1:
             d_ref, d_logical = defenders[0]
-            return SemanticChoiceCompletion(
-                intents=(
-                    TaggerdyBattalionEntryIntent(
-                        actor=player,
-                        stack_ref=continuation.stack_ref,
-                        card_ref=ref,
-                        expected_logical_object_id=expected_logical,
-                        defender_ref=d_ref,
-                        defender_logical_object_id=d_logical,
-                        reason=reason,
-                    ),
-                )
+            return intent_completion(
+                intent=TaggerdyBattalionEntryIntent(
+                    actor=player,
+                    stack_ref=continuation.stack_ref,
+                    card_ref=ref,
+                    expected_logical_object_id=expected_logical,
+                    defender_ref=d_ref,
+                    defender_logical_object_id=d_logical,
+                    reason=reason,
+                ),
             )
         followup = FrozenMap({
             "op": TAGGERDY_BATTALION_OP,
@@ -601,8 +572,7 @@ class TromokratisConditionalHexproofChoiceHandler:
             )
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": TROMOKRATIS_HEXPROOF_OP,
@@ -611,16 +581,11 @@ class TromokratisConditionalHexproofChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(
-                TromokratisConditionalHexproofIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                ),
+            intent=TromokratisConditionalHexproofIntent(
+                actor=actor,
+                source_ref=source_ref,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{TROMOKRATIS_NAME}: evaluate conditional hexproof",
-                prepend_effects=(),
-            ),
+            reason=f"{TROMOKRATIS_NAME}: evaluate conditional hexproof",
         )
 
     def complete(
@@ -635,14 +600,11 @@ class TromokratisConditionalHexproofChoiceHandler:
             )
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                TromokratisConditionalHexproofIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                ),
+        return intent_completion(
+            intent=TromokratisConditionalHexproofIntent(
+                actor=actor,
+                source_ref=source_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -692,8 +654,7 @@ class TromokratisAllBlockRestrictionChoiceHandler:
         assigned = tuple(
             str(r) for r in (effect.get("assigned_blocker_refs") or ())
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": TROMOKRATIS_ALL_BLOCK_OP,
@@ -704,18 +665,13 @@ class TromokratisAllBlockRestrictionChoiceHandler:
                     "assigned_blocker_refs": assigned,
                 }
             ),
-            preparation_intents=(
-                TromokratisAllBlockRestrictionIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    defending_player=defending_player,
-                    assigned_blocker_refs=assigned,
-                ),
+            intent=TromokratisAllBlockRestrictionIntent(
+                actor=actor,
+                source_ref=source_ref,
+                defending_player=defending_player,
+                assigned_blocker_refs=assigned,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{TROMOKRATIS_NAME}: evaluate all-block restriction",
-                prepend_effects=(),
-            ),
+            reason=f"{TROMOKRATIS_NAME}: evaluate all-block restriction",
         )
 
     def complete(
@@ -734,16 +690,13 @@ class TromokratisAllBlockRestrictionChoiceHandler:
         assigned = tuple(
             str(r) for r in (effect.get("assigned_blocker_refs") or ())
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                TromokratisAllBlockRestrictionIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    defending_player=defending_player,
-                    assigned_blocker_refs=assigned,
-                ),
+        return intent_completion(
+            intent=TromokratisAllBlockRestrictionIntent(
+                actor=actor,
+                source_ref=source_ref,
+                defending_player=defending_player,
+                assigned_blocker_refs=assigned,
             ),
-            prepend_effects=(),
         )
 
 
@@ -804,8 +757,7 @@ class OpenIntoWonderChoiceHandler:
             str(r) for r in (effect.get("target_refs") or ()) if r
         )
         if x_value == 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": OPEN_INTO_WONDER_OP,
@@ -816,24 +768,18 @@ class OpenIntoWonderChoiceHandler:
                         "target_refs": (),
                     }
                 ),
-                preparation_intents=(
-                    OpenIntoWonderIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        x_value=0,
-                        target_refs=(),
-                        turn_sequence=turn_seq,
-                    ),
+                intent=OpenIntoWonderIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    x_value=0,
+                    target_refs=(),
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{OPEN_INTO_WONDER_NAME}: X is 0 (no targets)",
-                    prepend_effects=(),
-                ),
+                reason=f"{OPEN_INTO_WONDER_NAME}: X is 0 (no targets)",
             )
 
         if preset_targets:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": OPEN_INTO_WONDER_OP,
@@ -844,26 +790,20 @@ class OpenIntoWonderChoiceHandler:
                         "target_refs": preset_targets[:x_value],
                     }
                 ),
-                preparation_intents=(
-                    OpenIntoWonderIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        x_value=x_value,
-                        target_refs=preset_targets[:x_value],
-                        turn_sequence=turn_seq,
-                    ),
+                intent=OpenIntoWonderIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    x_value=x_value,
+                    target_refs=preset_targets[:x_value],
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{OPEN_INTO_WONDER_NAME}: targets pre-selected on cast",
-                    prepend_effects=(),
-                ),
+                reason=f"{OPEN_INTO_WONDER_NAME}: targets pre-selected on cast",
             )
 
         candidates = legal_battlefield_creatures(context)
         candidate_refs = tuple(str(c.ref) for c in candidates)
         if not candidate_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": OPEN_INTO_WONDER_OP,
@@ -874,19 +814,14 @@ class OpenIntoWonderChoiceHandler:
                         "target_refs": (),
                     }
                 ),
-                preparation_intents=(
-                    OpenIntoWonderIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        x_value=x_value,
-                        target_refs=(),
-                        turn_sequence=turn_seq,
-                    ),
+                intent=OpenIntoWonderIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    x_value=x_value,
+                    target_refs=(),
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{OPEN_INTO_WONDER_NAME}: no legal creature targets",
-                    prepend_effects=(),
-                ),
+                reason=f"{OPEN_INTO_WONDER_NAME}: no legal creature targets",
             )
 
         max_select = min(x_value, len(candidate_refs))
@@ -896,7 +831,6 @@ class OpenIntoWonderChoiceHandler:
             zones=("battlefield",),
             minimum=max_select,
             maximum=max_select,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose {max_select} target creature(s) for {OPEN_INTO_WONDER_NAME}",
@@ -922,7 +856,6 @@ class OpenIntoWonderChoiceHandler:
                     "x_value": x_value,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -952,17 +885,14 @@ class OpenIntoWonderChoiceHandler:
         if x_value >= 0:
             valid_unique = valid_unique[:x_value]
 
-        return SemanticChoiceCompletion(
-            intents=(
-                OpenIntoWonderIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    x_value=x_value,
-                    target_refs=tuple(valid_unique),
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=OpenIntoWonderIntent(
+                actor=actor,
+                source_ref=source_ref,
+                x_value=x_value,
+                target_refs=tuple(valid_unique),
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1041,8 +971,7 @@ class TacticalOfficerChoiceHandler:
             power_at_trigger=power_at_trigger,
             condition_met_at_trigger=condition_met,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": TACTICAL_OFFICER_OP,
@@ -1053,11 +982,8 @@ class TacticalOfficerChoiceHandler:
                     "condition_met_at_trigger": condition_met,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="tactical_officer_trigger_resolution",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="tactical_officer_trigger_resolution",
         )
 
     def complete(
@@ -1079,16 +1005,13 @@ class TacticalOfficerChoiceHandler:
         else:
             condition_met = bool(effect.get("condition_met_at_trigger", True))
 
-        return SemanticChoiceCompletion(
-            intents=(
-                TacticalOfficerIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    power_at_trigger=power_at_trigger,
-                    condition_met_at_trigger=condition_met,
-                ),
+        return intent_completion(
+            intent=TacticalOfficerIntent(
+                actor=actor,
+                source_ref=source_ref,
+                power_at_trigger=power_at_trigger,
+                condition_met_at_trigger=condition_met,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1156,8 +1079,7 @@ class BattleScarredGoblinChoiceHandler:
             blocker_refs=blocker_refs,
             damage_amount=BATTLE_SCARRED_GOBLIN_DAMAGE,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": BATTLE_SCARRED_GOBLIN_OP,
@@ -1167,11 +1089,8 @@ class BattleScarredGoblinChoiceHandler:
                     "blocker_refs": blocker_refs,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="battle_scarred_goblin_trigger_resolution",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="battle_scarred_goblin_trigger_resolution",
         )
 
     def complete(
@@ -1191,16 +1110,13 @@ class BattleScarredGoblinChoiceHandler:
             source_ref,
             effect.get("blocker_refs"),
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                BattleScarredGoblinIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    blocker_refs=blocker_refs,
-                    damage_amount=BATTLE_SCARRED_GOBLIN_DAMAGE,
-                ),
+        return intent_completion(
+            intent=BattleScarredGoblinIntent(
+                actor=actor,
+                source_ref=source_ref,
+                blocker_refs=blocker_refs,
+                damage_amount=BATTLE_SCARRED_GOBLIN_DAMAGE,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1264,41 +1180,31 @@ class DemonfireChoiceHandler:
         hellbent = is_demonfire_hellbent(host_or_query, controller)
 
         if target_ref or target_player:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=(
-                        "demonfire_resolve_hellbent"
-                        if hellbent
-                        else "demonfire_resolve"
-                    )
+            return automatic_preparation(
+                reason=(
+                    "demonfire_resolve_hellbent"
+                    if hellbent
+                    else "demonfire_resolve"
                 ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    DemonfireIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        x_value=x_value,
-                        target_ref=target_ref,
-                        target_player=target_player,
-                        prevent_damage=prevent_damage,
-                    ),
+                intent=DemonfireIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    x_value=x_value,
+                    target_ref=target_ref,
+                    target_player=target_player,
+                    prevent_damage=prevent_damage,
                 ),
             )
 
         legal_targets = demonfire_legal_targets(host_or_query)
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="demonfire_no_legal_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    DemonfireIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        x_value=x_value,
-                        prevent_damage=prevent_damage,
-                    ),
+            return automatic_preparation(
+                reason="demonfire_no_legal_targets",
+                intent=DemonfireIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    x_value=x_value,
+                    prevent_damage=prevent_damage,
                 ),
             )
 
@@ -1356,16 +1262,14 @@ class DemonfireChoiceHandler:
         else:
             target_player = ""
             target_ref = selected
-        return SemanticChoiceCompletion(
-            intents=(
-                DemonfireIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    x_value=x_value,
-                    target_ref=target_ref,
-                    target_player=target_player,
-                    prevent_damage=prevent_damage,
-                ),
+        return intent_completion(
+            intent=DemonfireIntent(
+                controller=controller,
+                source_ref=source_ref,
+                x_value=x_value,
+                target_ref=target_ref,
+                target_player=target_player,
+                prevent_damage=prevent_damage,
             ),
         )
 
@@ -1399,16 +1303,12 @@ class RubblebeltRaidersChoiceHandler:
             if explicit_count is not None
             else None
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="rubblebelt_raiders_add_counters"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                RubblebeltRaidersIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    explicit_attacking_count=parsed_count,
-                ),
+        return automatic_preparation(
+            reason="rubblebelt_raiders_add_counters",
+            intent=RubblebeltRaidersIntent(
+                controller=controller,
+                source_ref=source_ref,
+                explicit_attacking_count=parsed_count,
             ),
         )
 

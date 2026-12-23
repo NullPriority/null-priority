@@ -55,14 +55,10 @@ def mana_color_result_node(*, record, node_id, line, material_line, span, effect
     gate = dependency_gate(mechanics=mechanics, effects=effects, target_schema=fixed[2],
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
         capability_profile=capability_profile, explicit_capabilities=(MANA_COLOR_AMOUNT_CAPABILITY,))
-    ids = (append_residual(residuals, kind='dependency_contract', text=line, span=span,
-        reason='Spent mana-color results require committed spell payment and complete result owners',
-        blockers=gate.blockers),) if gate.blockers else ()
+    ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason='Spent mana-color results require committed spell payment and complete result owners',)
     closure = gate.closure
     return OracleNode(node_id=node_id, kind='spell_ability', text=line, span=span,
         active_zone='stack', event='resolve', lowerable=True, exact=not ids,
         template_id='spent-mana-color-count-result-v1', effects=effects, target_schema=fixed[2],
-        mechanics=mechanics, residual_ids=ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        mechanics=mechanics, residual_ids=ids, **gate.node_capabilities(),)

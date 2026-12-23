@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -65,15 +66,13 @@ class LootTransformGraveyardRiderTests(InheritedNativeFixture, unittest.TestCase
         self.assertTrue(result.ok, result.summary)
 
     def finish_loot(self, game, discard):
-        result = game.act("pilot:A", {"action_id":"choose","cards":[discard.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":"choose","cards":[discard.ref]})
         self.assertIsNone(self.resolve(game))
 
     def test_actual_post_discard_threshold_returns_transformed_and_grants_one_paid_cast_with_exile_rider(self):
         game, source, discard, spell = self.scene(61412811, 4)
         self.add(game.engine, "Mountain")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         initial_identity = game.state.cards[source.object_id].logical_object_id
         self.activation(game, source, lambda ability: ability.tap_source)
         choice = self.resolve(game)
@@ -119,8 +118,7 @@ class LootTransformGraveyardRiderTests(InheritedNativeFixture, unittest.TestCase
                 if bounced:
                     reply = self.add(game.engine, "Unsummon", seat="B", zone="hand")
                     self.add(game.engine, "Island", seat="B", ref="jace-reply-mana")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.activation(game, source, lambda ability: ability.tap_source)
                 if reply is not None:
                     self.cast(game, "B", reply, [source.ref])
@@ -217,8 +215,7 @@ class EmryArtifactGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
                 spare = self.add(game.engine, "Walking Corpse", zone="graveyard", ref="unselected-zombie")
                 foreign = self.add(game.engine, "Walking Corpse", zone="graveyard", seat="B", ref="foreign-zombie")
                 bear = self.add(game.engine, "Grizzly Bears", zone="graveyard")
-                self.prepare(game, mana=cost)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=cost)
                 ability, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id) if p.event == "activate")
                 for change in ({"subtypes_any": ["elf"]}, {"owner_relation": "opponent"}, {"types_any": ["artifact"]}):
                     mutated = replace(ability, target_schema={**ability.target_schema, **change})
@@ -317,9 +314,7 @@ class EmryArtifactGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Tormod's Crypt")
         self.add(session.engine, "Vault Skirge")
         self.add(session.engine, "Sol Ring", seat="B")
-        self.assert_closed(session, emry)
-        self.prepare(session, mana={"U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, emry, mana={"U": 1})
         before = len(session.state.players["A"].zones["library"])
         offer = self.offered(session, "cast", emry)
         self.assertIsNotNone(offer)
@@ -343,8 +338,7 @@ class EmryArtifactGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         murder = self.add(session.engine, "Murder", seat="B", zone="hand")
         for index in range(3):
             self.add(session.engine, "Swamp", seat="B", ref=f"emry-response-swamp-{index}")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         offered = self.offered(session, "activate", source)
         before = authoritative_state_hash(session.state)
         for invalid in (enemy, nonartifact):
@@ -370,8 +364,7 @@ class EmryArtifactGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(rejected.ok)
         land_offer = self.offered(session, "play_land", forest)
         self.assertIsNotNone(land_offer)
-        played = session.act("pilot:A", {"action_id": land_offer["id"]})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": land_offer["id"]})
         self.cast(session, "A", ring)
         self.assertTrue(session.state.cards[forest.object_id].tapped)
         self.resolve_top(session)
@@ -381,8 +374,7 @@ class EmryArtifactGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         replayable = self.session(73240713)
         source = self.recovered_source(replayable)
         crypt = self.add(replayable.engine, "Tormod's Crypt", zone="graveyard")
-        self.prepare(replayable)
-        self.checkpoint(replayable)
+        scenario.prepare_checkpoint(self, replayable)
         self.activate_card(replayable, source, crypt)
         self.resolve_top(replayable)
         self.cast(replayable, "A", crypt)
@@ -411,17 +403,15 @@ class EmryArtifactGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         revival = self.add(session.engine, "Noxious Revival", zone="hand")
         scour = self.add(session.engine, "Thought Scour", zone="hand")
         original_identity = artifact.logical_object_id
-        self.prepare(session, mana={"G": 1, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"G": 1, "U": 1})
         self.activate_card(session, source, artifact)
         self.priority(session, "A")
         revive_offer = self.offered(session, "cast", revival)
         mana_option = next(option for option in revive_offer["cost_options"] if option["requirements"]["G"] == 1)
-        revived = session.act("pilot:A", {
+        revived = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": revive_offer["id"], "cost_option": mana_option["id"],
             "targets": [artifact.ref], "pay": "auto",
         })
-        self.assertTrue(revived.ok, revived.summary)
         self.resolve_top(session)
         self.assertEqual("library", session.state.cards[artifact.object_id].zone)
         self.cast(session, "A", scour, ["A"])
@@ -437,8 +427,7 @@ class EmryArtifactGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(73240715)
         source = self.recovered_source(session)
         land = self.add(session.engine, "Seat of the Synod", zone="graveyard")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.activate_card(session, source, land)
         self.resolve_top(session)
         self.assertIn("temporary_play_permission", session.state.cards[land.object_id].annotations)
@@ -452,8 +441,7 @@ class EmryArtifactGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         source = self.recovered_source(session)
         self.add(session.engine, "Island")
         ring = self.add(session.engine, "Sol Ring", zone="graveyard")
-        self.prepare(session, active="B", actor="A")
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active="B", actor="A")
         turn = session.state.turn_sequence
         self.activate_card(session, source, ring)
         self.resolve_top(session)

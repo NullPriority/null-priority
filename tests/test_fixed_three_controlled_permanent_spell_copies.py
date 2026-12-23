@@ -1,5 +1,6 @@
 """Three ordinary controlled permanent spell copies retain their targets."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_stack_spell_copy import fixed_qualified_stack_copy_template
@@ -23,18 +25,11 @@ ORIGINAL = "Myojin of Cryptic Dreams"
 
 
 class FixedThreeControlledPermanentSpellCopiesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "fixed-three-permanent-copies.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/fixed-three-controlled-permanent-spell-copies-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed three controlled copies", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="fixed-three-permanent-copies.sqlite3",
+        sources=("fixed-three-controlled-permanent-spell-copies-cards.json",),
+        deck_name="Fixed three controlled copies",
+    )
 
     def test_complete_original_adds_three_only_to_the_existing_controlled_permanent_scope(self):
         binding, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -97,8 +92,7 @@ class FixedThreeControlledPermanentSpellCopiesTests(InheritedNativeFixture, unit
             self.assertNotIn(ref, legal)
             self.assertFalse(game.act("pilot:A", {**command, "targets": [ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, game.state.cards[source.object_id].counters.get("indestructible", 0))
 
     def test_actual_aura_spell_produces_three_token_copies_with_its_original_target(self):
@@ -174,8 +168,7 @@ class FixedThreeControlledPermanentSpellCopiesTests(InheritedNativeFixture, unit
         model = self.add(game.engine, "Runeclaw Bear", zone="hand")
         for card in (source, model):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "U": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "U": 3, "G": 1})
         self._cast_source(game, source, reserve={"C": 1, "G": 1})
         self.cast_for(game, "A", model, [])
         self._activate_copy(game, source, self._item(game, model).ref)
@@ -203,8 +196,7 @@ class FixedThreeControlledPermanentSpellCopiesTests(InheritedNativeFixture, unit
                 self.fail("The injected second copy fault did not reach the resolution command")
         self.assertEqual(2, len(calls))
         self.assertFalse(any(item.kind == "spell_copy" for item in game.state.stack))
-        result = game.act(actor, {"action_id": "pass"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, actor, {"action_id": "pass"})
         self.assertEqual(3, sum(item.kind == "spell_copy" for item in game.state.stack))
         self.settle(game)
         self.replay(game, load=True)
@@ -212,20 +204,17 @@ class FixedThreeControlledPermanentSpellCopiesTests(InheritedNativeFixture, unit
 
 
 class AnnouncedControlledAbilityCopiesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "announced-ability-copies.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/fixed-qualified-stack-copy-cards.json",
-            ROOT / "tests/fixtures/scryfall-exact-lists.json",
-            ROOT / "tests/fixtures/gogo-master-of-mimicry-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced copies", [
-            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_database_setup(
+        filename="announced-ability-copies.sqlite3",
+        sources=(
+            "fixed-qualified-stack-copy-cards.json",
+            "scryfall-exact-lists.json",
+            "gogo-master-of-mimicry-cards.json",
+        ),
+        deck_name="Announced copies",
+        commander="Sliver Hivelord",
+        land="Generic Bound Plains",
+    )
 
     def prepare(self, game, **values):
         game.state.config.semantic_policy = "trusted_only"
@@ -238,13 +227,11 @@ class AnnouncedControlledAbilityCopiesTests(InheritedNativeFixture, unittest.Tes
         return tuple(row for row in packet["legal"]["actions"] if row["id"].startswith(prefix))
 
     def okay(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
         check = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(check, authoritative_state_hash(game.state))
 
     def prepare_sorcerer(self, seed, mana):
@@ -315,8 +302,7 @@ class AnnouncedControlledAbilityCopiesTests(InheritedNativeFixture, unittest.Tes
         opponent = self.add(game.engine, "Prodigal Sorcerer", seat="C", ref="gogo-other-sorcerer")
         opponent.acquired_control_turn_count = -1
         self.add(game.engine, "Island", seat="B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         original = self.announce(game, sorcerer, creature.ref)
         foreign = self.announce(game, opponent, "D", actor="C")
         (offer,) = self.offered(game, source)
@@ -346,9 +332,7 @@ class AnnouncedControlledAbilityCopiesTests(InheritedNativeFixture, unittest.Tes
 
         game, source, sorcerer = self.prepare_sorcerer(7071011, 4)
         engine = self.add(game.engine, "Lithoform Engine")
-        self.assert_closed(game, engine)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, engine)
         original = self.announce(game, sorcerer, "B")
         parent = self.announce(game, source, original.ref, x=1)
         baseline = authoritative_state_hash(game.state)
@@ -370,8 +354,7 @@ class AnnouncedControlledAbilityCopiesTests(InheritedNativeFixture, unittest.Tes
         game, source, _ = self.prepare_sorcerer(7071012, 6)
         artifact = self.add(game.engine, "Ichor Wellspring", zone="hand")
         mana_source = self.add(game.engine, "Sol Ring")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         (mana_offer,) = self.offered(game, mana_source)
         self.okay(game, "A", {"action_id": mana_offer["id"], "pay": "auto"})
         self.assertFalse(game.state.stack)

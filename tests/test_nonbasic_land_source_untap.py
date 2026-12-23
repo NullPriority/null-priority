@@ -8,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,17 +24,12 @@ PROFILE = "commander_review"
 
 
 class NonbasicLandSourceUntapTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "nonbasic-source.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/nonbasic-land-source-untap-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Nonbasic land untap", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Forest", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="nonbasic-source.sqlite3",
+        sources=("nonbasic-land-source-untap-cards.json",),
+        deck_name="Nonbasic land untap",
+        land="Forest",
+    )
 
     def ready(self, game, source, *, mana=None):
         source.acquired_control_turn_count = -1

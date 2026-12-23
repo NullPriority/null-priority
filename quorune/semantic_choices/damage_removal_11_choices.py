@@ -63,6 +63,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_rakdos_dovin_runtime import (
     DOVINS_DISMISSAL_CAPABILITY,
     DOVINS_DISMISSAL_HANDLER_ID,
@@ -165,33 +166,30 @@ class CelebrateTheHarvestChoiceHandler:
                 "_legal_refs": legal_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{CELEBRATE_THE_HARVEST_NAME}: search your library for up to "
-                    f"{max_pick} basic land card(s) ({x} different power(s) among "
-                    f"creatures you control)."
-                ),
-                choice=ObjectChoice(
-                    field_name="selected_refs",
-                    legal_refs=legal_refs,
-                    zones=("library",),
-                    minimum=0,
-                    maximum=max_pick,
-                    optional=True,
-                    distinct=True,
-                    visibility="actor_private",
-                    owner_relation="self",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": CELEBRATE_THE_HARVEST_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "distinct_power_count": x,
-                        "max_basic_lands": max_pick,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{CELEBRATE_THE_HARVEST_NAME}: search your library for up to "
+                f"{max_pick} basic land card(s) ({x} different power(s) among "
+                f"creatures you control)."
+            ),
+            choice=ObjectChoice(
+                field_name="selected_refs",
+                legal_refs=legal_refs,
+                zones=("library",),
+                minimum=0,
+                maximum=max_pick,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="self",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": CELEBRATE_THE_HARVEST_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "distinct_power_count": x,
+                    "max_basic_lands": max_pick,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -238,9 +236,8 @@ class CelebrateTheHarvestChoiceHandler:
             selected_refs=selected,
             distinct_power_count=x,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -355,32 +352,25 @@ class CelestialJudgmentChoiceHandler:
                 "_distinct_powers": distinct_powers,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{CELESTIAL_JUDGMENT_NAME}: choose a creature with power "
-                    f"{current_power} to spare."
-                ),
-                choice=ObjectChoice(
-                    field_name="chosen_ref",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    distinct=True,
-                    visibility="public",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": CELESTIAL_JUDGMENT_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "power": current_power,
-                        "chosen_refs": tuple(chosen_refs),
-                        "remaining_powers": tuple(p for p, _ in tail_groups),
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{CELESTIAL_JUDGMENT_NAME}: choose a creature with power "
+                f"{current_power} to spare."
+            ),
+            choice=ObjectChoice(
+                field_name="chosen_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": CELESTIAL_JUDGMENT_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "power": current_power,
+                    "chosen_refs": tuple(chosen_refs),
+                    "remaining_powers": tuple(p for p, _ in tail_groups),
+                }
             ),
             continuation_effect=continuation,
         )
@@ -420,7 +410,6 @@ class CelestialJudgmentChoiceHandler:
 
         if remaining_groups:
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     {
                         "op": CELESTIAL_JUDGMENT_OP,
@@ -446,9 +435,8 @@ class CelestialJudgmentChoiceHandler:
             all_creature_refs=all_creature_refs,
             distinct_powers=distinct_powers,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -459,36 +447,7 @@ P2_B4_07_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_21_choices ===
-def _extract_single_ref(response: Any, field_name: str = "target_ref") -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            val = _extract_single_ref(item, field_name)
-            if val:
-                return val
-        return ""
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "selected_ref",
-            "chosen_ref",
-            "ref",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return ""
-        return ""
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------
@@ -597,7 +556,6 @@ class HulkSmashChoiceHandler:
                         "teamwork_used": teamwork_used,
                     }
                 ),
-                auto_continue=None,
             )
 
         need_artifact = mode in (HULK_SMASH_MODE_DESTROY_ARTIFACT, HULK_SMASH_MODE_BOTH)
@@ -627,9 +585,6 @@ class HulkSmashChoiceHandler:
                     field_name="artifact_target_ref",
                     legal_refs=legal_artifacts,
                     zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    distinct=True,
                 ),
                 public_context=FrozenMap(
                     {
@@ -656,7 +611,6 @@ class HulkSmashChoiceHandler:
                         "target_creature_ref": opp_ref,
                     }
                 ),
-                auto_continue=None,
             )
 
         if need_bite and not src_ref and legal_src:
@@ -666,9 +620,6 @@ class HulkSmashChoiceHandler:
                     field_name="source_creature_ref",
                     legal_refs=legal_src,
                     zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    distinct=True,
                 ),
                 public_context=FrozenMap(
                     {
@@ -695,7 +646,6 @@ class HulkSmashChoiceHandler:
                         "target_creature_ref": opp_ref,
                     }
                 ),
-                auto_continue=None,
             )
 
         if need_bite and not opp_ref and legal_opp:
@@ -705,9 +655,6 @@ class HulkSmashChoiceHandler:
                     field_name="target_creature_ref",
                     legal_refs=legal_opp,
                     zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    distinct=True,
                 ),
                 public_context=FrozenMap(
                     {
@@ -734,7 +681,6 @@ class HulkSmashChoiceHandler:
                         "source_creature_ref": src_ref,
                     }
                 ),
-                auto_continue=None,
             )
 
         intent = HulkSmashIntent(
@@ -747,8 +693,7 @@ class HulkSmashChoiceHandler:
             target_creature_ref=opp_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": HULK_SMASH_OP,
@@ -762,11 +707,8 @@ class HulkSmashChoiceHandler:
                     "target_creature_ref": opp_ref,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="targets_bound",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="targets_bound",
         )
 
     def complete(
@@ -839,7 +781,7 @@ class HulkSmashChoiceHandler:
             target_creature_ref=opp_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -915,8 +857,7 @@ class JessicaJonesImpulseChoiceHandler:
             ignore_summoning_sickness=ignore_ss,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": JESSICA_JONES_OP,
@@ -929,11 +870,8 @@ class JessicaJonesImpulseChoiceHandler:
                     "ignore_summoning_sickness": ignore_ss,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="no_choice_required",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="no_choice_required",
         )
 
     def complete(
@@ -963,7 +901,7 @@ class JessicaJonesImpulseChoiceHandler:
             ignore_summoning_sickness=ignore_ss,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_21_CHOICE_HANDLERS = (
@@ -976,24 +914,7 @@ P2_B5_21_CHOICE_HANDLERS = (
 _SEARCH_MODES = ("decline", "graveyard", "library", "both")
 
 
-def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError(
-                f"Expected string refs for '{field_name}', got {response!r}"
-            )
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_ref_tuple(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected ref list response for '{field_name}', got {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
 
 
 def _extract_search_mode(response: Any) -> str:
@@ -1064,33 +985,29 @@ class RakdossReturnChoiceHandler:
             host_or_query, controller, target_ref
         )
         if target_kind is None or discarding_seat is None:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_illegal"),
+            return automatic_preparation(
+                reason="target_illegal",
                 continuation_effect=FrozenMap(cont),
             )
         cont["discarding_seat"] = discarding_seat
         cont["target_kind"] = target_kind
 
         if x_value <= 0:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="x_is_zero"),
+            return automatic_preparation(
+                reason="x_is_zero",
                 continuation_effect=FrozenMap(cont),
             )
 
         hand_refs = _hand_refs(host_or_query, discarding_seat)
         cont["hand_refs"] = hand_refs
         if not hand_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_cards_to_discard"),
+            return automatic_preparation(
+                reason="no_cards_to_discard",
                 continuation_effect=FrozenMap(cont),
             )
         if len(hand_refs) <= x_value:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="must_discard_entire_hand"),
+            return automatic_preparation(
+                reason="must_discard_entire_hand",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -1151,7 +1068,7 @@ class RakdossReturnChoiceHandler:
                 x_value=x_value,
                 discard_refs=(),
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         hand_refs = tuple(effect.get("hand_refs") or _hand_refs(host_or_query, discarding_seat))
         if not hand_refs:
@@ -1186,7 +1103,7 @@ class RakdossReturnChoiceHandler:
             x_value=x_value,
             discard_refs=discard_refs,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 class DovinsDismissalChoiceHandler:
@@ -1226,9 +1143,8 @@ class DovinsDismissalChoiceHandler:
 
         # CR 608.2b: if a target was chosen and is now illegal, fizzle entirely.
         if target_ref and _is_legal_tapped_creature_target(host_or_query, target_ref) is None:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_illegal"),
+            return automatic_preparation(
+                reason="target_illegal",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -1246,9 +1162,8 @@ class DovinsDismissalChoiceHandler:
             )
             cont["legal_refs"] = legal_refs
             if not legal_refs:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_matching_dovin"),
+                return automatic_preparation(
+                    reason="no_matching_dovin",
                     continuation_effect=FrozenMap(cont),
                 )
             zones: list[str] = []
@@ -1335,7 +1250,7 @@ class DovinsDismissalChoiceHandler:
                 search_graveyard=False,
                 chosen_ref="",
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         if stage == "choose_card":
             search_library = bool(effect.get("search_library", False))
@@ -1368,7 +1283,7 @@ class DovinsDismissalChoiceHandler:
                 search_graveyard=search_graveyard,
                 chosen_ref=chosen_ref,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         search_mode = _extract_search_mode(response)
         search_library, search_graveyard = _search_flags(search_mode)
@@ -1382,7 +1297,7 @@ class DovinsDismissalChoiceHandler:
                 search_graveyard=False,
                 chosen_ref="",
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         legal_refs = _matching_dovin_refs(
             host_or_query,
@@ -1412,7 +1327,7 @@ class DovinsDismissalChoiceHandler:
                 search_graveyard=search_graveyard,
                 chosen_ref=chosen_ref,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         if not legal_refs:
             intent = DovinsDismissalIntent(
@@ -1424,7 +1339,7 @@ class DovinsDismissalChoiceHandler:
                 search_graveyard=search_graveyard,
                 chosen_ref="",
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         next_effect = dict(effect)
         next_effect["controller"] = controller
@@ -1437,7 +1352,6 @@ class DovinsDismissalChoiceHandler:
         next_effect["search_graveyard"] = search_graveyard
         next_effect["legal_refs"] = legal_refs
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(FrozenMap(next_effect),),
         )
 

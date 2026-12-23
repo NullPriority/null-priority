@@ -1,5 +1,6 @@
 """CR 601.2a, 601.6a and 116.2k. Payment and priority boundaries."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from unittest.mock import patch
@@ -16,8 +17,7 @@ class AnnouncementTests(fixtures.StateTriggerFixture, unittest.TestCase):
     def test_paid_announcement_rolls_back_then_replays_with_one_identity(self):
         session = self.session(2600901)
         spell = self.add(session.engine, "Grizzly Bears", zone="hand", ref="hidden-bears")
-        self.prepare(session, mana={"G": 1, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"G": 1, "C": 1})
         command = {"action_id": self.action(session, "A", spell)["id"], "pay": "auto"}
 
         def projections(tag):
@@ -64,8 +64,7 @@ class AnnouncementTests(fixtures.StateTriggerFixture, unittest.TestCase):
             self.assertEqual(1, len(paid))
             self.assertEqual(before, authoritative_state_hash(session.state))
             self.assertEqual(views, projections("restored"))
-            accepted = session.act("pilot:A", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual([identity(session.state)] * 2, paid)
         for seat, view in projections("public").items():
             self.assertIn(spell.printed_name, view, seat)
@@ -165,8 +164,7 @@ class PlotWindowTests(unittest.TestCase):
         before = authoritative_state_hash(engine.state)
         self.assertFalse(session.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         staged = engine.state.cards[plot.object_id]
         self.assertEqual(("exile", False), (staged.zone, staged.face_down))
         self.assertFalse(engine.state.stack)

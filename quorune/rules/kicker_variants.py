@@ -12,6 +12,7 @@ and fail-closed outside this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 import hashlib
@@ -287,13 +288,10 @@ class HybridMultikickerSpec:
         return hashlib.sha256(stable_json(self.to_dict()).encode("utf-8")).hexdigest()
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "instance_id": self.instance_id,
-            "symbol": self.symbol,
-            "first_color": self.first_color,
-            "second_color": self.second_color,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            order=('schema_version', 'instance_id', 'symbol', 'first_color', 'second_color'),
+        )
 
     def payment_options(self, count: int) -> tuple[dict[str, int], ...]:
         """Return all canonical mana requirement vectors for kicking ``count`` times."""

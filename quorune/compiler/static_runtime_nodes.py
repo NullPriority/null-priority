@@ -64,18 +64,12 @@ def runtime_handler_node(
         gate = explicit_capabilities_gate(required, capability_registry=capability_registry,
             capability_profile=capability_profile)
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=dependency_reason,
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason=dependency_reason,
         )
-        if gate.blockers
-        else ()
     )
     closure = gate.closure
     return OracleNode(
@@ -92,12 +86,7 @@ def runtime_handler_node(
         runtime_coverage=runtime_coverage,
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

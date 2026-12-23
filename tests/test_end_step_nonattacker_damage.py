@@ -1,5 +1,6 @@
 """Kratos reads declared attack incarnations and live end-step creature control."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -19,20 +20,12 @@ from scripts.build_test_database import build_fixture_database
 
 
 class EndStepNonattackerDamageTests(AttachmentDamageFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'end-step-nonattacker-damage.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/end-step-nonattacker-damage-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Kratos end-step witness', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='end-step-nonattacker-damage.sqlite3',
+        sources=('bound-effect-program-cards.json', 'end-step-nonattacker-damage-cards.json'),
+        deck_name='Kratos end-step witness',
+        land='Generic Bound Plains',
+    )
 
     def kratos(self, game):
         return self.add(game.engine, 'Kratos, God of War')

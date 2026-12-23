@@ -1,5 +1,6 @@
 """Native loyalty, delayed land choice and replay for the original planeswalker."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -165,8 +166,7 @@ class TeferiDelayedLandUntapTests(InheritedNativeFixture, unittest.TestCase):
                  for index in range(3)]
         other = self.land(game, "teferi-copy-foreign-land", seat="C")
         favor = self.add(game.engine, "Return the Favor", seat="B", zone="hand")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.activate(game, source)
         self.assertIsNone(self.resolve(game))
         delayed, = game.state.delayed_triggers

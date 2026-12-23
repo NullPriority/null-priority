@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 import uuid
 
@@ -77,8 +78,7 @@ class CommanderDuelTurnStateTests(unittest.TestCase):
             if not principals:
                 session.engine.pump()
                 continue
-            result = session.act(principals[0], {"a": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principals[0], {"a": "pass"})
         self.fail("Turn-state fixture did not reach the requested boundary")
 
     def play_first_land(self, session: CommanderSession, seat: str) -> None:
@@ -87,8 +87,7 @@ class CommanderDuelTurnStateTests(unittest.TestCase):
             for action in self.legal_actions(session, seat)
             if str(action["id"]).startswith("play-land:")
         )
-        result = session.act(f"pilot:{seat}", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": action["id"]})
 
     def test_full_control_exposes_upkeep_priority_without_advancing_turn(self):
         session = self.make_duel()
@@ -132,11 +131,9 @@ class CommanderDuelTurnStateTests(unittest.TestCase):
             if card.printed_name == "Spire Garden"
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": f"play-land:{spire.ref}"}
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", spire.zone)
         self.assertTrue(spire.tapped)
 
@@ -411,13 +408,12 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
         self.assertIsNone(session.packet("spectator", full=True)["decision"])
         capability = engine.permissions.capability_for("pilot:A")
         self.assertIsNotNone(capability)
-        result = engine.submit(
+        result = scenario.accepted_action(self, engine.submit,
             token=capability.token,
             principal="pilot:A",
             action="pass",
             payload={},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("postcombat_main", engine.state.phase)
         self.assertEqual("priority", engine.state.pending_decision.kind)
         self.assertEqual(["A"], engine.state.pending_decision.actors)
@@ -458,9 +454,7 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
             }
         )
 
-        result = session.act("pilot:A", {"action_id": "pass"})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         self.assertEqual("paused", session.record_status)
         self.assertEqual(
             "semantic_unsupported", session.pause_reason["kind"]
@@ -506,12 +500,10 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
         engine._grant_priority("A")
         engine.pump()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"play-land:{desert.ref}"},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("precombat_main", engine.state.phase)
         self.assertEqual("main", engine.state.step)
         self.assertEqual("semantic.target", engine.state.pending_decision.kind)

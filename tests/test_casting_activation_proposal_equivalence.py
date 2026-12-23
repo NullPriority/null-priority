@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import keep_all, load_assets, make_session
@@ -71,9 +72,7 @@ class CastingActivationProposalEquivalenceTests(unittest.TestCase):
         self.assertEqual("cast", offer["kind"])
         self.assertEqual(engine.state.revision, offer["expiry_revision"])
         self.assertRegex(offer["proposal_fingerprint"], r"^[0-9a-f]{64}$")
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertEqual("stack", session.state.cards[ring.object_id].zone)
         self.assertEqual(
             ring.object_id,
@@ -95,9 +94,7 @@ class CastingActivationProposalEquivalenceTests(unittest.TestCase):
         engine.state.players["A"].mana_pool["C"] = 0
         before = authoritative_state_hash(engine.state)
 
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertIn("stale", result.summary.casefold())
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual("hand", session.state.cards[ring.object_id].zone)
@@ -117,9 +114,7 @@ class CastingActivationProposalEquivalenceTests(unittest.TestCase):
         offer = self.action(packet, f"activate:{top.ref}:ab2")
 
         self.assertEqual("activate", offer["kind"])
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertTrue(session.state.cards[top.object_id].tapped)
         self.assertEqual(top.object_id, session.state.stack[-1].source_object_id)
         original_ref = top.ref
@@ -152,9 +147,7 @@ class CastingActivationProposalEquivalenceTests(unittest.TestCase):
         engine.move_card(top.object_id, "graveyard", log=False)
         before = authoritative_state_hash(engine.state)
 
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual("graveyard", session.state.cards[top.object_id].zone)
         self.assertFalse(session.state.stack)

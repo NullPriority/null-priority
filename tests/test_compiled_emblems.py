@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -138,8 +140,7 @@ class ModalFaceActivationRegistrationTests(InheritedNativeFixture, unittest.Test
         original = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
         record_linked_ability_exile(front.engine, source=original, ability_pair=OPPOSING_HAND_CREATURE_EXILE_PAIR,
                                     objects=(ExiledObjectIdentity(scout.object_id, scout.ref, scout.logical_object_id),))
-        self.prepare(front, mana={"C": 1})
-        self.checkpoint(front)
+        scenario.prepare_checkpoint(self, front, mana={"C": 1})
         action = self._slot_action(front, source)
         self.assertFalse(action.get("target_schema"))
         result = front.act("pilot:A", {"action_id": action["id"], "x": 1, "pay": "auto"})
@@ -156,18 +157,15 @@ class ModalFaceActivationRegistrationTests(InheritedNativeFixture, unittest.Test
         source = self.add(back.engine, self.SOURCE, zone="hand")
         tops = tuple(self.add(back.engine, self.SCOUT, seat=seat, zone="library", ref=f"modal-top-{seat}")
                      for seat in "ABCD")
-        self.prepare(back, mana={"C": 2, "W": 1})
-        self.checkpoint(back)
+        scenario.prepare_checkpoint(self, back, mana={"C": 2, "W": 1})
         rows = back.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast = next(row for row in rows if row.get("card") == source.ref and row.get("face") == self.BACK)
-        result = back.act("pilot:A", {"action_id": cast["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, back.act, "pilot:A", {"action_id": cast["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(back))
         self.assertEqual(self.BACK, back.state.cards[source.object_id].active_face)
         self.priority(back, "A")
         action = self._slot_action(back, source)
-        result = back.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, back.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(f"{source.oracle_id}:ability:ab2:face:{self.BACK}", back.state.stack[-1].semantic_key)
         self.assertIsNone(self.resolve(back))
         self.assertEqual(8, back.state.cards[source.object_id].counters["loyalty"])
@@ -254,8 +252,7 @@ class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _assert_receipt(self, game, identity, card):
         from quorune.continuous_effect_model import ContinuousObjectIdentity
@@ -274,8 +271,7 @@ class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         game = self.session(927154)
         source = self.add(game.engine, self.SOURCE, zone="hand")
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         before_entry = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
         identity = self._enter(game, source)
         self.assertNotEqual(identity, before_entry)
@@ -293,8 +289,7 @@ class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(927155)
         source = self.add(game.engine, self.SOURCE, zone="hand")
         top = self.add(game.engine, self.SCOUT, seat="D", zone="library", ref="linked-foreign-top")
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         identity = self._enter(game, source)
         self._activate(game, source, 2)
         self.assertIsNone(self.resolve(game))
@@ -331,8 +326,7 @@ class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         tops = tuple(self.add(game.engine, self.SCOUT, seat=seat, zone="library", ref=f"linked-top-{seat}")
                      for seat in "ABCD")
         unrelated = self.add(game.engine, self.SCOUT, seat="B", zone="exile", ref="unrelated-prior-exile")
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         identity = self._enter(game, source)
         game = self.replay(game, load=True)
         self._activate(game, source, 2)
@@ -347,8 +341,7 @@ class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, self.SOURCE, zone="hand")
         selected = self.add(game.engine, self.SCOUT, seat="B")
         removal = self.add(game.engine, self.REMOVE, zone="hand")
-        self.prepare(game, mana={"R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "W": 1})
         identity = self._enter(game, source)
         self._activate(game, source, -3, [selected.ref])
         self.cast(game, "A", removal, [source.ref])
@@ -362,8 +355,7 @@ class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, self.SOURCE, zone="hand")
         buried = tuple(self.add(game.engine, self.SCOUT, seat=seat, zone="graveyard", ref=f"linked-buried-{seat}")
                        for seat in "ABCD")
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         identity = self._enter(game, source)
         self._activate(game, source, -8)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
@@ -604,8 +596,7 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:B', {'action_id': offered['id'], 'pay': 'auto'}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
 
     def test_original_emblem_parents_and_children_have_complete_bindings(self):
         from quorune.card_programs import bind_card_program_runtime
@@ -631,9 +622,7 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         creator.counters['loyalty'] = 8
         entrant = self.add(session.engine, 'Generic Optional Ground', zone='hand', ref='actual-emblem-entrant')
         private = self.add(session.engine, 'Generic Bound Growth', seat='D', zone='hand', ref='emblem-private-card')
-        self.assert_closed(session, creator)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, creator)
         self.activate(session, creator, 'ab3')
         self.assertEqual('graveyard', session.state.cards[creator.object_id].zone)
         self.resolve(session)
@@ -777,10 +766,7 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         creator.counters['loyalty'] = 7
         mountain = self.add(session.engine, 'Mountain', zone='hand', ref='emblem-triggering-mountain')
         protected = self.add(session.engine, 'Silver Knight', seat='B', ref='red-protected-emblem-target')
-        self.assert_closed(session, creator)
-        self.assert_closed(session, protected)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, creator, protected)
         self.activate(session, creator, 'ab3')
         self.resolve(session)
         self.assertEqual('graveyard', session.state.cards[creator.object_id].zone)
@@ -788,8 +774,7 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         self.assertEqual([], session.engine._effective_card_data(emblem)['colors'])
         rows = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         offered, = [row for row in rows if mountain.ref in row['id']]
-        accepted = session.act('pilot:A', {'action_id': offered['id']})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id']})
         self.assertEqual('semantic.target', session.state.pending_decision.kind)
         self.assertEqual(emblem.object_id, session.state.stack[-1].source_object_id)
         schema = session.packet('pilot:A', full=True)['decision']['ctx']['target_schema']
@@ -853,9 +838,7 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         session = self.session(402142)
         creator = self.add(session.engine, 'Gideon, Ally of Zendikar')
         creator.counters['loyalty'] = 4
-        self.assert_closed(session, creator)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, creator)
         self.activate(session, creator, 'ab2')
         self.resolve(session)
         self.assertEqual(4, session.state.cards[creator.object_id].counters['loyalty'])
@@ -875,9 +858,7 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         creator = self.add(session.engine, 'Gideon, Ally of Zendikar')
         creator.counters['loyalty'] = 4
         bounce = self.add(session.engine, 'Generic Optional Bounce', zone='hand')
-        self.assert_closed(session, creator)
-        self.prepare(session, mana={'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, creator, mana={'U': 1})
         self.activate(session, creator, 'ab1')
         self.cast(session, 'A', bounce, [creator.ref])
         self.resolve(session)
@@ -940,27 +921,22 @@ PROFILE = "commander_review"
 
 
 class TezzeretArtifactResultTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "tezzeret-artifact-result.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "conditional-receiver-union-cards.json",
-            fixtures / "counter-prohibition-cards.json",
-            fixtures / "backup-cards.json",
-            fixtures / "activation-result-views-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Artifact loyalty and emblem", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='tezzeret-artifact-result.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'conditional-receiver-union-cards.json',
+            'counter-prohibition-cards.json',
+            'backup-cards.json',
+            'activation-result-views-cards.json',
+        ),
+        deck_name='Artifact loyalty and emblem',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def assert_command(self, game, seat, command):
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -1252,8 +1228,7 @@ class CommandStormEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         ral = self.add(game.engine, "Ral, Crackling Wit")
         ral.counters["loyalty"] = 4
         artifact = self.add(game.engine, "Wind Plate", zone="hand")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._activate_ral(game, ral, "ab2")
         self.assertIsNone(self.resolve(game))
         otter, = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
@@ -1271,8 +1246,7 @@ class CommandStormEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(208142)
         ral = self.add(game.engine, "Ral, Crackling Wit")
         ral.counters["loyalty"] = 4
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         hand = game.state.players["A"].zones["hand"]
         count = len(hand)
         self._activate_ral(game, ral, "ab3")
@@ -1292,9 +1266,7 @@ class CommandStormEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         ral.counters["loyalty"] = 10
         first = self.add(game.engine, "Wind Plate", zone="hand")
         spell = self.add(game.engine, "Needle Map", zone="hand")
-        self.assert_closed(game, ral)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, ral)
         self.cast_for(game, "A", first)
         self.assertIsNone(self.resolve(game))
         before = len(game.state.players["A"].zones["hand"])
@@ -1323,12 +1295,10 @@ class CommandStormEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         natural = self.add(engine, "Tethered Gale", zone="hand")
         for card in (source, foreign, artifact, natural):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         before = len(game.state.events)
         self.assertIsNone(self.resolve(game))
         codes = [event.code for event in game.state.events[before:]]

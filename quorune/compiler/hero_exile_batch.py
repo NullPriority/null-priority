@@ -30,16 +30,12 @@ def hero_exile_batch_node(*, node_id, line, material_line, span, capability_regi
         capability_profile=capability_profile,
     )
     blocked = (
-        (append_residual(
+        gate.blocked_residuals(
             residuals,
-            kind="dependency_contract",
             text=line,
             span=span,
             reason="Hero exile-batch trigger requires hand and controlled-battlefield exile attribution",
-            blockers=gate.blockers,
-        ),)
-        if gate.blockers
-        else ()
+        )
     )
     closure = gate.closure
     return OracleNode(
@@ -58,8 +54,5 @@ def hero_exile_batch_node(*, node_id, line, material_line, span, capability_regi
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities", "cr-122-counters", MECHANIC),
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

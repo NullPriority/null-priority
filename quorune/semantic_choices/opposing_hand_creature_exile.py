@@ -13,6 +13,7 @@ from .model import (
     AutoContinue, ReferenceSetChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _opponent_hands(query, actor):
@@ -70,21 +71,20 @@ class OpposingHandCreatureExileHandler:
         ) for seat, rows in hands)
         candidates = _creatures(hands)
         if not candidates or not _source_is_present(query, source):
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect), preparation_intents=reveals,
-                auto_continue=AutoContinue("No revealed creatures can be exiled by the original source."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=reveals,
+                reason="No revealed creatures can be exiled by the original source.",
             )
         count = len({row.owner for row in candidates})
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose one revealed creature card per opponent who revealed one.",
-                choice=ReferenceSetChoice("cards", tuple(row.ref for row in candidates), minimum=count, maximum=count),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "objects": [{"id": row.ref, "name": row.printed_name, "owner": row.owner}
-                                for row in candidates],
-                }),
-            ),
+        return requested_preparation(
+            prompt="Choose one revealed creature card per opponent who revealed one.",
+            choice=ReferenceSetChoice("cards", tuple(row.ref for row in candidates), minimum=count, maximum=count),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "objects": [{"id": row.ref, "name": row.printed_name, "owner": row.owner}
+                            for row in candidates],
+            }),
             continuation_effect=FrozenMap({
                 **effect, "source": source.to_dict(), "candidates": retained_hand_group(candidates),
                 "stack_label": context.stack_label,
@@ -120,8 +120,10 @@ class OpposingHandCreatureExileHandler:
         eligible = {row[0] for row in candidates}
         if len(refs) != len(selected) or len(selected) != len(eligible) or {row[0] for row in selected} != eligible:
             raise SemanticChoiceError("Choose exactly one revealed creature per eligible opponent")
-        return SemanticChoiceCompletion(intents=(OpposingHandCreatureExileIntent(
-            actor=actor, object_refs=tuple(row[1] for row in selected), expected_zones=("hand",),
-            destination="exile", reason=effect["stack_label"],
-            receipt=FrozenMap({"stack": continuation.stack_ref, "source": source.to_dict(), "members": selected}),
-        ),))
+        return intent_completion(
+            intent=OpposingHandCreatureExileIntent(
+                actor=actor, object_refs=tuple(row[1] for row in selected), expected_zones=("hand",),
+                destination="exile", reason=effect["stack_label"],
+                receipt=FrozenMap({"stack": continuation.stack_ref, "source": source.to_dict(), "members": selected}),
+            ),
+        )

@@ -35,6 +35,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -88,69 +89,55 @@ class SlaveringNullsCombatDiscardChoiceHandler:
             or not damaged_player
             or not swamp_at_trigger
         ):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="slavering_nulls_trigger_condition_not_met"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SlaveringNullsCombatDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damaged_player=damaged_player,
-                        may_discard=False,
-                        discard_ref="",
-                        is_combat_damage=is_combat_damage,
-                        target_kind=target_kind,
-                        swamp_controlled_at_trigger=swamp_at_trigger,
-                    ),
+            return automatic_preparation(
+                reason="slavering_nulls_trigger_condition_not_met",
+                intent=SlaveringNullsCombatDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damaged_player=damaged_player,
+                    may_discard=False,
+                    discard_ref="",
+                    is_combat_damage=is_combat_damage,
+                    target_kind=target_kind,
+                    swamp_controlled_at_trigger=swamp_at_trigger,
                 ),
             )
 
         # Resolution-time intervening-if recheck (CR 603.4).
         if not controller_controls_swamp(host_or_query, controller):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="slavering_nulls_no_swamp_on_resolution"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SlaveringNullsCombatDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damaged_player=damaged_player,
-                        may_discard=False,
-                        discard_ref="",
-                        is_combat_damage=is_combat_damage,
-                        target_kind=target_kind,
-                        swamp_controlled_at_trigger=swamp_at_trigger,
-                    ),
+            return automatic_preparation(
+                reason="slavering_nulls_no_swamp_on_resolution",
+                intent=SlaveringNullsCombatDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damaged_player=damaged_player,
+                    may_discard=False,
+                    discard_ref="",
+                    is_combat_damage=is_combat_damage,
+                    target_kind=target_kind,
+                    swamp_controlled_at_trigger=swamp_at_trigger,
                 ),
             )
 
         # Phase 1: controller decides whether to have that player discard ("you may").
         if "may_discard" not in effect:
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{SLAVERING_NULLS_NAME}: Have {damaged_player} discard a card?"
-                    ),
-                    choice=ScalarChoice(
-                        field_name="may_discard",
-                        legal_values=("yes", "no"),
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card": SLAVERING_NULLS_NAME,
-                            "controller": controller,
-                            "source_ref": source_ref,
-                            "damaged_player": damaged_player,
-                            "phase": "may_discard",
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{SLAVERING_NULLS_NAME}: Have {damaged_player} discard a card?"
+                ),
+                choice=ScalarChoice(
+                    field_name="may_discard",
+                    legal_values=("yes", "no"),
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card": SLAVERING_NULLS_NAME,
+                        "controller": controller,
+                        "source_ref": source_ref,
+                        "damaged_player": damaged_player,
+                        "phase": "may_discard",
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -168,70 +155,56 @@ class SlaveringNullsCombatDiscardChoiceHandler:
 
         may_discard = bool(effect.get("may_discard"))
         if not may_discard:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="slavering_nulls_controller_declined"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SlaveringNullsCombatDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damaged_player=damaged_player,
-                        may_discard=False,
-                        discard_ref="",
-                        is_combat_damage=is_combat_damage,
-                        target_kind=target_kind,
-                        swamp_controlled_at_trigger=swamp_at_trigger,
-                    ),
+            return automatic_preparation(
+                reason="slavering_nulls_controller_declined",
+                intent=SlaveringNullsCombatDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damaged_player=damaged_player,
+                    may_discard=False,
+                    discard_ref="",
+                    is_combat_damage=is_combat_damage,
+                    target_kind=target_kind,
+                    swamp_controlled_at_trigger=swamp_at_trigger,
                 ),
             )
 
         # Phase 2: damaged player privately chooses a card from their hand to discard.
         legal_hand = hand_refs_for(host_or_query, damaged_player)
         if not legal_hand:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="slavering_nulls_empty_hand"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SlaveringNullsCombatDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damaged_player=damaged_player,
-                        may_discard=True,
-                        discard_ref="",
-                        is_combat_damage=is_combat_damage,
-                        target_kind=target_kind,
-                        swamp_controlled_at_trigger=swamp_at_trigger,
-                    ),
+            return automatic_preparation(
+                reason="slavering_nulls_empty_hand",
+                intent=SlaveringNullsCombatDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damaged_player=damaged_player,
+                    may_discard=True,
+                    discard_ref="",
+                    is_combat_damage=is_combat_damage,
+                    target_kind=target_kind,
+                    swamp_controlled_at_trigger=swamp_at_trigger,
                 ),
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{SLAVERING_NULLS_NAME}: {damaged_player}, choose a card to discard."
-                ),
-                choice=ObjectChoice(
-                    field_name="discard_ref",
-                    legal_refs=legal_hand,
-                    zones=("hand",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="actor_private",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card": SLAVERING_NULLS_NAME,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                        "damaged_player": damaged_player,
-                        "choosing_player": damaged_player,
-                        "phase": "choose_discard",
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{SLAVERING_NULLS_NAME}: {damaged_player}, choose a card to discard."
+            ),
+            choice=ObjectChoice(
+                field_name="discard_ref",
+                legal_refs=legal_hand,
+                zones=("hand",),
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card": SLAVERING_NULLS_NAME,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "damaged_player": damaged_player,
+                    "choosing_player": damaged_player,
+                    "phase": "choose_discard",
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -271,23 +244,19 @@ class SlaveringNullsCombatDiscardChoiceHandler:
                     f"got {choice_str!r}"
                 )
             if choice_str == "no":
-                return SemanticChoiceCompletion(
-                    intents=(
-                        SlaveringNullsCombatDiscardIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            damaged_player=damaged_player,
-                            may_discard=False,
-                            discard_ref="",
-                            is_combat_damage=is_combat_damage,
-                            target_kind=target_kind,
-                            swamp_controlled_at_trigger=swamp_at_trigger,
-                        ),
+                return intent_completion(
+                    intent=SlaveringNullsCombatDiscardIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        damaged_player=damaged_player,
+                        may_discard=False,
+                        discard_ref="",
+                        is_combat_damage=is_combat_damage,
+                        target_kind=target_kind,
+                        swamp_controlled_at_trigger=swamp_at_trigger,
                     ),
-                    prepend_effects=(),
                 )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -315,20 +284,17 @@ class SlaveringNullsCombatDiscardChoiceHandler:
                 raise SemanticChoiceError(
                     f"{SLAVERING_NULLS_NAME}: illegal discard ref {chosen_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    SlaveringNullsCombatDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damaged_player=damaged_player,
-                        may_discard=True,
-                        discard_ref=chosen_ref,
-                        is_combat_damage=is_combat_damage,
-                        target_kind=target_kind,
-                        swamp_controlled_at_trigger=swamp_at_trigger,
-                    ),
+            return intent_completion(
+                intent=SlaveringNullsCombatDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damaged_player=damaged_player,
+                    may_discard=True,
+                    discard_ref=chosen_ref,
+                    is_combat_damage=is_combat_damage,
+                    target_kind=target_kind,
+                    swamp_controlled_at_trigger=swamp_at_trigger,
                 ),
-                prepend_effects=(),
             )
 
         raise SemanticChoiceError(
@@ -386,72 +352,55 @@ class ArbalestEliteBurnFreezeChoiceHandler:
                     host_or_query, target_ref
                 )
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=(
-                        "arbalest_elite_target_illegal_fizzle"
-                        if is_illegal
-                        else "arbalest_elite_target_locked"
-                    )
+            return automatic_preparation(
+                reason=(
+                    "arbalest_elite_target_illegal_fizzle"
+                    if is_illegal
+                    else "arbalest_elite_target_locked"
                 ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    ArbalestEliteBurnFreezeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        damage_amount=damage_amount,
-                        had_target=had_target,
-                        target_illegal=is_illegal,
-                    ),
+                intent=ArbalestEliteBurnFreezeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    damage_amount=damage_amount,
+                    had_target=had_target,
+                    target_illegal=is_illegal,
                 ),
             )
 
         # Otherwise prompt to choose target attacking or blocking creature.
         legal_targets = legal_attacking_or_blocking_creature_refs(host_or_query)
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="arbalest_elite_no_legal_combat_creature"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    ArbalestEliteBurnFreezeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        damage_amount=damage_amount,
-                        had_target=False,
-                        target_illegal=True,
-                    ),
+            return automatic_preparation(
+                reason="arbalest_elite_no_legal_combat_creature",
+                intent=ArbalestEliteBurnFreezeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    damage_amount=damage_amount,
+                    had_target=False,
+                    target_illegal=True,
                 ),
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{ARBALEST_ELITE_NAME}: Choose target attacking or blocking "
-                    f"creature to deal {damage_amount} damage to."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_targets,
-                    zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card": ARBALEST_ELITE_NAME,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                        "damage_amount": damage_amount,
-                        "phase": "choose_target",
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{ARBALEST_ELITE_NAME}: Choose target attacking or blocking "
+                f"creature to deal {damage_amount} damage to."
+            ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_targets,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card": ARBALEST_ELITE_NAME,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "damage_amount": damage_amount,
+                    "phase": "choose_target",
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -490,18 +439,15 @@ class ArbalestEliteBurnFreezeChoiceHandler:
             raise SemanticChoiceError(
                 f"{ARBALEST_ELITE_NAME}: illegal target ref {chosen_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                ArbalestEliteBurnFreezeIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=chosen_ref,
-                    damage_amount=damage_amount,
-                    had_target=True,
-                    target_illegal=False,
-                ),
+        return intent_completion(
+            intent=ArbalestEliteBurnFreezeIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=chosen_ref,
+                damage_amount=damage_amount,
+                had_target=True,
+                target_illegal=False,
             ),
-            prepend_effects=(),
         )
 
 

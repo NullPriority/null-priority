@@ -8,6 +8,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 OPERATION = "memory_vampire_reflexive_cast"
@@ -70,15 +71,20 @@ class MemoryEvidenceChoice:
                          for seat in context.query.active_seats if seat in seats)
             payment = FrozenMap({"op": self.operation, "schema_version": 2, "player": actor,
                                  "defender": effect["defender"], "evidence_amount": 9})
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(
-                reason="Mill the chosen players before offering evidence.", prepend_effects=(*mill, payment)))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Mill the chosen players before offering evidence.",
+                prepend_effects=(*mill, payment),
+            )
         if effect["schema_version"] != 2:
             raise SemanticChoiceError("Unknown evidence stage")
         rows = tuple(row for row in context.query.objects(zones=("graveyard",), owner=actor)
                      if row.physical_card and not row.token)
         if sum(row.mana_value for row in rows) < 9:
-            return SemanticChoicePreparation(None, FrozenMap(effect),
-                auto_continue=AutoContinue("There is not enough evidence in the graveyard."))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="There is not enough evidence in the graveyard.",
+            )
         choice = ObjectChoice(field_name="cards", legal_refs=tuple(row.ref for row in rows),
                               zones=("graveyard",), minimum=0, maximum=len(rows), optional=True,
                               visibility="actor_private", owner_relation="you")
@@ -112,8 +118,10 @@ class MemoryEvidenceChoice:
             chosen.append((ref, card.logical_object_id))
         if total < 9:
             raise SemanticChoiceError("Collect evidence requires mana value nine or more")
-        return SemanticChoiceCompletion(intents=(CollectEvidenceIntent(
-            actor, continuation.stack_ref, effect["defender"], tuple(chosen)),))
+        return intent_completion(
+            intent=CollectEvidenceIntent(
+                actor, continuation.stack_ref, effect["defender"], tuple(chosen)),
+        )
 
 
 def child_effect():

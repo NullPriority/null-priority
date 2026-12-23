@@ -76,6 +76,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_47_choices ===
@@ -125,17 +126,15 @@ class JailbreakChoiceHandler:
         query = getattr(context, "query", None) or context
         legal_refs = legal_opponent_graveyard_permanent_refs(query, actor)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{JAILBREAK_NAME}: no legal permanent cards in opponents' graveyards.",
-                    choice=AutoContinue(reason="no_legal_opponent_graveyard_permanent"),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": JAILBREAK_NAME,
-                            "source_ref": source_ref,
-                            "legal_refs": (),
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{JAILBREAK_NAME}: no legal permanent cards in opponents' graveyards.",
+                choice=AutoContinue(reason="no_legal_opponent_graveyard_permanent"),
+                public_context=FrozenMap(
+                    {
+                        "card_name": JAILBREAK_NAME,
+                        "source_ref": source_ref,
+                        "legal_refs": (),
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -154,27 +153,22 @@ class JailbreakChoiceHandler:
                 "_legal_refs": legal_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{JAILBREAK_NAME}: Choose target permanent card in an opponent's "
-                    "graveyard to return to the battlefield under their control."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_refs,
-                    zones=("graveyard",),
-                    visibility="public",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": JAILBREAK_NAME,
-                        "source_ref": source_ref,
-                        "legal_refs": legal_refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{JAILBREAK_NAME}: Choose target permanent card in an opponent's "
+                "graveyard to return to the battlefield under their control."
+            ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_refs,
+                zones=("graveyard",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": JAILBREAK_NAME,
+                    "source_ref": source_ref,
+                    "legal_refs": legal_refs,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -193,7 +187,7 @@ class JailbreakChoiceHandler:
         if effect.get("p2_b3_47_version") != 1 or type(actor) is not str or not actor:
             raise SemanticChoiceError("Jailbreak continuation is invalid")
         if not legal_refs:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
+            return SemanticChoiceCompletion()
 
         selected = _extract_selected_refs(response, "target_ref")
         if len(selected) != 1 or selected[0] not in legal_refs:
@@ -201,14 +195,12 @@ class JailbreakChoiceHandler:
                 f"Invalid Jailbreak target {selected!r}; must choose one of {legal_refs}"
             )
         target_ref = selected[0]
-        return SemanticChoiceCompletion(
-            intents=(
-                JailbreakOpponentReturnIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    reason=JAILBREAK_NAME,
-                ),
+        return intent_completion(
+            intent=JailbreakOpponentReturnIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                reason=JAILBREAK_NAME,
             ),
             prepend_effects=(
                 FrozenMap(
@@ -269,19 +261,17 @@ class JailbreakReflexiveChoiceHandler:
         state = getattr(query, "state", None)
         entered_card = _card_by_ref(query, entered_ref)
         if entered_card is None or state is None or not _is_on_battlefield(state, entered_card):
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{JAILBREAK_NAME}: opponent permanent did not enter; reflexive trigger skipped.",
-                    choice=AutoContinue(reason="entered_permanent_missing"),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": JAILBREAK_NAME,
-                            "source_ref": source_ref,
-                            "entered_ref": entered_ref,
-                            "max_mana_value": 0,
-                            "legal_refs": (),
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{JAILBREAK_NAME}: opponent permanent did not enter; reflexive trigger skipped.",
+                choice=AutoContinue(reason="entered_permanent_missing"),
+                public_context=FrozenMap(
+                    {
+                        "card_name": JAILBREAK_NAME,
+                        "source_ref": source_ref,
+                        "entered_ref": entered_ref,
+                        "max_mana_value": 0,
+                        "legal_refs": (),
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -300,22 +290,20 @@ class JailbreakReflexiveChoiceHandler:
             max_mv = _card_mana_value(query, entered_card)
         legal_refs = legal_controller_graveyard_permanent_refs(query, actor, max_mv)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{JAILBREAK_NAME}: no permanent cards in your graveyard "
-                        f"with mana value {max_mv} or less."
-                    ),
-                    choice=AutoContinue(reason="no_legal_controller_graveyard_permanent"),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": JAILBREAK_NAME,
-                            "source_ref": source_ref,
-                            "entered_ref": entered_ref,
-                            "max_mana_value": max_mv,
-                            "legal_refs": (),
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{JAILBREAK_NAME}: no permanent cards in your graveyard "
+                    f"with mana value {max_mv} or less."
+                ),
+                choice=AutoContinue(reason="no_legal_controller_graveyard_permanent"),
+                public_context=FrozenMap(
+                    {
+                        "card_name": JAILBREAK_NAME,
+                        "source_ref": source_ref,
+                        "entered_ref": entered_ref,
+                        "max_mana_value": max_mv,
+                        "legal_refs": (),
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -339,29 +327,25 @@ class JailbreakReflexiveChoiceHandler:
                 "_legal_refs": legal_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{JAILBREAK_NAME}: Return up to one permanent card with mana value "
-                    f"{max_mv} or less from your graveyard to the battlefield."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_refs,
-                    zones=("graveyard",),
-                    visibility="public",
-                    minimum=0,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": JAILBREAK_NAME,
-                        "source_ref": source_ref,
-                        "entered_ref": entered_ref,
-                        "max_mana_value": max_mv,
-                        "legal_refs": legal_refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{JAILBREAK_NAME}: Return up to one permanent card with mana value "
+                f"{max_mv} or less from your graveyard to the battlefield."
+            ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_refs,
+                zones=("graveyard",),
+                minimum=0,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": JAILBREAK_NAME,
+                    "source_ref": source_ref,
+                    "entered_ref": entered_ref,
+                    "max_mana_value": max_mv,
+                    "legal_refs": legal_refs,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -389,27 +373,24 @@ class JailbreakReflexiveChoiceHandler:
         ):
             raise SemanticChoiceError("Jailbreak reflexive continuation is invalid")
         if not legal_refs:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
+            return SemanticChoiceCompletion()
 
         selected = _extract_selected_refs(response, "target_ref")
         if not selected:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
+            return SemanticChoiceCompletion()
         if len(selected) != 1 or selected[0] not in legal_refs:
             raise SemanticChoiceError(
                 f"Invalid Jailbreak reflexive target {selected!r}; must choose up to one of {legal_refs}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                JailbreakReflexiveReturnIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=selected[0],
-                    entered_ref=entered_ref,
-                    max_mana_value=max_mv,
-                    reason=JAILBREAK_NAME,
-                ),
+        return intent_completion(
+            intent=JailbreakReflexiveReturnIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=selected[0],
+                entered_ref=entered_ref,
+                max_mana_value=max_mv,
+                reason=JAILBREAK_NAME,
             ),
-            prepend_effects=(),
         )
 
 
@@ -453,33 +434,29 @@ class KamizAttackChoiceHandler:
             ref = effect["_announced_attacker"]
             if actor != context.stack_controller or effect["_conniving_player"] not in context.query.active_seats:
                 raise SemanticChoiceError("Invalid controller for the declared attacker")
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="The announced attacker cannot be blocked, then connives.",
-                    prepend_effects=(
-                        FrozenMap({"op": "grant_declaration_restriction_until_end_of_turn",
-                                   "card": ref, "restriction": "unblockable"}),
-                        FrozenMap(connive_effect(FixedConniveSpec(), card=ref, player=effect["_conniving_player"])),
-                        FrozenMap({"op": KAMIZ_DOUBLE_STRIKE_OP, "p2_b3_47_version": 1,
-                                   "player": actor, "_connive_target_ref": ref}),
-                    ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The announced attacker cannot be blocked, then connives.",
+                prepend_effects=(
+                    FrozenMap({"op": "grant_declaration_restriction_until_end_of_turn",
+                               "card": ref, "restriction": "unblockable"}),
+                    FrozenMap(connive_effect(FixedConniveSpec(), card=ref, player=effect["_conniving_player"])),
+                    FrozenMap({"op": KAMIZ_DOUBLE_STRIKE_OP, "p2_b3_47_version": 1,
+                               "player": actor, "_connive_target_ref": ref}),
                 ),
             )
         query = getattr(context, "query", None) or context
         legal_refs = legal_attacking_creature_refs(query, explicit_refs=explicit_attackers)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{KAMIZ_NAME}: no legal attacking creatures.",
-                    choice=AutoContinue(reason="no_legal_attacking_creatures"),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": KAMIZ_NAME,
-                            "source_ref": source_ref,
-                            "legal_refs": (),
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{KAMIZ_NAME}: no legal attacking creatures.",
+                choice=AutoContinue(reason="no_legal_attacking_creatures"),
+                public_context=FrozenMap(
+                    {
+                        "card_name": KAMIZ_NAME,
+                        "source_ref": source_ref,
+                        "legal_refs": (),
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -498,27 +475,22 @@ class KamizAttackChoiceHandler:
                 "_legal_refs": legal_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{KAMIZ_NAME}: Choose target attacking creature. "
-                    "It can't be blocked this turn and it connives."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    visibility="public",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": KAMIZ_NAME,
-                        "source_ref": source_ref,
-                        "legal_refs": legal_refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{KAMIZ_NAME}: Choose target attacking creature. "
+                "It can't be blocked this turn and it connives."
+            ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": KAMIZ_NAME,
+                    "source_ref": source_ref,
+                    "legal_refs": legal_refs,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -538,7 +510,7 @@ class KamizAttackChoiceHandler:
         if effect.get("p2_b3_47_version") != 1 or type(actor) is not str or not actor:
             raise SemanticChoiceError("Kamiz attack continuation is invalid")
         if not legal_refs:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
+            return SemanticChoiceCompletion()
 
         selected = _extract_selected_refs(response, "target_ref")
         if len(selected) != 1 or selected[0] not in legal_refs:
@@ -554,14 +526,12 @@ class KamizAttackChoiceHandler:
         }
         if explicit_attackers:
             follow_base["_attacking_refs"] = tuple(explicit_attackers)
-        return SemanticChoiceCompletion(
-            intents=(
-                KamizUnblockableAndDrawIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    reason=KAMIZ_NAME,
-                ),
+        return intent_completion(
+            intent=KamizUnblockableAndDrawIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                reason=KAMIZ_NAME,
             ),
             prepend_effects=(
                 FrozenMap({**follow_base, "op": KAMIZ_CONNIVE_DISCARD_OP}),
@@ -612,17 +582,15 @@ class KamizConniveDiscardChoiceHandler:
         query = getattr(context, "query", None) or context
         hand_refs = legal_hand_card_refs(query, actor)
         if not hand_refs:
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{KAMIZ_NAME}: your hand is empty; cannot discard to connive.",
-                    choice=AutoContinue(reason="empty_hand_connive_discard"),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": KAMIZ_NAME,
-                            "source_ref": source_ref,
-                            "connive_target_ref": connive_target_ref,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{KAMIZ_NAME}: your hand is empty; cannot discard to connive.",
+                choice=AutoContinue(reason="empty_hand_connive_discard"),
+                public_context=FrozenMap(
+                    {
+                        "card_name": KAMIZ_NAME,
+                        "source_ref": source_ref,
+                        "connive_target_ref": connive_target_ref,
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -643,27 +611,23 @@ class KamizConniveDiscardChoiceHandler:
                 "_legal_refs": hand_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{KAMIZ_NAME}: Discard a card to finish conniving. "
-                    "If it's a nonland card, put a +1/+1 counter on the attacking creature."
-                ),
-                choice=ObjectChoice(
-                    field_name="discard_ref",
-                    legal_refs=hand_refs,
-                    zones=("hand",),
-                    visibility="actor_private",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": KAMIZ_NAME,
-                        "source_ref": source_ref,
-                        "connive_target_ref": connive_target_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{KAMIZ_NAME}: Discard a card to finish conniving. "
+                "If it's a nonland card, put a +1/+1 counter on the attacking creature."
+            ),
+            choice=ObjectChoice(
+                field_name="discard_ref",
+                legal_refs=hand_refs,
+                zones=("hand",),
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": KAMIZ_NAME,
+                    "source_ref": source_ref,
+                    "connive_target_ref": connive_target_ref,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -689,24 +653,21 @@ class KamizConniveDiscardChoiceHandler:
         ):
             raise SemanticChoiceError("Kamiz connive discard continuation is invalid")
         if not legal_refs:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
+            return SemanticChoiceCompletion()
 
         selected = _extract_selected_refs(response, "discard_ref")
         if len(selected) != 1 or selected[0] not in legal_refs:
             raise SemanticChoiceError(
                 f"Invalid connive discard choice {selected!r}; must choose one card from hand"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                KamizConniveDiscardIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    connive_target_ref=connive_target_ref,
-                    discard_ref=selected[0],
-                    reason=KAMIZ_NAME,
-                ),
+        return intent_completion(
+            intent=KamizConniveDiscardIntent(
+                actor=actor,
+                source_ref=source_ref,
+                connive_target_ref=connive_target_ref,
+                discard_ref=selected[0],
+                reason=KAMIZ_NAME,
             ),
-            prepend_effects=(),
         )
 
 
@@ -760,28 +721,28 @@ class KamizDoubleStrikeChoiceHandler:
         if "_lesser_attackers" in effect:
             legal_refs = tuple(effect["_lesser_attackers"])
             if not legal_refs:
-                return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue(reason="No other attacking creature has lesser power."))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="No other attacking creature has lesser power.",
+                )
         else:
             legal_refs = legal_lesser_power_attacking_creature_refs(
                 query, connive_target_ref, explicit_refs=explicit_attackers,
             )
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{KAMIZ_NAME}: no other attacking creature with lesser power "
-                        "to gain double strike."
-                    ),
-                    choice=AutoContinue(reason="no_lesser_power_attacking_creature"),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": KAMIZ_NAME,
-                            "source_ref": source_ref,
-                            "connive_target_ref": connive_target_ref,
-                            "legal_refs": (),
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{KAMIZ_NAME}: no other attacking creature with lesser power "
+                    "to gain double strike."
+                ),
+                choice=AutoContinue(reason="no_lesser_power_attacking_creature"),
+                public_context=FrozenMap(
+                    {
+                        "card_name": KAMIZ_NAME,
+                        "source_ref": source_ref,
+                        "connive_target_ref": connive_target_ref,
+                        "legal_refs": (),
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -802,28 +763,23 @@ class KamizDoubleStrikeChoiceHandler:
                 "_legal_refs": legal_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{KAMIZ_NAME}: Choose another attacking creature with lesser power. "
-                    "It gains double strike until end of turn."
-                ),
-                choice=ObjectChoice(
-                    field_name="second_target_ref",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    visibility="public",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": KAMIZ_NAME,
-                        "source_ref": source_ref,
-                        "connive_target_ref": connive_target_ref,
-                        "legal_refs": legal_refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{KAMIZ_NAME}: Choose another attacking creature with lesser power. "
+                "It gains double strike until end of turn."
+            ),
+            choice=ObjectChoice(
+                field_name="second_target_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": KAMIZ_NAME,
+                    "source_ref": source_ref,
+                    "connive_target_ref": connive_target_ref,
+                    "legal_refs": legal_refs,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -842,7 +798,7 @@ class KamizDoubleStrikeChoiceHandler:
         if effect.get("p2_b3_47_version") != 1 or type(actor) is not str or not actor:
             raise SemanticChoiceError("Kamiz double strike continuation is invalid")
         if not legal_refs:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
+            return SemanticChoiceCompletion()
 
         selected = _extract_selected_refs(response, "second_target_ref")
         if len(selected) != 1 or selected[0] not in legal_refs:
@@ -855,16 +811,13 @@ class KamizDoubleStrikeChoiceHandler:
             return SemanticChoiceCompletion(prepend_effects=(FrozenMap({
                 "op": "grant_keyword_until_end_of_turn", "card": selected[0], "keyword": "Double strike",
             }),))
-        return SemanticChoiceCompletion(
-            intents=(
-                KamizDoubleStrikeIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=selected[0],
-                    reason=KAMIZ_NAME,
-                ),
+        return intent_completion(
+            intent=KamizDoubleStrikeIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=selected[0],
+                reason=KAMIZ_NAME,
             ),
-            prepend_effects=(),
         )
 
 
@@ -878,31 +831,7 @@ P2_B3_47_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b4_37_choices ===
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
 
 
 def _extract_chosen_name(response: Any) -> str:
@@ -1006,8 +935,7 @@ class PredictChoiceHandler:
                 chosen_name=chosen_name,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": PREDICT_OP,
@@ -1018,11 +946,8 @@ class PredictChoiceHandler:
                         "chosen_name": chosen_name,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_card_name",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_card_name",
             )
 
         request = SemanticChoiceRequest(
@@ -1053,7 +978,6 @@ class PredictChoiceHandler:
                     "target_player": target_player,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1082,9 +1006,8 @@ class PredictChoiceHandler:
             chosen_name=chosen_name,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1144,8 +1067,7 @@ class ArahboEminenceChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ARAHBO_EMINENCE_OP,
@@ -1155,11 +1077,8 @@ class ArahboEminenceChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="intervening_if_not_met",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="intervening_if_not_met",
             )
 
         legal = legal_cats_for_arahbo_eminence(context, actor, source_ref)
@@ -1176,8 +1095,7 @@ class ArahboEminenceChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ARAHBO_EMINENCE_OP,
@@ -1187,11 +1105,8 @@ class ArahboEminenceChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -1201,8 +1116,7 @@ class ArahboEminenceChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ARAHBO_EMINENCE_OP,
@@ -1212,11 +1126,8 @@ class ArahboEminenceChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_cat_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_cat_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1228,9 +1139,6 @@ class ArahboEminenceChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1251,7 +1159,6 @@ class ArahboEminenceChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1279,9 +1186,8 @@ class ArahboEminenceChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1355,8 +1261,7 @@ class ArahboAttackChoiceHandler:
                 mana_already_paid=mana_already_paid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ARAHBO_ATTACK_OP,
@@ -1368,11 +1273,8 @@ class ArahboAttackChoiceHandler:
                         "mana_already_paid": mana_already_paid,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_payment_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_payment_choice",
             )
 
         affordable = mana_already_paid or can_pay_1gw(context, actor)
@@ -1385,8 +1287,7 @@ class ArahboAttackChoiceHandler:
                 mana_already_paid=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ARAHBO_ATTACK_OP,
@@ -1398,11 +1299,8 @@ class ArahboAttackChoiceHandler:
                         "mana_already_paid": False,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="cannot_pay_1gw",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="cannot_pay_1gw",
             )
 
         request = SemanticChoiceRequest(
@@ -1437,7 +1335,6 @@ class ArahboAttackChoiceHandler:
                     "mana_already_paid": mana_already_paid,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1464,9 +1361,8 @@ class ArahboAttackChoiceHandler:
             mana_already_paid=mana_already_paid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

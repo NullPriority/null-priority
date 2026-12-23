@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
 import json
 from pathlib import Path
 import tempfile
@@ -29,19 +30,13 @@ class CompiledReviewedStaticConsumerTests(unittest.TestCase):
     choose = native.CompiledReviewedTriggerConsumerTests.choose
     tokens = staticmethod(native.CompiledReviewedTriggerConsumerTests.tokens)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "compiled-reviewed-static.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/compiled-reviewed-static-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Compiled reviewed static consumers", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='compiled-reviewed-static.sqlite3',
+        sources=('bound-effect-program-cards.json', 'compiled-reviewed-static-cards.json'),
+        deck_name='Compiled reviewed static consumers',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -14,22 +16,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CreatureMillPlayerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "creature-mill-player.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/each-player-mill-cards.json",
-            ROOT / "tests/fixtures/creature-mill-player-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Individual player mill results", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="creature-mill-player.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "each-player-mill-cards.json",
+            "creature-mill-player-cards.json",
+        ),
+        deck_name="Individual player mill results",
+        land="Generic Bound Plains",
+    )
 
     def test_creature_mill_event_keeps_its_per_player_group_and_fixed_token(self):
         record = self.db.lookup("Zellix, Sanity Flayer", fuzzy=False)
@@ -56,8 +53,7 @@ class CreatureMillPlayerTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, "Unsummon", seat="C", zone="library", ref="milled-nonland")
                 creatures = [self.add(game.engine, "Grizzly Bears", seat=seat, zone="library", ref=f"milled-{i}")
                              for i, seat in enumerate(seats)]
-                self.prepare(game, mana={"B": 1, "C": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"B": 1, "C": 4})
                 self.cast(game, "A", spell)
                 self.resolve_top(game)
                 self.resolve_top(game)

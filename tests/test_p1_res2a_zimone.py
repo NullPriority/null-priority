@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Zimone, Infinite Analyst (p1_res2 row 4)."""
@@ -155,9 +156,7 @@ class ZimoneInfiniteAnalystReplayTests(InheritedNativeFixture, unittest.TestCase
         plain = self.add(session.engine, "Plain Sorcery Fixture", seat="A", zone="hand", ref="plain")
         first_x = self.add(session.engine, "X Hydra Fixture", seat="A", zone="hand", ref="hydra-1")
         second_x = self.add(session.engine, "X Hydra Fixture", seat="A", zone="hand", ref="hydra-2")
-        self.assert_closed(session, zimone)
-        self.prepare(session, mana={"U": 2, "G": 10})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, zimone, mana={"U": 2, "G": 10})
 
         # 1. Non-{X} spell does NOT consume "first {X} spell" and does NOT trigger Zimone.
         cast_plain = self._cast_action(session, "A", plain.ref)
@@ -174,12 +173,11 @@ class ZimoneInfiniteAnalystReplayTests(InheritedNativeFixture, unittest.TestCase
         cast_first = self._cast_action(session, "A", first_x.ref)
         self.assertIsNotNone(cast_first)
         g_before_first = session.state.players["A"].mana_pool.get("G", 0)
-        res = session.act("pilot:A", {
+        res = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": cast_first["id"],
             "cost_option": cast_first["cost_options"][0]["id"],
             "x": 3, "pay": "auto",
         })
-        self.assertTrue(res.ok, res.summary)
         # X=3 + {G} = {3}{G}, reduced by {2} from Zimone's 2 +1/+1 counters -> spends only 2 G (not 4 G)!
         self.assertEqual(g_before_first - 2, session.state.players["A"].mana_pool.get("G", 0))
         self.assertIsNone(self.resolve_top(session))
@@ -191,12 +189,11 @@ class ZimoneInfiniteAnalystReplayTests(InheritedNativeFixture, unittest.TestCase
         cast_second = self._cast_action(session, "A", second_x.ref)
         self.assertIsNotNone(cast_second)
         g_before_second = session.state.players["A"].mana_pool.get("G", 0)
-        res2 = session.act("pilot:A", {
+        res2 = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": cast_second["id"],
             "cost_option": cast_second["cost_options"][0]["id"],
             "x": 1, "pay": "auto",
         })
-        self.assertTrue(res2.ok, res2.summary)
         # X=1 + {G} = {1}{G} with NO reduction -> spends full 2 G!
         self.assertEqual(g_before_second - 2, session.state.players["A"].mana_pool.get("G", 0))
         self.assertIsNone(self.resolve_top(session))
@@ -210,18 +207,16 @@ class ZimoneInfiniteAnalystReplayTests(InheritedNativeFixture, unittest.TestCase
         zimone = self.add(session.engine, "Zimone, Infinite Analyst", seat="A", ref="zimone-late")
         zimone.counters["+1/+1"] = 3
         second_x = self.add(session.engine, "X Hydra Fixture", seat="A", zone="hand", ref="hydra-late")
-        self.prepare(session, mana={"G": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"G": 6})
 
         cast_second = self._cast_action(session, "A", second_x.ref)
         self.assertIsNotNone(cast_second)
         self.assertFalse(cast_second["cost_options"][0].get("cost_reductions"))
-        res = session.act("pilot:A", {
+        res = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": cast_second["id"],
             "cost_option": cast_second["cost_options"][0]["id"],
             "x": 1, "pay": "auto",
         })
-        self.assertTrue(res.ok, res.summary)
         self.assertIsNone(self.resolve_top(session))
         self.assertEqual(3, zimone.counters.get("+1/+1", 0))
         self.replay(session)

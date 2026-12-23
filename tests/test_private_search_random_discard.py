@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned Gamble detection and real private-search and cold-replay witnesses."""
@@ -40,18 +42,13 @@ OBSERVERS = ("pilot:B", "pilot:C", "pilot:D", "spectator")
 
 
 class PrivateSearchRandomDiscardTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "gamble-fixture.sqlite3"
-        build_fixture_database([BASE_CARDS, FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Gamble command witness",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='gamble-fixture.sqlite3',
+        sources=('bound-effect-program-cards.json', 'private-search-random-discard-cards.json'),
+        deck_name='Gamble command witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def scene(self, seed, *, library=True, old_hand=True):
         game = CommanderSession.create(
@@ -83,8 +80,7 @@ class PrivateSearchRandomDiscardTests(InheritedNativeFixture, TestCase):
             if old_hand else None
         )
         spell = self.add(engine, "Gamble", zone="hand", ref="gamble-normal-cast")
-        self.prepare(game, actor="A", active="A", mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"R": 1})
         return game, spell, candidates, existing
 
     def assert_compiled_program(self, game, spell):
@@ -103,8 +99,7 @@ class PrivateSearchRandomDiscardTests(InheritedNativeFixture, TestCase):
         self.assert_compiled_program(game, spell)
         action = self.action(game, "A", spell)
         self.assertIsNone(action.get("target_schema"))
-        cast = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("priority", game.state.pending_decision.kind)
         stack_ref, = [item.ref for item in game.state.stack if item.card_object_id == spell.object_id]
         pending = self.resolve(game)
@@ -132,8 +127,7 @@ class PrivateSearchRandomDiscardTests(InheritedNativeFixture, TestCase):
     def assert_rejected(self, game, principal, response):
         before = authoritative_state_hash(game.state)
         commands = len(game.commands)
-        result = game.act(principal, response)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, principal, response)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(commands, len(game.commands))
 
@@ -162,10 +156,9 @@ class PrivateSearchRandomDiscardTests(InheritedNativeFixture, TestCase):
             return original_shuffle(owner, player, **kwargs)
 
         with patch.object(ZoneTransitionOwner, "shuffle_library", autospec=True, side_effect=observe_shuffle):
-            result = game.act("pilot:A", {
+            result = scenario.accepted_action(self, game.act, "pilot:A", {
                 "action_id": "choose", "search_cards": [selected.ref] if selected else [],
             })
-            self.assertTrue(result.ok, result.summary)
             self.assertIsNone(self.resolve(game))
         destinations = {card.object_id: "graveyard" if card.object_id == discard else "hand" for card in cards}
         self.assertEqual([("A", destinations)], shuffle_inputs)

@@ -160,19 +160,14 @@ def compile_gift_card_face(*, record, face_id, face_name, oracle_text, material_
     )
     span = SourceSpan(first[2].start, second[2].end, first[2].line)
     residual_ids = (
-        (append_residual(residuals, kind="dependency_contract", text=oracle_text, span=span,
-                         reason="The Gift spell requires current declaration and complete resolution authority",
-                         blockers=gate.blockers),)
-        if gate.blockers else ()
+        gate.blocked_residuals(residuals, text=oracle_text, span=span,
+                         reason="The Gift spell requires current declaration and complete resolution authority",)
     )
     node = OracleNode(
         node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text, span=span,
         active_zone="stack", event="resolve", lowerable=True, exact=not residual_ids,
         template_id=template, effects=effects, target_schema=targets, mechanics=mechanics, cost=cost,
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        residual_ids=residual_ids, **gate.node_capabilities(),
     )
     return OracleFaceIR(
         face_id=face_id, face_name=face_name, oracle_text=oracle_text,
@@ -274,10 +269,7 @@ def _promised_entry_destruction(*, node_id, record, text, span, capability_regis
         lowerable=True, exact=not gate.blockers, template_id=GIFT_ENTRY_DESTROY_TEMPLATE,
         effects=destruction.effects, target_schema=destruction.target_schema,
         mechanics=("cr-603-handling-triggered-abilities", *destruction.mechanics),
-        residual_ids=blocked, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        residual_ids=blocked, **gate.node_capabilities(),
     )
 
 

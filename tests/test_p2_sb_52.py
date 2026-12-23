@@ -22,6 +22,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.control_effects import synchronize_control_effects
 from quorune.engine import CommanderEngine
@@ -110,7 +111,7 @@ def _make_record(
     mana_cost: str = "{2}",
     keywords: tuple[str, ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oid,
         name=name,
         mana_cost=mana_cost,
@@ -119,17 +120,8 @@ def _make_record(
         oracle_text=oracle_text,
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
         released_at="2023-10-13",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

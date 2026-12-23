@@ -19,6 +19,7 @@ the object that actually moved from the inspected hand into face-up exile.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -125,13 +126,7 @@ class GobakhanTaxedExilePermission:
             raise ValueError(f"GobakhanTaxedExilePermission tax_generic must be {GENERIC_TAX}")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "owner": self.owner,
-            "logical_object_id": self.logical_object_id,
-            "exiled_by": self.exiled_by,
-            "tax_generic": self.tax_generic,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> GobakhanTaxedExilePermission:

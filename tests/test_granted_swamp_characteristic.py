@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -109,8 +110,7 @@ class GrantedSwampCharacteristicTests(InheritedNativeFixture, unittest.TestCase)
         private = self.add(game.engine, "Murder", seat="D", zone="hand", ref="sedge-private-hand")
         for card in (first, allied, dual, shock, bounce, change_type):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 2, "U": 2})
         self.assertEqual(((1, 1), (2, 2)), (self.pt(game, allied), self.pt(game, foreign)))
 
         self.cast(game, "A", first)
@@ -126,8 +126,7 @@ class GrantedSwampCharacteristicTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": regeneration, "pay": "auto"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", {"action_id": regeneration, "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": regeneration, "pay": "auto"})
         self.assertTrue(game.state.cards[dual.object_id].tapped)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, game.state.cards[foreign.object_id].regeneration_shields)
@@ -152,8 +151,7 @@ class GrantedSwampCharacteristicTests(InheritedNativeFixture, unittest.TestCase)
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         land_offer, = [row for row in actions if row["id"] == "play-land:" + own_swamp.ref]
-        played = game.act("pilot:A", {"action_id": land_offer["id"]})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land_offer["id"]})
         self.assertEqual(((2, 2), (1, 1)), (self.pt(game, allied), self.pt(game, foreign)))
         for seat in "ABC":
             packet = json.dumps(game.packet("pilot:" + seat, full=True))
@@ -166,9 +164,7 @@ class GrantedSwampCharacteristicTests(InheritedNativeFixture, unittest.TestCase)
         source = self.add(game.engine, SEDGE, zone="hand")
         target = self.add(game.engine, SLIVER, seat="B")
         self.add(game.engine, "Badlands", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "R": 1})
         with patch("quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._granted_characteristic_occurrences",
                    return_value=()):
             self.cast(game, "A", source)

@@ -12,6 +12,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -83,14 +84,10 @@ class AlexanderRevealDrawResult:
     damage_dealt: int
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "revealed_by_player": dict(self.revealed_by_player),
-            "mana_values": dict(self.mana_values),
-            "drawn_by_player": dict(self.drawn_by_player),
-            "max_mana_value": self.max_mana_value,
-            "chosen_opponent": self.chosen_opponent,
-            "damage_dealt": self.damage_dealt,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'revealed_by_player': 'dict', 'mana_values': 'dict', 'drawn_by_player': 'dict'},
+        )
 
 
 def resolve_alexander_ships_fool(

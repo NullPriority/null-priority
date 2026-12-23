@@ -1,5 +1,6 @@
 """Private scheduled draws from the original source's named counters."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,18 +26,14 @@ CARD = 'Walking Archive'
 
 
 class UpkeepSourceCounterDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'upkeep-counter-draw.sqlite3'
-        fixtures = ROOT / 'tests/fixtures'
-        build_fixture_database([fixtures / 'upkeep-source-counter-draw-cards.json',
-                                fixtures / 'upkeep-source-counter-sacrifice-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Isamaru, Hound of Konda'
-        cls.deck = DeckDefinition('Upkeep source counter draw', [DeckEntry(commander, 1, 'commander'),
-                                                                DeckEntry('Plains', 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="upkeep-counter-draw.sqlite3",
+        sources=(
+            "upkeep-source-counter-draw-cards.json",
+            "upkeep-source-counter-sacrifice-cards.json",
+        ),
+        deck_name="Upkeep source counter draw",
+    )
 
     def pending_upkeep(self, seed, *, destroy=False):
         game = self.session(seed)
@@ -48,8 +46,7 @@ class UpkeepSourceCounterDrawTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, 'Plains', seat='B', ref=f'archive-disenchant-mana-{index}')
         self.assert_closed(game, source)
         game.state.config.semantic_policy = 'trusted_only'
-        self.prepare(game, mana={'C': 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 3})
         self.cast(game, 'A', source)
         self.resolve_top(game)
         original = game.state.cards[source.object_id]

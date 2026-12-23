@@ -7,6 +7,7 @@ printed ability/stats slots are already executable as ``Marker`` placements
 versus which ability slots remain pinned-only residuals.
 """
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 import re
@@ -96,15 +97,7 @@ class StickerSlotCoverage:
     marker_key: str | None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "sheet": self.sheet,
-            "kind": self.kind.value,
-            "slot": self.slot,
-            "tickets": self.tickets,
-            "text": self.text,
-            "runtime_supported": self.runtime_supported,
-            "marker_key": self.marker_key,
-        }
+        return _value_record_to_dict(self, __class__, convert={'kind': 'enum_value'})
 
 
 @dataclass(frozen=True, slots=True)

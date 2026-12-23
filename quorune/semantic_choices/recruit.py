@@ -14,6 +14,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _next(effect, stage, **facts):
@@ -21,9 +22,11 @@ def _next(effect, stage, **facts):
 
 
 def _automatic(effect, reason, *, intents=(), next_effect=None):
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect), preparation_intents=intents,
-        auto_continue=AutoContinue(reason=reason, prepend_effects=(next_effect,) if next_effect else ()),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=intents,
+        reason=reason,
+        prepend_effects=(next_effect,) if next_effect else (),
     )
 
 
@@ -39,18 +42,19 @@ def _discard_request(effect, context):
     if not rows:
         return _automatic(effect, "No card can be discarded")
     hand = {row.ref: row.logical_object_id for row in rows}
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Discard a card to recruit.",
-            choice=ObjectChoice(
-                field_name="cards", legal_refs=tuple(hand), zones=("hand",), minimum=1, maximum=1,
-                visibility="actor_private", owner_relation="actor",
-            ),
-            public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": OPERATION,
-                "cards": [{"ref": row.ref, "name": row.printed_name} for row in rows],
-            }),
+    return requested_preparation(
+        prompt="Discard a card to recruit.",
+        choice=ObjectChoice(
+            field_name="cards",
+            legal_refs=tuple(hand),
+            zones=("hand",),
+            visibility="actor_private",
+            owner_relation="actor",
         ),
+        public_context=FrozenMap({
+            "stack": context.stack_ref, "operation": OPERATION,
+            "cards": [{"ref": row.ref, "name": row.printed_name} for row in rows],
+        }),
         continuation_effect=_next(effect, "choose_discard", _hand=hand, _stack_label=context.stack_label),
     )
 
@@ -122,7 +126,7 @@ class FixedRecruitChoiceHandler:
             reason=effect["_stack_label"], transition_kind=ZoneTransitionKind.DISCARD,
             owned_only=True, discard_effect_origin=query.discard_effect_origin,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=(_next(effect, "token", _discards={current.logical_object_id: "land" not in current.types}),),
         )

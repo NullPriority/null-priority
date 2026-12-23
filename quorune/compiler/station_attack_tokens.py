@@ -53,9 +53,6 @@ def lower_station_attack_tokens(nodes, *, card_name, context, residuals, capabil
                 "trigger-event-normalized-public-action", *token.mechanics),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             residual_ids=node.residual_ids if gate.blockers else (),
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
     return tuple(result)

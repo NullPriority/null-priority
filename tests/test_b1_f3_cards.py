@@ -1,6 +1,7 @@
 """Focused F3 card tests for Storm Cauldron and Slip On the Ring."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -98,9 +99,7 @@ class F3Batch1CardsTests(InheritedNativeFixture, unittest.TestCase):
         cauldron = self.add(game.engine, "Storm Cauldron", zone="hand")
         own_land = self.add(game.engine, "Forest", ref="cauldron-own-forest")
         opp_land = self.add(game.engine, "Island", seat="B", ref="cauldron-opp-island")
-        self.assert_closed(game, cauldron)
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, cauldron, mana={"C": 5})
         self.cast_for(game, "A", cauldron)
         self.resolve_top(game)
 
@@ -179,24 +178,20 @@ class F3Batch1CardsTests(InheritedNativeFixture, unittest.TestCase):
             game.engine, "Grizzly Bears", seat="B", ref="ring-opp-owned",
         )
         before_identity = own_stolen.logical_object_id
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "W": 1})
 
         # Opponent-owned creature is not a legal target.
-        rejected = game.act(
+        rejected = scenario.rejected_action(self, game.act,
             "pilot:A",
             {"action_id": f"cast:{spell.ref}", "targets": [opp_creature.ref], "pay": "auto"},
         )
-        self.assertFalse(rejected.ok, rejected.summary)
         self.assertNotIn("No pending capability", rejected.summary)
 
         # Owned creature controlled by B IS legal; returns under A's control as a new object and tempts A.
-        cast = game.act(
+        cast = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": f"cast:{spell.ref}", "targets": [own_stolen.ref], "pay": "auto"},
         )
-        self.assertTrue(cast.ok, cast.summary)
         # Pass priority around to resolve Slip On the Ring into its Ring-bearer choice.
         while game.state.stack and game.state.pending_decision.kind == "priority":
             seat = game.state.pending_decision.actors[0]

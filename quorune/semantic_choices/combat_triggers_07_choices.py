@@ -46,6 +46,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_row_mana_value_01e1a63a as _row_mana_value
 from ..semantic_runtime.combat_triggers_revival_ruxa_runtime import (
     PERMANENT_TYPE_ORDER,
@@ -156,34 +157,29 @@ class HavocEaterEtbChoiceHandler:
         candidates, by_opponent = _eligible_havoc_eater_targets(context.query, player, opponents)
         opponents_with_targets = [opp for opp in opponents if by_opponent.get(opp)]
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No opponent controls a legal target creature to goad.",
-                ),
+                reason="No opponent controls a legal target creature to goad.",
             )
         legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "For each opponent, goad up to one target creature that opponent controls. "
-                    "Put X +1/+1 counters on Havoc Eater, where X is the total power of creatures goaded this way."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=len(opponents_with_targets),
-                    optional=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "opponents": list(opponents),
-                        "targets_by_opponent": {opp: list(refs) for opp, refs in by_opponent.items() if refs},
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "For each opponent, goad up to one target creature that opponent controls. "
+                "Put X +1/+1 counters on Havoc Eater, where X is the total power of creatures goaded this way."
+            ),
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("battlefield",),
+                minimum=0,
+                maximum=len(opponents_with_targets),
+                optional=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "opponents": list(opponents),
+                    "targets_by_opponent": {opp: list(refs) for opp, refs in by_opponent.items() if refs},
+                }
             ),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
@@ -240,7 +236,7 @@ class HavocEaterEtbChoiceHandler:
                 else "Havoc Eater"
             ),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -288,28 +284,23 @@ class FathomFleetCaptainAttackChoiceHandler:
             raise SemanticChoiceError("Fathom Fleet Captain attack effect is malformed")
         # CR 603.4 / Scryfall Ruling 39165: re-check intervening-if on resolution.
         if not _controls_another_nontoken_pirate(context.query, player, source_object_id):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Intervening-if condition not met: you no longer control another nontoken Pirate.",
-                ),
+                reason="Intervening-if condition not met: you no longer control another nontoken Pirate.",
             )
         payable = context.query.cost_is_affordable(player, _FATHOM_PRICE)
         choice = ScalarChoice("pay", legal_values=(False, True) if payable else (False,), value_type="boolean")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Pay {2} to create a 2/2 black Pirate creature token with menace?",
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": FATHOM_CAPTAIN_ATTACK_OP,
-                        "payment_kind": "mana",
-                        "cost": {"GENERIC": 2},
-                        "payable": payable,
-                    }
-                ),
+        return requested_preparation(
+            prompt="Pay {2} to create a 2/2 black Pirate creature token with menace?",
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": FATHOM_CAPTAIN_ATTACK_OP,
+                    "payment_kind": "mana",
+                    "cost": {"GENERIC": 2},
+                    "payable": payable,
+                }
             ),
             continuation_effect=FrozenMap(dict(effect)),
         )
@@ -348,7 +339,7 @@ class FathomFleetCaptainAttackChoiceHandler:
             details=FrozenMap({"stack": continuation.stack_ref, "cost": _FATHOM_PRICE}),
         )
         token_effect = FrozenMap({"op": FATHOM_CAPTAIN_TOKEN_OP, "p2_b1_w02_version": 1, "player": player})
-        return SemanticChoiceCompletion(intents=(pay_intent,), prepend_effects=(token_effect,))
+        return intent_completion(intent=pay_intent, prepend_effects=(token_effect,))
 
 
 # === p2_b1_w06_choices ===
@@ -407,30 +398,25 @@ class YaoGuaiEtbDestroyChoiceHandler:
             raise SemanticChoiceError("Rampaging Yao Guai ETB effect is malformed")
         candidates = _eligible_yao_guai_targets(context.query, cast_x)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason=f"No legal artifact or enchantment with mana value {cast_x} or less to destroy.",
-                ),
+                reason=f"No legal artifact or enchantment with mana value {cast_x} or less to destroy.",
             )
         legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Destroy any number of target artifacts and/or enchantments "
-                    f"with total mana value {cast_x} or less."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=len(legal_refs),
-                    optional=True,
-                ),
-                public_context=FrozenMap({"cast_x": cast_x}),
+        return requested_preparation(
+            prompt=(
+                f"Destroy any number of target artifacts and/or enchantments "
+                f"with total mana value {cast_x} or less."
             ),
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("battlefield",),
+                minimum=0,
+                maximum=len(legal_refs),
+                optional=True,
+            ),
+            public_context=FrozenMap({"cast_x": cast_x}),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
 
@@ -536,29 +522,24 @@ class MirkoEndStepReanimateChoiceHandler:
             raise SemanticChoiceError("Mirko end-step effect is malformed")
         candidates = _eligible_mirko_candidates(context.query, player, mirko_power)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason=f"No creature card in your graveyard has power less than {mirko_power}.",
-                ),
+                reason=f"No creature card in your graveyard has power less than {mirko_power}.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"You may return target creature card with power less than {mirko_power} "
-                    f"from your graveyard to the battlefield with a finality counter on it."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("graveyard",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                ),
-                public_context=FrozenMap({"mirko_power": mirko_power}),
+        return requested_preparation(
+            prompt=(
+                f"You may return target creature card with power less than {mirko_power} "
+                f"from your graveyard to the battlefield with a finality counter on it."
             ),
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("graveyard",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+            ),
+            public_context=FrozenMap({"mirko_power": mirko_power}),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
 
@@ -612,7 +593,7 @@ class MirkoEndStepReanimateChoiceHandler:
                 else "Mirko, Obsessive Theorist"
             ),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # === p2_b4_22_choices ===
@@ -717,40 +698,33 @@ class RevivalExperimentChoiceHandler:
             cont["_processed_types"] = tuple(new_processed)
             cont["_chosen_refs"] = chosen
             cont["_current_type"] = ptype
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{REVIVAL_EXPERIMENT_NAME}: Choose up to one {ptype} card in "
-                        f"your graveyard to return to the battlefield."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="card_refs",
-                        legal_refs=candidates,
-                        zones=("graveyard",),
-                        minimum=0,
-                        maximum=1,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": REVIVAL_EXPERIMENT_NAME,
-                            "current_type": ptype,
-                            "source_ref": source_ref,
-                            "chosen_count": len(chosen),
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{REVIVAL_EXPERIMENT_NAME}: Choose up to one {ptype} card in "
+                    f"your graveyard to return to the battlefield."
+                ),
+                choice=ObjectChoice(
+                    field_name="card_refs",
+                    legal_refs=candidates,
+                    zones=("graveyard",),
+                    minimum=0,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": REVIVAL_EXPERIMENT_NAME,
+                        "current_type": ptype,
+                        "source_ref": source_ref,
+                        "chosen_count": len(chosen),
+                    }
                 ),
                 continuation_effect=FrozenMap(cont),
             )
 
         # Even if no cards are in the graveyard (or all types processed),
         # execute the intent so Revival Experiment still exiles itself.
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            auto_continue=AutoContinue(
-                reason=f"{REVIVAL_EXPERIMENT_NAME}: no matching permanent cards remaining; executing exile.",
-                prepend_effects=(),
-            ),
+            reason=f"{REVIVAL_EXPERIMENT_NAME}: no matching permanent cards remaining; executing exile.",
         )
 
     def complete(
@@ -791,7 +765,6 @@ class RevivalExperimentChoiceHandler:
             next_effect["_chosen_refs"] = updated_chosen
             next_effect.pop("_current_type", None)
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(next_effect),),
             )
 
@@ -800,9 +773,8 @@ class RevivalExperimentChoiceHandler:
             source_ref=source_ref,
             chosen_refs=updated_chosen,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -849,13 +821,9 @@ class RuxaReturnChoiceHandler:
         actor, source_ref, target_ref = _ruxa_state(effect)
         candidates = graveyard_vanilla_creature_refs(context.query, actor)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason=f"{RUXA_NAME}: no creature cards with no abilities in {actor}'s graveyard.",
-                    prepend_effects=(),
-                ),
+                reason=f"{RUXA_NAME}: no creature cards with no abilities in {actor}'s graveyard.",
             )
         if target_ref and target_ref in candidates:
             legal = (target_ref,)
@@ -864,25 +832,21 @@ class RuxaReturnChoiceHandler:
         cont = dict(effect)
         cont["_actor"] = actor
         cont["_source_ref"] = source_ref
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{RUXA_NAME}: Choose target creature card with no abilities "
-                    f"in your graveyard to return to your hand."
-                ),
-                choice=ObjectChoice(
-                    field_name="card_ref",
-                    legal_refs=legal,
-                    zones=("graveyard",),
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": RUXA_NAME,
-                        "source_ref": source_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{RUXA_NAME}: Choose target creature card with no abilities "
+                f"in your graveyard to return to your hand."
+            ),
+            choice=ObjectChoice(
+                field_name="card_ref",
+                legal_refs=legal,
+                zones=("graveyard",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": RUXA_NAME,
+                    "source_ref": source_ref,
+                }
             ),
             continuation_effect=FrozenMap(cont),
         )
@@ -905,15 +869,12 @@ class RuxaReturnChoiceHandler:
             raise SemanticChoiceError(
                 f"{RUXA_NAME}: selected ref {selected[0]} is not a legal vanilla creature card in graveyard"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                RuxaReturnIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=selected[0],
-                ),
+        return intent_completion(
+            intent=RuxaReturnIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=selected[0],
             ),
-            prepend_effects=(),
         )
 
 
@@ -1009,21 +970,13 @@ class ThwipChoiceHandler:
         legal = legal_creatures_for_thwip(context)
         preset_target = effect.get("target_ref")
         if preset_target is not None:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="target_preset",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason="target_preset",
                 continuation_effect=None,
             )
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_target",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason="no_legal_creature_target",
                 continuation_effect=None,
             )
         request = SemanticChoiceRequest(
@@ -1032,10 +985,6 @@ class ThwipChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
-                visibility="public",
             ),
             public_context=FrozenMap(
                 {
@@ -1054,7 +1003,6 @@ class ThwipChoiceHandler:
         }
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=continuation,
         )
 
@@ -1075,22 +1023,19 @@ class ThwipChoiceHandler:
         if target_ref is None and response is not None:
             target_ref = _extract_optional_ref(response, "target_ref")
         if not target_ref:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
+            return SemanticChoiceCompletion()
         legal = legal_creatures_for_thwip(context)
         if legal and str(target_ref) not in legal:
             raise SemanticChoiceError(
                 f"Illegal target creature for {THWIP_NAME}: {target_ref}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                ThwipIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=str(target_ref),
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=ThwipIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=str(target_ref),
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1143,12 +1088,8 @@ class TimelineInquiryChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_24_version for {TIMELINE_INQUIRY_NAME}"
             )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason="resolve_timeline_inquiry_draw",
-                prepend_effects=(),
-            ),
+        return automatic_preparation(
+            reason="resolve_timeline_inquiry_draw",
             continuation_effect=None,
         )
 
@@ -1192,8 +1133,8 @@ class TimelineInquiryChoiceHandler:
                     "_source_ref": source_ref,
                 },
             )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=prepend,
         )
 
@@ -1243,22 +1184,14 @@ class TimelineInquiryDiscardChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         legal = legal_hand_cards_for_actor(context, actor)
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="empty_hand_no_discard",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason="empty_hand_no_discard",
                 continuation_effect=None,
             )
         preset = effect.get("discard_ref")
         if preset is not None:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="discard_preset",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason="discard_preset",
                 continuation_effect=None,
             )
         request = SemanticChoiceRequest(
@@ -1267,9 +1200,6 @@ class TimelineInquiryDiscardChoiceHandler:
                 field_name="discard_ref",
                 legal_refs=legal,
                 zones=("hand",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
                 visibility="actor_private",
             ),
             public_context=FrozenMap(
@@ -1289,7 +1219,6 @@ class TimelineInquiryDiscardChoiceHandler:
         }
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=continuation,
         )
 
@@ -1310,22 +1239,19 @@ class TimelineInquiryDiscardChoiceHandler:
         if discard_ref is None and response is not None:
             discard_ref = _extract_optional_ref(response, "discard_ref")
         if not discard_ref:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
+            return SemanticChoiceCompletion()
         legal = legal_hand_cards_for_actor(context, actor)
         if legal and str(discard_ref) not in legal:
             raise SemanticChoiceError(
                 f"Illegal discard choice for {TIMELINE_INQUIRY_NAME}: {discard_ref}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                TimelineInquiryDiscardIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    discard_ref=str(discard_ref),
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=TimelineInquiryDiscardIntent(
+                actor=actor,
+                source_ref=source_ref,
+                discard_ref=str(discard_ref),
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 

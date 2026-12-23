@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from common import DB_PATH
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.token_templates import (
     static_additional_token_replacement_handler,
@@ -26,26 +27,13 @@ def additional_token_record(
     oracle_text: str,
     suffix: int,
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{2}",
         mana_value=2.0,
         type_line="Artifact",
         oracle_text=oracle_text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

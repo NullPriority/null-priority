@@ -6,6 +6,7 @@ or targeting modules directly.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -197,14 +198,7 @@ class ExilePileKey:
             _require_non_empty_str(self.instruction_id, "instruction_id", exact_strip=True)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "source_object_id": self.source_object_id,
-            "source_logical_object_id": self.source_logical_object_id,
-            "pile_id": self.pile_id,
-            "provenance_kind": self.provenance_kind.value,
-            "owner": self.owner,
-            "instruction_id": self.instruction_id,
-        }
+        return _value_record_to_dict(self, __class__, convert={'provenance_kind': 'enum_value'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ExilePileKey:
@@ -417,12 +411,7 @@ class ExilePileRngState:
         return rng
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "version": self.version,
-            "state": list(self.state),
-            "gauss_next": self.gauss_next,
-        }
+        return _value_record_to_dict(self, __class__, convert={'state': 'list'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ExilePileRngState:
@@ -492,17 +481,10 @@ class ExilePileRandomReceipt:
         }
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "pile": self.pile.to_dict(),
-            "instruction_key": self.instruction_key,
-            "actor": self.actor,
-            "count": self.count,
-            "selected": [item.to_dict() for item in self.selected],
-            "pre_rng_state_digest": self.pre_rng_state_digest,
-            "post_rng_state_digest": self.post_rng_state_digest,
-            "pool_size": self.pool_size,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'pile': 'record', 'selected': 'record_list'},
+        )
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ExilePileRandomReceipt:

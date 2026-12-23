@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR608.2d/702.16: source-pinned temporary chosen-color protection."""
@@ -45,16 +47,13 @@ class SourceProtectionChoiceTests(unittest.TestCase):
     choose = controls.SourceKeywordChoiceTests.choose
     advance = controls.SourceKeywordChoiceTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'source-protection.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/source-protection-choice-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Source protection', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-protection.sqlite3',
+        sources=('bound-effect-program-cards.json', 'source-protection-choice-cards.json'),
+        deck_name='Source protection',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -144,8 +143,7 @@ class SourceProtectionChoiceTests(unittest.TestCase):
         aura = self.add(session.engine, 'Pacifism', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['A'].mana_pool['W'] = 2
-        self.prepare(session, actor='B', active='B', mana={'W': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor='B', active='B', mana={'W': 1, 'C': 1})
         self.cast(session, 'B', aura, [source.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(source.object_id, session.state.cards[aura.object_id].attached_to)
@@ -171,8 +169,7 @@ class SourceProtectionChoiceTests(unittest.TestCase):
             source = self.add(session.engine, name)
             discarded = self.add(session.engine, 'Generic Bound Growth', zone='hand')
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='protection-private-C')
-            self.prepare(session, mana=payment)
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana=payment)
             self.activate(session, source, **({'cost_cards': [discarded.ref]} if index == 2 else {}))
             self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
             self.assertEqual('graveyard' if index == 2 else 'hand', session.state.cards[discarded.object_id].zone)
@@ -218,8 +215,7 @@ class SourceProtectionChoiceTests(unittest.TestCase):
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
             identity = source.logical_object_id
             session.state.players['B'].mana_pool.update({'R': 2, 'C': 3})
-            self.prepare(session, mana={'W': 3})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'W': 3})
             self.activate(session, source)
             self.cast(session, 'B' if control else 'A', response, [source.ref])
             self.assertEqual('semantic.choice', self.resolve(session).kind)
@@ -271,8 +267,7 @@ class SourceProtectionChoiceTests(unittest.TestCase):
         bolt = self.add(session.engine, 'Lightning Bolt', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool['R'] = 1
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.activate(session, source, cost_cards=[payer.ref])
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         self.choose(session, 'U')
@@ -289,8 +284,7 @@ class SourceProtectionChoiceTests(unittest.TestCase):
         green = self.add(session.engine, 'Grizzly Bears', seat='B')
         white = self.add(session.engine, 'Rappelling Scouts', seat='B')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1})
         self.activate(session, source)
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         self.choose(session, 'G')

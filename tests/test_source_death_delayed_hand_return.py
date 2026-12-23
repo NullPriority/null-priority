@@ -1,4 +1,5 @@
 """Native source-death timing and exact owner-hand return."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -160,8 +161,7 @@ class SourceDeathDelayedHandReturnTests(InheritedNativeFixture, unittest.TestCas
                 for index in range(3):
                     self.add(game.engine, "Swamp", seat="B", ref=f"late-swamp-{index}")
                 crypt = self.add(game.engine, "Tormod's Crypt") if exile else None
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self._advance(game, lambda state: state.phase == "ending" and state.step == "end_step")
                 turn = game.state.turn_sequence
                 self.cast(game, "B", murder, [source.ref])

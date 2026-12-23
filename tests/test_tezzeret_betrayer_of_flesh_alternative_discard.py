@@ -9,6 +9,7 @@ privacy, and deterministic replay.
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -401,8 +402,7 @@ class TezzeretAlternativeDiscardRuntimeTests(unittest.TestCase):
                 _checkpoint(session)
 
                 activate_action = _find_plus_one_action(session, tez.ref)
-                res = session.act("pilot:A", {"action_id": activate_action["id"]})
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": activate_action["id"]})
                 self.assertEqual(5, eng.state.cards[tez.object_id].counters["loyalty"])
 
                 dec = _resolve_until_decision_or_empty(session)
@@ -480,8 +480,7 @@ class TezzeretAlternativeDiscardRuntimeTests(unittest.TestCase):
                     expected_hand = 1
                     expected_gy = 2
 
-                res = session.act("pilot:A", choice)
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, session.act, "pilot:A", choice)
                 self.assertIsNone(_resolve_until_decision_or_empty(session))
                 self.assertEqual(expected_hand, len(eng.state.players["A"].zones["hand"]))
                 self.assertEqual(expected_gy, len(eng.state.players["A"].zones["graveyard"]))
@@ -505,8 +504,7 @@ class TezzeretAlternativeDiscardRuntimeTests(unittest.TestCase):
         _checkpoint(session)
 
         activate_action = _find_plus_one_action(session, tez.ref)
-        res = session.act("pilot:A", {"action_id": activate_action["id"]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": activate_action["id"]})
 
         dec = _resolve_until_decision_or_empty(session)
         self.assertIsNotNone(dec)
@@ -519,11 +517,10 @@ class TezzeretAlternativeDiscardRuntimeTests(unittest.TestCase):
             "pilot:A",
             {"action_id": "choose", "cards": [land0.ref], "discard_mode": "matching"},
         )
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "cards": [land0.ref, drawn[0].ref], "discard_mode": "normal"},
         )
-        self.assertTrue(res.ok, res.summary)
         self.assertIsNone(_resolve_until_decision_or_empty(session))
         self.assertEqual([drawn[1].object_id], eng.state.players["A"].zones["hand"])
         self._replay_and_check_hash(session)
@@ -553,8 +550,7 @@ class TezzeretAlternativeDiscardRuntimeTests(unittest.TestCase):
                 _checkpoint(session)
 
                 activate_action = _find_plus_one_action(session, tez.ref)
-                res = session.act("pilot:A", {"action_id": activate_action["id"]})
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": activate_action["id"]})
 
                 dec = _resolve_until_decision_or_empty(session)
                 self.assertIsNotNone(dec)
@@ -565,11 +561,10 @@ class TezzeretAlternativeDiscardRuntimeTests(unittest.TestCase):
                 self.assertEqual(1, ctx["discard_options"][0]["choice_schema"]["cards"]["minimum"])
 
                 mode = "matching" if with_artifact else "normal"
-                res = session.act(
+                res = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {"action_id": "choose", "cards": [sole.ref], "discard_mode": mode},
                 )
-                self.assertTrue(res.ok, res.summary)
                 self.assertIsNone(_resolve_until_decision_or_empty(session))
                 self.assertEqual([], eng.state.players["A"].zones["hand"])
                 self.assertEqual("graveyard", eng.state.cards[sole.object_id].zone)
@@ -594,8 +589,7 @@ class TezzeretAlternativeDiscardRuntimeTests(unittest.TestCase):
         _checkpoint(session_empty)
 
         activate_action = _find_plus_one_action(session_empty, tez_empty.ref)
-        res = session_empty.act("pilot:A", {"action_id": activate_action["id"]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session_empty.act, "pilot:A", {"action_id": activate_action["id"]})
         self.assertIsNone(_resolve_until_decision_or_empty(session_empty))
         self.assertEqual([], eng_empty.state.players["A"].zones["hand"])
         self.assertEqual([], eng_empty.state.players["A"].zones["graveyard"])

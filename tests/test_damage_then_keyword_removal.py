@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -149,8 +150,7 @@ class DamageThenKeywordRemovalTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "targets": [ground.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.cast(game, "B", prevent, [flyer.ref])
         self.resolve_top(game)
         self.assertEqual([], self.resolve_damage_witness(game, flyer))
@@ -200,8 +200,7 @@ class DamageThenKeywordRemovalTests(InheritedNativeFixture, unittest.TestCase):
         offered = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             if row["id"].startswith("activate:" + source.ref + ":"))
         command = {"action_id": offered["id"], "pay": "auto", "targets": [flyer.ref]}
-        activated = game.act("pilot:A", command)
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.cast(game, "B", bounce, [source.ref])
         self.resolve_top(game)
@@ -219,9 +218,7 @@ class DamageThenKeywordRemovalTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(76155213)
         spell = self.add(game.engine, "Soul Sear", zone="hand")
         body = self.add(game.engine, "Darksteel Myr", seat="B")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "R": 1})
         self.assertIn("indestructible", game.engine._combat_keywords(body))
         self.cast(game, "A", spell, [body.ref])
         event, = self.resolve_damage_witness(game, body)
@@ -240,8 +237,7 @@ class DamageThenKeywordRemovalTests(InheritedNativeFixture, unittest.TestCase):
         walker.counters.update({"loyalty": 8, "indestructible": 1})
         for card in (spell, walker):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self.assertIn("indestructible", game.engine._combat_keywords(walker))
         self.cast(game, "A", spell, [walker.ref])
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))

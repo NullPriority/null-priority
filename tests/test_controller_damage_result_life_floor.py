@@ -1,5 +1,6 @@
 """Native evidence for an unconditional controller damage-result life floor."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -29,16 +31,11 @@ THIEF = "Fortune Thief"
 
 
 class ControllerDamageResultLifeFloorTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "controller-damage-result-life-floor.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controller-damage-result-life-floor-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Damage-result life floor", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controller-damage-result-life-floor.sqlite3",
+        sources=("controller-damage-result-life-floor-cards.json",),
+        deck_name="Damage-result life floor",
+    )
 
     def floor_program(self, name):
         original = self.db.lookup(name, fuzzy=False)
@@ -103,8 +100,7 @@ class ControllerDamageResultLifeFloorTests(InheritedNativeFixture, unittest.Test
         game.state.players["B"].life = 2
         for card in (source, bolt, pain, blood):
             self.assert_closed(game, card)
-        self.prepare(game, actor="C", active="C", mana={"C": 1, "R": 2, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C", mana={"C": 1, "R": 2, "B": 2})
         self.cast_for(game, "C", pain, reserve={"R": 1, "B": 2})
         self.resolve_top(game)
         self.cast_for(game, "C", bolt, ["B"], reserve={"B": 2})
@@ -129,8 +125,7 @@ class ControllerDamageResultLifeFloorTests(InheritedNativeFixture, unittest.Test
         game.state.players["A"].life = 1
         for card in (source, fallout, shot):
             self.assert_closed(game, card)
-        self.prepare(game, actor="C", active="C", mana={"C": 1, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C", mana={"C": 1, "R": 3})
         self.cast_for(game, "C", fallout, reserve={"R": 1})
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
@@ -153,8 +148,7 @@ class ControllerDamageResultLifeFloorTests(InheritedNativeFixture, unittest.Test
         game.state.players["B"].mana_pool["R"] = 1
         for card in (source, bolt):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         cast = game.act("pilot:A", {"action_id": "cast-morph:" + source.ref, "pay": "auto"})
         self.assertTrue(cast.ok, cast.summary)
         self.resolve_top(game)

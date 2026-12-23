@@ -1,5 +1,6 @@
 """Activation price, current library top and power-up spending boundaries."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
@@ -16,9 +17,7 @@ class PowerUpAndExileCostsTests(ActivatedOracleFixture, unittest.TestCase):
         game = self.session(6021001)
         source = self.add(game.engine, "Precognition Field")
         top = self.add(game.engine, "Grizzly Bears", zone="library", ref="field-private-top")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3})
         self.assertNotIn(top.ref, str(game.packet("pilot:C", full=True)))
         ability, = game.engine._activated_abilities(source)
         action = f"activate:{source.ref}:{ability.ability_id}"
@@ -47,10 +46,7 @@ class PowerUpAndExileCostsTests(ActivatedOracleFixture, unittest.TestCase):
         source = self.add(game.engine, "Quinjet Technician")
         source.acquired_control_turn_count = -1
         receiver = self.add(game.engine, "Volcanic Villain")
-        self.assert_closed(game, source)
-        self.assert_closed(game, receiver)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, receiver, mana={"C": 4})
         ability, = [a for a in game.engine._activated_abilities(source) if a.mana_spend_restriction]
         self.assertFalse(mana_restriction_allows(ability.mana_spend_restriction,
                                                 ability_mana_spend_context("Creature")))

@@ -1,5 +1,7 @@
 """Exercise a mandatory counter transfer before the original entry."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,17 +27,11 @@ ORIGINAL = "Thief of Blood"
 
 
 class EntryLivePermanentCounterTransferTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-live-permanent-counter-transfer.sqlite3"
-        fixture = ROOT / "tests/fixtures/entry-live-permanent-counter-transfer-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry counter transfer", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="entry-live-permanent-counter-transfer.sqlite3",
+        sources=("entry-live-permanent-counter-transfer-cards.json",),
+        deck_name="Entry counter transfer",
+    )
 
     def source_program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -93,8 +90,7 @@ class EntryLivePermanentCounterTransferTests(InheritedNativeFixture, unittest.Te
         game.state.players["D"].poison = 3
         for card in (thief, ripple, scales):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "B": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 2, "U": 1})
         self.cast_for(game, "A", ripple, [hidden_by_phasing.ref])
         self.resolve_top(game)
         self.assertTrue(game.state.cards[hidden_by_phasing.object_id].phased_out)
@@ -137,8 +133,7 @@ class EntryLivePermanentCounterTransferTests(InheritedNativeFixture, unittest.Te
                 ring.counters["charge"] = 4
                 for card in (spell, *entrants):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 7, "B": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 7, "B": 2})
                 self.cast_for(game, "A", spell)
                 decision = self.resolve(game)
                 self.assertEqual("replacement.order", decision.kind)
@@ -155,8 +150,7 @@ class EntryLivePermanentCounterTransferTests(InheritedNativeFixture, unittest.Te
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:D", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 for index, card in enumerate(entrants):
                     entrant = game.state.cards[card.object_id]
                     self.assertEqual(("battlefield", "A"), (entrant.zone, entrant.controller))
@@ -171,8 +165,7 @@ class EntryLivePermanentCounterTransferTests(InheritedNativeFixture, unittest.Te
         original.counters["+1/+1"] = 4
         for card in (original, spell):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 2})
         self.cast_for(game, "A", spell, [original.ref])
         self.resolve_top(game)
         token, = [card for card in game.state.cards.values()
@@ -223,11 +216,7 @@ class ChosenEntryCounterTransferTests(InheritedNativeFixture, unittest.TestCase)
             ]}), encoding="utf-8")
         path = home / "chosen-entry-counter-transfer.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/entry-live-permanent-counter-transfer-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Chosen entry counter transfer", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Chosen entry counter transfer')
 
     def test_chosen_public_transfer_counts_each_selected_permanent_once_and_replays(self):
         game = self.session(61343321)
@@ -241,9 +230,7 @@ class ChosenEntryCounterTransferTests(InheritedNativeFixture, unittest.TestCase)
         enchantment.counters["charge"] = 1
         unchosen.counters["charge"] = 4
         land.counters["charge"] = 7
-        self.assert_closed(game, entrant)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, entrant, mana={"G": 1})
         self.cast_for(game, "A", entrant)
         self.assertEqual("replacement.order", self.resolve(game).kind)
         game = self.replay(game, load=True)
@@ -259,11 +246,9 @@ class ChosenEntryCounterTransferTests(InheritedNativeFixture, unittest.TestCase)
 
         before = authoritative_state_hash(game.state)
         for actor, refs in (("B", [mixed.ref]), ("A", [land.ref]), ("A", [mixed.ref, mixed.ref])):
-            result = game.act(f"pilot:{actor}", command(refs))
-            self.assertFalse(result.ok)
+            result = scenario.rejected_action_without_message(self, game.act, f"pilot:{actor}", command(refs))
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command([mixed.ref, enchantment.ref]))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command([mixed.ref, enchantment.ref]))
         self.assertEqual({"+1/+1": 13}, game.state.cards[entrant.object_id].counters)
         self.assertEqual({}, game.state.cards[mixed.object_id].counters)
         self.assertEqual({}, game.state.cards[enchantment.object_id].counters)
@@ -282,8 +267,7 @@ class ChosenEntryCounterTransferTests(InheritedNativeFixture, unittest.TestCase)
         second = self.add(game.engine, "Sol Ring", seat="C", ref="simultaneous-second-pool")
         first.counters["charge"] = 3
         second.counters["stun"] = 2
-        self.prepare(game, mana={"C": 7, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "B": 2})
         self.cast_for(game, "A", spell)
         self.assertEqual("replacement.order", self.resolve(game).kind)
         for entrant, refs in zip(entrants, ([], [first.ref], [first.ref, second.ref]), strict=True):
@@ -296,8 +280,7 @@ class ChosenEntryCounterTransferTests(InheritedNativeFixture, unittest.TestCase)
             else:
                 effect, = ctx["object_choices"]
             command["replacement"] = effect
-            result = game.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", command)
         for entrant, amount in zip(entrants, (0, 6, 4), strict=True):
             current = game.state.cards[entrant.object_id]
             self.assertEqual(("battlefield", "A", amount),
@@ -315,9 +298,7 @@ class ChosenEntryCounterTransferTests(InheritedNativeFixture, unittest.TestCase)
                             zone="hand", ref="departure-followup-spell")
         source.counters.update(counters)
         game.engine.change_control(source.object_id, "B", reason="Set owner and controller independently")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"B": 2})
         self.cast_for(game, "A", spell, [source.ref])
         self.assertEqual("semantic.target", self.resolve(game).kind)
         self.target(game, "B", [target.ref])

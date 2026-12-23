@@ -1,5 +1,7 @@
 """Private unrestricted search, shuffle, then fixed library placement."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -20,18 +22,13 @@ NAME = "Long-Term Plans"
 
 
 class LongTermPlansTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-library-depth.sqlite3"
-        files = ROOT / "tests" / "fixtures"
-        build_fixture_database([files / "long-term-plans-cards.json", files / "bound-effect-program-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private search", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='fixed-library-depth.sqlite3',
+        sources=('long-term-plans-cards.json', 'bound-effect-program-cards.json'),
+        deck_name='Private search',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_full_source_closes_only_the_mandatory_private_shuffle_then_placement(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -81,9 +78,7 @@ class LongTermPlansTests(InheritedNativeFixture, unittest.TestCase):
                 selected = self.add(
                     game.engine, "Generic Bound Plains", zone="library", ref="private-depth-selection",
                 )
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 2, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "U": 1})
                 before_shuffles = seat.stats.get("shuffle_count", 0)
                 before_library = set(seat.zones["library"])
 

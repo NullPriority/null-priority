@@ -1,5 +1,6 @@
 """Native black-devotion search, disclosure, fixed life loss, and replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -19,17 +21,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class BlackDevotionLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "black-devotion-library-search.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/black-devotion-library-search-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Black devotion search", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="black-devotion-library-search.sqlite3",
+        sources=("black-devotion-library-search-cards.json",),
+        deck_name="Black devotion search",
+    )
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -184,13 +180,11 @@ class SourcePowerLegendarySearchTests(InheritedNativeFixture, unittest.TestCase)
             self.assert_closed(game, row)
         game.state.players["B"].mana_pool.update({"G": 1, "B": 1})
         game.state.players["C"].mana_pool.update({"U": 1})
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         before = game.state.players["A"].stats.get("shuffle_count", 0)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activate, = [action for action in actions if action["id"].startswith(f"activate:{source.ref}:")]
-        result = game.act("pilot:A", {"action_id": activate["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activate["id"], "pay": "auto"})
         self.cast_for(game, "B", shrink if mode == "zero" else pump, [source.ref])
         self.resolve_top(game)
         self.assertEqual(0 if mode == "zero" else 4, game.engine._numeric_stat(source.object_id, "power"))
@@ -228,8 +222,7 @@ class SourcePowerLegendarySearchTests(InheritedNativeFixture, unittest.TestCase)
 
     def test_zero_power_selects_no_card_but_still_finishes_the_search_and_shuffle(self):
         game, _, zero, shuffles = self._search("zero")
-        result = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("library", game.state.cards[zero.object_id].zone)
         self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])

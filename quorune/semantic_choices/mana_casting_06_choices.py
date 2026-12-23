@@ -19,6 +19,7 @@ from ..semantic_runtime.mana_casting_02_runtime import (
     PerceptionBobbleheadFinishIntent,
 )
 from .bounded_hand_cast import _submitted_cast
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     CastOrDeclineChoice,
@@ -126,6 +127,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b1_25_choices ===
@@ -198,10 +200,9 @@ class PerceptionBobbleheadChoiceHandler:
 
         looked = _looked_tuples(effect["_looked"])
         if not looked:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No cards to look at from Perception Bobblehead."),
+                reason="No cards to look at from Perception Bobblehead.",
             )
 
         top_refs = tuple(ref for _oid, ref, _logical in looked)
@@ -217,10 +218,9 @@ class PerceptionBobbleheadChoiceHandler:
         )
         options = tuple(context.query.authorized_cast_options())
         if not options:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
+                intents=(
                     *private_reveal,
                     PerceptionBobbleheadFinishIntent(
                         actor=player,
@@ -229,9 +229,7 @@ class PerceptionBobbleheadChoiceHandler:
                         reason=context.stack_label,
                     ),
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"No spell with mana value {max_mv} or less among the looked-at cards; putting them on the bottom in a random order.",
-                ),
+                reason=f"No spell with mana value {max_mv} or less among the looked-at cards; putting them on the bottom in a random order.",
             )
 
         looked_rows = []
@@ -242,22 +240,20 @@ class PerceptionBobbleheadChoiceHandler:
                 "name": row.printed_name if row is not None else ref,
             })
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"You may cast a spell with mana value {max_mv} or less from among "
-                    f"the looked-at cards without paying its mana cost. The rest go to "
-                    f"the bottom of your library in a random order."
-                ),
-                choice=CastOrDeclineChoice(options, allow_decline=True),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "operation": self.operation,
-                    "max_mana_value": max_mv,
-                    "looked_cards": looked_rows,
-                    "cast_options": list(options),
-                }),
+        return requested_preparation(
+            prompt=(
+                f"You may cast a spell with mana value {max_mv} or less from among "
+                f"the looked-at cards without paying its mana cost. The rest go to "
+                f"the bottom of your library in a random order."
             ),
+            choice=CastOrDeclineChoice(options, allow_decline=True),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "operation": self.operation,
+                "max_mana_value": max_mv,
+                "looked_cards": looked_rows,
+                "cast_options": list(options),
+            }),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "_choice_actor": player,
@@ -309,28 +305,24 @@ class PerceptionBobbleheadChoiceHandler:
             else "Perception Bobblehead"
         )
         if submitted is None:
-            return SemanticChoiceCompletion(
-                intents=(
-                    PerceptionBobbleheadFinishIntent(
-                        actor=player,
-                        stack_ref=continuation.stack_ref,
-                        looked_entries=looked,
-                        reason=reason,
-                    ),
-                ),
-            )
-
-        return SemanticChoiceCompletion(
-            intents=(
-                PerceptionBobbleheadCastAndBottomIntent(
+            return intent_completion(
+                intent=PerceptionBobbleheadFinishIntent(
                     actor=player,
                     stack_ref=continuation.stack_ref,
                     looked_entries=looked,
-                    max_mana_value=max_mv,
-                    options_fingerprint=fingerprint,
-                    response=submitted,
                     reason=reason,
                 ),
+            )
+
+        return intent_completion(
+            intent=PerceptionBobbleheadCastAndBottomIntent(
+                actor=player,
+                stack_ref=continuation.stack_ref,
+                looked_entries=looked,
+                max_mana_value=max_mv,
+                options_fingerprint=fingerprint,
+                response=submitted,
+                reason=reason,
             ),
         )
 
@@ -399,28 +391,23 @@ class RenegadeSilentEndStepChoiceHandler:
                 "target_ref": None,
                 "target_logical_object_id": None,
             })
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No legal creature you don't control to goad.",
-                    prepend_effects=(apply_effect,),
-                ),
+                reason="No legal creature you don't control to goad.",
+                prepend_effects=(apply_effect,),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Goad up to one target creature you don't control. "
-                    "Then put a +1/+1 counter on Renegade Silent and it phases out."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                ),
+        return requested_preparation(
+            prompt=(
+                "Goad up to one target creature you don't control. "
+                "Then put a +1/+1 counter on Renegade Silent and it phases out."
+            ),
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("battlefield",),
+                minimum=0,
+                maximum=1,
+                optional=True,
             ),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
@@ -459,7 +446,7 @@ class RenegadeSilentEndStepChoiceHandler:
                 target_logical_object_id=None,
                 reason=reason,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
         ref = selected[0]
         if type(ref) is not str or ref not in candidates:
             raise SemanticChoiceError(f"Card {ref!r} is not a legal Renegade Silent goad target")
@@ -474,7 +461,7 @@ class RenegadeSilentEndStepChoiceHandler:
             target_logical_object_id=expected_logical,
             reason=reason,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # === p2_b2_20_choices ===
@@ -514,28 +501,23 @@ class BillPottsCopyChoiceHandler:
         candidates = legal_retarget_candidates_for_snapshot(context.query, snapshot, player)
         alternative_candidates = tuple(ref for ref in candidates if ref not in orig_targets)
         if len(orig_targets) != 1 or not alternative_candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "_legal_targets": candidates}),
-                auto_continue=AutoContinue(
-                    reason="No alternative legal targets; copy keeps original target(s).",
-                ),
+                reason="No alternative legal targets; copy keeps original target(s).",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may choose a new target for the copy (leave empty to keep the original target).",
-                choice=ReferenceSetChoice(
-                    "new_targets",
-                    candidates,
-                    minimum=0,
-                    maximum=1,
-                    distinct=True,
-                ),
-                public_context=FrozenMap({
-                    "source_stack": str(snapshot.get("stack_ref") or ""),
-                    "original_targets": orig_targets,
-                }),
+        return requested_preparation(
+            prompt="You may choose a new target for the copy (leave empty to keep the original target).",
+            choice=ReferenceSetChoice(
+                "new_targets",
+                candidates,
+                minimum=0,
+                maximum=1,
+                distinct=True,
             ),
+            public_context=FrozenMap({
+                "source_stack": str(snapshot.get("stack_ref") or ""),
+                "original_targets": orig_targets,
+            }),
             continuation_effect=FrozenMap({**dict(effect), "_legal_targets": candidates}),
         )
 
@@ -575,7 +557,7 @@ class BillPottsCopyChoiceHandler:
             new_targets=tuple(new_targets),
             reason="Bill Potts copy trigger",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -593,12 +575,10 @@ class ClaraPreGameColorChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_35",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose a color for Clara Oswald before the game begins.",
-                choice=ScalarChoice("color", VALID_COLORS),
-                public_context=FrozenMap({"source_stack": context.stack_ref}),
-            ),
+        return requested_preparation(
+            prompt="Choose a color for Clara Oswald before the game begins.",
+            choice=ScalarChoice("color", VALID_COLORS),
+            public_context=FrozenMap({"source_stack": context.stack_ref}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -670,32 +650,29 @@ class ExterminateReplicateRetargetChoiceHandler:
 
         legal_refs = _legal_creature_refs(context.query, actor)
         if not legal_refs and not original_targets:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No legal creature targets available for copies."),
+                reason="No legal creature targets available for copies.",
             )
 
         candidates = tuple(dict.fromkeys([*legal_refs, *original_targets]))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Choose new target creature(s) for up to {copy_count} Exterminate! copy(ies) "
-                    "(leave empty to keep original target)."
-                ),
-                choice=ObjectChoice(
-                    "targets",
-                    candidates,
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=copy_count,
-                    optional=True,
-                ),
-                public_context=FrozenMap({
-                    "copy_count": copy_count,
-                    "original_targets": original_targets,
-                }),
+        return requested_preparation(
+            prompt=(
+                f"Choose new target creature(s) for up to {copy_count} Exterminate! copy(ies) "
+                "(leave empty to keep original target)."
             ),
+            choice=ObjectChoice(
+                "targets",
+                candidates,
+                ("battlefield",),
+                minimum=0,
+                maximum=copy_count,
+                optional=True,
+            ),
+            public_context=FrozenMap({
+                "copy_count": copy_count,
+                "original_targets": original_targets,
+            }),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "player": actor,
@@ -744,16 +721,14 @@ class ExterminateReplicateRetargetChoiceHandler:
                 raise SemanticChoiceError("Missing target for Exterminate! replicate copy")
             chosen.append(default_target)
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ExterminateReplicateCopiesIntent(
-                    actor=actor,
-                    stack_ref=continuation.stack_ref,
-                    copy_count=copy_count,
-                    chosen_targets=tuple(chosen),
-                    reason="replicate_copy",
-                ),
-            )
+        return intent_completion(
+            intent=ExterminateReplicateCopiesIntent(
+                actor=actor,
+                stack_ref=continuation.stack_ref,
+                copy_count=copy_count,
+                chosen_targets=tuple(chosen),
+                reason="replicate_copy",
+            ),
         )
 
 
@@ -839,21 +814,19 @@ class BygoneMarvelsCopyTargetsChoiceHandler:
 
         # CR 603.4: intervening "if" clause checked again on resolution.
         if len(legal_refs) < BYGONE_DESCEND_THRESHOLD:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(base_effect),
-                auto_continue=AutoContinue(reason="Descend 8 not met on resolution; no copies created."),
-                preparation_intents=(_build_copy_intent(base_effect, ()),),
+                reason="Descend 8 not met on resolution; no copies created.",
+                intent=_build_copy_intent(base_effect, ()),
             )
 
         copy_index = int(effect.get("copy_index", 1))
         chosen = tuple(str(t) for t in (effect.get("chosen_copy_targets") or ()))
         if copy_index > 2:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(base_effect),
-                auto_continue=AutoContinue(reason="Both Bygone Marvels copy targets selected."),
-                preparation_intents=(_build_copy_intent(base_effect, chosen),),
+                reason="Both Bygone Marvels copy targets selected.",
+                intent=_build_copy_intent(base_effect, chosen),
             )
 
         cont = FrozenMap({
@@ -869,19 +842,17 @@ class BygoneMarvelsCopyTargetsChoiceHandler:
             "chosen_copy_targets": chosen,
             "_candidate_refs": legal_refs,
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{BYGONE_NAME}: Choose a new target permanent card in your graveyard for copy {copy_index} (optional; skip to keep original target).",
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("graveyard",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="public",
-                    owner_relation="you",
-                ),
+        return requested_preparation(
+            prompt=f"{BYGONE_NAME}: Choose a new target permanent card in your graveyard for copy {copy_index} (optional; skip to keep original target).",
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("graveyard",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="public",
+                owner_relation="you",
             ),
             continuation_effect=cont,
         )
@@ -926,7 +897,7 @@ class BygoneMarvelsCopyTargetsChoiceHandler:
             )
 
         intent = _build_copy_intent(continuation_effect, tuple(chosen_list))
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B2_43_CHOICE_HANDLERS = (
@@ -1023,15 +994,13 @@ class RepeatedReverberationCopyChoiceHandler:
         orig_targets = tuple(str(t) for t in (snap.get("targets") or ()))
 
         if len(orig_targets) != 1 or not legal or len(chosen) >= copy_count:
-            return SemanticChoiceCompletion(
-                intents=(
-                    RepeatedReverberationCopyIntent(
-                        actor=actor,
-                        stack_ref=stack_ref,
-                        snapshot=effect["_snapshot"],
-                        copy_count=copy_count,
-                        new_targets_list=chosen,
-                    ),
+            return intent_completion(
+                intent=RepeatedReverberationCopyIntent(
+                    actor=actor,
+                    stack_ref=stack_ref,
+                    snapshot=effect["_snapshot"],
+                    copy_count=copy_count,
+                    new_targets_list=chosen,
                 ),
             )
 
@@ -1045,15 +1014,13 @@ class RepeatedReverberationCopyChoiceHandler:
             )
         updated = (*chosen, (chosen_target,))
         if len(updated) >= copy_count:
-            return SemanticChoiceCompletion(
-                intents=(
-                    RepeatedReverberationCopyIntent(
-                        actor=actor,
-                        stack_ref=stack_ref,
-                        snapshot=effect["_snapshot"],
-                        copy_count=copy_count,
-                        new_targets_list=updated,
-                    ),
+            return intent_completion(
+                intent=RepeatedReverberationCopyIntent(
+                    actor=actor,
+                    stack_ref=stack_ref,
+                    snapshot=effect["_snapshot"],
+                    copy_count=copy_count,
+                    new_targets_list=updated,
                 ),
             )
         next_effect = dict(effect)
@@ -1134,19 +1101,16 @@ class VengefulVillagersChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         if not opp_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_opponent_creature"),
+            return automatic_preparation(
+                reason="no_legal_opponent_creature",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{VENGEFUL_VILLAGERS_NAME}: Choose target creature an opponent controls to tap.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=opp_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
                 controller_relation="opponent",
             ),
             public_context=FrozenMap(
@@ -1157,10 +1121,6 @@ class VengefulVillagersChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1192,7 +1152,7 @@ class VengefulVillagersChoiceHandler:
                 "target_ref": target_ref,
             }
         )
-        return SemanticChoiceCompletion(intents=(tap_intent,), prepend_effects=(sac_effect,))
+        return intent_completion(intent=tap_intent, prepend_effects=(sac_effect,))
 
 
 @dataclass(frozen=True)
@@ -1215,12 +1175,11 @@ class VengefulVillagersSacChoiceHandler:
         target_ref = str(effect.get("target_ref") or "")
         candidates = legal_sac_artifacts_or_creatures(host_or_query, controller)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_artifact_or_creature_to_sacrifice"),
+            return automatic_preparation(
+                reason="no_artifact_or_creature_to_sacrifice",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{VENGEFUL_VILLAGERS_NAME}: You may sacrifice an artifact or creature "
                 "to put a stun counter on the chosen creature."
@@ -1239,10 +1198,6 @@ class VengefulVillagersSacChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -1257,30 +1212,26 @@ class VengefulVillagersSacChoiceHandler:
         target_ref = str(effect.get("target_ref") or "")
         raw_choice = _extract_single_ref(response, "sacrifice_ref")
         if raw_choice == VILLAGERS_OPTION_DECLINE or raw_choice == "":
-            return SemanticChoiceCompletion(
-                intents=(
-                    VengefulVillagersSacStunIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        sacrifice_ref="",
-                    ),
-                )
+            return intent_completion(
+                intent=VengefulVillagersSacStunIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    sacrifice_ref="",
+                ),
             )
         legal = set(legal_sac_artifacts_or_creatures(host_or_query, controller))
         if raw_choice not in legal:
             raise SemanticChoiceError(
                 f"Illegal sacrifice choice for {VENGEFUL_VILLAGERS_NAME}: {raw_choice}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                VengefulVillagersSacStunIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    sacrifice_ref=raw_choice,
-                ),
-            )
+        return intent_completion(
+            intent=VengefulVillagersSacStunIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                sacrifice_ref=raw_choice,
+            ),
         )
 
 
@@ -1306,15 +1257,13 @@ class WaterbendersRestorationChoiceHandler:
         if isinstance(raw_x, int) and not isinstance(raw_x, bool):
             x_value = raw_x
             if x_value <= 0:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="waterbend_x_zero"),
+                return automatic_preparation(
+                    reason="waterbend_x_zero",
                     continuation_effect=None,
                 )
             if not own_refs:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_legal_own_creatures"),
+                return automatic_preparation(
+                    reason="no_legal_own_creatures",
                     continuation_effect=None,
                 )
             minimum = min(x_value, len(own_refs))
@@ -1322,15 +1271,14 @@ class WaterbendersRestorationChoiceHandler:
         else:
             x_value = len(own_refs)
             if not own_refs:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_legal_own_creatures"),
+                return automatic_preparation(
+                    reason="no_legal_own_creatures",
                     continuation_effect=None,
                 )
             minimum = 0
             maximum = len(own_refs)
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{WATERBENDERS_RESTORATION_NAME}: Choose {maximum} target creature(s) you control to exile.",
             choice=ObjectChoice(
                 field_name="target_refs",
@@ -1349,10 +1297,6 @@ class WaterbendersRestorationChoiceHandler:
                     "x_value": x_value,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1394,7 +1338,7 @@ class WaterbendersRestorationChoiceHandler:
             x_value=x_value,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B5_57_CHOICE_HANDLERS: tuple[Any, ...] = (

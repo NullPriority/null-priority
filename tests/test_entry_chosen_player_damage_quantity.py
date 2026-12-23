@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -22,16 +23,11 @@ ORIGINAL = "Sawhorn Nemesis"
 
 
 class EntryChosenPlayerDamageQuantityTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "entry-chosen-player-damage-quantity.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entry-chosen-player-damage-quantity-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Chosen player damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="entry-chosen-player-damage-quantity.sqlite3",
+        sources=("entry-chosen-player-damage-quantity-cards.json",),
+        deck_name="Chosen player damage",
+    )
 
     def programs(self):
         original = self.db.lookup(ORIGINAL, fuzzy=False)

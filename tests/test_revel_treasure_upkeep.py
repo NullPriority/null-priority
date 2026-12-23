@@ -1,5 +1,6 @@
 """Native opponent death and live Treasure upkeep threshold witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -57,8 +58,7 @@ class RevelTreasureUpkeepTests(InheritedNativeFixture, unittest.TestCase):
         predecessor = order[order.index(seat) - 1]
         game.state.current_turn = TurnEntry("before-revel-upkeep", predecessor)
         game.state.last_normal_turn_player = predecessor
-        self.prepare(game, active=predecessor, actor=predecessor)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=predecessor, actor=predecessor)
 
         def is_upkeep(current):
             return current.state.active_player == seat and current.state.step == "upkeep"
@@ -95,9 +95,7 @@ class RevelTreasureUpkeepTests(InheritedNativeFixture, unittest.TestCase):
         friendly = self.add(game.engine, "Grizzly Bears", ref="revel-own-bear")
         first = self.add(game.engine, "Murder", zone="hand", ref="revel-first-murder")
         second = self.add(game.engine, "Murder", zone="hand", ref="revel-second-murder")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 6, "B": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 6, "B": 5})
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.cast_for(game, "A", first, [enemy.ref])

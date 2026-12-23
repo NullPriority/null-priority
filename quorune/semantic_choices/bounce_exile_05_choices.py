@@ -26,6 +26,7 @@ from ..semantic_runtime.bounce_exile_vivien_zndrsplt_runtime import (
     ZndrspltsJudgmentIntent,
     controlled_creature_refs,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -89,6 +90,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_51_choices ===
@@ -132,8 +134,7 @@ class ViviensStampedeGrantChoiceHandler:
             actor=actor,
             source_ref=str(source_ref),
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
@@ -141,10 +142,8 @@ class ViviensStampedeGrantChoiceHandler:
                     "_source_ref": str(source_ref),
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{VIVIEN_STAMPEDE_NAME} grants vigilance, trample, and melee EOT",
-            ),
+            intent=intent,
+            reason=f"{VIVIEN_STAMPEDE_NAME} grants vigilance, trample, and melee EOT",
         )
 
     def complete(
@@ -196,8 +195,7 @@ class ViviensStampedeDelayedDrawChoiceHandler:
             turn_sequence=int(turn_seq) if turn_seq is not None else None,
             damaged_player_ids=damaged_tuple,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
@@ -205,10 +203,8 @@ class ViviensStampedeDelayedDrawChoiceHandler:
                     "_source_ref": str(source_ref),
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{VIVIEN_STAMPEDE_NAME} delayed draw trigger",
-            ),
+            intent=intent,
+            reason=f"{VIVIEN_STAMPEDE_NAME} delayed draw trigger",
         )
 
     def complete(
@@ -325,24 +321,22 @@ class ZndrspltsJudgmentChoiceHandler:
                         "_current_player": pid,
                     }
                 )
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=(
-                            f"{ZNDRSPLTS_JUDGMENT_NAME}: Choose friend or foe "
-                            f"for player {pid}."
-                        ),
-                        choice=ScalarChoice(
-                            field_name="friend_or_foe",
-                            legal_values=FRIEND_OR_FOE_CHOICES,
-                        ),
-                        public_context=FrozenMap(
-                            {
-                                "card_name": ZNDRSPLTS_JUDGMENT_NAME,
-                                "phase": "friend_or_foe",
-                                "target_player": pid,
-                                "legal_values": list(FRIEND_OR_FOE_CHOICES),
-                            }
-                        ),
+                return requested_preparation(
+                    prompt=(
+                        f"{ZNDRSPLTS_JUDGMENT_NAME}: Choose friend or foe "
+                        f"for player {pid}."
+                    ),
+                    choice=ScalarChoice(
+                        field_name="friend_or_foe",
+                        legal_values=FRIEND_OR_FOE_CHOICES,
+                    ),
+                    public_context=FrozenMap(
+                        {
+                            "card_name": ZNDRSPLTS_JUDGMENT_NAME,
+                            "phase": "friend_or_foe",
+                            "target_player": pid,
+                            "legal_values": list(FRIEND_OR_FOE_CHOICES),
+                        }
                     ),
                     continuation_effect=continuation,
                 )
@@ -371,28 +365,24 @@ class ZndrspltsJudgmentChoiceHandler:
                         "_legal_refs": legal_refs,
                     }
                 )
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=(
-                            f"{ZNDRSPLTS_JUDGMENT_NAME}: Friend {fid}, choose a "
-                            "creature you control to create a token copy of."
-                        ),
-                        choice=ObjectChoice(
-                            field_name="copy_creature_ref",
-                            legal_refs=legal_refs,
-                            zones=("battlefield",),
-                            visibility="actor_private",
-                            minimum=1,
-                            maximum=1,
-                        ),
-                        public_context=FrozenMap(
-                            {
-                                "card_name": ZNDRSPLTS_JUDGMENT_NAME,
-                                "phase": "friend_copy",
-                                "target_player": fid,
-                                "legal_refs": list(legal_refs),
-                            }
-                        ),
+                return requested_preparation(
+                    prompt=(
+                        f"{ZNDRSPLTS_JUDGMENT_NAME}: Friend {fid}, choose a "
+                        "creature you control to create a token copy of."
+                    ),
+                    choice=ObjectChoice(
+                        field_name="copy_creature_ref",
+                        legal_refs=legal_refs,
+                        zones=("battlefield",),
+                        visibility="actor_private",
+                    ),
+                    public_context=FrozenMap(
+                        {
+                            "card_name": ZNDRSPLTS_JUDGMENT_NAME,
+                            "phase": "friend_copy",
+                            "target_player": fid,
+                            "legal_refs": list(legal_refs),
+                        }
                     ),
                     continuation_effect=continuation,
                 )
@@ -417,28 +407,24 @@ class ZndrspltsJudgmentChoiceHandler:
                         "_legal_refs": legal_refs,
                     }
                 )
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=(
-                            f"{ZNDRSPLTS_JUDGMENT_NAME}: Foe {eid}, choose a "
-                            "creature you control to return to its owner's hand."
-                        ),
-                        choice=ObjectChoice(
-                            field_name="bounce_creature_ref",
-                            legal_refs=legal_refs,
-                            zones=("battlefield",),
-                            visibility="actor_private",
-                            minimum=1,
-                            maximum=1,
-                        ),
-                        public_context=FrozenMap(
-                            {
-                                "card_name": ZNDRSPLTS_JUDGMENT_NAME,
-                                "phase": "foe_bounce",
-                                "target_player": eid,
-                                "legal_refs": list(legal_refs),
-                            }
-                        ),
+                return requested_preparation(
+                    prompt=(
+                        f"{ZNDRSPLTS_JUDGMENT_NAME}: Foe {eid}, choose a "
+                        "creature you control to return to its owner's hand."
+                    ),
+                    choice=ObjectChoice(
+                        field_name="bounce_creature_ref",
+                        legal_refs=legal_refs,
+                        zones=("battlefield",),
+                        visibility="actor_private",
+                    ),
+                    public_context=FrozenMap(
+                        {
+                            "card_name": ZNDRSPLTS_JUDGMENT_NAME,
+                            "phase": "foe_bounce",
+                            "target_player": eid,
+                            "legal_refs": list(legal_refs),
+                        }
                     ),
                     continuation_effect=continuation,
                 )
@@ -457,8 +443,7 @@ class ZndrspltsJudgmentChoiceHandler:
             copy_choices=ordered_copies,
             bounce_choices=ordered_bounces,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
@@ -470,10 +455,8 @@ class ZndrspltsJudgmentChoiceHandler:
                     "_phase": "complete",
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{ZNDRSPLTS_JUDGMENT_NAME} resolves friends then foes",
-            ),
+            intent=intent,
+            reason=f"{ZNDRSPLTS_JUDGMENT_NAME} resolves friends then foes",
         )
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
@@ -608,18 +591,15 @@ class SparkOfCreativityChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_battlefield_creatures(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{SPARK_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -630,10 +610,6 @@ class SparkOfCreativityChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -660,13 +636,11 @@ class SparkOfCreativityChoiceHandler:
                 "target_ref": target_ref,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                SparkOfCreativityExileIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                ),
+        return intent_completion(
+            intent=SparkOfCreativityExileIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
             ),
             prepend_effects=(decision_effect,),
         )
@@ -704,18 +678,14 @@ class SparkOfCreativityDecisionChoiceHandler:
                 host_or_query, controller, source_ref, target_ref
             )
             if record is None or record.get("fizzled") or record.get("library_empty"):
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_exiled_card"),
-                    continuation_effect=FrozenMap({}),
+                return automatic_preparation(
+                    reason="no_exiled_card",
                 )
             exiled_ref = str(record.get("exiled_ref") or "")
             mana_value = int(record.get("mana_value", 0) or 0)
             if not exiled_ref:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_exiled_card"),
-                    continuation_effect=FrozenMap({}),
+                return automatic_preparation(
+                    reason="no_exiled_card",
                 )
         else:
             mana_value = int(mana_value or 0)
@@ -771,17 +741,15 @@ class SparkOfCreativityDecisionChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal decision for {SPARK_NAME}: {decision!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                SparkOfCreativityResolveIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    exiled_ref=exiled_ref,
-                    mana_value=mana_value,
-                    mode=decision,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
+        return intent_completion(
+            intent=SparkOfCreativityResolveIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                exiled_ref=exiled_ref,
+                mana_value=mana_value,
+                mode=decision,
+                turn_sequence=_current_turn_sequence(host_or_query),
             ),
         )
 
@@ -803,16 +771,12 @@ class TragicLessonDrawChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="draw_two_cards"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                TragicLessonDrawIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    count=2,
-                ),
+        return automatic_preparation(
+            reason="draw_two_cards",
+            intent=TragicLessonDrawIntent(
+                controller=controller,
+                source_ref=source_ref,
+                count=2,
             ),
         )
 
@@ -848,18 +812,15 @@ class TragicLessonChooseHandler:
         hand = legal_hand_cards(host_or_query, controller)
         if not lands:
             if not hand:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_land_and_empty_hand"),
-                    continuation_effect=FrozenMap({}),
+                return automatic_preparation(
+                    reason="no_land_and_empty_hand",
                 )
-            request = SemanticChoiceRequest(
+            return prepare_choice_request(effect,
                 prompt=f"{TRAGIC_NAME}: Choose a card in hand to discard.",
                 choice=ObjectChoice(
                     field_name="card_ref",
                     zones=("hand",),
                     legal_refs=hand,
-                    minimum=1,
                     maximum=min(1, len(hand)),
                 ),
                 public_context=FrozenMap(
@@ -872,11 +833,7 @@ class TragicLessonChooseHandler:
                     }
                 ),
             )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(dict(effect)),
-            )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{TRAGIC_NAME}: Return a land you control to its owner's hand, "
                 "or discard a card."
@@ -896,10 +853,6 @@ class TragicLessonChooseHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -917,13 +870,11 @@ class TragicLessonChooseHandler:
                 raise SemanticChoiceError(
                     f"Illegal discard card for {TRAGIC_NAME}: {card_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    TragicLessonDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        card_ref=card_ref,
-                    ),
+            return intent_completion(
+                intent=TragicLessonDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    card_ref=card_ref,
                 ),
             )
         action = _extract_single_value(response, "action")
@@ -969,18 +920,15 @@ class TragicLessonReturnLandChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         lands = legal_controlled_lands(host_or_query, controller)
         if not lands:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_controlled_lands"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_controlled_lands",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TRAGIC_NAME}: Choose a land you control to return to its owner's hand.",
             choice=ObjectChoice(
                 field_name="land_ref",
                 zones=("battlefield",),
                 legal_refs=lands,
-                minimum=1,
                 maximum=min(1, len(lands)),
             ),
             public_context=FrozenMap(
@@ -991,10 +939,6 @@ class TragicLessonReturnLandChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1012,13 +956,11 @@ class TragicLessonReturnLandChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal land to return for {TRAGIC_NAME}: {land_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                TragicLessonReturnLandIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    land_ref=land_ref,
-                ),
+        return intent_completion(
+            intent=TragicLessonReturnLandIntent(
+                controller=controller,
+                source_ref=source_ref,
+                land_ref=land_ref,
             ),
         )
 
@@ -1042,18 +984,15 @@ class TragicLessonDiscardChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         hand = legal_hand_cards(host_or_query, controller)
         if not hand:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_hand"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="empty_hand",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TRAGIC_NAME}: Choose a card in hand to discard.",
             choice=ObjectChoice(
                 field_name="card_ref",
                 zones=("hand",),
                 legal_refs=hand,
-                minimum=1,
                 maximum=min(1, len(hand)),
             ),
             public_context=FrozenMap(
@@ -1064,10 +1003,6 @@ class TragicLessonDiscardChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1085,13 +1020,11 @@ class TragicLessonDiscardChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal discard card for {TRAGIC_NAME}: {card_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                TragicLessonDiscardIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    card_ref=card_ref,
-                ),
+        return intent_completion(
+            intent=TragicLessonDiscardIntent(
+                controller=controller,
+                source_ref=source_ref,
+                card_ref=card_ref,
             ),
         )
 
@@ -1107,22 +1040,7 @@ P2_B6_53_CHOICE_HANDLERS = (
 
 
 # === p2_b7_20_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if (
-        isinstance(response, (list, tuple))
-        and len(response) == 1
-        and isinstance(response[0], str)
-    ):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 @dataclass(frozen=True)
@@ -1150,13 +1068,9 @@ class SerpentOfYawningDepthsChoiceHandler:
             controller=controller,
             source_ref=source_ref,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason="serpent_of_yawning_depths_static_blocking_restriction"
-            ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason="serpent_of_yawning_depths_static_blocking_restriction",
+            intent=intent,
         )
 
     def complete(
@@ -1216,11 +1130,9 @@ class AgonizingRemorseChoiceHandler:
                 revealed_hand_refs=revealed_hand_refs,
                 life_loss=AGONIZING_REMORSE_LIFE_LOSS,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="agonizing_remorse_no_legal_card"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="agonizing_remorse_no_legal_card",
+                intent=intent,
             )
 
         continuation = dict(effect)
@@ -1242,7 +1154,6 @@ class AgonizingRemorseChoiceHandler:
                 field_name="chosen_ref",
                 zones=("hand", "graveyard"),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1289,17 +1200,15 @@ class AgonizingRemorseChoiceHandler:
         else:
             chosen_zone = None
         revealed_hand_refs = tuple(effect.get("_revealed_hand_refs") or ())
-        return SemanticChoiceCompletion(
-            intents=(
-                AgonizingRemorseIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_opponent=target_opponent,
-                    chosen_ref=chosen_ref,
-                    chosen_zone=chosen_zone,
-                    revealed_hand_refs=revealed_hand_refs,
-                    life_loss=AGONIZING_REMORSE_LIFE_LOSS,
-                ),
+        return intent_completion(
+            intent=AgonizingRemorseIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_opponent=target_opponent,
+                chosen_ref=chosen_ref,
+                chosen_zone=chosen_zone,
+                revealed_hand_refs=revealed_hand_refs,
+                life_loss=AGONIZING_REMORSE_LIFE_LOSS,
             ),
         )
 

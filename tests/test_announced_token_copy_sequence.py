@@ -1,5 +1,6 @@
 """Announced token copies and the ordered protection and life follow-ups."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -50,11 +51,7 @@ class AnnouncedTokenCopySequenceTests(InheritedNativeFixture, unittest.TestCase)
             sources.append(support)
         database = folder / "announced-token-copy.sqlite3"
         build_fixture_database(sources, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced token copy with follow-ups", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Announced token copy with follow-ups')
 
     def scene(self, seed):
         game = self.session(seed)

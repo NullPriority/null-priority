@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 from enum import Enum
@@ -107,14 +108,7 @@ class DamageSubject:
         return result
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "ref": self.ref,
-            "kind": self.kind,
-            "controller": self.controller,
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "owner": self.owner,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "DamageSubject":
@@ -707,13 +701,11 @@ class GainLifePreventionAftermath:
         return self.fixed_amount + self.per_prevented * prevented
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "kind": "gain_life",
-            "schema_version": self.schema_version,
-            "player": self.player,
-            "per_prevented": self.per_prevented,
-            "fixed_amount": self.fixed_amount,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            constants={'kind': 'gain_life'},
+            order=('kind', 'schema_version', 'player', 'per_prevented', 'fixed_amount'),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -868,14 +860,12 @@ class DealDamagePreventionAftermath:
         return self.fixed_amount + self.per_prevented * prevented
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "kind": "deal_damage",
-            "schema_version": self.schema_version,
-            "source": self.source.to_dict(),
-            "recipient": self.recipient.to_dict(),
-            "per_prevented": self.per_prevented,
-            "fixed_amount": self.fixed_amount,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'source': 'record', 'recipient': 'record'},
+            constants={'kind': 'deal_damage'},
+            order=('kind', 'schema_version', 'source', 'recipient', 'per_prevented', 'fixed_amount'),
+        )
 
 
 @dataclass(frozen=True, slots=True)

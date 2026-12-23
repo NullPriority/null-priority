@@ -1,5 +1,7 @@
 """Actual Boast target, private library-top commitment and exact V3 replay."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -45,11 +47,7 @@ class TargetPlayerPrivateTutorTests(InheritedNativeFixture, unittest.TestCase):
         support.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": rulings}), encoding="utf-8")
         database = folder / "private-top.sqlite3"
         build_fixture_database([support, fixtures / "target-player-private-tutor-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Target-player private tutor", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Target-player private tutor')
 
     def scene(self, seed, *, markers="ABCD"):
         game = self.session(seed)
@@ -110,8 +108,7 @@ class TargetPlayerPrivateTutorTests(InheritedNativeFixture, unittest.TestCase):
         removal = self.add(game.engine, "Murder", seat="B", zone="hand")
         for index in range(3):
             self.add(game.engine, "Swamp", seat="B", ref=f"varragoth-removal-mana-{index}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game)
         ability, = [ability for ability in game.engine._activated_abilities(source) if ability.boast]
         cmd = {"action_id": f"activate:{source.ref}:{ability.ability_id}", "targets": ["C"], "pay": "auto"}
         self.rejects(game, "A", cmd)
@@ -149,8 +146,7 @@ class TargetPlayerPrivateTutorTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_self_target_resolves_and_the_original_boast_cannot_repeat(self):
         game, source, found, mana = self.scene(186102)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         command = self.activates(game, source, "A")
         self.assertIsNotNone(self.resolve(game))
@@ -164,8 +160,7 @@ class TargetPlayerPrivateTutorTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_departed_target_never_searches_or_shuffles(self):
         game, source, _, _ = self.scene(186103)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.activates(game, source, "C")
         self.priority(game, "C")
@@ -187,8 +182,7 @@ class TargetPlayerPrivateTutorTests(InheritedNativeFixture, unittest.TestCase):
                 else:
                     static = self.add(game.engine, "Mindlock Orb" if scenario == "prohibited" else "Aven Mindcensor", seat="D")
                     self.assert_closed(game, static)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario_fixture.prepare_checkpoint(self, game)
                 self.attack(game, [(source, "B")])
                 self.activates(game, source, "C")
                 before = self.snapshot(game)
@@ -216,8 +210,7 @@ class TargetPlayerPrivateTutorTests(InheritedNativeFixture, unittest.TestCase):
         agents = [self.add(game.engine, "Opposition Agent", seat=seat, ref=f"varragoth-agent-{seat}") for seat in "BD"]
         for agent in agents:
             self.assert_closed(game, agent)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.activates(game, source, "C")
         before = self.snapshot(game)

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario_fixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT
@@ -17,17 +19,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-cast-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-cast-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Fixed spell receiver", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="source-cast-copy.sqlite3",
+        sources=("source-cast-copy-cards.json",),
+        deck_name="Fixed spell receiver",
+    )
 
     def board(self, seed, spell_name):
         game = self.session(seed)
@@ -39,8 +35,7 @@ class SourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, bearer, spell
 
     def start(self, game, spell, targets, mana):
-        self.prepare(game, actor="B", active="B", mana=mana)
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, actor="B", active="B", mana=mana)
         self.cast_for(game, "B", spell, targets)
 
     def copy_choice(self, game):

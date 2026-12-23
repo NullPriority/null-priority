@@ -1,4 +1,5 @@
 """CR 701.13, 701.18 and 701.26 using the existing four-seat land fixture."""
+import scenario_protocol_fixture as scenario
 import unittest
 
 import test_land_play_triggers as lands
@@ -16,8 +17,7 @@ class ActionBoundaryTests(lands.InheritedNativeFixture, unittest.TestCase):
             for i in range(2)
         ]
         spell = self.add(game.engine, "Ornithopter", zone="hand", ref="boundary-spell")
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
 
         def offers():
             self.priority(game, "A")

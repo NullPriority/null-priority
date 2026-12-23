@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,7 +12,9 @@ import uuid
 from unittest.mock import patch
 
 from common import ROOT, keep_all, load_assets, make_session
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardRecord
 from quorune.compiler.fixed_library_selection_templates import (
     FIXED_LIBRARY_SELECTION_CAPABILITY,
@@ -54,7 +58,7 @@ REGISTRY_PATH = (
 
 
 def base_record() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="fixture:fixed-library-selection",
         name="Fixed Library Selection",
         mana_cost="{2}{U}",
@@ -64,19 +68,8 @@ def base_record() -> CardRecord:
             "Look at the top three cards of your library. Put one of them "
             "into your hand and the rest into your graveyard."
         ),
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -102,20 +95,18 @@ class LibrarySelectionPredicateNativeTests(unittest.TestCase):
     replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
     session = bound_witnesses.BoundEffectProgramRuntimeTests.session
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name)/'library-predicate.sqlite3'
-        build_fixture_database(
-            [ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-             ROOT / 'tests/fixtures/library-selection-predicate-cards.json',
-             ROOT / 'tests/fixtures/controlled-transformed-permanent-static-count-cards.json'],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Library predicate witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 10)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='library-predicate.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'library-selection-predicate-cards.json',
+            'controlled-transformed-permanent-static-count-cards.json',
+        ),
+        deck_name='Library predicate witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=10,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -242,11 +233,9 @@ class LibrarySelectionPredicateNativeTests(unittest.TestCase):
             ('pilot:A', [land.ref, modal.ref]),
             ('pilot:A', {'hand': [meld.ref], 'bottom': []}),
         ):
-            rejected = session.act(principal, {'action_id': 'choose', 'cards': cards})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, session.act, principal, {'action_id': 'choose', 'cards': cards})
             self.assertEqual(before, authoritative_state_hash(session.state))
-        chosen = session.act('pilot:A', {'action_id': 'choose', 'cards': [meld.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'cards': [meld.ref]})
         self.assertIsNone(self.resolve(session))
         self.assertEqual('hand', session.state.cards[meld.object_id].zone)
         ids = session.state.players['A'].zones['library']
@@ -677,10 +666,9 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
                 self.assertFalse(bad.ok)
                 self.assertEqual(before, authoritative_state_hash(session.engine.state))
                 session.initial_checkpoint = checkpoint_envelope(session.engine.state)
-                accepted = session.act("pilot:A", {"action_id": "choose", "cards": {
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": {
                     "hand": [looked[0]], "remainder": rest,
                 }})
-                self.assertTrue(accepted.ok, accepted.summary)
                 zones = session.engine.state.players["A"].zones
                 self.assertIn(ids[looked[0]], zones["hand"])
                 expected = ([ids[rest[1]], *untouched, ids[rest[0]]] if count == 3
@@ -715,7 +703,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -725,7 +713,6 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(
             "hand",
             next(card for card in engine.state.cards.values() if card.ref == selected).zone,
@@ -751,11 +738,10 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
             random_bottom,
             "Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in a random order.",
         )
-        accepted = random_bottom.act(
+        accepted = scenario.accepted_action(self, random_bottom.act,
             "pilot:A",
             {"action_id": "choose", "cards": [looked[0]]},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         bottom_refs = {
             random_engine.state.cards[object_id].ref
             for object_id in random_engine.state.players["A"].zones["library"][:2]
@@ -869,7 +855,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
                 for ref in chosen
             )
         )
-        accepted = random_bottom.act(
+        accepted = scenario.accepted_action(self, random_bottom.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -879,7 +865,6 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertTrue(
             all(
                 "B" in next(
@@ -901,14 +886,13 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
         stale_engine.move_card(top.object_id, "hand", log=False)
         stale_engine.move_card(top.object_id, "library", position="top", log=False)
         before = authoritative_state_hash(stale_engine.state)
-        rejected = stale.act(
+        rejected = scenario.rejected_action_without_message(self, stale.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"hand": [looked[0]], "graveyard": list(looked[1:])},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(stale_engine.state))
 
         predicate = self.session(401404)
@@ -933,11 +917,10 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
             "Look at the top two cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
         )
         before = authoritative_state_hash(predicate_engine.state)
-        rejected = predicate.act(
+        rejected = scenario.rejected_action_without_message(self, predicate.act,
             "pilot:A",
             {"action_id": "choose", "cards": [looked[1]]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(predicate_engine.state))
         with self.assertRaises((TypeError, ValueError)):
             LibrarySelectionIntent(
@@ -1019,14 +1002,13 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
             session,
             "Look at the top two cards of your library. Put one of them into your hand and the rest into your graveyard.",
         )
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"hand": [looked[0]], "graveyard": [looked[1]]},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertTrue(
             all(
@@ -1037,14 +1019,13 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
         )
         projected = StateProjector(self.db, engine.state)._decision("pilot:A")
         option = projected["ctx"]["options"][0]["id"]
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": option},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(
             "hand",
             next(card for card in engine.state.cards.values() if card.ref == looked[0]).zone,
@@ -1057,21 +1038,19 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
 
 
 class PsychicShuffleNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        fixture_dir = ROOT / "tests" / "fixtures"
-        path = Path(cls.temporary.name) / "psychic-surgery.sqlite3"
-        build_fixture_database([fixture_dir / name for name in (
-            "bound-effect-program-cards.json", "scryfall-exact-lists.json",
-            "announced-x-library-search-cards.json", "psychic-surgery-cards.json", "targeted-spell-control-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private shuffle", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='psychic-surgery.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'scryfall-exact-lists.json',
+            'announced-x-library-search-cards.json',
+            'psychic-surgery-cards.json',
+            'targeted-spell-control-cards.json',
+        ),
+        deck_name='Private shuffle',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def prepared_zenith(self, seed, seat, *, empty=False):
         from quorune.zone_transitions import ZoneTransitionOwner
@@ -1098,8 +1077,7 @@ class PsychicShuffleNativeTests(InheritedNativeFixture, unittest.TestCase):
         return game, surgery, zenith, baseline
 
     def choose(self, game, actor="A", **payload):
-        result = game.act("pilot:" + actor, {"action_id": "choose", **payload})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", **payload})
 
     def order_triggers(self, game, source, baseline):
         self.assertEqual("trigger.order", game.state.pending_decision.kind)
@@ -1107,9 +1085,8 @@ class PsychicShuffleNativeTests(InheritedNativeFixture, unittest.TestCase):
                     for item in batch.items if item.source_object_id == source.object_id}
         self.assertEqual({baseline + 1, baseline + 2}, set(triggers))
         self.assertEqual({"B"}, {item.event_facts["player"] for item in triggers.values()})
-        result = game.act("pilot:A", {"action_id": "order", "triggers":
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers":
                                       [item.ref for item in triggers.values()]})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, self.trigger_count(game, source))
 
     def assert_look_choice(self, game):
@@ -1140,8 +1117,7 @@ class PsychicShuffleNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(all(ref not in json.dumps(game.packet("pilot:" + seat, full=True)) for ref in refs))
         stable = authoritative_state_hash(game.state)
         for seat, cards in (("B", {"top": refs, "exile": []}), ("A", {"top": [], "exile": refs})):
-            result = game.act("pilot:" + seat, {"action_id": "choose", "cards": cards})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "cards": cards})
             self.assertEqual(stable, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         self.choose(game, cards={"top": refs[::-1], "exile": []})
@@ -1194,8 +1170,7 @@ class PsychicShuffleNativeTests(InheritedNativeFixture, unittest.TestCase):
         counts = {seat: game.state.players[seat].stats.get("shuffle_count", 0) for seat in "BC"}
         self.checkpoint(game)
         action = self.action(game, "B", zenith)
-        cast = game.act("pilot:B", {"action_id": action["id"], "x": 0, "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": action["id"], "x": 0, "pay": "auto"})
         subject = game.state.stack[-1]
         self.cast(game, "C", snatch, [subject.ref])
         self.resolve_top(game)
@@ -1252,19 +1227,16 @@ EXPRESSIVE_ITERATION = (
 class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
     ready = bound_witnesses.BoundEffectProgramRuntimeTests.ready
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "expressive-iteration.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/library-selection-predicate-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private partition witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="expressive-iteration.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "library-selection-predicate-cards.json",
+        ),
+        deck_name="Private partition witness",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def iteration(self, seed, *, names, only_cards=False, payment_land=False):
         game = self.session(seed)
@@ -1285,8 +1257,7 @@ class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         action = self.ready(game, source, {"R": 1, "U": 1})
         self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         decision = self.resolve(game)
         if len(cards) > 1:
             self.assertIsNotNone(decision)
@@ -1323,8 +1294,7 @@ class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(self.submit(game, hand=hand.ref, remainder=remainder, actor=actor).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = self.submit(game, hand=hand.ref, remainder=[bottom.ref, land.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.submit, game, hand=hand.ref, remainder=[bottom.ref, land.ref])
         self.assertIsNone(self.resolve(game))
         land, hand, bottom = (game.state.cards[object_id] for object_id in ids)
         self.assertEqual(("exile", "hand", "library"), (land.zone, hand.zone, bottom.zone))
@@ -1351,8 +1321,7 @@ class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
                 game, ids = self.iteration(873010 + count, names=names[:count], only_cards=True)
                 if count == 2:
                     hand, bottom = (game.state.cards[object_id] for object_id in ids)
-                    result = self.submit(game, hand=hand.ref, remainder=[bottom.ref])
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, self.submit, game, hand=hand.ref, remainder=[bottom.ref])
                     self.assertIsNone(self.resolve(game))
                 self.assertEqual(
                     tuple(["hand", "library"][:count]),
@@ -1369,8 +1338,7 @@ class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
         names = ("Generic Bound Draw Loss", "Generic Bound Growth", "Generic Bound Body")
         game, ids = self.iteration(873021, names=names)
         exile, hand, bottom = (game.state.cards[object_id] for object_id in ids)
-        result = self.submit(game, hand=hand.ref, remainder=[bottom.ref, exile.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.submit, game, hand=hand.ref, remainder=[bottom.ref, exile.ref])
         self.settle(game)
         card = game.state.cards[exile.object_id]
         permission = card.annotations["temporary_play_permission"]
@@ -1382,10 +1350,9 @@ class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
         ))
         if game.state.active_player == "A":
             context = game.packet("pilot:A", full=True)["decision"]["ctx"]
-            result = game.act("pilot:A", {
+            result = scenario.accepted_action(self, game.act, "pilot:A", {
                 "action_id": "discard", "cards": [row["id"] for row in context["hand"][:context["count"]]],
             })
-            self.assertTrue(result.ok, result.summary)
             self.until(game, lambda s: s.state.active_player != "A")
         card = game.state.cards[exile.object_id]
         self.assertEqual("exile", card.zone)
@@ -1418,14 +1385,12 @@ class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
             "Generic Bound Body", "Generic Bound Growth", "Generic Bound Draw Loss",
         ), payment_land=True)
         exile, hand, bottom = (game.state.cards[object_id] for object_id in ids)
-        result = self.submit(game, hand=hand.ref, remainder=[bottom.ref, exile.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.submit, game, hand=hand.ref, remainder=[bottom.ref, exile.ref])
         self.settle(game)
         card = game.state.cards[exile.object_id]
         action = f"cast:{card.ref}"
         self.assertIn(action, self.actions(game))
-        result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertTrue(game.state.cards["fixture:iteration-payment"].tapped)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
@@ -1474,21 +1439,16 @@ class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class PublicRevealedLandPartitionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "public-land-partition.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "public-revealed-land-graveyard-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public land partition", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="public-land-partition.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "public-revealed-land-graveyard-cards.json",
+        ),
+        deck_name="Public land partition",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def prepare_public_selection(self, seed):
         game = self.session(seed)
@@ -1504,9 +1464,7 @@ class PublicRevealedLandPartitionTests(InheritedNativeFixture, unittest.TestCase
         for ref in reversed(library):
             game.engine.move_card(ref.object_id, "library", position="top", log=False)
         hidden = self.add(game.engine, "Generic Bound Plains", zone="hand", seat="D", ref="private:D:land")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"G": 1})
         self.cast(game, "A", spell)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
@@ -1533,12 +1491,10 @@ class PublicRevealedLandPartitionTests(InheritedNativeFixture, unittest.TestCase
             ("A", {**response, "cards": {"battlefield": [creature.ref], "graveyard": [first.ref, second.ref, spell.ref]}}),
             ("A", {**response, "cards": {"battlefield": [first.ref, first.ref], "graveyard": []}}),
         ):
-            result = game.act("pilot:" + seat, payload)
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + seat, payload)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", response)
         land = game.state.cards[first.object_id]
         self.assertTrue(land.tapped)
         self.assertEqual("battlefield", land.zone)
@@ -1549,8 +1505,7 @@ class PublicRevealedLandPartitionTests(InheritedNativeFixture, unittest.TestCase
     def test_public_land_selection_can_decline_and_move_the_entire_revealed_remainder(self):
         game, window, _ = self.prepare_public_selection(673202)
         command = {"action_id": "choose", "cards": {"battlefield": [], "graveyard": [card.ref for card in window[:4]]}}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in window[:4]))
         self.assertEqual("library", game.state.cards[window[4].object_id].zone)
         self.replay(game, load=True)
@@ -1634,9 +1589,7 @@ class PublicRevealedLandPartitionTests(InheritedNativeFixture, unittest.TestCase
                     ]
                     for card in reversed(cards):
                         game.engine.move_card(card.object_id, "library", position="top", log=False)
-                    self.assert_closed(game, source)
-                    self.prepare(game, mana={"C": 3, "U": 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "U": 1})
                     self.cast(game, "A", source)
                     pending = self.resolve(game)
                     self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
@@ -1660,21 +1613,18 @@ class PublicRevealedLandPartitionTests(InheritedNativeFixture, unittest.TestCase
 class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
     source_name = "Shigeki, Jukai Visionary"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "shigeki.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "discarded-card-play-cards.json",
-            fixtures / "shigeki-cards.json",
-            fixtures / "source-hand-return-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Shigeki witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                 DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="shigeki.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "discarded-card-play-cards.json",
+            "shigeki-cards.json",
+            "source-hand-return-cards.json",
+        ),
+        deck_name="Shigeki witness",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def source_action(self, game, source):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -1701,11 +1651,9 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
                          offer["cost_summary"])
         command = {"action_id": offer["id"], "pay": "auto"}
         state = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:B", command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, game.act, "pilot:B", command)
         self.assertEqual(state, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         moved = game.state.cards[source.object_id]
         self.assertEqual(("hand", "B"), (moved.zone, moved.owner))
         self.assertIn(source.object_id, game.state.players["B"].zones["hand"])
@@ -1722,8 +1670,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
         response = {"action_id": "choose", "cards": {
             "battlefield": [window[0].ref], "graveyard": [card.ref for card in window[1:4]],
         }}
-        accepted = game.act("pilot:A", response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", response)
         land = game.state.cards[window[0].object_id]
         self.assertEqual(("battlefield", "A", True), (land.zone, land.controller, land.tapped))
         self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in window[1:4]))
@@ -1754,8 +1701,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
             ("A", [targets[0].ref, legendary.ref]), ("A", [targets[0].ref, foreign.ref]),
             ("B", [card.ref for card in targets]),
         ):
-            verdict = game.act(f"pilot:{principal}", {**command, "targets": refs})
-            self.assertFalse(verdict.ok, verdict.summary)
+            verdict = scenario.rejected_action(self, game.act, f"pilot:{principal}", {**command, "targets": refs})
             self.assertEqual(original, authoritative_state_hash(game.state))
         verdict = game.act("pilot:A", {**command, "targets": [card.ref for card in targets]})
         self.assertTrue(verdict.ok, verdict.summary)
@@ -1783,8 +1729,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
         offer = self.source_action(game, source)
         self.assertIsNotNone(offer)
         command = {"action_id": offer["id"], "pay": "auto", "x": 0, "targets": []}
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertEqual(0, game.state.stack[-1].x_value)
@@ -1801,8 +1746,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         self.checkpoint(game)
         offer = self.source_action(game, source)
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("replacement.order", game.state.pending_decision.kind)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
         game = self.replay(game, load=True)
@@ -1812,8 +1756,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
         state = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", choice).ok)
         self.assertEqual(state, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", choice)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", choice)
         self.assertEqual("command", game.state.cards[source.object_id].zone)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         game = self.replay(game, load=True)
@@ -1834,8 +1777,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        paid = game.act("pilot:A", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIn(source.object_id, game.state.players[source.owner].zones["hand"])
         return self.replay(game, load=True)
 
@@ -1847,8 +1789,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
                 game.engine.change_control(source.object_id, "A")
                 source.tapped = True
                 body = self.add(game.engine, "Generic Bound Body")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 game = self.activate_return(game, source, target=body)
                 self.assertEqual(0, game.state.cards[body.object_id].regeneration_shields)
                 self.assertIsNone(self.resolve(game))
@@ -1858,8 +1799,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_attunement_can_discard_itself_after_return_and_drawing_three(self):
         game = self.session(673243)
         source = self.add(game.engine, "Attunement")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         before = len(game.state.players["A"].zones["hand"])
         game = self.activate_return(game, source)
         choice = self.resolve(game)
@@ -1868,8 +1808,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before + 4, len(hand))
         refs = [game.state.cards[oid].ref for oid in hand if oid != source.object_id][:3]
         refs.append(game.state.cards[source.object_id].ref)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": refs})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
@@ -1879,8 +1818,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(673244)
         source = self.add(game.engine, "Rootha, Mercurial Artist")
         spell = self.add(game.engine, "Divination", zone="hand")
-        self.prepare(game, mana={"U": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "C": 4})
         self.cast(game, "A", spell)
         self.priority(game, "A")
         original = game.state.stack[-1]
@@ -1900,8 +1838,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Krasis Incubation")
         body = self.add(game.engine, "Generic Bound Body", seat="B")
         attach_objects(game.state.cards, source, body, source_timestamp=source.zone_timestamp, players=game.state.players)
-        self.prepare(game, mana={"U": 1, "G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "G": 1, "C": 1})
         game = self.activate_return(game, source, {"GENERIC": 1, "G": 1, "U": 1})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(2, game.state.cards[body.object_id].counters.get("+1/+1", 0))
@@ -1986,12 +1923,7 @@ class TurntimberPrivateCreatureEntryTests(InheritedNativeFixture, unittest.TestC
             paths.append(path)
         database = folder / "turntimber.sqlite3"
         build_fixture_database(paths, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Conditional library entry", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Conditional library entry')
 
     def test_turntimber_keeps_the_private_window_and_applies_only_qualifying_entry_counters(self):
         names = ("Forest", "Stonecoil Serpent", "Hill Giant", "Plains", "Forest", "Plains", "Forest", "Grizzly Bears")
@@ -2012,8 +1944,7 @@ class TurntimberPrivateCreatureEntryTests(InheritedNativeFixture, unittest.TestC
                 self.assert_closed(game, source)
                 self.assert_closed(game, doubler)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, mana={"C": 4, "G": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 4, "G": 3})
                 self.cast(game, "A", source)
                 choice = self.resolve(game)
                 self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
@@ -2030,8 +1961,7 @@ class TurntimberPrivateCreatureEntryTests(InheritedNativeFixture, unittest.TestC
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
                 refs = [] if selected is None else [prefix[selected].ref]
-                result = game.act("pilot:A", {"action_id": "choose", "cards": refs})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": refs})
                 if selected is not None:
                     entered = game.state.cards[prefix[selected].object_id]
                     self.assertEqual("battlefield", entered.zone)

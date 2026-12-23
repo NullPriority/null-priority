@@ -1,5 +1,6 @@
 """Pinned attachment returns and land animation through shared rules owners."""
 
+import scenario_protocol_fixture as scenario_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_granted_skulk import record
 from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
@@ -85,22 +87,16 @@ class AttachedReturnCompilerTests(unittest.TestCase):
 
 
 class AttachedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attached-return-composition.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/attached-return-composition-cards.json",
-            ROOT / "tests/fixtures/typed-token-ability-program-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Attached returns",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="attached-return-composition.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "attached-return-composition-cards.json",
+            "typed-token-ability-program-cards.json",
+        ),
+        deck_name="Attached returns",
+        land="Generic Bound Plains",
+    )
 
     def test_angelic_destiny_returns_only_its_original_aura_incarnation_after_a_death(self):
         for scenario in ("attached", "exiled", "before_entry"):
@@ -237,9 +233,7 @@ class AttachedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(session, aura)
             attach_objects(session.state.cards, aura, body, players=session.state.players,
                            source_timestamp=session.engine._next_zone_timestamp())
-        self.assert_closed(session, removal)
-        self.prepare(session, mana={"C": 1, "B": 2})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, removal, mana={"C": 1, "B": 2})
         counter_before = body.zone_change_counter
         self.cast(session, "A", removal, [body.ref])
         self.resolve_top(session)
@@ -271,8 +265,7 @@ class AttachedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         sweep = self.add(session.engine, "Akroma's Vengeance", zone="hand")
         for spell in (aura, sweep):
             self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 4, "U": 1, "W": 2})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, mana={"C": 4, "U": 1, "W": 2})
         self.cast_for(session, "A", aura, [land.ref], reserve={"C": 4, "W": 2})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(land.object_id, session.state.cards[aura.object_id].attached_to)
@@ -388,10 +381,7 @@ class AttachedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
                     rot = self.add(s.engine, "Nurgle's Rot", seat="A", zone="hand", ref="rot-a")
                     victim = self.add(s.engine, "Grizzly Bears", seat="B", ref="victim-b")
                     kill = self.add(s.engine, "Test Destroy Creature", seat="A", zone="hand", ref="kill-b")
-                    self.assert_closed(s, rot)
-                    self.assert_closed(s, kill)
-                    self.prepare(s, mana={"B": 2})
-                    self.checkpoint(s)
+                    scenario_fixture.prepare_checkpoint(self, s, rot, kill, mana={"B": 2})
                     self.cast_for(s, "A", rot, [victim.ref], reserve={"B": 1})
                     self.assertIsNone(self.resolve(s))
                     self.assertEqual(victim.object_id, s.state.cards[rot.object_id].attached_to)

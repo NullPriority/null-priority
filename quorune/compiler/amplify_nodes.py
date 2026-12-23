@@ -29,9 +29,8 @@ def amplify_keyword_nodes(*, node_id, line, material_line, span, capability_regi
             source = part[0]
             source_span = SourceSpan(span.start + part.start(), span.start + part.end(), span.line)
         spec = AmplifySpec(int(part[1]))
-        blocked = (append_residual(residuals, kind="dependency_contract", text=source, span=source_span,
-            reason="Amplify requires the private entry choice and counter capabilities", blockers=gate.blockers),
-        ) if gate.blockers else ()
+        blocked = gate.blocked_residuals(residuals, text=source, span=source_span,
+            reason="Amplify requires the private entry choice and counter capabilities",)
         nodes.append(OracleNode(
             node_id=node_id if len(parts) == 1 else f"{node_id}:amplify:{index}",
             kind="static_ability", text=source, span=source_span, active_zone="all", event="zone.change",
@@ -39,9 +38,6 @@ def amplify_keyword_nodes(*, node_id, line, material_line, span, capability_regi
             handlers=({"handler_id": AMPLIFY_HANDLER, "schema_version": 1, "event": "zone.change",
                 "amplify": spec.to_dict()},),
             runtime_coverage=("typed_amplify_entry", CURRENT_ABILITY_FRAGMENT_COVERAGE),
-            residual_ids=blocked, capability_dependencies=gate.capabilities,
-            capability_closure=gate.closure.reachable if gate.closure else (),
-            capability_profile=gate.closure.profile if gate.closure else None,
-            capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+            residual_ids=blocked, **gate.node_capabilities(),
         ))
     return tuple(nodes)

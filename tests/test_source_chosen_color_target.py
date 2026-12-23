@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.designation_prevention import DESIGNATION_INFORMATION_FIELD
@@ -20,16 +22,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SourceChosenColorTargetTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "chosen-color-target.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-chosen-color-target-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Chosen-color destruction", [DeckEntry(commander, 1, "commander"),
-                                                               DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="chosen-color-target.sqlite3",
+        sources=("source-chosen-color-target-cards.json",),
+        deck_name="Chosen-color destruction",
+    )
 
     def choose_color(self, game, color):
         decision = self.resolve(game)
@@ -125,8 +122,7 @@ class SourceChosenColorTargetTests(InheritedNativeFixture, unittest.TestCase):
         target = self.add(game.engine, "Hill Giant", seat="C")
         for card in (paladin, copy, haste, target):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 10})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 10})
         self.cast_for(game, "A", paladin)
         self.choose_color(game, "R")
         self.priority(game, "A")
@@ -149,8 +145,7 @@ class SourceChosenColorTargetTests(InheritedNativeFixture, unittest.TestCase):
         target = self.add(game.engine, "Hill Giant", seat="C")
         for card in (paladin, knight, second, weave, haste, target):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 23})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 23})
         for card in (paladin, knight, second):
             self.cast_for(game, "A", card)
             self.choose_color(game, "R")
@@ -174,8 +169,7 @@ class SourceChosenColorTargetTests(InheritedNativeFixture, unittest.TestCase):
         green = self.add(game.engine, "Grizzly Bears", seat="C")
         for card in (paladin, clone, haste):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 12, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 12, "U": 1})
         self.cast_for(game, "A", paladin)
         self.choose_color(game, "R")
         self.cast_for(game, "A", clone)

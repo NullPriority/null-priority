@@ -1,4 +1,5 @@
 """CR109.5/903.3: designated objects, current control, and noncopiable status."""
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -152,12 +153,10 @@ class CommanderPermanentGrantRuntimeTests(unittest.TestCase):
     replay = native.AbilitySourceCounterRuntimeTests.replay
     private_replay = native.AbilitySourceCounterRuntimeTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory();path = Path(cls.temporary.name) / 'commander-permanent-keywords.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/commander-permanent-keyword-cards.json'], path)
-        cls.db = CardDatabase(path);cls.registry = load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(
+        filename='commander-permanent-keywords.sqlite3',
+        sources=('bound-effect-program-cards.json', 'commander-permanent-keyword-cards.json'),
+    )
 
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()

@@ -1,5 +1,6 @@
 """A batch of CR 605.3b activations spends one priority command."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from copy import deepcopy
 import unittest
@@ -45,8 +46,7 @@ class MeridianManaGroupTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         for index, refs in enumerate(([cards[0].ref] * 2, [cards[0].ref, cards[1].ref, different.ref])):
             submitted = replace(envelope, command_id=f"bad-{index}", choices={"mana_group_refs": refs})
-            receipt = service.command(submitted, principal="pilot:A")
-            self.assertFalse(receipt.ok)
+            receipt = scenario.rejected_action_without_message(self, service.command, submitted, principal="pilot:A")
             self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_taps_a_selected_subset_immediately_and_retries_once(self):
@@ -59,8 +59,7 @@ class MeridianManaGroupTests(unittest.TestCase):
         self.assertEqual(set(card.ref for card in cards),
                          {offer["source"] for offer in projected["legal_actions"] if offer.get("bulk_mana")})
         self.assertIsNone(session.projector._decision("pilot:B"))
-        receipt = service.command(submitted, principal="pilot:A")
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, service.command, submitted, principal="pilot:A")
         self.assertEqual(4, session.state.players["A"].mana_pool["G"])
         self.assertEqual([], session.state.stack)
         self.assertFalse(session.state.cards[different.object_id].tapped)
@@ -72,8 +71,7 @@ class MeridianManaGroupTests(unittest.TestCase):
     def test_taps_500_mana_creatures_in_one_command(self):
         session, service, cards, _, envelope = self.game(500, "Llanowar Elves")
         submitted = replace(envelope, choices={"mana_group_refs": [card.ref for card in cards]})
-        receipt = service.command(submitted, principal="pilot:A")
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, service.command, submitted, principal="pilot:A")
         self.assertEqual(500, session.state.players["A"].mana_pool["G"])
         self.assertTrue(all(session.state.cards[card.object_id].tapped for card in cards))
         self.assertEqual([], session.state.stack)

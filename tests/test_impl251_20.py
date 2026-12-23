@@ -1,5 +1,6 @@
 """CR 702.29c/f. Bound cycling identity, post-discard source and typecycling observers."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -148,8 +149,7 @@ class CyclingObserverTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         self.assertEqual(1, game.state.players["A"].mana_pool["C"])
         activation, trigger = game.state.stack
@@ -197,11 +197,9 @@ class CyclingObserverTests(InheritedNativeFixture, unittest.TestCase):
         self.add(engine, "Generic Bound Body")
         source = self.add(engine, "Valley Rannet", zone="hand")
         spell = self.add(engine, "One with Nothing", zone="hand")
-        self.prepare(game, mana={"B": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1, "C": 1})
         library = tuple(game.state.players["A"].zones["library"])
-        result = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertFalse(game.state.stack)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)

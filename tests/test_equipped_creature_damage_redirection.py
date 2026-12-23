@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -26,21 +27,16 @@ from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class EquippedCreatureDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-creature-damage-redirection.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "equipped-creature-damage-redirection-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped damage redirection", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="equipped-creature-damage-redirection.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "equipped-creature-damage-redirection-cards.json",
+        ),
+        deck_name="Equipped damage redirection",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def equip_and_lose_control(self, game, shield, equipped, theft):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

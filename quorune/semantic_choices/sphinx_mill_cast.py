@@ -5,6 +5,7 @@ from ..discover_model import discover_options_fingerprint
 from ..replacement.immutable import FrozenMap
 from ..rules.sphinx_attack_mill_cast import ANY_RECEIPT,CAPABILITY,OFFER,SphinxMillCastIntent
 from .model import AutoContinue,CastOrDeclineChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 @dataclass(frozen=True,slots=True)
@@ -25,12 +26,16 @@ class SphinxMilledCastChoice:
                 or effect['player']!=context.actor or context.actor!=context.stack_controller
                 or effect['stack']!=context.stack_ref):raise SemanticChoiceError('Sphinx offer changed its resolving controller')
         options=tuple(context.query.authorized_cast_options())
-        if not options:return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('No milled card can be cast.'))
+        if not options:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No milled card can be cast.')
         prompt = ('Cast a card from any remaining player, or finish casting.'
                   if effect['owner'] == ANY_RECEIPT else 'Cast one card that this player milled?')
-        return SemanticChoicePreparation(SemanticChoiceRequest(prompt,
-            CastOrDeclineChoice(options),public_context=FrozenMap({'stack':context.stack_ref,'owner':effect['owner'],
-            'cast_options':options})),FrozenMap({**effect,'_options_fingerprint':discover_options_fingerprint(options)}))
+        return requested_preparation(
+            prompt=prompt,
+            choice=CastOrDeclineChoice(options),
+            public_context=FrozenMap({'stack':context.stack_ref,'owner':effect['owner'],
+            'cast_options':options}),
+            continuation_effect=FrozenMap({**effect,'_options_fingerprint':discover_options_fingerprint(options)}),
+        )
     def complete(self,continuation,response,query):
         effect=continuation.effect
         if set(effect)!={'op','player','owner','stack','_options_fingerprint'} or effect['stack']!=continuation.stack_ref:
@@ -46,5 +51,8 @@ class SphinxMilledCastChoice:
         repeat = ()
         if effect['owner'] == ANY_RECEIPT:
             repeat = (FrozenMap({key: value for key, value in effect.items() if key != '_options_fingerprint'}),)
-        return SemanticChoiceCompletion(intents=(SphinxMillCastIntent(continuation.stack_ref,effect['player'],
-            effect['owner'],effect['_options_fingerprint'],FrozenMap(submitted)),), prepend_effects=repeat)
+        return intent_completion(
+            intent=SphinxMillCastIntent(continuation.stack_ref,effect['player'],
+                effect['owner'],effect['_options_fingerprint'],FrozenMap(submitted)),
+            prepend_effects=repeat,
+        )

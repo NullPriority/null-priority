@@ -1,4 +1,5 @@
 """Original Station cards cross thresholds through real Station activations."""
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 from common import ROOT
@@ -31,16 +32,12 @@ class StationSymbolFixture(actions.OptionalResultFollowupFixture):
         self.assertEqual(stats, tuple(s.engine._numeric_stat(source.object_id, stat) for stat in ('power', 'toughness')))
         self.assertTrue(set(keywords) <= s.engine._combat_keywords(s.state.cards[source.object_id]))
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'station-symbols.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-                               ROOT / 'tests/fixtures/station-symbol-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Station symbols', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-                                 DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='station-symbols.sqlite3',
+        sources=('bound-effect-program-cards.json', 'station-symbol-cards.json'),
+        deck_name='Station symbols',
+        land='Generic Bound Plains',
+    )
 
     def station(self, s, source, creature, *, pending=False):
         self.priority(s, 'A')

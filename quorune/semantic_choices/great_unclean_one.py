@@ -13,6 +13,7 @@ from ..rules.great_unclean_one import (
     validate_token_effect,
 )
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,10 +40,9 @@ class GreatUncleanOneChoiceHandler:
         controller = context.actor
         count = opponents_with_less_life(context.query, controller)
         if count <= 0:
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(data),
-                auto_continue=AutoContinue("No opponent has less life than you."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(data),
+                reason="No opponent has less life than you.",
             )
         token_effect = FrozenMap({
             "op": "create_token",
@@ -56,13 +56,10 @@ class GreatUncleanOneChoiceHandler:
                 "toughness": data["toughness"],
             },
         })
-        return SemanticChoicePreparation(
-            None,
-            FrozenMap(data),
-            auto_continue=AutoContinue(
-                f"Create {count} {data['name']} token(s).",
-                prepend_effects=(token_effect,),
-            ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(data),
+            reason=f"Create {count} {data['name']} token(s).",
+            prepend_effects=(token_effect,),
         )
 
     def complete(self, continuation, response, query):

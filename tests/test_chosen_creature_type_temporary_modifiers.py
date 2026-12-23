@@ -1,5 +1,7 @@
 """One chosen creature type selects a locked temporary modifier set."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -25,16 +27,11 @@ FORCEMAGE = "Tribal Forcemage"
 
 
 class ChosenCreatureTypeTemporaryModifierTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "chosen-type-modifiers.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/chosen-creature-type-temporary-modifiers-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Chosen type temporary modifiers", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='chosen-type-modifiers.sqlite3',
+        sources=('chosen-creature-type-temporary-modifiers-cards.json',),
+        deck_name='Chosen type temporary modifiers',
+    )
 
     def test_complete_originals_keep_their_cast_x_and_morph_authority(self):
         for name, expected in ((UNITY, {"resolve"}), (FORCEMAGE, {"morph.action", "permanent.turned_face_up"})):
@@ -95,16 +92,14 @@ class ChosenCreatureTypeTemporaryModifierTests(InheritedNativeFixture, unittest.
             result = game.act("pilot:" + seat, {"action_id": "choose", "creature_type": value})
             self.assertFalse(result.ok, result.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "creature_type": subtype})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "creature_type": subtype})
         self.assertFalse(game.state.stack)
 
     def cast_x(self, game, source, *, amount, reserve=None):
         self.priority(game, "A")
         offer = self.action(game, "A", source)
         command = {"action_id": offer["id"], "pay": "auto", "x": amount, "reserve": reserve or {}}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         spell, = [item for item in game.state.stack if item.card_object_id == source.object_id]
         self.assertEqual(amount, spell.x_value)
 
@@ -120,8 +115,7 @@ class ChosenCreatureTypeTemporaryModifierTests(InheritedNativeFixture, unittest.
         private = self.add(engine, "Counterspell", seat="D", zone="hand", ref="unity-hidden-hand")
         for card in (unity, early, foreign_elf, arrival, flicker):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "G": 3, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 3, "W": 1})
         self.cast_x(game, unity, amount=2, reserve={"C": 1, "G": 1, "W": 1})
         self.assertEqual((1, 1), self.stats(game, early))
         self.settle_type(game, "Elf")
@@ -159,9 +153,7 @@ class ChosenCreatureTypeTemporaryModifierTests(InheritedNativeFixture, unittest.
         game = self.session(61120302)
         unity = self.add(game.engine, UNITY, zone="hand")
         elf = self.add(game.engine, "Llanowar Elves", seat="B")
-        self.assert_closed(game, unity)
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, unity, mana={"C": 2, "G": 1})
         self.cast_x(game, unity, amount=0)
         self.settle_type(game, "Elf")
         self.assertEqual((1, 1), self.stats(game, elf))
@@ -172,14 +164,11 @@ class ChosenCreatureTypeTemporaryModifierTests(InheritedNativeFixture, unittest.
         source = self.add(engine, FORCEMAGE, zone="hand")
         elf = self.add(engine, "Llanowar Elves", seat="B")
         non_elf = self.add(engine, "Grizzly Bears", seat="C")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "G": 1})
         cast = {"action_id": "cast-morph:" + source.ref, "pay": "auto", "reserve": {"C": 1, "G": 1}}
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(cast["action_id"], {row["id"] for row in actions})
-        applied = game.act("pilot:A", cast)
-        self.assertTrue(applied.ok, applied.summary)
+        applied = scenario.accepted_action(self, game.act, "pilot:A", cast)
         self.resolve_top(game)
         current = game.state.cards[source.object_id]
         self.assertTrue(current.face_down)
@@ -194,8 +183,7 @@ class ChosenCreatureTypeTemporaryModifierTests(InheritedNativeFixture, unittest.
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", turn).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", turn)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", turn)
         self.assertEqual(incarnation, game.state.cards[source.object_id].logical_object_id)
         self.assertFalse(game.state.cards[source.object_id].face_down)
         self.settle_type(game, "Elf")

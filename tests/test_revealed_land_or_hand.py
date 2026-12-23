@@ -1,4 +1,5 @@
 """Resolve the original's single public reveal and mandatory destination."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -117,8 +118,7 @@ class RevealedLandOrHandTests(InheritedNativeFixture, unittest.TestCase):
                 else:
                     hidden = self.add(game.engine, "Generic Bound Plains", zone="library", ref="coiling-private-next")
                     top = self.add(game.engine, "Generic Bound Body", zone="library", ref="coiling-known-hand")
-                self.prepare(game, mana={"G": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"G": 1, "U": 1})
                 draws = len(game.engine._current_turn_history("card_drawn"))
                 self.cast(game, "A", oracle)
                 self.assertIsNone(self.resolve(game))

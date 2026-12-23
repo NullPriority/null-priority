@@ -1,4 +1,6 @@
 """Native evidence for one source combat-damage untap and additional combat."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -58,12 +60,7 @@ class DamageTriggeredExtraCombatTests(InheritedNativeFixture, unittest.TestCase)
             pieces.append(piece)
         path = folder / "damage-triggered-extra-combat.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Extra combat", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Extra combat', land='Generic Bound Plains')
 
     def _original(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -155,8 +152,7 @@ class DamageTriggeredExtraCombatTests(InheritedNativeFixture, unittest.TestCase)
         walker.counters["loyalty"] = 3
         for card in (ally, outsider, artifact):
             card.tapped = True
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         turn = game.state.turn_sequence
         turn_id = game.state.current_turn.turn_id
         self.attack(game, [(source, "B")])
@@ -206,8 +202,7 @@ class DamageTriggeredExtraCombatTests(InheritedNativeFixture, unittest.TestCase)
         dignitary.tapped = True
         blink = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
         self.add(game.engine, "Plains", seat="B")
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self.cast(game, "A", strobe, [source.ref])
         self.assertIsNone(self.resolve(game))
         self.assertLessEqual({"flying", "trample", "double strike"}, set(game.engine._combat_keywords(source)))
@@ -252,8 +247,7 @@ class DamageTriggeredExtraCombatTests(InheritedNativeFixture, unittest.TestCase)
         companion.acquired_control_turn_count = -1
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         before = self._combat_damage_trigger(game, source)
         self.cast(game, "B", bounce, [source.ref])
@@ -344,11 +338,7 @@ class MainPhaseCombatNativeTests(InheritedNativeFixture, unittest.TestCase):
             parts.append(part)
         path = folder / "main-phase-combats.sqlite3"
         build_fixture_database(parts, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Main-phase combat", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Main-phase combat', land='Generic Bound Plains')
 
     def spell(self, game, seat, *, flash=False, lands=False):
         source = self.add(game.engine, FULL_THROTTLE, seat=seat, zone="hand")
@@ -377,8 +367,7 @@ class MainPhaseCombatNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         for index in range(4):
             self.add(game.engine, "Mountain", ref=f"seize-sphinx-payment-{index}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         turn = game.state.turn_sequence
         self.until(game, lambda current: current.state.phase == "postcombat_main"
                    and bool(current.state.stack)
@@ -417,9 +406,7 @@ class MainPhaseCombatNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.add(e,"Generic Bound Plains",ref=f"seize-cost-{idx}")
         for idx in range(2):
             self.add(e,"Mountain",ref=f"seize-red-{idx}")
-        self.assert_closed(s,spell)
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, spell)
         active_turn=s.state.turn_sequence
         self.cast(s,"A",spell,[helper.ref])
         self.assertIsNone(self.resolve(s))
@@ -447,8 +434,7 @@ class MainPhaseCombatNativeTests(InheritedNativeFixture, unittest.TestCase):
                        and g.state.pending_decision.kind=="combat.attackers")
             self.assertEqual(active_turn,s.state.turn_sequence)
             self.assertEqual(inserted,s.state.main_phase_combat_schedule is not None)
-            result=s.act("pilot:A",{"action_id":"attack","attackers":{}})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, s.act, "pilot:A",{"action_id":"attack","attackers":{}})
             self.until(s,lambda g:g.state.phase=="postcombat_main")
         self.until(s,lambda g:g.state.phase=="ending" and g.state.step=="end_step")
         self.assertIsNone(s.state.main_phase_combat_schedule)
@@ -541,9 +527,7 @@ class MainPhaseCombatNativeTests(InheritedNativeFixture, unittest.TestCase):
         blood = self.add(game.engine, BLOOD)
         bear = self.add(game.engine, "Grizzly Bears")
         blood.acquired_control_turn_count = bear.acquired_control_turn_count = -1
-        self.assert_closed(game, blood)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, blood)
         turn = game.state.turn_sequence
         self.attack(game, [(blood, "C"), (bear, "D")])
         self.until(game, lambda g: self.trigger_count(g, blood) == 1)
@@ -574,9 +558,7 @@ class MainPhaseCombatNativeTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(50081210 + earlier_beginning)
                 source = self.spell(game, "A", flash=True, lands=True)
                 sphinx = self.add(game.engine, "Sphinx of the Second Sun")
-                self.assert_closed(game, sphinx)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, sphinx)
                 turn = game.state.turn_sequence
                 self.until(game, lambda g: g.state.phase == "postcombat_main" and self.trigger_count(g, sphinx) == 1)
                 if earlier_beginning:
@@ -695,9 +677,7 @@ class SourceEntryMainCombatAndNextAttackTests(InheritedNativeFixture, unittest.T
         for attacker in attackers:
             attacker.acquired_control_turn_count = -1
         idle.tapped = opposing.tapped = True
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1})
         return game, source, attackers, idle, opposing
 
     def test_entry_combat_and_once_only_next_declared_attack_survive_replay(self):
@@ -816,8 +796,7 @@ class AffectedPlayerDamageMultiplierNativeTests(InheritedNativeFixture, unittest
             hand = game.state.players[seat].zones["hand"]
             while len(hand) > 6:
                 engine.move_card(hand[0], "library", log=False, semantic_events=False)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(pilot, "B")])
         self.until(game, lambda current: self.trigger_count(current, pilot) == 1)
         source, = [item for item in game.state.stack if item.source_object_id == pilot.object_id]
@@ -995,8 +974,7 @@ class MoraugNativeTests(InheritedNativeFixture, unittest.TestCase):
         return card
 
     def _accept(self, game, seat, payload):
-        accepted = game.act("pilot:" + seat, payload)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + seat, payload)
 
     def _activate(self, game, seat, card):
         self.priority(game, seat)
@@ -1053,8 +1031,7 @@ class MoraugNativeTests(InheritedNativeFixture, unittest.TestCase):
         forest = self.add(game.engine, "Forest", zone="library", ref="moraug-precombat-fetch")
         bear.tapped = True
         hidden = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="private-precombat-control")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._play_land(game, wilds)
         older = self._landfall(game, moraug)
         self.resolve_top(game)
@@ -1105,8 +1082,7 @@ class MoraugNativeTests(InheritedNativeFixture, unittest.TestCase):
         forest = self.add(game.engine, "Forest", zone="library", ref="moraug-postcombat-fetch")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda current: current.state.phase == "postcombat_main")
         postcombat_event, = [
             event.event_id for event in game.state.events
@@ -1194,8 +1170,7 @@ class MoraugNativeTests(InheritedNativeFixture, unittest.TestCase):
         moraug = self._source(game)
         wilds = self._source(game, "Evolving Wilds")
         forest = self.add(game.engine, "Forest", zone="library", ref="foreign-turn-fetch")
-        self.prepare(game, actor="A", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="B")
         self._find_land(game, wilds, forest)
         self.assertEqual(0, self.trigger_count(game, moraug))
         self.assertIsNone(game.state.main_phase_extra_combats)
@@ -1205,8 +1180,7 @@ class MoraugNativeTests(InheritedNativeFixture, unittest.TestCase):
         moraug = self._source(game)
         wilds = self._source(game, "Evolving Wilds", zone="hand")
         stop = self._source(game, "Sundial of the Infinite")
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self._play_land(game, wilds)
         grant = self._landfall(game, moraug)
         self.resolve_top(game)
@@ -1336,8 +1310,7 @@ class EquippedFirstCombatPhaseTests(InheritedNativeFixture, unittest.TestCase):
         attach_objects(game.state.cards,source,attacker,source_timestamp=source.zone_timestamp,players=game.state.players)
         for card in (source,move,away,extra):
             self.assert_closed(game,card)
-        self.prepare(game,mana={'W':1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'W':1})
         if case == 'empty-first':
             self.cast(game,'A',extra,[attacker.ref])
             self.assertIsNone(self.resolve(game))

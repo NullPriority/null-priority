@@ -1,5 +1,6 @@
 """CR 111.5, 111.11 and 111.12 at the token creation transaction boundary."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune import token_creation as creation
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -21,16 +23,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TokenEligibilityTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "token-eligibility.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/graveyard-target-token-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Token eligibility", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="token-eligibility.sqlite3",
+        sources=("graveyard-target-token-copy-cards.json",),
+        deck_name="Token eligibility",
+    )
 
     def test_illegal_snapshot_never_reaches_multipliers_or_group_assignment(self):
         game = self.session(2471601)
@@ -161,8 +158,7 @@ class TokenEligibilityTests(InheritedNativeFixture, unittest.TestCase):
         model = self.add(engine, "Runeclaw Bear")
         model.tapped = True
         refs = [engine.create_token("B", name="", copy_of=model.ref, tapped=value)[0] for value in (False, True)]
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
         for session in (game, self.replay(game, load=True)):
             for ref, tapped in zip(refs, (False, True), strict=True):
                 card = session.engine._resolve_object("B", ref, zones={"battlefield"})

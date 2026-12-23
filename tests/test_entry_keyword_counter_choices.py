@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -132,12 +133,10 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
     def cast_to_choice(self, session, source, mana):
         self.assert_closed(session, source)
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, mana=mana)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana=mana)
         action = next(r for r in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                       if r['id'] == 'cast:'+source.ref)
-        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
         self.assertEqual('replacement.order', decision.kind)
@@ -240,8 +239,7 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         for card in (spell, source):
             self.assert_closed(session, card)
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, mana={'C': 6, 'W': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 6, 'W': 1, 'G': 1})
         result = session.act('pilot:A', {'action_id': 'cast:'+spell.ref, 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
@@ -254,8 +252,7 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         action = 'turn-face-up:'+session.state.cards[source.object_id].ref+':manifest'
         offered = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         self.assertIn(action, [row['id'] for row in offered])
-        result = session.act('pilot:A', {'action_id': action, 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action, 'pay': 'auto'})
         self.assertFalse(session.state.cards[source.object_id].face_down)
         self.assertEqual({}, session.state.cards[source.object_id].counters)
         self.assertEqual([], session.state.stack)
@@ -267,8 +264,7 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         self.add(session.engine, 'Humility', ref='choice-humility')
         self.assert_closed(session, source)
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, mana={'C': 2, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'W': 1})
         result = session.act('pilot:A', {'action_id': 'cast:'+source.ref, 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
@@ -287,8 +283,7 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         for card in (original, spell):
             self.assert_closed(session, card)
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, mana={'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1})
         result = session.act('pilot:A', {'action_id': 'cast:'+spell.ref, 'targets': [original.ref], 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual('replacement.order', self.resolve(session).kind)
@@ -340,9 +335,8 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         session.engine.move_card(source.object_id, 'hand', log=False, semantic_events=False)
         current = session.state.cards[source.object_id]
         identity = current.logical_object_id
-        result = session.act('pilot:A', {'action_id': 'choose',
+        result = scenario.rejected_action(self, session.act, 'pilot:A', {'action_id': 'choose',
             'choices': {'replacement': decision['ctx']['options'][0]['id']}})
-        self.assertFalse(result.ok, result.summary)
         self.assertIn('Entry replacement no longer matches its original object', result.summary)
         current = session.state.cards[source.object_id]
         self.assertEqual('hand', current.zone)

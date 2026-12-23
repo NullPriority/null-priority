@@ -1,5 +1,7 @@
 """Repeated printed X, bounded legal targets and equal committed damage."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -28,21 +30,18 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 
 class ScaledAnnouncedTargetDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "scaled-announced-target-damage.sqlite3"
-        build_fixture_database([FIXTURES / name for name in (
-            "scaled-announced-target-damage-cards.json", "compiled-reviewed-spell-cards.json",
-            "activation-result-views-cards.json", "bound-effect-program-cards.json",
-            "precons-wave3-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Scaled announced target damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='scaled-announced-target-damage.sqlite3',
+        sources=(
+            'scaled-announced-target-damage-cards.json',
+            'compiled-reviewed-spell-cards.json',
+            'activation-result-views-cards.json',
+            'bound-effect-program-cards.json',
+            'precons-wave3-cards.json',
+        ),
+        deck_name='Scaled announced target damage',
+        land='Generic Bound Plains',
+    )
 
     def test_closed_compiler_targets_and_independent_amount_and_target_authorities(self):
         card = self.db.lookup(CARD, fuzzy=False)
@@ -110,9 +109,7 @@ class ScaledAnnouncedTargetDamageTests(InheritedNativeFixture, unittest.TestCase
             creature = self.add(game.engine, "Darksteel Myr", seat="B")
             spell = self.add(game.engine, "Unsummon", seat="B", zone="hand")
             self.add(game.engine, "Island", seat="B")
-            self.assert_closed(game, source)
-            self.prepare(game, mana={"C": x, "R": 3})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, source, mana={"C": x, "R": 3})
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             offer = next(row for row in actions if row["id"] == "cast:" + source.ref)
             for refs in (["C"], ["C", "C"], ["B", "C", "D"]):
@@ -127,9 +124,7 @@ class ScaledAnnouncedTargetDamageTests(InheritedNativeFixture, unittest.TestCase
             self.replay(game, load=True)
 
     def offer(self, game, source, *, generic):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": generic, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": generic, "R": 2})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         return next(row for row in actions if row["id"] == "cast:" + source.ref)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -154,7 +155,7 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
         self.assertEqual(("D",), tuple(decision_d.actors))
         self.assertEqual(siege_d_ref, decision_d.payload_by_actor["D"]["battle"])
 
-        res_d = session.act(
+        res_d = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
                 "action_id": "choose",
@@ -163,7 +164,6 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
                 "plan": "RULES_CHOICE",
             },
         )
-        self.assertTrue(res_d.ok, res_d.summary)
         self.assertEqual("C", siege_d.battle_protector)
 
         # Completing D's prompt stabilizes directly into A's Siege repair prompt.
@@ -172,7 +172,7 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
         self.assertEqual(("A",), tuple(decision_a.actors))
         self.assertEqual(siege_a_ref, decision_a.payload_by_actor["A"]["battle"])
 
-        res_a = session.act(
+        res_a = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -181,7 +181,6 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
                 "plan": "RULES_CHOICE",
             },
         )
-        self.assertTrue(res_a.ok, res_a.summary)
         self.assertEqual("B", siege_a.battle_protector)
         self.assertIsNone(engine._repair_battle_protectors())
 
@@ -233,7 +232,7 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        res_d = session.act(
+        res_d = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
                 "action_id": "choose",
@@ -242,7 +241,6 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
                 "plan": "RULES_CHOICE",
             },
         )
-        self.assertTrue(res_d.ok, res_d.summary)
         self.assertEqual("A", siege_d.battle_protector)
 
         second = engine.state.pending_decision
@@ -250,7 +248,7 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
         self.assertEqual(("B",), tuple(second.actors))
         self.assertEqual(siege_b_ref, second.payload_by_actor["B"]["battle"])
 
-        res_b = session.act(
+        res_b = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -259,7 +257,6 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
                 "plan": "RULES_CHOICE",
             },
         )
-        self.assertTrue(res_b.ok, res_b.summary)
         self.assertEqual("C", siege_b.battle_protector)
         self.assertIsNone(engine._repair_battle_protectors())
 

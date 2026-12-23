@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Mapping as TypingMapping, Sequence as TypingSequence
 
 from ..characteristic_evaluation import type_parts
 from ..entity_models import Event
@@ -1094,3 +1094,98 @@ def shared_card_record_3a375d06(card_db: Any, card: Any) -> Any | None:
         return card_db.by_oracle_id(oid)
     except Exception:
         return None
+
+
+# Compatibility readers keep their collection, fallback and tuple-order contracts.
+
+
+def shared_state_cards_list_tuple(host_or_query: Any) -> list[Any]:
+    state = shared_resolve_state_87928090(host_or_query)
+    if state is None:
+        return []
+    cards = getattr(state, "cards", None)
+    if isinstance(cards, TypingMapping):
+        return list(cards.values())
+    if isinstance(cards, (list, tuple)):
+        return list(cards)
+    return []
+
+
+def shared_current_turn_sequence_with_default(host_or_query: Any, explicit: int | None = None) -> int:
+    if explicit is not None:
+        return int(explicit)
+    state = shared_resolve_state_87928090(host_or_query)
+    if state is None:
+        return 1
+    for attr in ("turn_sequence", "turn_number", "turn"):
+        val = getattr(state, attr, None)
+        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+            return val
+    return 1
+
+
+def shared_player_state(host_or_query: Any, seat: str) -> Any | None:
+    state = shared_resolve_state_87928090(host_or_query)
+    if state is None or not seat:
+        return None
+    players = getattr(state, "players", None)
+    if isinstance(players, TypingMapping):
+        return players.get(seat)
+    return None
+
+
+def shared_current_turn_sequence_or_none(host_or_query: Any, fallback: Any = None) -> int | None:
+    if isinstance(fallback, int) and not isinstance(fallback, bool):
+        return fallback
+    state = shared_resolve_state_87928090(host_or_query)
+    if state is None:
+        return None
+    val = getattr(state, "turn_sequence", None)
+    if isinstance(val, int) and not isinstance(val, bool):
+        return val
+    return None
+
+
+def shared_player_is_active(host_or_query: Any, seat: str) -> bool:
+    state = shared_resolve_state_87928090(host_or_query)
+    if state is None or not seat:
+        return False
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return False
+    if not bool(getattr(pstate, "in_game", True)):
+        return False
+    if bool(getattr(pstate, "eliminated", False)):
+        return False
+    active_seats = getattr(host_or_query, "active_seats", None)
+    if active_seats is not None and seat not in {str(s) for s in active_seats}:
+        return False
+    return True
+
+
+def shared_state_cards_sequence(host_or_query: Any) -> list[Any]:
+    state = shared_resolve_state_87928090(host_or_query)
+    if state is None:
+        return []
+    cards = getattr(state, "cards", None)
+    if isinstance(cards, TypingMapping):
+        return list(cards.values())
+    if isinstance(cards, TypingSequence) and not isinstance(cards, (str, bytes)):
+        return list(cards)
+    return []
+
+
+def shared_active_seats(host_or_query: Any) -> tuple[str, ...]:
+    active = getattr(host_or_query, "active_seats", None)
+    if active:
+        return tuple(str(s) for s in active)
+    state = shared_resolve_state_87928090(host_or_query)
+    if state is None:
+        return ()
+    turn_order = getattr(state, "turn_order", None)
+    if turn_order:
+        return tuple(str(s) for s in turn_order)
+    players = getattr(state, "players", None)
+    if isinstance(players, TypingMapping):
+        return tuple(str(s) for s in players.keys())
+    return ()

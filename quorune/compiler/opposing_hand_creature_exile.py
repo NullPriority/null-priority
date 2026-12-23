@@ -26,19 +26,15 @@ def opposing_hand_creature_exile_node(*, node_id, line, material_line, span, car
     gate = explicit_capabilities_gate(
         DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Opposing hand exile requires an original source duration and one revealed creature per opponent",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
         event="permanent.enter.self", active_zone="battlefield", lowerable=True, exact=not blocked,
         template_id=TEMPLATE, effects=(opposing_hand_exile_effect(),),
         mechanics=("cr-603-handling-triggered-abilities", "exile"), residual_ids=blocked,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), **gate.node_capabilities(),
     )

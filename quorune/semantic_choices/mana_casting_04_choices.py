@@ -64,6 +64,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.mana_casting_sarkhan_settle_runtime import (
     SARKHANS_UNSEALING_4_6_CAPABILITY,
     SARKHANS_UNSEALING_4_6_HANDLER_ID,
@@ -201,22 +202,20 @@ class DesecrateRealityExileChoiceHandler:
                 "selected_targets": tuple(selected),
                 "_candidate_pairs": candidate_pairs,
             })
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{DESECRATE_REALITY_NAME}: Exile up to one target permanent "
-                        f"controlled by {opp} with an even mana value."
-                    ),
-                    choice=ObjectChoice(
-                        "cards",
-                        tuple(ref for ref, _ in candidate_pairs),
-                        ("battlefield",),
-                        minimum=0,
-                        maximum=1,
-                        optional=True,
-                        visibility="public",
-                        owner_relation="opponent",
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{DESECRATE_REALITY_NAME}: Exile up to one target permanent "
+                    f"controlled by {opp} with an even mana value."
+                ),
+                choice=ObjectChoice(
+                    "cards",
+                    tuple(ref for ref, _ in candidate_pairs),
+                    ("battlefield",),
+                    minimum=0,
+                    maximum=1,
+                    optional=True,
+                    visibility="public",
+                    owner_relation="opponent",
                 ),
                 continuation_effect=cont,
             )
@@ -226,16 +225,15 @@ class DesecrateRealityExileChoiceHandler:
             if selected
             else ()
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "controller": controller,
                 "stack_ref": stack_ref,
                 "selected_targets": tuple(selected),
             }),
-            auto_continue=AutoContinue(reason="All opponents resolved for Desecrate Reality."),
-            preparation_intents=intents,
+            reason="All opponents resolved for Desecrate Reality.",
+            intents=intents,
         )
 
     def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
@@ -317,19 +315,15 @@ class DesecrateRealityAdamantChoiceHandler:
         if not controller or not stack_ref:
             raise SemanticChoiceError("Desecrate Reality Adamant effect missing controller or stack_ref")
         if colorless_spent < 3:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                auto_continue=AutoContinue(reason="Adamant not met (fewer than 3 colorless mana spent)."),
-                preparation_intents=(),
+                reason="Adamant not met (fewer than 3 colorless mana spent).",
             )
         rows = _legal_graveyard_odd_mv_permanent_rows(context.query, controller)
         if not rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                auto_continue=AutoContinue(reason="No odd mana value permanent cards in graveyard."),
-                preparation_intents=(),
+                reason="No odd mana value permanent cards in graveyard.",
             )
         candidate_pairs = tuple((r.ref, str(r.logical_object_id)) for r in rows)
         cont = FrozenMap({
@@ -340,22 +334,20 @@ class DesecrateRealityAdamantChoiceHandler:
             "colorless_spent": colorless_spent,
             "_candidate_pairs": candidate_pairs,
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{DESECRATE_REALITY_NAME} (Adamant): Return a permanent card with "
-                    f"an odd mana value from your graveyard to the battlefield."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(ref for ref, _ in candidate_pairs),
-                    ("graveyard",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    visibility="public",
-                    owner_relation="self",
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{DESECRATE_REALITY_NAME} (Adamant): Return a permanent card with "
+                f"an odd mana value from your graveyard to the battlefield."
+            ),
+            choice=ObjectChoice(
+                "cards",
+                tuple(ref for ref, _ in candidate_pairs),
+                ("graveyard",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="public",
+                owner_relation="self",
             ),
             continuation_effect=cont,
         )
@@ -372,15 +364,13 @@ class DesecrateRealityAdamantChoiceHandler:
         ref_s = str(chosen_raw[0])
         if ref_s not in candidate_map:
             raise SemanticChoiceError(f"Illegal Desecrate Reality Adamant card: {ref_s}")
-        return SemanticChoiceCompletion(
-            intents=(
-                DesecrateRealityAdamantReturnIntent(
-                    actor=str(effect["controller"]),
-                    stack_ref=str(effect["stack_ref"]),
-                    card_ref=ref_s,
-                    expected_logical_object_id=candidate_map[ref_s],
-                ),
-            )
+        return intent_completion(
+            intent=DesecrateRealityAdamantReturnIntent(
+                actor=str(effect["controller"]),
+                stack_ref=str(effect["stack_ref"]),
+                card_ref=ref_s,
+                expected_logical_object_id=candidate_map[ref_s],
+            ),
         )
 
 
@@ -454,25 +444,22 @@ class ManaCannonsTargetChoiceHandler:
         })
 
         if damage_amount <= 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"{MANA_CANNONS_NAME} damage amount is 0."),
+                reason=f"{MANA_CANNONS_NAME} damage amount is 0.",
             )
 
         if target_player or target_object_id or target_ref:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"{MANA_CANNONS_NAME} target is already bound."),
+                reason=f"{MANA_CANNONS_NAME} target is already bound.",
             )
 
         combined_refs = (*eligible_refs, *eligible_players)
         if not combined_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"No legal targets for {MANA_CANNONS_NAME}."),
+                reason=f"No legal targets for {MANA_CANNONS_NAME}.",
             )
 
         request = SemanticChoiceRequest(
@@ -481,10 +468,6 @@ class ManaCannonsTargetChoiceHandler:
                 field_name="target_ref",
                 legal_refs=combined_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
-                controller_relation="any",
             ),
         )
         return SemanticChoicePreparation(request=request, continuation_effect=cont)
@@ -537,7 +520,7 @@ class ManaCannonsTargetChoiceHandler:
             target_ref=target_ref,
             target_player=target_player,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -598,31 +581,27 @@ class ArchpriestOfIonaCombatChoiceHandler:
         })
 
         if not is_own_turn:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"{ARCHPRIEST_NAME} only triggers on your turn."),
+                reason=f"{ARCHPRIEST_NAME} only triggers on your turn.",
             )
 
         if not has_full_party:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"{ARCHPRIEST_NAME} intervening-if failed: controller lacks a full party."),
+                reason=f"{ARCHPRIEST_NAME} intervening-if failed: controller lacks a full party.",
             )
 
         if target_object_id or target_ref:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"{ARCHPRIEST_NAME} target is already bound."),
+                reason=f"{ARCHPRIEST_NAME} target is already bound.",
             )
 
         if not eligible_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"No legal creature targets for {ARCHPRIEST_NAME}."),
+                reason=f"No legal creature targets for {ARCHPRIEST_NAME}.",
             )
 
         request = SemanticChoiceRequest(
@@ -631,10 +610,6 @@ class ArchpriestOfIonaCombatChoiceHandler:
                 field_name="target_ref",
                 legal_refs=eligible_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
-                controller_relation="any",
             ),
         )
         return SemanticChoicePreparation(request=request, continuation_effect=cont)
@@ -675,7 +650,7 @@ class ArchpriestOfIonaCombatChoiceHandler:
             target_object_id=target_object_id,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B3_39_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -812,8 +787,7 @@ class ShadowOfTheEnemyChoiceHandler:
                 target_player=preset,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SHADOW_OF_THE_ENEMY_OP,
@@ -823,11 +797,8 @@ class ShadowOfTheEnemyChoiceHandler:
                         "target_player": preset,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="preset_target_player_bound",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="preset_target_player_bound",
             )
 
         if not legal_players:
@@ -837,8 +808,7 @@ class ShadowOfTheEnemyChoiceHandler:
                 target_player="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SHADOW_OF_THE_ENEMY_OP,
@@ -848,11 +818,8 @@ class ShadowOfTheEnemyChoiceHandler:
                         "target_player": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_target_players",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_target_players",
             )
 
         choice = ScalarChoice(
@@ -883,7 +850,6 @@ class ShadowOfTheEnemyChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -918,9 +884,8 @@ class ShadowOfTheEnemyChoiceHandler:
             target_player=target_player,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -993,8 +958,7 @@ class GalionElvenkingsButlerChoiceHandler:
                 target_ref=preset,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GALION_OP,
@@ -1004,11 +968,8 @@ class GalionElvenkingsButlerChoiceHandler:
                         "target_ref": preset,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="preset_target_bound" if preset else "optional_target_declined",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="preset_target_bound" if preset else "optional_target_declined",
             )
 
         if not legal_refs:
@@ -1018,8 +979,7 @@ class GalionElvenkingsButlerChoiceHandler:
                 target_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GALION_OP,
@@ -1029,11 +989,8 @@ class GalionElvenkingsButlerChoiceHandler:
                         "target_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         choice = ObjectChoice(
@@ -1041,8 +998,6 @@ class GalionElvenkingsButlerChoiceHandler:
             legal_refs=legal_refs,
             zones=("battlefield",),
             minimum=0,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose up to one other target creature you control for {GALION_NAME}.",
@@ -1066,7 +1021,6 @@ class GalionElvenkingsButlerChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1101,9 +1055,8 @@ class GalionElvenkingsButlerChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1165,9 +1118,8 @@ class SarkhansUnsealingPower4To6ChoiceHandler:
 
         legal_targets = _legal_any_targets(host_or_query)
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target"),
+            return automatic_preparation(
+                reason="no_legal_target",
                 continuation_effect=FrozenMap(cont),
             )
         request = SemanticChoiceRequest(
@@ -1208,8 +1160,6 @@ class SarkhansUnsealingPower4To6ChoiceHandler:
         )
         if request is None:
             return SemanticChoiceCompletion(
-                intents=(),
-                prepend_effects=(),
             )
         legal_targets = tuple(request.choice.legal_values)
         selected = _extract_single_string(response, "target")
@@ -1217,17 +1167,14 @@ class SarkhansUnsealingPower4To6ChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target for {SARKHANS_UNSEALING_NAME}: {selected!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                SarkhansUnsealingPower4To6DamageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    target=selected,
-                    damage=SARKHANS_UNSEALING_DAMAGE,
-                ),
+        return intent_completion(
+            intent=SarkhansUnsealingPower4To6DamageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                target=selected,
+                damage=SARKHANS_UNSEALING_DAMAGE,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1257,9 +1204,8 @@ class SarkhansUnsealingPower7PlusChoiceHandler:
         cont["source_ref"] = source_ref
         if source_object_id:
             cont["source_object_id"] = source_object_id
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="non_targeting_damage_auto_resolve"),
+        return automatic_preparation(
+            reason="non_targeting_damage_auto_resolve",
             continuation_effect=FrozenMap(cont),
         )
 
@@ -1278,16 +1224,13 @@ class SarkhansUnsealingPower7PlusChoiceHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                SarkhansUnsealingPower7PlusDamageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    damage=SARKHANS_UNSEALING_DAMAGE,
-                ),
+        return intent_completion(
+            intent=SarkhansUnsealingPower7PlusDamageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                damage=SARKHANS_UNSEALING_DAMAGE,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1324,9 +1267,8 @@ class SettleTheScoreChoiceHandler:
 
         pw_refs = _legal_controlled_planeswalker_refs(host_or_query, controller)
         if not pw_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_planeswalker_to_bolster"),
+            return automatic_preparation(
+                reason="no_planeswalker_to_bolster",
                 continuation_effect=FrozenMap(cont),
             )
         request = SemanticChoiceRequest(
@@ -1338,7 +1280,6 @@ class SettleTheScoreChoiceHandler:
                 field_name="planeswalker_ref",
                 zones=("battlefield",),
                 legal_refs=pw_refs,
-                minimum=1,
                 maximum=min(1, len(pw_refs)),
             ),
             public_context=FrozenMap(
@@ -1374,18 +1315,15 @@ class SettleTheScoreChoiceHandler:
         )
         target_creature_ref = _resolve_target_creature_ref(effect, item)
         if request is None:
-            return SemanticChoiceCompletion(
-                intents=(
-                    SettleTheScoreResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        target_creature_ref=target_creature_ref,
-                        planeswalker_ref="",
-                        loyalty_counters=SETTLE_THE_SCORE_LOYALTY_COUNTERS,
-                    ),
+            return intent_completion(
+                intent=SettleTheScoreResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    target_creature_ref=target_creature_ref,
+                    planeswalker_ref="",
+                    loyalty_counters=SETTLE_THE_SCORE_LOYALTY_COUNTERS,
                 ),
-                prepend_effects=(),
             )
         legal_refs = tuple(request.choice.legal_refs)
         selected_pw = _extract_single_string(response, "planeswalker_ref")
@@ -1393,18 +1331,15 @@ class SettleTheScoreChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal planeswalker ref for {SETTLE_THE_SCORE_NAME}: {selected_pw!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                SettleTheScoreResolveIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    target_creature_ref=target_creature_ref,
-                    planeswalker_ref=selected_pw,
-                    loyalty_counters=SETTLE_THE_SCORE_LOYALTY_COUNTERS,
-                ),
+        return intent_completion(
+            intent=SettleTheScoreResolveIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                target_creature_ref=target_creature_ref,
+                planeswalker_ref=selected_pw,
+                loyalty_counters=SETTLE_THE_SCORE_LOYALTY_COUNTERS,
             ),
-            prepend_effects=(),
         )
 
 

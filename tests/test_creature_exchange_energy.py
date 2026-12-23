@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -26,17 +27,11 @@ from scripts.update_capability_evidence import build_index, discover_tests
 class CreatureExchangeEnergyTests(InheritedNativeFixture, unittest.TestCase):
     card_name = "Volatile Stormdrake"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "creature-exchange-energy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/creature-exchange-energy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Creature control exchange", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="creature-exchange-energy.sqlite3",
+        sources=("creature-exchange-energy-cards.json",),
+        deck_name="Creature control exchange",
+    )
 
     def scene(self, seed, *, zone="hand"):
         game = self.session(seed)

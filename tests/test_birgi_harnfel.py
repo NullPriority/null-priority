@@ -1,4 +1,5 @@
 """Native Birgi retained mana and boast permissions with the Harnfel face."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
@@ -27,16 +29,11 @@ BACK = "Harnfel, Horn of Bounty"
 
 
 class BirgiHarnfelTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "birgi-harnfel.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/birgi-harnfel-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Cast and boast witness", [DeckEntry(commander, 1, "commander"),
-                                                            DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="birgi-harnfel.sqlite3",
+        sources=("birgi-harnfel-cards.json",),
+        deck_name="Cast and boast witness",
+    )
 
     def okay(self, game, seat, command):
         result = game.act("pilot:" + seat, command)
@@ -77,8 +74,7 @@ class BirgiHarnfelTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, ORIGINAL, zone="hand")
         artifact = self.add(game.engine, "Memnite", zone="hand")
         mountain = self.add(game.engine, "Mountain")
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.okay(game, "A", {"action_id": f"cast:{source.ref}", "face": FRONT, "pay": "manual",
                               "payment": {"C": 2, "R": 1}})
         self.resolve_top(game)
@@ -108,8 +104,7 @@ class BirgiHarnfelTests(InheritedNativeFixture, unittest.TestCase):
         attacker.acquired_control_turn_count = -1
         for index in range(3):
             self.add(game.engine, "Swamp", ref=f"boast-price-{index}")
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.okay(game, "A", {"action_id": f"cast:{source.ref}", "face": FRONT, "pay": "manual",
                               "payment": {"C": 2, "R": 1}})
         self.resolve_top(game)
@@ -167,8 +162,7 @@ class BirgiHarnfelTests(InheritedNativeFixture, unittest.TestCase):
         paid = self.add(game.engine, "Plains", zone="hand", ref="harnfel-private-price")
         chosen = self.add(game.engine, "Mountain", zone="library", ref="impulse-first")
         other = self.add(game.engine, "Plains", zone="library", ref="impulse-second")
-        self.prepare(game, mana={"C": 4, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 1})
         self.okay(game, "A", {"action_id": f"cast:{source.ref}:face:{BACK}", "face": BACK, "pay": "auto"})
         self.resolve_top(game)
         current = game.state.cards[source.object_id]

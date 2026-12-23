@@ -1,4 +1,5 @@
 """A chapter creates an end-of-turn repeated cast trigger after its Saga leaves."""
+import native_database_fixture as native_fixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -17,23 +18,19 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SameTurnCastKeywordTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "same-turn-cast.sqlite3"
-        build_fixture_database(
-            [ROOT / "tests/fixtures" / name for name in (
-                "bound-effect-program-cards.json", "scryfall-exact-lists.json",
-                "attached-destruction-set-cards.json", "announced-x-public-damage-set-cards.json",
-                "rediscover-the-way-pinned-cards.json",
-            )],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Recurring cast keyword",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='same-turn-cast.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'scryfall-exact-lists.json',
+            'attached-destruction-set-cards.json',
+            'announced-x-public-damage-set-cards.json',
+            'rediscover-the-way-pinned-cards.json',
+        ),
+        deck_name='Recurring cast keyword',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_original_rediscover_repeats_for_same_turn_noncreature_casts_after_saga_departure(self):
         game = self.session(603711)

@@ -1,5 +1,6 @@
 """Replicating Ring uses the resolved night count and a native snow-token ability."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -20,20 +21,12 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SourceCounterTokenReleaseTests(AttachmentDamageFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'source-night-counter-release.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/source-counter-token-release-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Night-counter release witnesses', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-night-counter-release.sqlite3',
+        sources=('bound-effect-program-cards.json', 'source-counter-token-release-cards.json'),
+        deck_name='Night-counter release witnesses',
+        land='Generic Bound Plains',
+    )
 
     def ring(self, game, count):
         ring = self.add(game.engine, 'Replicating Ring')

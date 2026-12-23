@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 from dataclasses import FrozenInstanceError
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from quorune import return_to_hand as return_module
@@ -91,14 +93,7 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def permanent(engine, seat: str, *, card_type: str = "creature"):
@@ -374,7 +369,7 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -383,10 +378,9 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
                 "payment": {"U": 1},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -395,7 +389,6 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
                 "payment": {"U": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
 
         committed_target = engine.state.cards[target.object_id]
@@ -475,7 +468,7 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
         stale, stale_source, stale_target, stale_action = setup(701_091_001)
         stale_target.tapped = False
         before = authoritative_state_hash(stale.state)
-        rejected = stale.act(
+        rejected = scenario.rejected_action_without_message(self, stale.act,
             "pilot:A",
             {
                 "action_id": stale_action["id"],
@@ -484,7 +477,6 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
                 "payment": {"C": 1, "U": 1},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(stale.state))
         self.assertEqual("hand", stale_source.zone)
 
@@ -492,7 +484,7 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -501,7 +493,6 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
                 "payment": {"C": 1, "U": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
         self.assertEqual("hand", target.zone)
         self.assertEqual("B", target.owner)
@@ -590,9 +581,7 @@ class CurrentArrivalGraveyardReturnTests(InheritedNativeFixture, unittest.TestCa
         for card in (wanted, wrong, foreign):
             game.engine.move_card(card.object_id, "graveyard", reason="Fixture current-turn destination", semantic_events=True)
         source = self.add(game.engine, "Canal Reclaimer", ref="after-arrival-source")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         offer, = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if row["id"].startswith(f"activate:{source.ref}:"))
         return game, source, wanted, (old, wrong, foreign), offer["id"]

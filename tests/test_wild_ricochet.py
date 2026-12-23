@@ -1,5 +1,6 @@
 """Wild Ricochet first retargets the original and then retargets its separate copy."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -44,11 +45,7 @@ class WildRicochetTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "wild-ricochet.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(RICOCHET, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Wild Ricochet', land='Generic Bound Plains')
 
     def test_ricochet_keeps_the_two_target_choices_and_their_controllers_distinct(self):
         for change_original in (False, True):

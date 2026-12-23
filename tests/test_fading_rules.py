@@ -1,4 +1,5 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -36,13 +37,7 @@ EFFECT = {"op": "fixed_self_counter_keyword_action", "action": "fading", "amount
 
 
 class FadingCompilerTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fading.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fading-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(filename='fading.sqlite3', sources=('fading-cards.json',))
 
     @classmethod
     def tearDownClass(cls):
@@ -133,14 +128,13 @@ class FadingCompilerTests(unittest.TestCase):
 
 
 class FadingRuntimeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fading.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", ROOT / "tests/fixtures/fading-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fading witness", [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='fading.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fading-cards.json'),
+        deck_name='Fading witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

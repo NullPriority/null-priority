@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 118.12/609.3/701.9: optional quality discard or mandatory fallback."""
@@ -219,21 +221,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class AlternativeDiscardNativeTests(InheritedNativeFixture,unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory()
-        path=Path(cls.temporary.name)/'alternative-discards.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/alternative-private-discard-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Alternative discards',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
-            DeckEntry('Generic Bound Plains',14)],['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='alternative-discards.sqlite3',
+        sources=('bound-effect-program-cards.json', 'alternative-private-discard-cards.json'),
+        deck_name='Alternative discards',
+        land='Generic Bound Plains',
+        land_count=14,
+    )
 
     def reject(self,s,seat,command):
         before=authoritative_state_hash(s.state)
-        result=s.act('pilot:'+seat,command)
-        self.assertFalse(result.ok,result.summary)
+        result = scenario.rejected_action(self, s.act, 'pilot:'+seat,command)
         self.assertEqual(before,authoritative_state_hash(s.state))
 
     def choose(self,s,seat,refs,mode):
@@ -241,8 +239,7 @@ class AlternativeDiscardNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual([seat],s.state.pending_decision.actors)
         command={'action_id':'choose','cards':list(refs),'discard_mode':mode}
         self.reject(s,'D' if seat!='D' else 'C',command)
-        result=s.act('pilot:'+seat,command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:'+seat,command)
 
     def test_actual_thirst_offers_matching_and_fallback_after_draw_and_replays_privately(self):
         for fallback in (False,True):
@@ -252,9 +249,7 @@ class AlternativeDiscardNativeTests(InheritedNativeFixture,unittest.TestCase):
                 basic=self.add(s.engine,'Plains',zone='hand',ref='initial-basic')
                 nonbasic=self.add(s.engine,'Evolving Wilds',zone='hand')
                 body=self.add(s.engine,'Memnite',zone='hand')
-                self.assert_closed(s,spell)
-                self.prepare(s,mana={'U':1,'C':2})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, spell, mana={'U':1,'C':2})
                 initial=set(s.state.players['A'].zones['hand'])
                 self.cast(s,'A',spell,[])
                 decision=self.resolve(s)
@@ -284,9 +279,7 @@ class AlternativeDiscardNativeTests(InheritedNativeFixture,unittest.TestCase):
                 if not short:
                     artifact=self.add(s.engine,'Memnite',seat='B',zone='hand')
                     self.add(s.engine,'Plains',seat='B',zone='hand')
-                self.assert_closed(s,spell)
-                self.prepare(s,mana={'B':2})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, spell, mana={'B':2})
                 self.cast(s,'A',spell,['B'])
                 self.assertEqual('choice.apnap',self.resolve(s).kind)
                 ctx=s.packet('pilot:B',full=True)['decision']['ctx']
@@ -307,8 +300,7 @@ class AlternativeDiscardNativeTests(InheritedNativeFixture,unittest.TestCase):
         limit=self.add(s.engine,'Spirit of the Labyrinth')
         for card in (spell,draw,limit):self.assert_closed(s,card)
         s.state.players['B'].mana_pool.update({'U':1})
-        self.prepare(s,mana={'U':1,'C':2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'U':1,'C':2})
         self.cast(s,'B',draw,[])
         self.assertIsNone(self.resolve(s))
         hand=set(s.state.players['B'].zones['hand'])
@@ -330,9 +322,7 @@ class AlternativeDiscardNativeTests(InheritedNativeFixture,unittest.TestCase):
         ground=self.add(s.engine,'Memnite',zone='hand')
         self.add(s.engine,'Counterspell',zone='hand')
         self.add(s.engine,'Divination',zone='hand')
-        self.assert_closed(s,spell)
-        self.prepare(s,mana={'U':1,'C':2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, spell, mana={'U':1,'C':2})
         self.cast(s,'A',spell,[])
         self.assertEqual('choice.apnap',self.resolve(s).kind)
         self.reject(s,'A',{'action_id':'choose','cards':[ground.ref],'discard_mode':'matching'})
@@ -351,9 +341,7 @@ class AlternativeDiscardNativeTests(InheritedNativeFixture,unittest.TestCase):
         hands={seat:[self.add(s.engine,name,seat=seat,zone='hand',ref=f'alternative-{seat}-{i}')
             for i,name in enumerate(('Counterspell','Plains','Memnite'))] for seat in 'BD'}
         hands['C']=[self.add(s.engine,'Plains',seat='C',zone='hand',ref='alternative-C-only')]
-        self.assert_closed(s,spell)
-        self.prepare(s,mana={'B':1,'C':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, spell, mana={'B':1,'C':1})
         self.cast(s,'A',spell,[])
         self.assertEqual('choice.apnap',self.resolve(s).kind)
         self.choose(s,'B',[hands['B'][0].ref],'matching')

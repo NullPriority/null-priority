@@ -1,4 +1,6 @@
 """Original Mosswort Bridge through native private choices and exact replay."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -56,16 +58,10 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
             ROOT / "tests/fixtures/activation-target-view-cards.json",
             ROOT / "tests/fixtures/precons-finish-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Native Hideaway", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Native Hideaway', land='Generic Bound Plains')
 
     def command(self, game, actor, command):
-        result = game.act(f"pilot:{actor}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{actor}", command)
 
     def rejected(self, game, actor, command):
         previous = authoritative_state_hash(game.state)
@@ -98,8 +94,7 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
                 return
             pending = game.state.pending_decision
             self.assertIn(pending.kind, commands)
-            result = game.act(game.pending_principals()[0], commands[pending.kind])
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], commands[pending.kind])
         self.fail("The next ordinary main phase did not arrive")
 
     def setup(self, seed, *, selected_name="Grizzly Bears", power=10, land=NAME, mana="Forest"):
@@ -118,8 +113,7 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         return game, bridge, selected, creature
 
     def enter_and_choose(self, game, bridge, selected, *, intervene=None, tapped=True, viewers="A"):
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         play, = [row for row in self.actions(game, "A") if row.get("kind") == "play_land" and row.get("card") == bridge.ref]
         self.command(game, "A", {"action_id": play["id"]})
         self.assertEqual(tapped, game.state.cards[bridge.object_id].tapped)
@@ -190,8 +184,7 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
             if game.state.pending_decision.kind == "combat.attackers":
                 break
             self.assertEqual("priority", game.state.pending_decision.kind)
-            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         self.assertEqual("combat.attackers", game.state.pending_decision.kind)
         command = {"action_id": "attack", "attackers": {card.ref: "B" for card in attackers[:count]}}
         self.rejected(game, "C", command)
@@ -220,8 +213,7 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
                         continue
                     command = {"priority": {"action_id": "pass"},
                                "combat.blockers": {"action_id": "block", "blocks": {}}}[pending.kind]
-                    result = game.act(game.pending_principals()[0], command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
                 self.assertEqual("postcombat_main", game.state.phase)
                 self.activate(game, bridge)
                 if defender == "B":
@@ -304,8 +296,7 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         wrong = self.add(game.engine, "Grizzly Bears", zone="graveyard")
         for index in range(2):
             self.add(game.engine, "Mountain", ref=f"linked-red-{index}")
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
         for card in cards:
             self.priority(game, "A")
             action = {"action_id": f"activate:{source.ref}:ab2", "pay": "auto"}
@@ -742,8 +733,7 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         )
 
         game, bridge, selected, _ = self.setup(7027562)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         play, = [row for row in self.actions(game, "A")
                  if row.get("kind") == "play_land" and row.get("card") == bridge.ref]
         self.command(game, "A", {"action_id": play["id"]})
@@ -870,8 +860,7 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         library.insert(len(library) - 4, second.object_id)
         copier = self.add(game.engine, "Strionic Resonator")
         self.add(game.engine, "Wastes", ref="hideaway-copy-mana")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         land, = [row for row in self.actions(game, "A") if row.get("kind") == "play_land" and row.get("card") == bridge.ref]
         self.command(game, "A", {"action_id": land["id"]})
         self.priority(game, "A")

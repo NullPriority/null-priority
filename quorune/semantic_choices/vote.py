@@ -12,6 +12,7 @@ from .model import (
     DecisionMapChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import intent_completion, requested_preparation
 
 
 _BASE = {"op", "schema_version", "controller", "player", "target_player", "instruction", "vote_counts"}
@@ -161,8 +162,11 @@ class VoteChoiceHandler:
             "_source_bound": plan.source_binding,
             "_stack": context.stack_ref, "_sizes": plan.counts, "_ballots": plan.ballots,
         }, program)
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest("Cast all your votes together.", choice, public), saved,
+        return requested_preparation(
+            prompt="Cast all your votes together.",
+            choice=choice,
+            public_context=public,
+            continuation_effect=saved,
         )
 
     def complete(self, continuation, response, query):
@@ -191,7 +195,7 @@ class VoteChoiceHandler:
             details["tally"] = tally
             details["totals"] = {str(key): count for key, count in tally}
         event = RecordChoiceIntent(plan.voter, "vote.cast", f"{plan.voter} voted.", FrozenMap(details))
-        return SemanticChoiceCompletion(intents=(event,), prepend_effects=following)
+        return intent_completion(intent=event, prepend_effects=following)
 
 
 # Adding a handler to defaults would make the operation pass semantic support

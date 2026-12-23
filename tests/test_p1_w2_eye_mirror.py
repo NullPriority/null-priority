@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Compiler, fail-closed, live CommanderSession, and replay tests for Eye for an Eye (#107) and Mirror Strike (#133)."""
@@ -252,8 +253,7 @@ class EyeForAnEyeAndMirrorStrikeLiveTests(InheritedNativeFixture, unittest.TestC
         chosen_src = self.add(session.engine, "Hill Giant", seat="B", ref="b-giant")
         other_src = self.add(session.engine, "Grizzly Bears", seat="B", ref="b-bear")
 
-        self.prepare(session, mana={"W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 2})
         self.cast(session, "A", spell)
 
         # Resolution emits the semantic.choice prompt to choose a damage source.
@@ -273,8 +273,7 @@ class EyeForAnEyeAndMirrorStrikeLiveTests(InheritedNativeFixture, unittest.TestC
         self.assertFalse(bad.ok)
 
         # Positive: choose b-giant as the source.
-        ok = session.act("pilot:A", {"action_id": "choose", "source": chosen_src.ref})
-        self.assertTrue(ok.ok, ok.summary)
+        ok = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "source": chosen_src.ref})
         self.assertIsNone(self.resolve(session))
 
         shields = [
@@ -376,23 +375,20 @@ class EyeForAnEyeAndMirrorStrikeLiveTests(InheritedNativeFixture, unittest.TestC
             f"Expected {blocked.ref} to be blocked; combat={session.state.combat}",
         )
         # Negative: cannot target a blocked attacker or non-attacking creature.
-        bad_blocked = session.act(
+        bad_blocked = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": f"cast:{spell.ref}", "targets": [blocked.ref], "pay": "auto"},
         )
-        self.assertFalse(bad_blocked.ok)
-        bad_blocker = session.act(
+        bad_blocker = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": f"cast:{spell.ref}", "targets": [blocker.ref], "pay": "auto"},
         )
-        self.assertFalse(bad_blocker.ok)
 
         # Positive: cast Mirror Strike targeting the unblocked attacking creature.
-        ok = session.act(
+        ok = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"cast:{spell.ref}", "targets": [unblocked.ref], "pay": "auto"},
         )
-        self.assertTrue(ok.ok, ok.summary)
         self.assertIsNone(self.resolve(session))
 
         shields = [

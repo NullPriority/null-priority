@@ -88,6 +88,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_53_choices ===
@@ -227,14 +228,10 @@ class MysticBarrierChooseChoiceHandler:
                 direction=direction,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_direction",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_direction",
             )
 
         choice = ScalarChoice(
@@ -264,8 +261,6 @@ class MysticBarrierChooseChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -285,9 +280,8 @@ class MysticBarrierChooseChoiceHandler:
             direction=direction,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -325,14 +319,9 @@ class MysticBarrierRestrictionChoiceHandler:
             raise SemanticChoiceError(
                 "Unsupported p2_b4_53_version for Mystic Barrier restriction"
             )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(),
-            auto_continue=AutoContinue(
-                reason="static_attack_restriction",
-                prepend_effects=(),
-            ),
+            reason="static_attack_restriction",
         )
 
     def complete(
@@ -341,7 +330,7 @@ class MysticBarrierRestrictionChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -459,14 +448,11 @@ class OrderOfSuccessionDirectionChoiceHandler:
                 context=context,
                 presupplied_choices=raw_choices if isinstance(raw_choices, Mapping) else None,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=intents,
-                auto_continue=AutoContinue(
-                    reason="presupplied_direction",
-                    prepend_effects=prepend,
-                ),
+                intents=intents,
+                reason="presupplied_direction",
+                prepend_effects=prepend,
             )
 
         choice = ScalarChoice(
@@ -496,8 +482,6 @@ class OrderOfSuccessionDirectionChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -633,14 +617,11 @@ class OrderOfSuccessionChooseChoiceHandler:
                 chosen_ref=None,
                 context=context,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=intents,
-                auto_continue=AutoContinue(
-                    reason="no_next_player",
-                    prepend_effects=prepend,
-                ),
+                intents=intents,
+                reason="no_next_player",
+                prepend_effects=prepend,
             )
 
         legal = legal_creatures_for_controller(context, target_player)
@@ -651,14 +632,11 @@ class OrderOfSuccessionChooseChoiceHandler:
                 chosen_ref=None,
                 context=context,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=intents,
-                auto_continue=AutoContinue(
-                    reason="next_player_controls_no_creatures",
-                    prepend_effects=prepend,
-                ),
+                intents=intents,
+                reason="next_player_controls_no_creatures",
+                prepend_effects=prepend,
             )
 
         if "chosen_ref" in effect and effect.get("chosen_ref") is not None:
@@ -673,14 +651,11 @@ class OrderOfSuccessionChooseChoiceHandler:
                 chosen_ref=chosen_ref,
                 context=context,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=intents,
-                auto_continue=AutoContinue(
-                    reason="presupplied_creature_choice",
-                    prepend_effects=prepend,
-                ),
+                intents=intents,
+                reason="presupplied_creature_choice",
+                prepend_effects=prepend,
             )
 
         raw_map = effect.get("chosen_map")
@@ -693,9 +668,6 @@ class OrderOfSuccessionChooseChoiceHandler:
             field_name="chosen_ref",
             legal_refs=legal,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -730,8 +702,6 @@ class OrderOfSuccessionChooseChoiceHandler:
                     "chosen_map": chosen_map,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -833,9 +803,8 @@ class FiresOfInventionRestrictionChoiceHandler:
             cont["source_object_id"] = source_object_id
         cont["is_your_turn"] = is_your_turn
         cont["spells_cast_this_turn"] = spells_cast
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="static_cast_restriction_evaluated"),
+        return automatic_preparation(
+            reason="static_cast_restriction_evaluated",
             continuation_effect=FrozenMap(cont),
         )
 
@@ -862,19 +831,16 @@ class FiresOfInventionRestrictionChoiceHandler:
             is_your_turn=is_your_turn,
             spells_cast_this_turn=spells_cast,
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                FiresOfInventionRestrictionIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    is_your_turn=is_your_turn,
-                    spells_cast_this_turn=spells_cast,
-                    can_cast=can_cast,
-                    reason=reason,
-                ),
+        return intent_completion(
+            intent=FiresOfInventionRestrictionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                is_your_turn=is_your_turn,
+                spells_cast_this_turn=spells_cast,
+                can_cast=can_cast,
+                reason=reason,
             ),
-            prepend_effects=(),
         )
 
 
@@ -925,9 +891,8 @@ class FiresOfInventionFreeCastChoiceHandler:
         cont["spells_cast_this_turn"] = spells_cast
 
         if mana_value is None:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_spell_candidate"),
+            return automatic_preparation(
+                reason="no_spell_candidate",
                 continuation_effect=FrozenMap(cont),
             )
         allowed, reason = can_cast_free_with_fires_of_invention(
@@ -939,9 +904,8 @@ class FiresOfInventionFreeCastChoiceHandler:
             land_count=land_count,
         )
         if not allowed:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason=str(reason or "not_eligible")),
+            return automatic_preparation(
+                reason=str(reason or "not_eligible"),
                 continuation_effect=FrozenMap(cont),
             )
         request = SemanticChoiceRequest(
@@ -1000,21 +964,18 @@ class FiresOfInventionFreeCastChoiceHandler:
         spells_cast = _resolve_spells_cast_this_turn(host_or_query, controller, effect, item)
 
         if mana_value is None:
-            return SemanticChoiceCompletion(
-                intents=(
-                    FiresOfInventionFreeCastIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        card_ref=card_ref,
-                        mana_value=None,
-                        land_count=land_count,
-                        use_free_cast=False,
-                        allowed=False,
-                        reason="no_spell_candidate",
-                    ),
+            return intent_completion(
+                intent=FiresOfInventionFreeCastIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    card_ref=card_ref,
+                    mana_value=None,
+                    land_count=land_count,
+                    use_free_cast=False,
+                    allowed=False,
+                    reason="no_spell_candidate",
                 ),
-                prepend_effects=(),
             )
         allowed, reason = can_cast_free_with_fires_of_invention(
             host_or_query,
@@ -1025,38 +986,32 @@ class FiresOfInventionFreeCastChoiceHandler:
             land_count=land_count,
         )
         if request is None or not allowed:
-            return SemanticChoiceCompletion(
-                intents=(
-                    FiresOfInventionFreeCastIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        card_ref=card_ref,
-                        mana_value=mana_value,
-                        land_count=land_count,
-                        use_free_cast=False,
-                        allowed=allowed,
-                        reason=reason,
-                    ),
-                ),
-                prepend_effects=(),
-            )
-        use_free_cast = _extract_bool(response, "cast_without_paying")
-        return SemanticChoiceCompletion(
-            intents=(
-                FiresOfInventionFreeCastIntent(
+            return intent_completion(
+                intent=FiresOfInventionFreeCastIntent(
                     controller=controller,
                     source_ref=source_ref,
                     source_object_id=source_object_id,
                     card_ref=card_ref,
                     mana_value=mana_value,
                     land_count=land_count,
-                    use_free_cast=use_free_cast,
-                    allowed=True,
-                    reason=None,
+                    use_free_cast=False,
+                    allowed=allowed,
+                    reason=reason,
                 ),
+            )
+        use_free_cast = _extract_bool(response, "cast_without_paying")
+        return intent_completion(
+            intent=FiresOfInventionFreeCastIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                card_ref=card_ref,
+                mana_value=mana_value,
+                land_count=land_count,
+                use_free_cast=use_free_cast,
+                allowed=True,
+                reason=None,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1096,15 +1051,13 @@ class LuckyCloverChoiceHandler:
         cont["legal_target_refs"] = list(legal_targets)
 
         if not eligible:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="not_adventure_instant_or_sorcery"),
+            return automatic_preparation(
+                reason="not_adventure_instant_or_sorcery",
                 continuation_effect=FrozenMap(cont),
             )
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_new_targets_available"),
+            return automatic_preparation(
+                reason="no_new_targets_available",
                 continuation_effect=FrozenMap(cont),
             )
         request = SemanticChoiceRequest(
@@ -1159,44 +1112,38 @@ class LuckyCloverChoiceHandler:
         copy_ref = f"{source_ref or base_id}:copy"
 
         if not eligible:
-            return SemanticChoiceCompletion(
-                intents=(
-                    LuckyCloverCopyIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        spell_ref=spell_ref,
-                        spell_label=spell_label,
-                        copy_stack_id=copy_stack_id,
-                        copy_ref=copy_ref,
-                        original_targets=orig_targets,
-                        chosen_targets=(),
-                        changed_targets=False,
-                        copied=False,
-                        reason="not_adventure_instant_or_sorcery",
-                    ),
+            return intent_completion(
+                intent=LuckyCloverCopyIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    spell_ref=spell_ref,
+                    spell_label=spell_label,
+                    copy_stack_id=copy_stack_id,
+                    copy_ref=copy_ref,
+                    original_targets=orig_targets,
+                    chosen_targets=(),
+                    changed_targets=False,
+                    copied=False,
+                    reason="not_adventure_instant_or_sorcery",
                 ),
-                prepend_effects=(),
             )
         if request is None:
-            return SemanticChoiceCompletion(
-                intents=(
-                    LuckyCloverCopyIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        spell_ref=spell_ref,
-                        spell_label=spell_label,
-                        copy_stack_id=copy_stack_id,
-                        copy_ref=copy_ref,
-                        original_targets=orig_targets,
-                        chosen_targets=orig_targets,
-                        changed_targets=False,
-                        copied=True,
-                        reason="kept_original_targets",
-                    ),
+            return intent_completion(
+                intent=LuckyCloverCopyIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    spell_ref=spell_ref,
+                    spell_label=spell_label,
+                    copy_stack_id=copy_stack_id,
+                    copy_ref=copy_ref,
+                    original_targets=orig_targets,
+                    chosen_targets=orig_targets,
+                    changed_targets=False,
+                    copied=True,
+                    reason="kept_original_targets",
                 ),
-                prepend_effects=(),
             )
         legal_refs = tuple(request.choice.legal_refs)
         selected = _extract_ref_tuple(response, "new_target_ref")
@@ -1211,24 +1158,21 @@ class LuckyCloverChoiceHandler:
                 )
         chosen_targets = selected if selected else orig_targets
         changed = bool(selected and selected != orig_targets)
-        return SemanticChoiceCompletion(
-            intents=(
-                LuckyCloverCopyIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    spell_ref=spell_ref,
-                    spell_label=spell_label,
-                    copy_stack_id=copy_stack_id,
-                    copy_ref=copy_ref,
-                    original_targets=orig_targets,
-                    chosen_targets=chosen_targets,
-                    changed_targets=changed,
-                    copied=True,
-                    reason=None,
-                ),
+        return intent_completion(
+            intent=LuckyCloverCopyIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                spell_ref=spell_ref,
+                spell_label=spell_label,
+                copy_stack_id=copy_stack_id,
+                copy_ref=copy_ref,
+                original_targets=orig_targets,
+                chosen_targets=chosen_targets,
+                changed_targets=changed,
+                copied=True,
+                reason=None,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1279,17 +1223,13 @@ class PackMastiffChoiceHandler:
             effect.get("controller") or getattr(item, "controller", "") or ""
         )
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="pack_mastiff_pump_named_pack_mastiff"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                PackMastiffPumpIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    power_delta=1,
-                    toughness_delta=0,
-                ),
+        return automatic_preparation(
+            reason="pack_mastiff_pump_named_pack_mastiff",
+            intent=PackMastiffPumpIntent(
+                controller=controller,
+                source_ref=source_ref,
+                power_delta=1,
+                toughness_delta=0,
             ),
         )
 
@@ -1339,39 +1279,27 @@ class WakerootElementalChoiceHandler:
         if target_ref:
             target_card = _card_by_ref(host_or_query, target_ref)
             legal = is_land_controlled_by(host_or_query, target_card, controller)
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=(
-                        "wakeroot_elemental_animate_land"
-                        if legal
-                        else "wakeroot_elemental_illegal_or_missing_target"
-                    )
+            return automatic_preparation(
+                reason=(
+                    "wakeroot_elemental_animate_land"
+                    if legal
+                    else "wakeroot_elemental_illegal_or_missing_target"
                 ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    WakerootElementalAnimateIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                    ),
+                intent=WakerootElementalAnimateIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
                 ),
             )
 
         legal_refs = legal_controlled_land_refs(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="wakeroot_elemental_no_legal_lands"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    WakerootElementalAnimateIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                    ),
+            return automatic_preparation(
+                reason="wakeroot_elemental_no_legal_lands",
+                intent=WakerootElementalAnimateIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
                 ),
             )
 
@@ -1387,7 +1315,6 @@ class WakerootElementalChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1421,13 +1348,11 @@ class WakerootElementalChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target land for {WAKEROOT_ELEMENTAL_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                WakerootElementalAnimateIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                ),
+        return intent_completion(
+            intent=WakerootElementalAnimateIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
             ),
         )
 

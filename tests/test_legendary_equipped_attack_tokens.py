@@ -1,5 +1,6 @@
 """An equipped attack creates original Spirits with the attacker's live or last-known legendary status."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -20,16 +22,11 @@ CARD = "And\u00faril, Flame of the West"
 
 
 class LegendaryEquippedAttackTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "legendary-equipped-attack-tokens.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/legendary-equipped-attack-tokens-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Legendary attacking tokens", [DeckEntry(commander, 1, "commander"),
-                                                                 DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="legendary-equipped-attack-tokens.sqlite3",
+        sources=("legendary-equipped-attack-tokens-cards.json",),
+        deck_name="Legendary attacking tokens",
+    )
 
     def test_exact_native_equipped_attack_closes_under_each_supported_profile(self):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -59,10 +56,7 @@ class LegendaryEquippedAttackTokenTests(InheritedNativeFixture, unittest.TestCas
                 removal = self.add(game.engine, "Murder", seat="B", zone="hand", ref="anduril-murder")
                 for index in range(3):
                     self.add(game.engine, "Swamp", seat="B", ref=f"anduril-response-mana-{index}")
-                self.assert_closed(game, source)
-                self.assert_closed(game, removal)
-                self.prepare(game, mana={"C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, removal, mana={"C": 2})
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 equip, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
                 outcome = game.act("pilot:A", {"action_id": equip["id"], "targets": [bearer.ref], "pay": "auto"})

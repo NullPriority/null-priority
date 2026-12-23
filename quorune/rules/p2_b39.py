@@ -13,6 +13,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -317,13 +318,11 @@ class ParapetThrasherTurnState:
                 raise ValueError(f"Unknown mode {mode!r}")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "source_ref": self.source_ref,
-            "controller": self.controller,
-            "turn_number": self.turn_number,
-            "chosen_modes": list(self.chosen_modes),
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'chosen_modes': 'list'},
+            order=('schema_version', 'source_ref', 'controller', 'turn_number', 'chosen_modes'),
+        )
 
     @classmethod
     def from_dict(cls, value: Any) -> ParapetThrasherTurnState:
@@ -662,13 +661,10 @@ class HandSizeModifier:
             raise ValueError("timestamp must be an integer")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "source_ref": self.source_ref,
-            "kind": self.kind,
-            "value": self.value,
-            "timestamp": self.timestamp,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            order=('schema_version', 'source_ref', 'kind', 'value', 'timestamp'),
+        )
 
     @classmethod
     def from_dict(cls, value: Any) -> HandSizeModifier:

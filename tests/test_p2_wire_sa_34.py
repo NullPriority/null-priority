@@ -90,6 +90,7 @@ from quorune.rules.p2_sa_34 import (
     resolve_leitmotif_composer_cast_trigger,
     resolve_leitmotif_composer_unblockable_activation,
 )
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -172,43 +173,24 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["603.2", "608.2c"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=["603.2", "608.2c"],
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune.compiler.p2_wire_sa_34",
                     "quorune.rules.p2_sa_34",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated sa-34 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical sa-34 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_34_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_34_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_34_preserves_exact_nodes_and_faces"],
-                "multiplayer_tests": ["test_p2_wire_sa_34_ruling_killian_etb_and_attack"],
-                "privacy_tests": ["test_p2_wire_sa_34_ruling_herald_of_amity_etb"],
-                "replay_tests": ["test_p2_wire_sa_34_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_34.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated sa-34 lowering for {card_name}.",
+                inputs=["oracle text matching canonical sa-34 clause"],
+                positive_tests=["test_p2_wire_sa_34_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_34_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_sa_34_preserves_exact_nodes_and_faces"],
+                multiplayer_tests=["test_p2_wire_sa_34_ruling_killian_etb_and_attack"],
+                privacy_tests=["test_p2_wire_sa_34_ruling_herald_of_amity_etb"],
+                replay_tests=["test_p2_wire_sa_34_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_34.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)

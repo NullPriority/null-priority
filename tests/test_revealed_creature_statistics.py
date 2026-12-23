@@ -1,4 +1,5 @@
 """Printed post-Scry reveal, draw replacement and revealed-stat binding."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -106,9 +107,7 @@ class RevealedCreatureStatisticsNativeTests(InheritedNativeFixture, TestCase):
     def _start(self, session):
         source = self.add(session.engine, "Nissa's Revelation", zone="hand")
         self.assertEqual(ORACLE_ID, source.oracle_id)
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 5, "G": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 5, "G": 2})
         self.cast(session, "A", source)
         pending = self.resolve(session)
         self.assertEqual(["A"], list(pending.actors))

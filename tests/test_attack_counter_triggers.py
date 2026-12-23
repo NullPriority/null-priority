@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -10,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session, pass_current
+from common import minimal_card_record
 from quorune.ability_fragments import (
     CombatKeywordTriggerKind,
     CombatKeywordTriggerSpec,
@@ -56,7 +58,7 @@ def _keyword_card(
     text: str | None = None,
 ) -> CardRecord:
     suffix = "105" if keyword.casefold() == "dethrone" else "149"
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-000000702{suffix}",
         name=f"Generic {keyword} Fixture",
         mana_cost="{2}{G}",
@@ -65,17 +67,9 @@ def _keyword_card(
         oracle_text=text if text is not None else keyword,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
         keywords=(keyword,),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -584,8 +578,7 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
             kinds=(CombatKeywordTriggerKind.DETHRONE,),
         )
 
-        result = self.declare(session, {source.ref: "C"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.declare, session, {source.ref: "C"})
         self.assertEqual(1, len(session.state.stack))
         engine.state.players["C"].life = 1
         self.resolve_stack(session)
@@ -655,11 +648,10 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         )
         greater = self.permanent(engine, "Greater attacker", power=3)
 
-        result = self.declare(
+        result = scenario.accepted_action(self, self.declare,
             session,
             {source.ref: "B", greater.ref: "B"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, len(session.state.stack))
         source.counters["+1/+1"] = 2
         self.resolve_stack(session)
@@ -743,11 +735,10 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         )
         greater = self.permanent(engine, "Ordering attacker", power=3)
 
-        result = self.declare(
+        result = scenario.accepted_action(self, self.declare,
             session,
             {source.ref: "C", greater.ref: "C"},
         )
-        self.assertTrue(result.ok, result.summary)
         decision = session.state.pending_decision
         self.assertIsNotNone(decision)
         self.assertEqual("trigger.order", decision.kind)
@@ -791,14 +782,13 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         greater = self.permanent(engine, "Replay greater attacker", power=3)
         engine._issue_attackers()
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
                 "atk": {source.ref: "C", greater.ref: "C"},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.order_current_triggers(session)
         self.resolve_stack(session)
         self.assertEqual(2, source.counters["+1/+1"])

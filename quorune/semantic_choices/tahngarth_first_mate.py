@@ -27,6 +27,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _optional_int(raw: Any) -> int | None:
@@ -157,22 +158,19 @@ class TahngarthFirstMateHandoffChoiceHandler:
         active = _active_seats(host_or_query)
 
         if attacking_opponent not in active:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({"op": TAHNGARTH_OP, **fields}),
-                preparation_intents=(
-                    TahngarthFirstMateIntent(
-                        actor=controller,
-                        source_ref=fields["source_ref"],
-                        source_object_id=fields["source_object_id"],
-                        source_logical_object_id=fields["source_logical_object_id"],
-                        attacking_opponent=attacking_opponent,
-                        stack_ref=fields["stack_ref"],
-                        give_control=False,
-                        turn_sequence=fields["turn_sequence"],
-                    ),
+                intent=TahngarthFirstMateIntent(
+                    actor=controller,
+                    source_ref=fields["source_ref"],
+                    source_object_id=fields["source_object_id"],
+                    source_logical_object_id=fields["source_logical_object_id"],
+                    attacking_opponent=attacking_opponent,
+                    stack_ref=fields["stack_ref"],
+                    give_control=False,
+                    turn_sequence=fields["turn_sequence"],
                 ),
-                auto_continue=AutoContinue(reason="tahngarth_attacking_opponent_left_game"),
+                reason="tahngarth_attacking_opponent_left_game",
             )
 
         if not tahngarth_intervening_if_holds(
@@ -181,22 +179,19 @@ class TahngarthFirstMateHandoffChoiceHandler:
             source_ref=fields["source_ref"],
             expected_logical_object_id=fields["source_logical_object_id"],
         ):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({"op": TAHNGARTH_OP, **fields}),
-                preparation_intents=(
-                    TahngarthFirstMateIntent(
-                        actor=controller,
-                        source_ref=fields["source_ref"],
-                        source_object_id=fields["source_object_id"],
-                        source_logical_object_id=fields["source_logical_object_id"],
-                        attacking_opponent=attacking_opponent,
-                        stack_ref=fields["stack_ref"],
-                        give_control=False,
-                        turn_sequence=fields["turn_sequence"],
-                    ),
+                intent=TahngarthFirstMateIntent(
+                    actor=controller,
+                    source_ref=fields["source_ref"],
+                    source_object_id=fields["source_object_id"],
+                    source_logical_object_id=fields["source_logical_object_id"],
+                    attacking_opponent=attacking_opponent,
+                    stack_ref=fields["stack_ref"],
+                    give_control=False,
+                    turn_sequence=fields["turn_sequence"],
                 ),
-                auto_continue=AutoContinue(reason="tahngarth_intervening_if_false"),
+                reason="tahngarth_intervening_if_false",
             )
 
         request = SemanticChoiceRequest(
@@ -221,8 +216,6 @@ class TahngarthFirstMateHandoffChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap({"op": TAHNGARTH_OP, **fields}),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -250,63 +243,53 @@ class TahngarthFirstMateHandoffChoiceHandler:
                 f"expected one of {TAHNGARTH_HANDOFF_OPTIONS}."
             )
         if action == TAHNGARTH_OPTION_DECLINE:
-            return SemanticChoiceCompletion(
-                intents=(
-                    TahngarthFirstMateIntent(
-                        actor=controller,
-                        source_ref=fields["source_ref"],
-                        source_object_id=fields["source_object_id"],
-                        source_logical_object_id=fields["source_logical_object_id"],
-                        attacking_opponent=fields["attacking_opponent"],
-                        stack_ref=fields["stack_ref"],
-                        give_control=False,
-                        turn_sequence=fields["turn_sequence"],
-                    ),
+            return intent_completion(
+                intent=TahngarthFirstMateIntent(
+                    actor=controller,
+                    source_ref=fields["source_ref"],
+                    source_object_id=fields["source_object_id"],
+                    source_logical_object_id=fields["source_logical_object_id"],
+                    attacking_opponent=fields["attacking_opponent"],
+                    stack_ref=fields["stack_ref"],
+                    give_control=False,
+                    turn_sequence=fields["turn_sequence"],
                 ),
-                prepend_effects=(),
             )
 
         recipients = _recipients(host_or_query, fields)
         if len(recipients) == 0:
             # 2019-08-23 ruling: still gives control until end of combat, not attacking.
-            return SemanticChoiceCompletion(
-                intents=(
-                    TahngarthFirstMateIntent(
-                        actor=controller,
-                        source_ref=fields["source_ref"],
-                        source_object_id=fields["source_object_id"],
-                        source_logical_object_id=fields["source_logical_object_id"],
-                        attacking_opponent=fields["attacking_opponent"],
-                        stack_ref=fields["stack_ref"],
-                        give_control=True,
-                        chosen_recipient="",
-                        chosen_recipient_logical_id=None,
-                        turn_sequence=fields["turn_sequence"],
-                    ),
+            return intent_completion(
+                intent=TahngarthFirstMateIntent(
+                    actor=controller,
+                    source_ref=fields["source_ref"],
+                    source_object_id=fields["source_object_id"],
+                    source_logical_object_id=fields["source_logical_object_id"],
+                    attacking_opponent=fields["attacking_opponent"],
+                    stack_ref=fields["stack_ref"],
+                    give_control=True,
+                    chosen_recipient="",
+                    chosen_recipient_logical_id=None,
+                    turn_sequence=fields["turn_sequence"],
                 ),
-                prepend_effects=(),
             )
         if len(recipients) == 1:
             only = recipients[0]
-            return SemanticChoiceCompletion(
-                intents=(
-                    TahngarthFirstMateIntent(
-                        actor=controller,
-                        source_ref=fields["source_ref"],
-                        source_object_id=fields["source_object_id"],
-                        source_logical_object_id=fields["source_logical_object_id"],
-                        attacking_opponent=fields["attacking_opponent"],
-                        stack_ref=fields["stack_ref"],
-                        give_control=True,
-                        chosen_recipient=str(only["target"]),
-                        chosen_recipient_logical_id=only["logical_object_id"],
-                        turn_sequence=fields["turn_sequence"],
-                    ),
+            return intent_completion(
+                intent=TahngarthFirstMateIntent(
+                    actor=controller,
+                    source_ref=fields["source_ref"],
+                    source_object_id=fields["source_object_id"],
+                    source_logical_object_id=fields["source_logical_object_id"],
+                    attacking_opponent=fields["attacking_opponent"],
+                    stack_ref=fields["stack_ref"],
+                    give_control=True,
+                    chosen_recipient=str(only["target"]),
+                    chosen_recipient_logical_id=only["logical_object_id"],
+                    turn_sequence=fields["turn_sequence"],
                 ),
-                prepend_effects=(),
             )
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 FrozenMap(
                     {
@@ -346,45 +329,39 @@ class TahngarthFirstMateRecipientChoiceHandler:
         controller = fields["controller"]
         recipients = _recipients(host_or_query, fields)
         if not recipients:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({"op": TAHNGARTH_RECIPIENT_OP, **fields}),
-                preparation_intents=(
-                    TahngarthFirstMateIntent(
-                        actor=controller,
-                        source_ref=fields["source_ref"],
-                        source_object_id=fields["source_object_id"],
-                        source_logical_object_id=fields["source_logical_object_id"],
-                        attacking_opponent=fields["attacking_opponent"],
-                        stack_ref=fields["stack_ref"],
-                        give_control=True,
-                        chosen_recipient="",
-                        chosen_recipient_logical_id=None,
-                        turn_sequence=fields["turn_sequence"],
-                    ),
+                intent=TahngarthFirstMateIntent(
+                    actor=controller,
+                    source_ref=fields["source_ref"],
+                    source_object_id=fields["source_object_id"],
+                    source_logical_object_id=fields["source_logical_object_id"],
+                    attacking_opponent=fields["attacking_opponent"],
+                    stack_ref=fields["stack_ref"],
+                    give_control=True,
+                    chosen_recipient="",
+                    chosen_recipient_logical_id=None,
+                    turn_sequence=fields["turn_sequence"],
                 ),
-                auto_continue=AutoContinue(reason="tahngarth_no_legal_attack_recipients"),
+                reason="tahngarth_no_legal_attack_recipients",
             )
         if len(recipients) == 1:
             only = recipients[0]
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({"op": TAHNGARTH_RECIPIENT_OP, **fields}),
-                preparation_intents=(
-                    TahngarthFirstMateIntent(
-                        actor=controller,
-                        source_ref=fields["source_ref"],
-                        source_object_id=fields["source_object_id"],
-                        source_logical_object_id=fields["source_logical_object_id"],
-                        attacking_opponent=fields["attacking_opponent"],
-                        stack_ref=fields["stack_ref"],
-                        give_control=True,
-                        chosen_recipient=str(only["target"]),
-                        chosen_recipient_logical_id=only["logical_object_id"],
-                        turn_sequence=fields["turn_sequence"],
-                    ),
+                intent=TahngarthFirstMateIntent(
+                    actor=controller,
+                    source_ref=fields["source_ref"],
+                    source_object_id=fields["source_object_id"],
+                    source_logical_object_id=fields["source_logical_object_id"],
+                    attacking_opponent=fields["attacking_opponent"],
+                    stack_ref=fields["stack_ref"],
+                    give_control=True,
+                    chosen_recipient=str(only["target"]),
+                    chosen_recipient_logical_id=only["logical_object_id"],
+                    turn_sequence=fields["turn_sequence"],
                 ),
-                auto_continue=AutoContinue(reason="tahngarth_single_legal_attack_recipient"),
+                reason="tahngarth_single_legal_attack_recipient",
             )
 
         legal_targets = tuple(str(r["target"]) for r in recipients)
@@ -411,8 +388,6 @@ class TahngarthFirstMateRecipientChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap({"op": TAHNGARTH_RECIPIENT_OP, **fields}),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -444,22 +419,19 @@ class TahngarthFirstMateRecipientChoiceHandler:
                 f"Invalid attack recipient {chosen_target!r} for {TAHNGARTH_NAME}; "
                 f"legal recipients are {tuple(str(r['target']) for r in recipients)}."
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                TahngarthFirstMateIntent(
-                    actor=controller,
-                    source_ref=fields["source_ref"],
-                    source_object_id=fields["source_object_id"],
-                    source_logical_object_id=fields["source_logical_object_id"],
-                    attacking_opponent=fields["attacking_opponent"],
-                    stack_ref=fields["stack_ref"],
-                    give_control=True,
-                    chosen_recipient=str(match["target"]),
-                    chosen_recipient_logical_id=match["logical_object_id"],
-                    turn_sequence=fields["turn_sequence"],
-                ),
+        return intent_completion(
+            intent=TahngarthFirstMateIntent(
+                actor=controller,
+                source_ref=fields["source_ref"],
+                source_object_id=fields["source_object_id"],
+                source_logical_object_id=fields["source_logical_object_id"],
+                attacking_opponent=fields["attacking_opponent"],
+                stack_ref=fields["stack_ref"],
+                give_control=True,
+                chosen_recipient=str(match["target"]),
+                chosen_recipient_logical_id=match["logical_object_id"],
+                turn_sequence=fields["turn_sequence"],
             ),
-            prepend_effects=(),
         )
 
 

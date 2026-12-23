@@ -1,4 +1,6 @@
 """One opponent graveyard target becomes a paid spell permission for one turn."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,19 +14,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class EntryExileSpellTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-spell.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "static-incarnation-prevention-cards.json",
-            "entry-exile-spell-grant-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='entry-spell.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'static-incarnation-prevention-cards.json',
+            'entry-exile-spell-grant-cards.json',
+        ),
+        deck_name='Entry',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_entry_exiles_only_opposing_spell_pays_colorless_and_exiles_again(self):
         game = self.session(807163)
@@ -33,8 +33,7 @@ class EntryExileSpellTests(InheritedNativeFixture, unittest.TestCase):
         own = self.add(game.engine, "Lightning Bolt", seat="A", zone="graveyard", ref="own-bolt")
         for card in (source, bolt, own):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "C": 2})
         self.cast(game, "A", source)
         self.until(game, lambda state: state.state.pending_decision is not None
                    and state.state.pending_decision.kind == "semantic.target")

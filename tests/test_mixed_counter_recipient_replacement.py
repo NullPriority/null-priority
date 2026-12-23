@@ -1,5 +1,6 @@
 """Native witnesses for Lae'zel's mixed counter-recipient replacement."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,19 +26,12 @@ PROFILE = "commander_review"
 
 
 class MixedCounterRecipientReplacementTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "mixed-counter-recipient-replacement.sqlite3"
-        fixture = ROOT / "tests/fixtures/mixed-counter-recipient-replacement-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Mixed counter recipients", [
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry("Forest", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="mixed-counter-recipient-replacement.sqlite3",
+        sources=("mixed-counter-recipient-replacement-cards.json",),
+        deck_name="Mixed counter recipients",
+        land="Forest",
+    )
 
     def begin(self, game, *cards, mana):
         for card in cards:
@@ -44,17 +39,14 @@ class MixedCounterRecipientReplacementTests(InheritedNativeFixture, unittest.Tes
         game.state.config.semantic_policy = "trusted_only"
         for seat, pool in mana.items():
             game.state.players[seat].mana_pool.update(pool)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def counters(self, game, card):

@@ -1,6 +1,7 @@
 """Wave 13 P1 final spell_effect rows: Chef's Kiss, Murmurs from Beyond, Zoyowa's Justice."""
 
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -229,10 +230,7 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
                     rival = self.add(game.engine, "Shivan Dragon", seat="C")
                 if mode != "repeat":
                     self.add(game.engine, "Mountain" if mode == "bolt" else "Forest", seat="B")
-                self.assert_closed(game, kiss)
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 2, "R": 2, "W": 1, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, kiss, spell, mana={"C": 2, "R": 2, "W": 1, "G": 1})
                 refs = [bear.ref] * (2 if mode == "repeat" else 1)
                 if mode == "repeat":
                     self.cast_common_bond(game, spell, refs)
@@ -299,8 +297,7 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
         growth = self.add(game.engine, "Giant Growth", zone="hand")
         first = self.add(game.engine, "Grizzly Bears")
         second = self.add(game.engine, "Goblin Piker", seat="C")
-        self.prepare(game, mana={"C": 2, "R": 2, "W": 1, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 2, "W": 1, "G": 2})
         self.cast_common_bond(game, bond, [first.ref, second.ref])
         ineligible = game.state.stack[-1].ref
         self.cast_for(game, "A", growth, [second.ref])
@@ -422,8 +419,7 @@ class OwnerDiscoverTests(ActivatedOracleFixture, unittest.TestCase):
                 body = self.add(game.engine, "Generic Bound Body", seat="C", ref="borrowed-body")
                 body.owner = "B"
                 private = self.add(game.engine, "Unsummon", zone="hand", seat="B", ref="private-other")
-                self.prepare(game, mana={"C": 1, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
                 shuffles = {p: game.state.players[p].stats.get("shuffle_count", 0) for p in "ABCD"}
                 self.cast_for(game, "A", source, [body.ref])
                 decision = self.resolve(game)
@@ -457,8 +453,7 @@ class OwnerDiscoverTests(ActivatedOracleFixture, unittest.TestCase):
         source = self.add(game.engine, self.name, zone="hand")
         target = self.add(game.engine, "Generic Bound Body", seat="B")
         bounce = self.add(game.engine, "Unsummon", zone="hand")
-        self.prepare(game, mana={"C": 1, "R": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1, "U": 1})
         before = game.state.players["B"].stats.get("shuffle_count", 0)
         self.cast_for(game, "A", source, [target.ref], reserve={"U": 1})
         self.cast_for(game, "A", bounce, [target.ref])

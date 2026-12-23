@@ -13,6 +13,7 @@ Excluded un-set/sticker sheet: Squishy Sphinx Ninja.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 from typing import Any
@@ -51,10 +52,7 @@ class WardSuppressionSpec:
             raise ValueError("ignores_hexproof must be a boolean")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "scope": self.scope,
-            "ignores_hexproof": self.ignores_hexproof,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def _active_battlefield_suppressors(host: Any) -> list[tuple[Any, dict[str, Any]]]:

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 113.6f/117.1a/601.3: extra source zones retain ordinary casting rules."""
@@ -149,8 +150,7 @@ class SelfPublicZoneRuntimeTests(unittest.TestCase):
         exile = self.add(engine, 'Generic Public Zone Exile', zone='hand', ref='squee-exile')
         private = self.add(engine, 'Generic Bound Growth', seat='C', zone='hand', ref='squee-private')
         lands = [self.add(engine, 'Mountain', ref='squee-red-source-' + str(i)) for i in range(6)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'R': 3}); self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'R': 3})
         self.cast(session, 'A', source); self.resolve(session)
         self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
         self.cast(session, 'D', control, [source.ref]); self.resolve(session)

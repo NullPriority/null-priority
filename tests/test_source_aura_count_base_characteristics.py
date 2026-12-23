@@ -1,5 +1,6 @@
 """Current Auras select the source's fixed base stats and printed keyword band."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import CharacteristicQuantityScope
@@ -31,16 +33,11 @@ PROFILE = "commander_review"
 
 
 class SourceAuraCountBaseCharacteristicsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-aura-count.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-aura-count-base-characteristics-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current attached Aura count", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="source-aura-count.sqlite3",
+        sources=("source-aura-count-base-characteristics-cards.json",),
+        deck_name="Current attached Aura count",
+    )
 
     def programs(self):
         original = self.db.lookup(NAME, fuzzy=False)
@@ -113,8 +110,7 @@ class SourceAuraCountBaseCharacteristicsTests(InheritedNativeFixture, unittest.T
             self.add(engine, "Forest", ref=f"aura-band-payment-{index}")
         for card in (knight, sword, *cards.values()):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "A", knight)
         self.resolve_top(game)
         return game, knight, sword, cards

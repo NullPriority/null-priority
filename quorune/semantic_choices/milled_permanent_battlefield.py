@@ -8,6 +8,7 @@ from .model import (
     ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import requested_preparation
 
 
 def _eligible(effect, *, actor, query):
@@ -34,16 +35,17 @@ def prepare_milled_permanent_battlefield(effect, context):
     if actor != context.stack_controller:
         raise SemanticChoiceError("Committed Mill choice changed its resolving controller")
     rows = _eligible(effect, actor=actor, query=context.query)
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose one milled creature, enchantment, or land card to put onto the battlefield.",
-            choice=ObjectChoice(field_name="card", legal_refs=tuple(row.ref for _, row in rows),
-                                zones=tuple(dict.fromkeys(row.zone for _, row in rows)),
-                                minimum=1, maximum=1, optional=False, owner_relation="actor"),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_option",
-                                      "objects": tuple({"id": row.ref, "name": row.printed_name}
-                                                       for _, row in rows)}),
+    return requested_preparation(
+        prompt="Choose one milled creature, enchantment, or land card to put onto the battlefield.",
+        choice=ObjectChoice(
+            field_name="card",
+            legal_refs=tuple(row.ref for _, row in rows),
+            zones=tuple(dict.fromkeys(row.zone for _, row in rows)),
+            owner_relation="actor",
         ),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_option",
+                                  "objects": tuple({"id": row.ref, "name": row.printed_name}
+                                                   for _, row in rows)}),
         continuation_effect=FrozenMap(effect),
     )
 

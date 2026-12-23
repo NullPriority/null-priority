@@ -1,4 +1,5 @@
 """Independent reveal-until prefix and existing partition-owner contracts."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from types import SimpleNamespace
@@ -229,8 +230,7 @@ class RevealUntilSelectionNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:B',{'action_id':offer['id'],'pay':'auto'}).ok)
         self.assertEqual(before,authoritative_state_hash(session.state))
-        result = session.act('pilot:A',{'action_id':offer['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':offer['id'],'pay':'auto'})
 
     def _concede_during_ordinary_priority(self, game, seat):
         principal = 'pilot:' + seat
@@ -241,8 +241,7 @@ class RevealUntilSelectionNativeTests(unittest.TestCase):
                 self.assertTrue(result.ok, result.summary)
                 return
             self.assertEqual('priority', game.state.pending_decision.kind)
-            result = game.act(actors[0], {'action_id': 'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, actors[0], {'action_id': 'pass'})
         self.fail('Ordinary priority never reached the departing player')
 
     def test_open_the_way_native_cast_cap_and_committed_x_survive_a_player_leaving(self):
@@ -627,8 +626,7 @@ class OpponentLandPrefixNativeTests(InheritedNativeFixture, unittest.TestCase):
             first = self.add(game.engine, "Uncovered Device", seat=seat, zone="library", ref=f"before-{seat}")
             groups[seat] = (first, land)
         groups["D"] = (self.add(game.engine, "Uncovered Device", seat="D", zone="library", ref="no-land-D"),)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "C", opponent_spell)
         self.resolve_top(game)
         self.assertEqual(0, self.trigger_count(game, source))
@@ -651,8 +649,7 @@ class OpponentLandPrefixNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act("pilot:" + seat, {**command, "cards": desired[:1]}).ok)
             self.assertEqual(prior, authoritative_state_hash(game.state))
             game = self.replay(game, load=True)
-            result = game.act("pilot:" + seat, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         for seat, rows in groups.items():
             expected = [row.object_id for row in reversed(rows)]
             self.assertEqual(expected, game.state.players[seat].zones["graveyard"][-len(rows):])

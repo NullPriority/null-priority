@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Rot-Curse Rakshasa (Renew graveyard {X}{B}{B} exile -> decayed counters)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -159,8 +160,7 @@ class FamP1RotCurseRakshasaTests(InheritedNativeFixture, unittest.TestCase):
         rak = self.add(game.engine, "Rot-Curse Rakshasa", seat="A", zone="graveyard", ref="rak")
         bears = self.add(game.engine, "Grizzly Bears", seat="B", ref="bears")
         giant = self.add(game.engine, "Hill Giant", seat="B", ref="giant")
-        self.prepare(game, actor="A", active="A", mana={"B": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"B": 2, "C": 2})
 
         # Find graveyard Renew action.
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

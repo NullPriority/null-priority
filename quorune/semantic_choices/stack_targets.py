@@ -31,6 +31,7 @@ from .model import (
     SemanticChoiceRequest,
     TargetAssignmentChoice,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _accepted_resolving_copy(effect, actor, stack_ref):
@@ -74,14 +75,11 @@ def _prepare_without_target_choices(effect, context, target, *, mode, copies, pe
                 permanent_copy=permanent_copy,
             ),
         ) * copies
-    return SemanticChoicePreparation(
-        request=None,
+    return automatic_preparation(
         continuation_effect=FrozenMap(effect),
-        preparation_intents=intents,
-        auto_continue=AutoContinue(
-            reason="stack object has no target choice",
-            prepend_effects=_following_reselection(effect, target.ref),
-        ),
+        intents=intents,
+        reason="stack object has no target choice",
+        prepend_effects=_following_reselection(effect, target.ref),
     )
 
 
@@ -188,17 +186,14 @@ class StackTargetChoiceHandler:
         ):
             raise SemanticChoiceError("A resolving source copy requires its own original spell")
         if target is None:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="target stack object no longer exists"
-                ),
+                reason="target stack object no longer exists",
             )
         if self.mode == "copy" and target.copy_prohibited:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="the targeted ability cannot be copied"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="the targeted ability cannot be copied",
             )
         variable = COPY_FIELD in effect
         if variable:
@@ -265,25 +260,23 @@ class StackTargetChoiceHandler:
             prompt = ("Choose targets for the copy, or keep the original targets."
                       if self.mode == "copy" else "Choose new targets, or keep the current targets.")
             offered_defaults = defaults
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt,
-                choice=TargetAssignmentChoice(
-                    target_schema=FrozenMap(public),
-                    default_targets=offered_defaults,
-                    optional=not mandatory,
-                    may_retain_each_default=self.mode == "copy" or is_optional_stack_target_change(effect),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "target_stack": target.ref,
-                        "default_targets": offered_defaults,
-                        "target_schema": dict(public),
-                        "default_target_groups": {} if mandatory else target.target_groups,
-                    }
-                ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=TargetAssignmentChoice(
+                target_schema=FrozenMap(public),
+                default_targets=offered_defaults,
+                optional=not mandatory,
+                may_retain_each_default=self.mode == "copy" or is_optional_stack_target_change(effect),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "target_stack": target.ref,
+                    "default_targets": offered_defaults,
+                    "target_schema": dict(public),
+                    "default_target_groups": {} if mandatory else target.target_groups,
+                }
             ),
             continuation_effect=continuation_effect,
         )
@@ -396,7 +389,7 @@ class StackTargetChoiceHandler:
             if copies > 1:
                 following = (FrozenMap({"op": self.operation, "stack": target_ref,
                                         COPY_FIELD: 1, REMAINING_FIELD: copies - 1}),)
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=following)
+        return intent_completion(intent=intent, prepend_effects=following)
 
 
 STACK_TARGET_CHOICE_HANDLERS = (

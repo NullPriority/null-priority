@@ -13,6 +13,7 @@ from .model import (
     AutoContinue, DistributionChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _ALLOCATION = "counter_allocation"
@@ -78,17 +79,15 @@ class SourceCounterDistributionHandler:
         target = effect.get("target")
         available, recipients = _live_offer(context.query, source, identity, target=target) if source is not None else (0, {})
         if not recipients:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The original source cannot move any +1/+1 counters"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The original source cannot move any +1/+1 counters",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=("Choose how many +1/+1 counters to move to the target creature." if target is not None
-                        else "Choose how many +1/+1 counters to move to each other creature."),
-                choice=DistributionChoice(_ALLOCATION, tuple(sorted(recipients)), minimum_each=1, maximum_total=available),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation, "source": source}),
-            ),
+        return requested_preparation(
+            prompt=("Choose how many +1/+1 counters to move to the target creature." if target is not None
+                    else "Choose how many +1/+1 counters to move to each other creature."),
+            choice=DistributionChoice(_ALLOCATION, tuple(sorted(recipients)), minimum_each=1, maximum_total=available),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation, "source": source}),
             continuation_effect=FrozenMap({
                 **effect, "source_identity": identity, "available": available, "recipients": recipients,
             }),
@@ -122,8 +121,10 @@ class SourceCounterDistributionHandler:
                 or any(current.get(ref) != recipients[ref] or not query.counter_placement_allowed(ref, _COUNTER, amount)
                        for ref, amount in allocation.items())):
             raise SemanticChoiceError("The donor or a chosen recipient changed before the counter move")
-        return SemanticChoiceCompletion(intents=(DistributeSourceCountersIntent(
-            actor=actor, from_ref=source, from_identity=identity,
-            allocations=tuple(CounterMovementShare(ref, recipients[ref], allocation[ref]) for ref in sorted(allocation)),
-            reason="Move existing +1/+1 counters", source_ref=continuation.stack_ref,
-        ),))
+        return intent_completion(
+            intent=DistributeSourceCountersIntent(
+                actor=actor, from_ref=source, from_identity=identity,
+                allocations=tuple(CounterMovementShare(ref, recipients[ref], allocation[ref]) for ref in sorted(allocation)),
+                reason="Move existing +1/+1 counters", source_ref=continuation.stack_ref,
+            ),
+        )

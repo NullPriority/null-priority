@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 202.3b distinguishes an original back face from a copy of that face."""
 
 from copy import deepcopy
@@ -255,8 +256,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         decay = self.add(session.engine, "Abrupt Decay", seat="B", zone="hand")
         self.assert_closed(session, decay)
         session.state.players["B"].mana_pool.update({"B": 1, "G": 1})
-        self.prepare(session, mana={"U": 3, "C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 3, "C": 3})
 
         for source, name, cost, value in (
             (pool, "Bottomless Pool", "{U}", 1),
@@ -323,8 +323,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
                 blink = self.add(session.engine, "Flicker of Fate", seat="B", zone="hand")
                 self.assert_closed(session, room)
                 session.state.players["B"].mana_pool.update({"C": 1, "W": 1})
-                self.prepare(session, mana={"C": 6, "W": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 6, "W": 2})
 
                 self.cast_room_half(session, room, "Secret Arcade", reserve={"C": 2, "W": 1})
                 self.assertEqual(("Secret Arcade",), session.state.cards[room.object_id].shared_type_doors.unlocked)
@@ -427,8 +426,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
 
         session = self.session(20204131)
         room = self.add(session.engine, "Bottomless Pool // Locker Room", zone="hand")
-        self.prepare(session, mana={"C": 4, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "U": 2})
         self.cast_room_half(session, room, "Locker Room", reserve={"U": 1})
         card = session.state.cards[room.object_id]
         self.assertEqual(("Locker Room",), card.shared_type_doors.unlocked)
@@ -479,8 +477,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         session = self.session(20204132)
         host = session.engine
         room = self.add(host, "Bottomless Pool // Locker Room", zone="hand")
-        self.prepare(session, mana={"U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 1})
         self.cast_room_half(session, room, "Bottomless Pool")
         card = session.state.cards[room.object_id]
         batch = []
@@ -540,8 +537,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand")
         self.assert_closed(session, blink)
         session.state.players["B"].mana_pool.update({"C": 1, "W": 1})
-        self.prepare(session, mana={"C": 4, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "U": 2})
 
         self.cast_room_half(session, room, "Bottomless Pool", reserve={"C": 4, "U": 1})
         current = session.state.cards[room.object_id]
@@ -550,8 +546,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         offer = self.room_unlock_offer(session, room, "Locker Room")
         self.assertEqual("{4}{U}", offer["cost"])
         self.reject(session, offer["id"], "B", pay="auto")
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         current = session.state.cards[room.object_id]
         self.assertEqual(("Bottomless Pool", "Locker Room"), current.shared_type_doors.unlocked)
         self.assertEqual(identity, current.logical_object_id)
@@ -582,18 +577,14 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         session = self.session(20203602)
         room = self.add(session.engine, "Bottomless Pool // Locker Room", zone="hand")
         clone = self.add(session.engine, "Copy Enchantment", zone="hand")
-        self.assert_closed(session, clone)
-        self.prepare(session, mana={"C": 6, "U": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, clone, mana={"C": 6, "U": 4})
 
         self.cast_room_half(session, room, "Bottomless Pool", reserve={"C": 4, "U": 1})
         offer = self.room_unlock_offer(session, room, "Locker Room")
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": f"cast:{clone.ref}", "pay": "auto", "reserve": {"U": 1},
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", self.resolve(session).kind)
         options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         choice = next(row for row in options if room.ref in row["id"] and not row["id"].startswith("decline:"))
@@ -607,8 +598,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         self.assertEqual(2, sum(event.code == "room.door_unlocked" for event in session.state.events))
 
         offer = self.room_unlock_offer(session, clone, "Bottomless Pool")
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.resolve_room_abilities(session, "pilot:A")
         self.assertEqual(("Bottomless Pool",), session.state.cards[clone.object_id].shared_type_doors.unlocked)
         self.assertEqual(("Bottomless Pool", "Locker Room"), session.state.cards[room.object_id].shared_type_doors.unlocked)
@@ -620,8 +610,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
 
         session = self.session(20203602)
         room = self.add(session.engine, "Bottomless Pool // Locker Room", zone="hand")
-        self.prepare(session, mana={"C": 6, "U": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 6, "U": 4})
         self.cast_room_half(session, room, "Bottomless Pool", reserve={"C": 4, "U": 1})
         source = session.state.cards[room.object_id]
         values = session.engine._copyable_characteristics(source)
@@ -666,8 +655,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
                      if program.ability_id == "ability:ab3")
         self.assertEqual("trusted", reviewed.trust_level)
         self.assertTrue(any(effect.get("op") == "copy_stack_item" for effect in reviewed.effects))
-        self.prepare(session, mana={"C": 8, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 8, "U": 2})
 
         def offers():
             decision = session.packet("pilot:A", full=True)["decision"]
@@ -699,8 +687,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
 
         self.resolve_room_abilities(session, "pilot:A")
         unlock = self.room_unlock_offer(session, token, "Locker Room")
-        result = session.act("pilot:A", {"action_id": unlock["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": unlock["id"], "pay": "auto"})
         current = session.state.cards[token.object_id]
         self.assertEqual(("Bottomless Pool", "Locker Room"), current.shared_type_doors.unlocked)
         data = session.engine._effective_card_data(current)
@@ -718,8 +705,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
                 programs = session.engine.semantics.programs_for_oracle(room.oracle_id)
                 locker, = (program for program in programs if program.provenance.get("face_id") == "Locker Room")
                 self.assertTrue(session.engine.semantic_program_is_current_trusted(locker))
-                self.prepare(session, mana={"C": 4, "U": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 4, "U": 2})
                 self.cast_room_half(session, room, "Bottomless Pool", reserve={"C": 4, "U": 1})
                 if unlocked:
                     offer = self.room_unlock_offer(session, room, "Locker Room")
@@ -748,8 +734,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
             else:
                 self.assertEqual("semantic.target", pending.kind)
                 payload = {"action_id": "choose", "targets": [target.ref] if target is not None else []}
-            result = session.act(principal, payload)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, payload)
         self.fail("Room triggers did not finish")
 
     def test_native_room_entry_doubles_only_the_eerie_entry_branch(self):
@@ -761,8 +746,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand")
         for card in (room, watcher, doubler):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 4, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "U": 2})
         before = len(session.state.players["A"].zones["library"])
 
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -784,8 +768,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
 
         unlock = self.room_unlock_offer(session, room, "Locker Room")
         self.reject(session, unlock["id"], "C", pay="auto")
-        result = session.act("pilot:A", {"action_id": unlock["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": unlock["id"], "pay": "auto"})
         self.resolve_room_abilities(session, "pilot:A")
         self.assertEqual(before - 3, len(session.state.players["A"].zones["library"]))
         self.assertNotIn(private.ref, json.dumps(session.packet("pilot:D", full=True)))
@@ -797,8 +780,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         watcher = self.add(session.engine, "Entity Tracker")
         for card in (room, watcher):
             self.assert_closed(session, card)
-        self.prepare(session, actor="B", active="B", mana={"C": 4, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="B", active="B", mana={"C": 4, "U": 2})
         before = len(session.state.players["A"].zones["library"])
         actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast = next(row for row in actions if row.get("card") == room.ref and row.get("face") == "Locker Room")
@@ -807,8 +789,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         self.assertIsNone(self.resolve(session))
         actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         unlock = next(row for row in actions if row.get("card") == room.ref and row.get("action") == "unlock_room")
-        result = session.act("pilot:B", {"action_id": unlock["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": unlock["id"], "pay": "auto"})
         self.resolve_room_abilities(session, "pilot:B")
         self.assertEqual(before, len(session.state.players["A"].zones["library"]))
         self.assertEqual(1, sum(event.code == "room.fully_unlocked" for event in session.state.events))
@@ -819,10 +800,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         session = self.session(20203704)
         room = self.add(session.engine, "Bottomless Pool // Locker Room", zone="hand")
         fear = self.add(session.engine, "Fear of Infinity", zone="graveyard")
-        self.assert_closed(session, room)
-        self.assert_closed(session, fear)
-        self.prepare(session, mana={"C": 4, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, room, fear, mana={"C": 4, "U": 2})
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast = next(row for row in actions if row.get("card") == room.ref and row.get("face") == "Locker Room")
         result = session.act("pilot:A", {"action_id": cast["id"], "pay": "auto", "reserve": {"U": 1}})
@@ -834,8 +812,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         self.assertEqual("graveyard", session.state.cards[fear.object_id].zone)
 
         offer = self.room_unlock_offer(session, room, "Bottomless Pool")
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.resolve_room_abilities(session, "pilot:A", optional_choice="apply")
         self.assertEqual("hand", session.state.cards[fear.object_id].zone)
         self.replay(session, load=True)
@@ -844,16 +821,13 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         session = self.session(20203705)
         room = self.add(session.engine, "Grand Entryway // Elegant Rotunda", zone="hand")
         targets = [self.add(session.engine, "Grizzly Bears", seat=seat, ref=f"rotunda-{seat}") for seat in "BCD"]
-        self.assert_closed(session, room)
-        self.prepare(session, mana={"C": 8, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, room, mana={"C": 8, "W": 2})
         self.cast_room_half(session, room, "Grand Entryway")
         self.assertTrue(any(card.is_token and card.controller == "A" and card.zone == "battlefield"
                             for card in session.state.cards.values()))
 
         offer = self.room_unlock_offer(session, room, "Elegant Rotunda")
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("semantic.target", self.resolve(session).kind)
         self.reject(session, "choose", "A", targets=[target.ref for target in targets])
         self.reject(session, "choose", "B", targets=[targets[0].ref])
@@ -895,9 +869,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
     def test_actual_kessig_transform_keeps_one_mana_value(self):
         session = self.session(20203002)
         source = self.add(session.engine, 'Kessig Prowler // Sinuous Predator', ref='value-kessig')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4, 'G': 1})
         current = self.transform(session, source)
         self.assertEqual('Sinuous Predator', current.active_face)
         self.assertEqual(1, session.engine._effective_card_data(current)['mana_value'])
@@ -909,10 +881,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Bonded Herdbeast // Plated Kilnbeast', ref='value-herd')
         removal = self.add(session.engine, 'Eliminate', zone='hand', ref='value-removal')
         self.add(session.engine, 'Generic Bound Body', seat='B', ref='value-small-contrast')
-        self.assert_closed(session, source)
-        self.assert_closed(session, removal)
-        self.prepare(session, mana={'C': 5, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, removal, mana={'C': 5, 'B': 1})
         current = self.transform(session, source)
         self.assertEqual('Plated Kilnbeast', current.active_face)
         self.reject(session, 'cast:' + removal.ref, targets=[current.ref], pay='auto')
@@ -928,8 +897,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         private = self.add(engine, 'Generic Bound Growth', seat='C', zone='hand', ref='value-private')
         for card in (source, clone, removal):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 8, 'U': 1, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 8, 'U': 1, 'B': 1})
         current = self.transform(session, source)
         self.assertEqual(5, session.engine._effective_card_data(current)['mana_value'])
         self.assertNotIn(private.ref, json.dumps(session.packet('pilot:B', full=True)))
@@ -959,10 +927,7 @@ class NonmodalFaceManaValueRuntimeTests(unittest.TestCase):
         engine = session.engine
         source = self.add(engine, 'Bonded Herdbeast // Plated Kilnbeast', ref='value-token-original')
         spell = self.add(engine, 'Cackling Counterpart', zone='hand', ref='value-token-copy')
-        self.assert_closed(session, source)
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={'C': 5, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, spell, mana={'C': 5, 'U': 2})
         current = self.transform(session, source, reserve={'U': 2})
         self.assertEqual(5, session.engine._effective_card_data(current)['mana_value'])
         self.cast(session, 'A', spell, [current.ref])

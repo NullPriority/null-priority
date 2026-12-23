@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 """Focused live conformance tests for CR 702.122 (Crew), 702.85 (Cascade), and 702.29 (Cycling).
 
 All test method names use the globally unique ``test_b1f5_`` prefix.
@@ -77,8 +79,7 @@ class RulesB1F5CrewTests(unittest.TestCase):
             reason="Non-crew tap",
             logical_object_id=bystander.logical_object_id,
         )
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
 
         # Activating Saddle does NOT record a CREW_PAYMENT_HISTORY event.
         saddle_offer = next(
@@ -130,8 +131,7 @@ class RulesB1F5CrewTests(unittest.TestCase):
         vehicle = self.add(engine, "Reaver Titan")
         small = self.creature(engine, "A", "Small Pilot", 1)
         _enough = self.creature(engine, "A", "Big Pilot", 4)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         before = authoritative_state_hash(session.state)
         res = session.act("pilot:A", {"action_id": self.action(session, vehicle), "cost_cards": [small.ref]})
         self.assertFalse(res.ok)
@@ -222,8 +222,7 @@ class RulesB1F5CascadeTests(unittest.TestCase):
             packet = session.packet("pilot:A", full=True)["decision"]["ctx"]
             ids = [row["id"] for row in packet["triggers"]]
             self.assertEqual(4, len(ids))
-            ordered = session.act("pilot:A", {"action_id": "order", "triggers": ids})
-            self.assertTrue(ordered.ok, ordered.summary)
+            ordered = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "order", "triggers": ids})
         triggers = [item for item in engine.state.stack if item.semantic_key == "builtin:cascade"]
         self.assertEqual(4, len(triggers))
         self.assertEqual(4, len({item.ref for item in triggers}))
@@ -254,8 +253,7 @@ class RulesB1F5CascadeTests(unittest.TestCase):
         # First remaining trigger resolves independently with a cast/decline choice.
         self.begin_top_resolution(engine)
         self.assertEqual("selection.exile_cast", engine.state.pending_decision.kind)
-        res = session.act("pilot:A", {"action_id": "decline"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
         after_one = [item for item in engine.state.stack if item.semantic_key == "builtin:cascade"]
         self.assertEqual(2, len(after_one))
 
@@ -279,22 +277,17 @@ class RulesB1F5SelfCyclingTests(InheritedNativeFixture, unittest.TestCase):
     assert_result = fixture.assert_result
     target_ref = fixture.target_ref
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b1f5-70229c.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "self-cycling-and-dies-optional-results-cards.json",
-            fixtures / "cycle-or-discard-event-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("b1f5-70229c", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='b1f5-70229c.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'self-cycling-and-dies-optional-results-cards.json',
+            'cycle-or-discard-event-cards.json',
+        ),
+        deck_name='b1f5-70229c',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -314,8 +307,7 @@ class RulesB1F5SelfCyclingTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row["id"] for row in rows if row["id"].startswith("activate:" + source.ref + ":")]
-        cycled = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(cycled.ok, cycled.summary)
+        cycled = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         # Discard was replaced: card wound up in exile, NOT graveyard!
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         self.assertEqual(1, game.state.cards[source.object_id].counters.get("void"))
@@ -339,12 +331,8 @@ class RulesB1F5SelfCyclingTests(InheritedNativeFixture, unittest.TestCase):
         engine = game.engine
         source = self.add(engine, "Bant Sojourners", zone="hand", ref="b1f5-bant-discard")
         spell = self.add(engine, "One with Nothing", zone="hand", ref="b1f5-own")
-        self.assert_closed(game, source)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
-        res = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        scenario.prepare_checkpoint(self, game, source, spell, mana={"B": 1})
+        res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         # Non-cycling discard must NOT create a Soldier token from "When you cycle this card".
@@ -386,8 +374,7 @@ class RulesB1F5CycleOrDiscardTests(unittest.TestCase):
             if row["id"].startswith("activate:" + cycled.ref + ":")
         )
         self.checkpoint(session)
-        res = session.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action, "pay": "auto"})
         # Exactly 1 activated ability + 1 triggered ability (NOT 2 triggers!).
         self.assertEqual(
             ["activated_ability", "triggered_ability"],
@@ -418,16 +405,13 @@ class RulesB1F5CycleOrDiscardTests(unittest.TestCase):
         observer = self.add(engine, "Hekma Sentinels", ref="b1f5-hekma-rep")
         cycled = self.add(engine, "Curator of Mysteries", zone="hand", ref="b1f5-cycled-rep")
         self.add(engine, "Dauthi Voidwalker", seat="B", ref="b1f5-void-rep")
-        self.assert_closed(session, observer)
-        self.prepare(session, mana={"U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, observer, mana={"U": 1})
         action = next(
             row["id"]
             for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             if row["id"].startswith("activate:" + cycled.ref + ":")
         )
-        res = session.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertEqual("exile", session.state.cards[cycled.object_id].zone)
         self.assertEqual(
             ["activated_ability", "triggered_ability"],

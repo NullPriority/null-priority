@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -156,8 +157,7 @@ class QuantifiedCounterTargetTests(unittest.TestCase):
                 private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
                 binding = self.binding(game, source)
                 self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 self.cast(game, "A", source)
                 self.assertEqual("semantic.target", self.resolve(game).kind)
                 for invalid in ([source.ref], [own[0].ref] * 2, [body.ref for body in own]):

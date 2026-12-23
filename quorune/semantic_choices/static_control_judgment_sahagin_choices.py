@@ -33,6 +33,7 @@ from ..semantic_runtime.static_control_judgment_sahagin_runtime import (
     legal_creature_targets,
     sahagin_trigger_qualifies,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ScalarChoice,
@@ -41,6 +42,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -93,12 +95,11 @@ class JudgmentBoltChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_creature_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{JUDGMENT_BOLT_NAME}: Choose target creature.",
             choice=ScalarChoice(
                 field_name="target_creature_ref",
@@ -112,10 +113,6 @@ class JudgmentBoltChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -134,14 +131,12 @@ class JudgmentBoltChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal creature target for {JUDGMENT_BOLT_NAME}: {target_ref}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                JudgmentBoltIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_creature_ref=target_ref,
-                ),
-            )
+        return intent_completion(
+            intent=JudgmentBoltIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_creature_ref=target_ref,
+            ),
         )
 
 
@@ -174,15 +169,14 @@ class SahaginTriggerChoiceHandler:
             or ""
         )
         if not sahagin_trigger_qualifies(host_or_query, controller, effect, item):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="intervening_if_not_met"),
+            return automatic_preparation(
+                reason="intervening_if_not_met",
                 continuation_effect=None,
             )
         mana_spent = _extract_mana_spent(effect, item)
         spell_ref = str(effect.get("spell_ref") or "")
         spell_type_line = str(effect.get("spell_type_line") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{SAHAGIN_NAME}: Resolve trigger (+1/+1 counter and can't be blocked this turn).",
             choice=ScalarChoice(
                 field_name="confirm",
@@ -199,10 +193,6 @@ class SahaginTriggerChoiceHandler:
                     "spell_type_line": spell_type_line,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -221,21 +211,19 @@ class SahaginTriggerChoiceHandler:
             or ""
         )
         if not sahagin_trigger_qualifies(host_or_query, controller, effect, item):
-            return SemanticChoiceCompletion(intents=())
+            return SemanticChoiceCompletion()
         mana_spent = _extract_mana_spent(effect, item)
         spell_ref = str(effect.get("spell_ref") or "")
         spell_type_line = str(effect.get("spell_type_line") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                SahaginTriggerIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                    mana_spent=mana_spent,
-                    spell_ref=spell_ref,
-                    spell_type_line=spell_type_line,
-                ),
-            )
+        return intent_completion(
+            intent=SahaginTriggerIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=_current_turn_sequence(host_or_query),
+                mana_spent=mana_spent,
+                spell_ref=spell_ref,
+                spell_type_line=spell_type_line,
+            ),
         )
 
 

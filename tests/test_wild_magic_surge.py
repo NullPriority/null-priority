@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,17 +25,11 @@ REVEALS = {"library.reveal", "library.top.reveal"}
 
 
 class WildMagicSurgeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "wild-magic-surge.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/wild-magic-surge-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Matching permanent library prefix", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="wild-magic-surge.sqlite3",
+        sources=("wild-magic-surge-cards.json",),
+        deck_name="Matching permanent library prefix",
+    )
 
     def scene(self, seed, target_name, library, *, response=False, aura_recipients=False, replacement=False,
               positions_known=False):

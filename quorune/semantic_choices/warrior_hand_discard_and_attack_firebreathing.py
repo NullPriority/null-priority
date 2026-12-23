@@ -33,6 +33,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -75,21 +76,15 @@ class DiplomacyOfTheWastesChoiceHandler:
         if not target_player:
             opponents = legal_opponent_seats(host_or_query, controller)
             if not opponents:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="diplomacy_of_the_wastes_no_legal_opponent"
-                    ),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        DiplomacyOfTheWastesIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_player="",
-                            chosen_card_ref="",
-                            had_target=False,
-                            target_illegal=True,
-                        ),
+                return automatic_preparation(
+                    reason="diplomacy_of_the_wastes_no_legal_opponent",
+                    intent=DiplomacyOfTheWastesIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_player="",
+                        chosen_card_ref="",
+                        had_target=False,
+                        target_illegal=True,
                     ),
                 )
             continuation = {
@@ -118,30 +113,22 @@ class DiplomacyOfTheWastesChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # Target already bound: check legality as it resolves.
         if target_illegal or not is_legal_target_opponent(
             host_or_query, controller, target_player
         ):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="diplomacy_of_the_wastes_target_illegal"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    DiplomacyOfTheWastesIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        chosen_card_ref="",
-                        had_target=had_target,
-                        target_illegal=True,
-                    ),
+            return automatic_preparation(
+                reason="diplomacy_of_the_wastes_target_illegal",
+                intent=DiplomacyOfTheWastesIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    chosen_card_ref="",
+                    had_target=had_target,
+                    target_illegal=True,
                 ),
             )
 
@@ -156,42 +143,30 @@ class DiplomacyOfTheWastesChoiceHandler:
                     f"{DIPLOMACY_OF_THE_WASTES_NAME}: illegal discard ref {chosen_ref!r} "
                     f"(must be a nonland card in {target_player!r}'s hand)"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="diplomacy_of_the_wastes_explicit_choice"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    DiplomacyOfTheWastesIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        chosen_card_ref=chosen_ref,
-                        had_target=had_target,
-                        target_illegal=False,
-                    ),
+            return automatic_preparation(
+                reason="diplomacy_of_the_wastes_explicit_choice",
+                intent=DiplomacyOfTheWastesIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    chosen_card_ref=chosen_ref,
+                    had_target=had_target,
+                    target_illegal=False,
                 ),
             )
 
         # Empty hand or all-land hand: reveal still happens and Warrior check
         # still applies at resolution (Ruling 2014-11-24).
         if not nonland_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="diplomacy_of_the_wastes_no_nonland_card"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    DiplomacyOfTheWastesIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        chosen_card_ref="",
-                        had_target=had_target,
-                        target_illegal=False,
-                    ),
+            return automatic_preparation(
+                reason="diplomacy_of_the_wastes_no_nonland_card",
+                intent=DiplomacyOfTheWastesIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    chosen_card_ref="",
+                    had_target=had_target,
+                    target_illegal=False,
                 ),
             )
 
@@ -215,9 +190,6 @@ class DiplomacyOfTheWastesChoiceHandler:
                 field_name="chosen_card_ref",
                 legal_refs=nonland_refs,
                 zones=("hand",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
                 owner_relation="opponent",
             ),
             public_context=FrozenMap(
@@ -231,9 +203,7 @@ class DiplomacyOfTheWastesChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -258,16 +228,14 @@ class DiplomacyOfTheWastesChoiceHandler:
                 )
             nonland_refs = nonland_hand_refs_for(host_or_query, chosen_seat)
             if not nonland_refs:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        DiplomacyOfTheWastesIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_player=chosen_seat,
-                            chosen_card_ref="",
-                            had_target=True,
-                            target_illegal=False,
-                        ),
+                return intent_completion(
+                    intent=DiplomacyOfTheWastesIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_player=chosen_seat,
+                        chosen_card_ref="",
+                        had_target=True,
+                        target_illegal=False,
                     ),
                 )
             return SemanticChoiceCompletion(
@@ -295,16 +263,14 @@ class DiplomacyOfTheWastesChoiceHandler:
                 f"{DIPLOMACY_OF_THE_WASTES_NAME}: illegal discard ref {chosen_ref!r} "
                 f"(must be a nonland card in {target_player!r}'s hand)"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                DiplomacyOfTheWastesIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_player=target_player,
-                    chosen_card_ref=chosen_ref,
-                    had_target=had_target,
-                    target_illegal=False,
-                ),
+        return intent_completion(
+            intent=DiplomacyOfTheWastesIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_player=target_player,
+                chosen_card_ref=chosen_ref,
+                had_target=had_target,
+                target_illegal=False,
             ),
         )
 
@@ -346,18 +312,14 @@ class DragonrageChoiceHandler:
         )
         phase = str(effect.get("phase") or "")
         step = str(effect.get("step") or "")
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="dragonrage_no_choice_required"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                DragonrageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                    phase=phase,
-                    step=step,
-                ),
+        return automatic_preparation(
+            reason="dragonrage_no_choice_required",
+            intent=DragonrageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
+                phase=phase,
+                step=step,
             ),
         )
 
@@ -376,15 +338,13 @@ class DragonrageChoiceHandler:
             if isinstance(turn_seq_raw, int) and not isinstance(turn_seq_raw, bool)
             else None
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                DragonrageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                    phase=str(continuation_effect.get("phase") or ""),
-                    step=str(continuation_effect.get("step") or ""),
-                ),
+        return intent_completion(
+            intent=DragonrageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
+                phase=str(continuation_effect.get("phase") or ""),
+                step=str(continuation_effect.get("step") or ""),
             ),
         )
 

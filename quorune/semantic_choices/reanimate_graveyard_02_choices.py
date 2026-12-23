@@ -57,6 +57,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.reanimate_graveyard_01_runtime import (
     BEHOLD_COST_CAPABILITY,
     GRIM_REAPER_CAPABILITY,
@@ -162,12 +163,9 @@ class NeyamShaiMuradChoiceHandler:
             opp_candidates = _graveyard_permanent_candidates(context.query, damaged_player)
             if not target_card_ref or target_card_ref not in opp_candidates:
                 # Ruling 1: illegal target removes the ability without letting opponent choose.
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(
-                        reason=f"{NEYAM_SHAI_MURAD_NAME}: target permanent card is no longer legal.",
-                    ),
+                    reason=f"{NEYAM_SHAI_MURAD_NAME}: target permanent card is no longer legal.",
                 )
             continuation = FrozenMap(
                 {
@@ -182,26 +180,24 @@ class NeyamShaiMuradChoiceHandler:
                     "_candidates": (),
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{NEYAM_SHAI_MURAD_NAME}: You may have {damaged_player} return "
-                        f"{target_card_ref} from their graveyard to their hand."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="choice",
-                        legal_values=NEYAM_SHAI_MURAD_MAY_CHOICES,
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": NEYAM_SHAI_MURAD_NAME,
-                            "damaged_player": damaged_player,
-                            "target_card_ref": target_card_ref,
-                            "responder": actor,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{NEYAM_SHAI_MURAD_NAME}: You may have {damaged_player} return "
+                    f"{target_card_ref} from their graveyard to their hand."
+                ),
+                choice=ScalarChoice(
+                    field_name="choice",
+                    legal_values=NEYAM_SHAI_MURAD_MAY_CHOICES,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": NEYAM_SHAI_MURAD_NAME,
+                        "damaged_player": damaged_player,
+                        "target_card_ref": target_card_ref,
+                        "responder": actor,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -218,13 +214,10 @@ class NeyamShaiMuradChoiceHandler:
                     chosen_card_ref=None,
                     reason=NEYAM_SHAI_MURAD_NAME,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason=f"{NEYAM_SHAI_MURAD_NAME}: no permanent cards in {actor}'s graveyard.",
-                    ),
+                    intent=intent,
+                    reason=f"{NEYAM_SHAI_MURAD_NAME}: no permanent cards in {actor}'s graveyard.",
                 )
             if len(candidates) == 1:
                 intent = NeyamShaiMuradTradeIntent(
@@ -236,13 +229,10 @@ class NeyamShaiMuradChoiceHandler:
                     chosen_card_ref=candidates[0],
                     reason=NEYAM_SHAI_MURAD_NAME,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason=f"{NEYAM_SHAI_MURAD_NAME}: single permanent card in {actor}'s graveyard.",
-                    ),
+                    intent=intent,
+                    reason=f"{NEYAM_SHAI_MURAD_NAME}: single permanent card in {actor}'s graveyard.",
                 )
             continuation = FrozenMap(
                 {
@@ -257,28 +247,26 @@ class NeyamShaiMuradChoiceHandler:
                     "_candidates": candidates,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{NEYAM_SHAI_MURAD_NAME}: Choose a permanent card in {actor}'s graveyard "
-                        f"to put onto the battlefield under {actor}'s control."
-                    ),
-                    choice=ObjectChoice(
-                        "card",
-                        candidates,
-                        ("graveyard",),
-                        minimum=1,
-                        maximum=1,
-                        optional=False,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": NEYAM_SHAI_MURAD_NAME,
-                            "damaged_player": damaged_player,
-                            "target_card_ref": target_card_ref,
-                            "responder": damaged_player,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{NEYAM_SHAI_MURAD_NAME}: Choose a permanent card in {actor}'s graveyard "
+                    f"to put onto the battlefield under {actor}'s control."
+                ),
+                choice=ObjectChoice(
+                    "card",
+                    candidates,
+                    ("graveyard",),
+                    minimum=1,
+                    maximum=1,
+                    optional=False,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": NEYAM_SHAI_MURAD_NAME,
+                        "damaged_player": damaged_player,
+                        "target_card_ref": target_card_ref,
+                        "responder": damaged_player,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -307,20 +295,17 @@ class NeyamShaiMuradChoiceHandler:
                     f"Neyam Shai Murad choice must be one of {NEYAM_SHAI_MURAD_MAY_CHOICES}, got {choice!r}"
                 )
             if choice == "no":
-                return SemanticChoiceCompletion(
-                    intents=(
-                        NeyamShaiMuradTradeIntent(
-                            actor=actor,
-                            damaged_player=damaged_player,
-                            target_card_ref=target_card_ref,
-                            expected_target_logical_id=target_logical_id,
-                            may_return=False,
-                            reason=NEYAM_SHAI_MURAD_NAME,
-                        ),
-                    )
+                return intent_completion(
+                    intent=NeyamShaiMuradTradeIntent(
+                        actor=actor,
+                        damaged_player=damaged_player,
+                        target_card_ref=target_card_ref,
+                        expected_target_logical_id=target_logical_id,
+                        may_return=False,
+                        reason=NEYAM_SHAI_MURAD_NAME,
+                    ),
                 )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -349,18 +334,16 @@ class NeyamShaiMuradChoiceHandler:
             if type(selected) is not str or selected not in candidates:
                 raise SemanticChoiceError(f"Card {selected!r} is not an eligible permanent card in {actor}'s graveyard")
             del query
-            return SemanticChoiceCompletion(
-                intents=(
-                    NeyamShaiMuradTradeIntent(
-                        actor=actor,
-                        damaged_player=damaged_player,
-                        target_card_ref=target_card_ref,
-                        expected_target_logical_id=target_logical_id,
-                        may_return=True,
-                        chosen_card_ref=selected,
-                        reason=NEYAM_SHAI_MURAD_NAME,
-                    ),
-                )
+            return intent_completion(
+                intent=NeyamShaiMuradTradeIntent(
+                    actor=actor,
+                    damaged_player=damaged_player,
+                    target_card_ref=target_card_ref,
+                    expected_target_logical_id=target_logical_id,
+                    may_return=True,
+                    chosen_card_ref=selected,
+                    reason=NEYAM_SHAI_MURAD_NAME,
+                ),
             )
 
         raise SemanticChoiceError(f"Unknown Neyam Shai Murad continuation phase: {phase!r}")
@@ -400,12 +383,9 @@ class OutOfTheTombsDrawChoiceHandler:
             raise SemanticChoiceError("Out of the Tombs requires a valid actor")
 
         if _library_size(context.query, actor) > 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason=f"{OUT_OF_THE_TOMBS_NAME}: library is non-empty; draw replacement does not apply.",
-                ),
+                reason=f"{OUT_OF_THE_TOMBS_NAME}: library is non-empty; draw replacement does not apply.",
             )
 
         candidates = _graveyard_creature_candidates(context.query, actor)
@@ -419,25 +399,23 @@ class OutOfTheTombsDrawChoiceHandler:
                     "_candidates": candidates,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{OUT_OF_THE_TOMBS_NAME}: Choose a creature card in your graveyard "
-                        "to return to the battlefield instead of drawing."
-                    ),
-                    choice=ObjectChoice(
-                        "creature",
-                        candidates,
-                        ("graveyard",),
-                        minimum=1,
-                        maximum=1,
-                        optional=False,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": OUT_OF_THE_TOMBS_NAME,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{OUT_OF_THE_TOMBS_NAME}: Choose a creature card in your graveyard "
+                    "to return to the battlefield instead of drawing."
+                ),
+                choice=ObjectChoice(
+                    "creature",
+                    candidates,
+                    ("graveyard",),
+                    minimum=1,
+                    maximum=1,
+                    optional=False,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": OUT_OF_THE_TOMBS_NAME,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -449,16 +427,13 @@ class OutOfTheTombsDrawChoiceHandler:
             source_object_id=effect.get("_source_object_id") or effect.get("source_object_id"),
             reason=OUT_OF_THE_TOMBS_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=(
-                    f"{OUT_OF_THE_TOMBS_NAME}: return {chosen_ref} to the battlefield."
-                    if chosen_ref
-                    else f"{OUT_OF_THE_TOMBS_NAME}: no creature cards in graveyard; {actor} loses the game."
-                ),
+            intent=intent,
+            reason=(
+                f"{OUT_OF_THE_TOMBS_NAME}: return {chosen_ref} to the battlefield."
+                if chosen_ref
+                else f"{OUT_OF_THE_TOMBS_NAME}: no creature cards in graveyard; {actor} loses the game."
             ),
         )
 
@@ -488,15 +463,13 @@ class OutOfTheTombsDrawChoiceHandler:
         if type(selected) is not str or selected not in candidates:
             raise SemanticChoiceError(f"Card {selected!r} is not an eligible creature card in your graveyard")
 
-        return SemanticChoiceCompletion(
-            intents=(
-                OutOfTheTombsDrawReplacementIntent(
-                    actor=actor,
-                    chosen_creature_ref=selected,
-                    source_object_id=effect.get("_source_object_id"),
-                    reason=OUT_OF_THE_TOMBS_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=OutOfTheTombsDrawReplacementIntent(
+                actor=actor,
+                chosen_creature_ref=selected,
+                source_object_id=effect.get("_source_object_id"),
+                reason=OUT_OF_THE_TOMBS_NAME,
+            ),
         )
 
 
@@ -573,16 +546,13 @@ class PyromancersGogglesManaChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
             raise SemanticChoiceError("Pyromancer's Goggles requires an actor")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(
-                PyromancersGogglesManaIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                ),
+            intent=PyromancersGogglesManaIntent(
+                actor=actor,
+                source_ref=source_ref,
             ),
-            auto_continue=AutoContinue(reason="pyromancers_goggles_mana_auto_add"),
+            reason="pyromancers_goggles_mana_auto_add",
         )
 
     def complete(
@@ -688,14 +658,12 @@ class PyromancersGogglesCopyChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         spell_ref = str(effect.get("spell_ref") or "")
         new_targets = _extract_selected_refs(response, "new_targets")
-        return SemanticChoiceCompletion(
-            intents=(
-                PyromancersGogglesCopyIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    spell_ref=spell_ref,
-                    new_targets=new_targets,
-                ),
+        return intent_completion(
+            intent=PyromancersGogglesCopyIntent(
+                actor=actor,
+                source_ref=source_ref,
+                spell_ref=spell_ref,
+                new_targets=new_targets,
             ),
         )
 
@@ -798,16 +766,13 @@ class ReconstructHistoryChoiceHandler:
             sorted({ref for refs in slot_candidates.values() for ref in refs})
         )
         if not all_candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    ReconstructHistoryIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                    ),
+                intent=ReconstructHistoryIntent(
+                    actor=actor,
+                    source_ref=source_ref,
                 ),
-                auto_continue=AutoContinue(reason="no_legal_graveyard_targets_exile_self"),
+                reason="no_legal_graveyard_targets_exile_self",
             )
 
         cont = dict(effect)
@@ -894,17 +859,15 @@ class ReconstructHistoryChoiceHandler:
             selected = _extract_selected_refs(response, "selected_refs")
             assignment = _assign_selected_to_slots(selected, slot_candidates)
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ReconstructHistoryIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    artifact_ref=assignment.get("artifact"),
-                    enchantment_ref=assignment.get("enchantment"),
-                    instant_ref=assignment.get("instant"),
-                    sorcery_ref=assignment.get("sorcery"),
-                    planeswalker_ref=assignment.get("planeswalker"),
-                ),
+        return intent_completion(
+            intent=ReconstructHistoryIntent(
+                actor=actor,
+                source_ref=source_ref,
+                artifact_ref=assignment.get("artifact"),
+                enchantment_ref=assignment.get("enchantment"),
+                instant_ref=assignment.get("instant"),
+                sorcery_ref=assignment.get("sorcery"),
+                planeswalker_ref=assignment.get("planeswalker"),
             ),
         )
 
@@ -962,11 +925,8 @@ class GrimReaperAttacksChoiceHandler:
         actor = effect.get("player") or context.actor
         candidates = legal_graveyard_creatures(context.query, actor)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="no_legal_graveyard_creature_targets",
-                ),
+            return automatic_preparation(
+                reason="no_legal_graveyard_creature_targets",
                 continuation_effect=None,
             )
         mana_cost = str(effect.get("mana_cost") or GRIM_REAPER_MANA_COST)
@@ -981,7 +941,6 @@ class GrimReaperAttacksChoiceHandler:
                 legal_refs=tuple(candidates),
                 zones=("graveyard",),
                 minimum=0,
-                maximum=1,
                 optional=True,
                 owner_relation="self",
             ),
@@ -1001,7 +960,6 @@ class GrimReaperAttacksChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=None,
         )
 
@@ -1032,7 +990,7 @@ class GrimReaperAttacksChoiceHandler:
                 pay_mana=False,
                 mana_cost=mana_cost,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         legal = legal_graveyard_creatures(context.query, actor)
         if card_ref not in legal:
@@ -1060,7 +1018,7 @@ class GrimReaperAttacksChoiceHandler:
             already_paid=already_paid,
             defender_seat=str(defender_seat) if defender_seat else None,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1084,9 +1042,8 @@ class HulksThunderclapBeholdChoiceHandler:
         bf_refs, hand_refs = legal_gamma_behold_candidates(context.query, actor)
         all_refs = tuple(dict.fromkeys((*bf_refs, *hand_refs)))
         if not all_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_gamma_creature_to_behold"),
+            return automatic_preparation(
+                reason="no_gamma_creature_to_behold",
                 continuation_effect=None,
             )
         zones = tuple(
@@ -1105,7 +1062,6 @@ class HulksThunderclapBeholdChoiceHandler:
                 legal_refs=all_refs,
                 zones=zones,
                 minimum=0,
-                maximum=1,
                 optional=True,
                 owner_relation="self",
             ),
@@ -1123,7 +1079,6 @@ class HulksThunderclapBeholdChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=None,
         )
 
@@ -1138,15 +1093,13 @@ class HulksThunderclapBeholdChoiceHandler:
         bf_refs, hand_refs = legal_gamma_behold_candidates(context.query, actor)
         beheld_ref = _extract_first_ref(response, "beheld_ref")
         if not beheld_ref:
-            return SemanticChoiceCompletion(
-                intents=(
-                    HulksThunderclapBeholdIntent(
-                        actor=actor,
-                        stack_ref=context.stack_ref,
-                        beheld_ref=None,
-                        beheld_zone=None,
-                    ),
-                )
+            return intent_completion(
+                intent=HulksThunderclapBeholdIntent(
+                    actor=actor,
+                    stack_ref=context.stack_ref,
+                    beheld_ref=None,
+                    beheld_zone=None,
+                ),
             )
         if beheld_ref in bf_refs:
             beheld_zone = "battlefield"
@@ -1156,15 +1109,13 @@ class HulksThunderclapBeholdChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal {HULKS_THUNDERCLAP_BEHOLD_SUBTYPE} behold choice: {beheld_ref}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                HulksThunderclapBeholdIntent(
-                    actor=actor,
-                    stack_ref=context.stack_ref,
-                    beheld_ref=beheld_ref,
-                    beheld_zone=beheld_zone,
-                ),
-            )
+        return intent_completion(
+            intent=HulksThunderclapBeholdIntent(
+                actor=actor,
+                stack_ref=context.stack_ref,
+                beheld_ref=beheld_ref,
+                beheld_zone=beheld_zone,
+            ),
         )
 
 
@@ -1194,9 +1145,8 @@ class HulksThunderclapChoiceHandler:
         )
         if not controlled or len(all_creatures) < 2:
             if not (behold_paid and destroy_targets):
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_legal_thunderclap_targets"),
+                return automatic_preparation(
+                    reason="no_legal_thunderclap_targets",
                     continuation_effect=None,
                 )
         legal_refs = tuple(dict.fromkeys((*all_creatures, *destroy_targets)))
@@ -1234,7 +1184,6 @@ class HulksThunderclapChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=None,
         )
 
@@ -1278,17 +1227,15 @@ class HulksThunderclapChoiceHandler:
         elif not behold_paid:
             destroy_ref = None
 
-        return SemanticChoiceCompletion(
-            intents=(
-                HulksThunderclapResolveIntent(
-                    actor=actor,
-                    stack_ref=context.stack_ref,
-                    source_creature_ref=src_ref,
-                    target_creature_ref=dst_ref,
-                    behold_paid=behold_paid,
-                    destroy_target_ref=destroy_ref,
-                ),
-            )
+        return intent_completion(
+            intent=HulksThunderclapResolveIntent(
+                actor=actor,
+                stack_ref=context.stack_ref,
+                source_creature_ref=src_ref,
+                target_creature_ref=dst_ref,
+                behold_paid=behold_paid,
+                destroy_target_ref=destroy_ref,
+            ),
         )
 
 

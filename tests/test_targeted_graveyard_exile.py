@@ -1,4 +1,5 @@
 """Independent affected-player choices for public graveyard exile."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError, replace
 from types import SimpleNamespace
@@ -272,8 +273,7 @@ class TargetedGraveyardExileNativeTests(InheritedNativeFixture, unittest.TestCas
             for index, (owner, name) in enumerate((("A", "Swamp"), ("B", "Grizzly Bears"), ("B", "Plains")))
         ]
         other = self.add(game.engine, "Memnite", seat="B", zone="hand", ref="later-member")
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.activate_other(game, source, "Exile all graveyards")

@@ -28,6 +28,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,12 +78,9 @@ class PutCardFromHandHandler:
             if self.required_type in row.types
         )
         if not options:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason=f"no {self.required_type} card in hand"
-                ),
+                reason=f"no {self.required_type} card in hand",
             )
         legal_refs = tuple(row.ref for row in options)
         continuation_effect = FrozenMap(
@@ -93,30 +91,27 @@ class PutCardFromHandHandler:
                 "_stack_label": context.stack_label,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=str(effect.get("prompt") or self.prompt),
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=legal_refs,
-                    zones=("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                    predicates=FrozenMap({"types": [self.required_type]}),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": [
-                            {"id": row.ref, "name": row.printed_name}
-                            for row in options
-                        ],
-                    }
-                ),
+        return requested_preparation(
+            prompt=str(effect.get("prompt") or self.prompt),
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=legal_refs,
+                zones=("hand",),
+                minimum=0,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="actor",
+                predicates=FrozenMap({"types": [self.required_type]}),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "objects": [
+                        {"id": row.ref, "name": row.printed_name}
+                        for row in options
+                    ],
+                }
             ),
             continuation_effect=continuation_effect,
         )
@@ -294,10 +289,9 @@ class PutTypedCardFromHandHandler:
             )
         )
         if not options:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no matching card in hand"),
+                reason="no matching card in hand",
             )
         legal_refs = tuple(row.ref for row in options)
         continuation_effect = FrozenMap(
@@ -310,33 +304,30 @@ class PutTypedCardFromHandHandler:
                 "_stack_label": context.stack_label,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=str(
-                    effect.get("prompt")
-                    or "You may put a matching card from your hand onto the battlefield."
-                ),
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=legal_refs,
-                    zones=("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                    predicates=FrozenMap(effect['query']),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": [
-                            {"id": row.ref, "name": row.printed_name}
-                            for row in options
-                        ],
-                    }
-                ),
+        return requested_preparation(
+            prompt=str(
+                effect.get("prompt")
+                or "You may put a matching card from your hand onto the battlefield."
+            ),
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=legal_refs,
+                zones=("hand",),
+                minimum=0,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="actor",
+                predicates=FrozenMap(effect['query']),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "objects": [
+                        {"id": row.ref, "name": row.printed_name}
+                        for row in options
+                    ],
+                }
             ),
             continuation_effect=continuation_effect,
         )

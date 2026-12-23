@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -15,20 +16,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class LesserManaValueDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "lesser-mana-value-death-return.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/lesser-mana-value-death-return-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Lesser mana value from the exact death", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="lesser-mana-value-death-return.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "lesser-mana-value-death-return-cards.json",
+        ),
+        deck_name="Lesser mana value from the exact death",
+        land="Generic Bound Plains",
+    )
 
     def test_native_original_keeps_the_flying_death_and_lesser_target(self):
         record = self.db.lookup("Jackdaw Savior", fuzzy=False)

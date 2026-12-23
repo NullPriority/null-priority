@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -32,8 +33,7 @@ class ThrummingStoneTests(ripple_controls.RippleNativeFixture, unittest.TestCase
         principal = "pilot:" + seat
         packet = session.packet(principal, full=True)
         self.assertEqual("semantic.choice", packet["decision"]["kind"])
-        result = session.act(principal, {"action_id": "choose", **choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, principal, {"action_id": "choose", **choice})
 
     def _order_if_requested(self, session, seat, *, count):
         pending = session.state.pending_decision
@@ -44,8 +44,7 @@ class ThrummingStoneTests(ripple_controls.RippleNativeFixture, unittest.TestCase
         packet = session.packet(principal, full=True)
         order = [row["id"] for row in packet["decision"]["ctx"]["triggers"]]
         self.assertEqual(count, len(order))
-        result = session.act(principal, {"action_id": "order", "triggers": order})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, principal, {"action_id": "order", "triggers": order})
 
     def _ripple_stack(self, session, card):
         return [item for item in session.state.stack
@@ -53,8 +52,7 @@ class ThrummingStoneTests(ripple_controls.RippleNativeFixture, unittest.TestCase
 
     def _reject(self, session, seat, command):
         prior = authoritative_state_hash(session.state)
-        result = session.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, "pilot:" + seat, command)
         self.assertEqual(prior, authoritative_state_hash(session.state))
 
     def test_actual_stone_reveals_only_four_casts_twice_orders_remainder_and_replays(self):
@@ -72,8 +70,7 @@ class ThrummingStoneTests(ripple_controls.RippleNativeFixture, unittest.TestCase
         self.assert_closed(session, stone)
         self.assert_closed(session, original)
         self.add(session.engine, "Mountain", ref="stone-paid-red-source")
-        self.prepare(session, mana={"C": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5})
 
         self.cast_for(session, "A", stone)
         self.assertFalse(self._ripple_stack(session, stone))
@@ -141,8 +138,7 @@ class ThrummingStoneTests(ripple_controls.RippleNativeFixture, unittest.TestCase
         bounce = self.add(session.engine, "Surging Aether", seat="B", zone="hand")
         session.state.players["B"].mana_pool.update(U=1, C=3)
         self.add(session.engine, "Mountain", ref="stone-followup-red-source")
-        self.prepare(session, mana={"C": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "R": 1})
         library_before = list(session.state.players["A"].zones["library"])
 
         self.cast_for(session, "A", original, ["C"])

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -94,9 +95,7 @@ class SourceSacrificeBoundDamageTests(InheritedNativeFixture, unittest.TestCase)
         game = self.session(76155310)
         source = self.add(game.engine, NAME)
         self.add(game.engine, "Grizzly Bears", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.assertEqual([], self.offered(game, source))
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
         self.replay(game, load=True)
@@ -110,8 +109,7 @@ class SourceSacrificeBoundDamageTests(InheritedNativeFixture, unittest.TestCase)
         private = self.add(game.engine, "Canopy Claws", seat="D", zone="hand", ref="skycut-private")
         self.assert_closed(game, source)
         original = source.logical_object_id
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         offered, = self.offered(game, source)
         command = {"action_id": offered["id"], "targets": [flyer.ref], "pay": "auto"}
         before = authoritative_state_hash(game.state)

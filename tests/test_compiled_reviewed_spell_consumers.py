@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -25,20 +27,13 @@ class CompiledReviewedSpellConsumerTests(unittest.TestCase):
     settle = native.AbilitySourceCounterRuntimeTests.settle
     replay = native.AbilitySourceCounterRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "compiled-reviewed-spells.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/compiled-reviewed-spell-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Compiled reviewed spells", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='compiled-reviewed-spells.sqlite3',
+        sources=('bound-effect-program-cards.json', 'compiled-reviewed-spell-cards.json'),
+        deck_name='Compiled reviewed spells',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -51,8 +46,7 @@ class CompiledReviewedSpellConsumerTests(unittest.TestCase):
         self.assertTrue(self.binding(session, source)["strict_capability_ready"])
         command = {"action_id": row["id"], "targets": list(targets), "pay": "auto", **choices}
         self.reject(session, command, seat="D" if seat != "D" else "C")
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def test_compiled_modal_spells_enforce_each_announced_target_group(self):
         for index, (name, mode) in enumerate((
@@ -97,8 +91,7 @@ class CompiledReviewedSpellConsumerTests(unittest.TestCase):
                 source = self.add(session.engine, "Feed the Swarm", zone="hand")
                 target = self.add(session.engine, name, seat="B", ref="feed-enemy")
                 own = self.add(session.engine, "Centaur Courser", ref="feed-own")
-                self.prepare(session, mana={"C": 1, "B": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 1})
                 self.reject(session, {"action_id": "cast:" + source.ref, "targets": [own.ref], "pay": "auto"})
                 self.cast(session, source, (target.ref,))
                 session = self.replay(session, load=True)
@@ -145,8 +138,7 @@ class CompiledReviewedSpellConsumerTests(unittest.TestCase):
         own_turn = self.session(964_021)
         source = self.add(own_turn.engine, "Force of Vigor", zone="hand")
         green = self.add(own_turn.engine, "Grizzly Bears", zone="hand")
-        self.prepare(own_turn, mana={})
-        self.checkpoint(own_turn)
+        scenario.prepare_checkpoint(self, own_turn, mana={})
         self.assertFalse(any(row.get("card") == source.ref for row in self.actions(own_turn)))
         self.reject(own_turn, {"action_id": "cast:" + source.ref, "cost_option": pitch["id"],
                                "exile_cards": [green.ref], "targets": [], "pay": "auto"})
@@ -161,8 +153,7 @@ class CompiledReviewedSpellConsumerTests(unittest.TestCase):
                 source = self.add(session.engine, "Force of Vigor", zone="hand")
                 green = self.add(session.engine, "Grizzly Bears", zone="hand")
                 artifact = self.add(session.engine, "Sol Ring", seat="B") if has_target else None
-                self.prepare(session, active="B", mana={})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, active="B", mana={})
                 packet = session.packet("pilot:A", full=True)
                 actions = self.actions(session)
                 offered = next(row for row in actions if row.get("card") == source.ref)
@@ -181,8 +172,7 @@ class CompiledReviewedSpellConsumerTests(unittest.TestCase):
                     self.assertEqual([artifact.ref], command.get("targets"))
                     self.reject(session, {**command, "exile_cards": []})
                 self.reject(session, command, seat="D")
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertEqual("stack" if has_target else "hand", session.state.cards[source.object_id].zone)
                 self.assertEqual("exile" if has_target else "hand", session.state.cards[green.object_id].zone)
                 session = self.replay(session, load=True)
@@ -203,8 +193,7 @@ class CompiledReviewedSpellConsumerTests(unittest.TestCase):
                 response = self.add(session.engine, "Counterspell", seat="B", zone="hand")
                 session.state.players["A"].life = 5
                 session.state.players["B"].mana_pool["U"] = 2
-                self.prepare(session, mana={"C": 2, "B": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 2, "B": 1})
                 for invalid in (-1, True, 6):
                     self.reject(session, {"action_id": "cast:" + source.ref, "x": invalid, "pay": "auto"})
                 self.cast(session, source, x=2)
@@ -225,8 +214,7 @@ class CompiledReviewedSpellConsumerTests(unittest.TestCase):
         foreign = self.add(session.engine, "Forest", seat="B", zone="graveyard", ref="loam-foreign-land")
         nonland = self.add(session.engine, "Sol Ring", zone="graveyard")
         draw = self.add(session.engine, "Revitalize", zone="hand")
-        self.prepare(session, mana={"C": 2, "G": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "G": 1, "W": 1})
         for wrong in (foreign, nonland):
             self.reject(session, {"action_id": "cast:" + source.ref, "targets": [wrong.ref], "pay": "auto"})
         self.cast(session, source, [card.ref for card in lands])
@@ -242,8 +230,7 @@ class CompiledReviewedSpellConsumerTests(unittest.TestCase):
         command = {"action_id": "choose", "choice": source.ref}
         self.reject(session, command, seat="D")
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.settle(session))
         self.assertEqual("hand", session.state.cards[source.object_id].zone)
         self.assertEqual(before_library - 3, len(session.state.players["A"].zones["library"]))

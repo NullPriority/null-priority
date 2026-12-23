@@ -7,6 +7,7 @@ from ..rules.first_cast_reveal import CAPABILITY,OPERATION,FirstRevealCastIntent
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..semantic_runtime.intents import RevealLibraryCardsIntent,ZoneMoveIntent
 from .model import AutoContinue,CastOrDeclineChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _hand(actor,identity,label):
@@ -36,27 +37,36 @@ class FirstCastRevealHandler:
             raise SemanticChoiceError('First-spell reveal needs its original resolving controller')
         if 'revealed' not in effect:
             refs=context.query.library_refs(context.actor,top_first=True)
-            if not refs:return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('The library is empty.'))
+            if not refs:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='The library is empty.')
             row=context.query.object(refs[0],zones=('library',))
             if row is None or row.owner!=context.actor or not row.physical_card:
                 raise SemanticChoiceError('The library top changed before reveal')
             identity=LibrarySelectionObjectIdentity(row.object_id,row.logical_object_id,row.ref).to_dict()
-            return SemanticChoicePreparation(None,FrozenMap(effect),
-                preparation_intents=(RevealLibraryCardsIntent(context.actor,context.actor,context.actor,(row.ref,),
-                    context.stack_label,public=True,announce_public_top=True,retain_public_top_visibility=True),),
-                auto_continue=AutoContinue('Resolve the revealed top card.',prepend_effects=(FrozenMap({**effect,'revealed':identity}),)))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=RevealLibraryCardsIntent(context.actor,context.actor,context.actor,(row.ref,),
+                    context.stack_label,public=True,announce_public_top=True,retain_public_top_visibility=True),
+                reason='Resolve the revealed top card.',
+                prepend_effects=(FrozenMap({**effect,'revealed':identity}),),
+            )
         identity=LibrarySelectionObjectIdentity.from_dict(effect['revealed'])
         row=context.query.object(identity.ref,zones=('library',))
         if row is None or row.logical_object_id!=identity.logical_object_id:
             raise SemanticChoiceError('The original revealed card changed')
         options=tuple(context.query.authorized_cast_options())
-        if not options:return SemanticChoicePreparation(None,FrozenMap(effect),
-            preparation_intents=(_hand(context.actor,effect['revealed'],context.stack_label),),
-            auto_continue=AutoContinue('The revealed card is not cast.'))
-        return SemanticChoicePreparation(SemanticChoiceRequest('Cast the revealed card without paying its mana cost?',
-            CastOrDeclineChoice(options),public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,
-                'cast_options':options})),FrozenMap({**effect,'_options_fingerprint':discover_options_fingerprint(options),
-                    '_label':context.stack_label}))
+        if not options:return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=_hand(context.actor,effect['revealed'],context.stack_label),
+            reason='The revealed card is not cast.',
+        )
+        return requested_preparation(
+            prompt='Cast the revealed card without paying its mana cost?',
+            choice=CastOrDeclineChoice(options),
+            public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,
+                'cast_options':options}),
+            continuation_effect=FrozenMap({**effect,'_options_fingerprint':discover_options_fingerprint(options),
+                '_label':context.stack_label}),
+        )
     def complete(self,continuation,response,query):
         e=continuation.effect
         if set(e)!={'op','schema_version','player','snapshot','revealed','_options_fingerprint','_label'}:
@@ -65,11 +75,13 @@ class FirstCastRevealHandler:
         if discover_options_fingerprint(options)!=e['_options_fingerprint']:
             raise SemanticChoiceError('The revealed card cast options changed')
         if response.get('choice')=='decline':
-            return SemanticChoiceCompletion(intents=(_hand(e['player'],e['revealed'],e['_label']),))
+            return intent_completion(intent=_hand(e['player'],e['revealed'],e['_label']))
         cast=response.get('cast',{})
         if response.get('choice')!='cast' or not isinstance(cast,Mapping):raise SemanticChoiceError('Choose a cast or decline')
         excluded={'action','action_id','choice_schema','choice','cast'}
         response={**cast,**{key:value for key,value in response.items() if key not in excluded}}
         raw=FrozenMap({key:value for key,value in e.items() if key not in {'_options_fingerprint','_label'}})
-        return SemanticChoiceCompletion(intents=(FirstRevealCastIntent(e['player'],continuation.stack_ref,raw,
-            e['_options_fingerprint'],FrozenMap(response)),))
+        return intent_completion(
+            intent=FirstRevealCastIntent(e['player'],continuation.stack_ref,raw,
+                e['_options_fingerprint'],FrozenMap(response)),
+        )

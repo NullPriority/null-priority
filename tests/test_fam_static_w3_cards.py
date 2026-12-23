@@ -1,6 +1,7 @@
 """Family D Wave 3: 'This Vehicle' self-subject + 'it's' contraction in
 conditional characteristic settings (War Balloon exact + Weatherlight Compleated static).
 """
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -8,8 +9,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_characteristic_settings import fixed_characteristic_setting_handler
 from quorune.compiler.program_generation import generated_programs
@@ -20,19 +23,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FamilyStaticWave3Tests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-static-w3.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-static-w3-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Family D Wave 3 fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="fam-static-w3.sqlite3",
+        sources=("fam-static-w3-cards.json",),
+        deck_name="Family D Wave 3 fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -41,22 +36,10 @@ class FamilyStaticWave3Tests(InheritedNativeFixture, unittest.TestCase):
 
     def _assert_fam_static_w3_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=demoted,
-            capability_profile="commander_review",
+        assert_demoted_capability_blocks_card(
+            self, raw, record, capability_id,
+            lambda: CapabilityRegistry, lambda: compile_oracle_card,
         )
-        self.assertNotEqual(
-            "exact",
-            ir.status,
-            f"{record.name} should fail closed without {capability_id}",
-        )
-        self.assertTrue(ir.material_residuals)
 
     def test_fam_static_w3_war_balloon_exact_and_fail_closed(self):
         balloon = self.db.lookup("War Balloon", fuzzy=False)
@@ -158,8 +141,7 @@ class FamilyStaticWave3Tests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn("creature", types_2)
 
         # Checkpoint at 2 fire counters, then activate "{1}: Put a fire counter on this Vehicle."
-        self.prepare(game, actor="A", active="A", mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 1})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         put_counter = next(
             row for row in actions

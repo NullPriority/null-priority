@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -182,8 +183,7 @@ class OpponentKeywordProhibitionRuntimeTests(unittest.TestCase):
         removal = self.add(session.engine, 'Doom Blade', zone='hand', ref='remove-denial')
         for card in (deny, jump, removal): self.assert_closed(session, card)
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, mana={'U': 1, 'B': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 1, 'B': 2})
         self.cast(session, jump, (body.ref,))
         self.assertNotIn('flying', session.engine._combat_keywords(session.state.cards[body.object_id]))
         self.cast(session, removal, (deny.ref,))
@@ -216,8 +216,7 @@ class OpponentKeywordProhibitionRuntimeTests(unittest.TestCase):
         session = self.session(11311004)
         body = self.add(session.engine, 'Generic Bound Body', seat='B', ref='preexisting-grant-body')
         jump = self.add(session.engine, 'Jump', zone='hand', ref='preexisting-jump')
-        self.prepare(session, mana={'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 1})
         self.cast(session, jump, (body.ref,))
         self.assertIn('flying', session.engine._combat_keywords(session.state.cards[body.object_id]))
         deny = self.add(session.engine, 'Archetype of Imagination', ref='later-prohibition')
@@ -250,9 +249,7 @@ class OpponentKeywordProhibitionRuntimeTests(unittest.TestCase):
         target = self.add(session.engine, 'Generic Bound Body', seat='B', ref='hexproof-counter-target')
         target.counters['hexproof'] = 1
         spell = self.add(session.engine, 'Shock', zone='hand', ref='hexproof-denied-shock')
-        self.assert_closed(session, deny)
-        self.prepare(session, mana={'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, deny, mana={'R': 1})
         action = next(a for a in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                       if a['id'] == 'cast:'+spell.ref)
         self.assertIn(target.ref, action['target_schema']['legal_refs'])
@@ -376,8 +373,7 @@ class OpponentKeywordProhibitionRuntimeTests(unittest.TestCase):
         removal = self.add(session.engine, 'Doom Blade', zone='hand', ref='leap-remove-denier')
         hidden = self.add(session.engine, 'Generic Bound Growth', seat='D', zone='hand', ref='leap-private-d')
         for card in (deny, leap, removal): self.assert_closed(session, card)
-        self.prepare(session, mana={'U': 1, 'B': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 1, 'B': 2})
         hand = len(session.state.players['A'].zones['hand'])
         self.cast(session, leap, (body.ref,))
         self.assertEqual(hand, len(session.state.players['A'].zones['hand']))
@@ -396,8 +392,7 @@ class OpponentKeywordProhibitionRuntimeTests(unittest.TestCase):
         copy = self.add(session.engine, 'Generic Entry One Copy', zone='hand', ref='copy-prohibition-spell')
         removal = self.add(session.engine, 'Doom Blade', zone='hand', ref='copy-remove-original')
         for card in (deny, copy, removal): self.assert_closed(session, card)
-        self.prepare(session, mana={'W': 1, 'B': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'B': 2})
         self.cast(session, copy, (deny.ref,))
         tokens = [card for card in session.state.cards.values() if card.is_token and card.zone=='battlefield']
         self.assertEqual(1, len(tokens))

@@ -1,5 +1,6 @@
 """Deadbridge chooses one currently eligible physical graveyard card at resolution."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from dataclasses import replace
@@ -41,11 +42,7 @@ class DeadbridgeChantTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "deadbridge-chant.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(CHANT, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Deadbridge Chant', land='Generic Bound Plains')
 
     def test_deadbridge_reselects_after_opponents_response_and_resolves_both_current_graveyard_branches(self):
         from test_scheduled_player_triggers import ScheduledPlayerTriggerRuntimeTests

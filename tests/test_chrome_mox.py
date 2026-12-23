@@ -1,4 +1,6 @@
 """Native witnesses for optional private imprint consumed by linked mana."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
@@ -19,21 +22,14 @@ from scripts.build_test_database import build_fixture_database
 
 
 class LinkedHandManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-hand-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/linked-hand-mana-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Linked mana witness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="linked-hand-mana.sqlite3",
+        sources=("linked-hand-mana-cards.json",),
+        deck_name="Linked mana witness",
+    )
 
     def act_checked(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def assert_rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -97,8 +93,7 @@ class LinkedHandManaTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Counterspell", seat="D", zone="exile", ref="unrelated-exile")
         removal = self.add(game.engine, "Pull from Eternity", zone="hand", ref="pull-linked-charm")
         private = self.add(game.engine, "Counterspell", seat="B", zone="hand", ref="private-pit-hand")
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         source = self.pit_enter(game, source, [charm.ref, bears.ref, ring.ref])
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -126,8 +121,7 @@ class LinkedHandManaTests(InheritedNativeFixture, unittest.TestCase):
         charm = self.add(game.engine, "Boros Charm", seat="B", zone="graveyard")
         ring = self.add(game.engine, "Sol Ring", zone="graveyard")
         bounce = self.add(game.engine, "Boomerang", zone="hand", ref="bounce-old-pit")
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
         source = self.pit_enter(game, source, [charm.ref])
         old = source.logical_object_id
         self.cast(game, "A", bounce, [source.ref])
@@ -159,8 +153,7 @@ class LinkedHandManaTests(InheritedNativeFixture, unittest.TestCase):
         taken_early = self.add(game.engine, "Boros Charm", seat="B", zone="graveyard")
         survives = self.add(game.engine, "Grizzly Bears", seat="C", zone="graveyard")
         cremate = self.add(game.engine, "Cremate", zone="hand")
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1})
         source = self.pit_enter(game, source, [taken_early.ref, survives.ref])
         self.cast(game, "A", cremate, [taken_early.ref])
         self.assertIsNone(self.resolve(game))
@@ -274,8 +267,7 @@ class LinkedHandManaTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(77202380 + take)
                 source = self.add(game.engine, "Chrome Mox", zone="hand")
                 card = self.add(game.engine, "All Is Dust", zone="hand", ref="colorless-private")
-                self.prepare(game, mana={"C": 0})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 0})
                 self.assertEqual("semantic.choice", self.offer(game, source).kind)
                 self.act_checked(game, "A", {"action_id": "choose", "cards": [card.ref] if take else []})
                 self.assertEqual("exile" if take else "hand", game.state.cards[card.object_id].zone)
@@ -294,8 +286,7 @@ class LinkedHandManaTests(InheritedNativeFixture, unittest.TestCase):
         second = self.add(game.engine, "Grizzly Bears", zone="hand", ref="second-imprint")
         bounce = self.add(game.engine, "Boomerang", zone="hand", ref="bounce")
         self.add(game.engine, "All Is Dust", zone="hand", ref="decline-card")
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
 
         def enter(card):
             self.cast(game, "A", card)
@@ -340,12 +331,7 @@ class SemblanceAnvilNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_ANVIL_FIXTURE", str(baseline)))
         database = Path(cls.temporary.name) / "semblance-anvil.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Linked nonland types", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Linked nonland types')
 
     def world(self, seed):
         game = self.session(seed)
@@ -355,12 +341,10 @@ class SemblanceAnvilNativeTests(InheritedNativeFixture, unittest.TestCase):
         return game, source
 
     def start(self, game, mana):
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def accept(self, game, seat, command):
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def reject(self, game, seat, command):
         from quorune.projection import StateProjector
@@ -369,8 +353,7 @@ class SemblanceAnvilNativeTests(InheritedNativeFixture, unittest.TestCase):
         def projections():
             return {actor: StateProjector(self.db, game.state)._snapshot(f"pilot:{actor}") for actor in "ABCD"}
         views = projections()
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(views, projections())
 

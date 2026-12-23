@@ -55,19 +55,15 @@ def compile_plunge_into_darkness_face(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=text,
-            span=span,
-            reason=(
-                "Plunge into Darkness requires Entwine modal cost, variable creature sacrifice "
-                "with actual-count life gain, and private life-payment library look/pick/exile."
-            ),
-            blockers=gate.blockers,
+    blocked = gate.blocked_residuals(
+        residuals,
+        text=text,
+        span=span,
+        reason=(
+            "Plunge into Darkness requires Entwine modal cost, variable creature sacrifice "
+            "with actual-count life gain, and private life-payment library look/pick/exile."
         ),
-    ) if gate.blockers else ()
+    )
     closure = gate.closure
     node = OracleNode(
         node_id=f"{face_id}:n1",
@@ -91,10 +87,7 @@ def compile_plunge_into_darkness_face(
             "cr-119-life",
         ),
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
     return OracleFaceIR(
         face_id=face_id,

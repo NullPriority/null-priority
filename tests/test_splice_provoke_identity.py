@@ -1,5 +1,6 @@
 """CR 702.39b, 702.47c/e. Observe object identity across real session commands."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -110,8 +111,7 @@ class RepeatedProvokeTests(unittest.TestCase):
                          for i in range(2)]
                 for bear in bears:
                     bear.tapped = True
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 self.attack(session, {attacker.ref: "B"})
                 targets = [bear.ref for bear in bears]
                 for _ in range(5):

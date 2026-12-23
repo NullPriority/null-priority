@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -13,21 +15,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class BestowedCombatObserverTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bestowed-combat-observer.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/bestowed-combat-observer-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Bestowed combat observer", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="bestowed-combat-observer.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "bestowed-combat-observer-cards.json",
+        ),
+        deck_name="Bestowed combat observer",
+        land="Generic Bound Plains",
+    )
 
     def test_self_or_attached_scope_requires_the_original_relation(self):
         for name in ("Thassa's Emissary", "Spiteful Returned"):
@@ -48,9 +45,7 @@ class BestowedCombatObserverTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Grizzly Bears", ref="unrelated")
         for card in (source, bearer, other):
             card.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 1, "B": 1, "C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1, "B": 1, "C": 6})
         if bestowed:
             action = self.action(game, "A", source)
             cast = game.act("pilot:A", {"action_id": action["id"], "cost_option": "bestow",
@@ -149,9 +144,7 @@ class BestowedCombatObserverTests(InheritedNativeFixture, unittest.TestCase):
                             opp_target = self.add(game.engine, "Grizzly Bears", seat="B", ref="opp-target")
                             for card in (source, bearer, opp_target):
                                 card.acquired_control_turn_count = -1
-                            self.assert_closed(game, source)
-                            self.prepare(game, mana={"W": 1, "C": 6})
-                            self.checkpoint(game)
+                            scenario.prepare_checkpoint(self, game, source, mana={"W": 1, "C": 6})
                             if bestowed:
                                 action = self.action(game, "A", source)
                                 cast = game.act("pilot:A", {"action_id": action["id"], "cost_option": "bestow",

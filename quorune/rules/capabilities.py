@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 from .library_result_capability_shapes import LIBRARY_RESULT_MECHANICS
 
 from .tap_additional_cost import PAYMENT_COMPOSITION_CAPABILITY,PAYMENT_COMPOSITION_MECHANIC
@@ -796,16 +797,10 @@ class CapabilityClosure:
     fingerprint: str
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "requested": list(self.requested),
-            "reachable": list(self.reachable),
-            "profile": self.profile,
-            "trusted": self.trusted,
-            "blockers": list(self.blockers),
-            "registry_fingerprint": self.registry_fingerprint,
-            "evidence_fingerprint": self.evidence_fingerprint,
-            "fingerprint": self.fingerprint,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'requested': 'list', 'reachable': 'list', 'blockers': 'list'},
+        )
 
 
 _STOCK_NATIVE_CAPABILITY_GRAPH = getattr(_quorune_rules_native, "CapabilityGraph", None)

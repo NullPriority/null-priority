@@ -15,6 +15,7 @@ Covers:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -28,6 +29,7 @@ import _quorune_rules_native
 from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
@@ -189,7 +191,7 @@ def _add_synthetic(
 ) -> CardInstance:
     import re
     mv = sum(int(x) for x in re.findall(r"\{(\d+)\}", mana_cost)) + len(re.findall(r"\{[WUBRGC]\}", mana_cost))
-    rec = CardRecord(
+    rec = minimal_card_record(
         oracle_id=f"synth-{name.lower().replace(' ', '-')}-{mv}",
         name=name,
         mana_cost=mana_cost,
@@ -198,17 +200,8 @@ def _add_synthetic(
         oracle_text="",
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
         released_at="2024-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
     engine._p2_sb01_synth[rec.oracle_id] = rec  # type: ignore[attr-defined]
     return _attach_card(engine, rec, seat, zone)
@@ -513,11 +506,10 @@ class P2Sb01YaoGuaiEngineTests(unittest.TestCase):
         self.assertNotIn(bear.ref, legal)
 
         # Total MV = 1 (Sol Ring) + 0 ({X}{X}{X}) + 0 (Treasure) + 0 (Darksteel Citadel) = 1 <= X=1.
-        res = session.act("pilot:A", {
+        res = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "choose",
             "cards": [sol_ring.ref, x_art.ref, treasure_card.ref, darksteel.ref],
         })
-        self.assertTrue(res.ok, res.summary)
         self.assertIsNone(_pass_until_choice_or_clear(session))
 
         self.assertEqual(engine.state.cards[sol_ring.object_id].zone, "graveyard")
@@ -561,8 +553,7 @@ class P2Sb01YaoGuaiEngineTests(unittest.TestCase):
         self.assertNotIn(sol_ring.ref, legal)
         self.assertIn(darksteel.ref, legal)
 
-        res = session.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": []})
         self.assertIsNone(_pass_until_choice_or_clear(session))
         self.assertEqual(engine.state.cards[sol_ring.object_id].zone, "battlefield")
         self.assertEqual(engine.state.cards[darksteel.object_id].zone, "battlefield")
@@ -604,8 +595,7 @@ class P2Sb01MirkoEngineTests(unittest.TestCase):
         self.assertEqual(dec.kind, "semantic.choice", session.state.stack[-1].context if session.state.stack else dec)
         self.assertEqual(_legal_refs(session, "A"), [small.ref])
 
-        res = session.act("pilot:A", {"action_id": "choose", "cards": [small.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [small.ref]})
         self.assertIsNone(_pass_until_choice_or_clear(session))
 
         returned = engine.state.cards[small.object_id]
@@ -645,8 +635,7 @@ class P2Sb01MirkoEngineTests(unittest.TestCase):
             self.assertFalse(r.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
-        res = session.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": []})
         self.assertIsNone(_pass_until_choice_or_clear(session))
         self.assertEqual(engine.state.cards[small.object_id].zone, "graveyard")
 
@@ -668,8 +657,7 @@ class P2Sb01MirkoEngineTests(unittest.TestCase):
         self.assertEqual(dec.kind, "semantic.choice")
         # Both Grizzly Bears (power 2) and departed Mirko (power 1) are strictly less than LKI power 3!
         self.assertEqual(set(_legal_refs(session, "A")), {small.ref, mirko.ref})
-        res = session.act("pilot:A", {"action_id": "choose", "cards": [small.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [small.ref]})
         self.assertIsNone(_pass_until_choice_or_clear(session))
         self.assertEqual(engine.state.cards[small.object_id].zone, "battlefield")
         self.assertEqual(engine.state.cards[small.object_id].counters.get("finality", 0), 1)

@@ -27,6 +27,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.p2_b1_w02 import CAP_ZARA_RENEGADE_RECRUITER
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 ZARA_ATTACK_OP = "p2_b1_w02_zara_attack"
 ZARA_ATTACK_HANDLER_ID = "choice.defending-hand-sneak-attack.attack.v1"
@@ -274,14 +275,9 @@ def execute_zara_sneak_attack_entry_intent(
     from ..team import TeamLedger
     from ..zone_transitions import ZoneTransitionOwner
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Zara sneak-attack entry requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Zara sneak-attack entry requires its current resolving stack trigger'
+    )
 
     if intent.defending_player not in sink.active_seats:
         return {"entered_ref": None, "delayed_trigger_ref": None, "attacking_target": None}
@@ -358,14 +354,9 @@ def execute_zara_delayed_return_intent(
     """Execute Zara's delayed next-end-step return to owner's hand (Rulings 65048-65049)."""
     from ..zone_transitions import ZoneTransitionOwner
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Zara delayed return requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Zara delayed return requires its current resolving stack trigger'
+    )
 
     # Ruling 65049: If owner or controller left the game, the card already left / was exiled.
     if intent.owner not in sink.active_seats:

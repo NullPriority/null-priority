@@ -1,6 +1,7 @@
 """Focused F3 Pass #2 tests for unified normal-cost linked exile play."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -72,8 +73,7 @@ class F3LinkedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
                     return
                 raise AssertionError(f"Unexpected pending decision while resolving stack: {decision.kind}")
             seat = decision.actors[0]
-            result = game.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
         raise AssertionError("Stack did not empty within 40 passes")
 
     def advance_to(self, game, *, target_player: str, target_step: str) -> None:
@@ -208,18 +208,14 @@ class F3LinkedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         lib_b.remove(draw_pad.object_id)
         lib_b.insert(len(lib_b) - 1, draw_pad.object_id)
 
-        self.assert_closed(game, specter)
-        self.assert_closed(game, exiled_instant)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, specter, exiled_instant, mana={}, active="A")
         self.advance_to(game, target_player="A", target_step="declare_attackers")
 
         # Attack B with Nightveil Specter, resolve combat damage trigger.
-        atk = game.act(
+        atk = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": "attack", "attacks": {specter.ref: "B"}},
         )
-        self.assertTrue(atk.ok, atk.summary)
         for _ in range(30):
             card_now = game.state.cards[exiled_instant.object_id]
             if card_now.zone == "exile" and not game.state.stack:
@@ -242,11 +238,10 @@ class F3LinkedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         self.advance_to(game, target_player="B", target_step="main")
         self.priority(game, "A")
         offer = self.action(game, "A", card_now)
-        cast = game.act(
+        cast = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": offer["id"], "targets": ["B"], "pay": "auto"},
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.pass_stack(game)
         self.assertEqual("graveyard", game.state.cards[exiled_instant.object_id].zone)
         self.assertEqual(36, game.state.players["B"].life)
@@ -333,8 +328,7 @@ class F3LinkedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
 
         self.priority(game, "A")
         offer = self.action(game, "A", exiled)
-        cast = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.pass_stack(game)
         self.assertEqual("battlefield", game.state.cards[top_spell.object_id].zone)
 
@@ -361,11 +355,7 @@ class F3LinkedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         # Exactly one Forest left after casting Savvy Trader: enough ONLY with the {1} discount!
         self.add(game.engine, "Forest", seat="A", ref="forest-a")
 
-        self.assert_closed(game, trader)
-        self.assert_closed(game, bears)
-        self.assert_closed(game, bolt)
-        self.prepare(game, mana={"C": 3, "G": 1}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, trader, bears, bolt, mana={"C": 3, "G": 1}, active="A")
 
         cast_trader = game.act("pilot:A", {"action_id": f"cast:{trader.ref}", "pay": "auto"})
         self.assertTrue(cast_trader.ok, cast_trader.summary)
@@ -375,8 +365,7 @@ class F3LinkedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         options_text = repr(game.state.pending_decision.to_dict())
         self.assertIn(bears.ref, options_text)
         self.assertNotIn(bolt.ref, options_text)
-        pick = game.act("pilot:A", {"action_id": "choose", "targets": [bears.ref]})
-        self.assertTrue(pick.ok, pick.summary)
+        pick = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [bears.ref]})
         self.pass_stack(game)
 
         exiled = game.state.cards[bears.object_id]
@@ -405,18 +394,13 @@ class F3LinkedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Swamp", seat="B", ref="swamp-b-1")
         self.add(game.engine, "Plains", seat="B", ref="plains-b-0")
 
-        self.assert_closed(game, trader)
-        self.assert_closed(game, bears)
-        self.assert_closed(game, removal)
-        self.prepare(game, mana={"C": 3, "G": 1}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, trader, bears, removal, mana={"C": 3, "G": 1}, active="A")
 
         cast_trader = game.act("pilot:A", {"action_id": f"cast:{trader.ref}", "pay": "auto"})
         self.assertTrue(cast_trader.ok, cast_trader.summary)
         self.pass_stack(game, stop_for_decision=True)
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
-        pick = game.act("pilot:A", {"action_id": "choose", "targets": [bears.ref]})
-        self.assertTrue(pick.ok, pick.summary)
+        pick = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [bears.ref]})
         self.pass_stack(game)
 
         exiled = game.state.cards[bears.object_id]
@@ -433,8 +417,7 @@ class F3LinkedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         # Discount is gone now that Savvy Trader left BF, so {1}{G} is paid (both Forest and Plains tap).
         self.priority(game, "A")
         offer = self.action(game, "A", exiled)
-        cast_full = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(cast_full.ok, cast_full.summary)
+        cast_full = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.pass_stack(game)
         self.assertEqual("battlefield", game.state.cards[bears.object_id].zone)
         self.assertTrue(game.state.cards[next(

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 603.5: source-self optional results choose targets before resolution."""
@@ -375,8 +377,7 @@ class SourceSelfOptionalRuntimeTests(unittest.TestCase):
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
 
     def choose(self,session,actor='A',**response):
-        result=session.act('pilot:'+actor,{'action_id':'choose',**response})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario_fixture.accepted_action(self, session.act, 'pilot:'+actor,{'action_id':'choose',**response})
 
     def test_original_witherscale_grants_each_blocker_wither_without_granting_itself(self):
         from quorune.event_counter_reference import BLOCK_COUNTERPART_CONTEXT
@@ -398,9 +399,8 @@ class SourceSelfOptionalRuntimeTests(unittest.TestCase):
         rejected = session.act('pilot:C', {'action_id': 'block', 'blocks': {first.ref: source.ref}})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:B', {'action_id': 'block', 'blocks': {
+        accepted = scenario_fixture.accepted_action(self, session.act, 'pilot:B', {'action_id': 'block', 'blocks': {
             first.ref: source.ref, second.ref: source.ref}})
-        self.assertTrue(accepted.ok, accepted.summary)
         self.order_triggers(session)
         triggers = [item for item in session.state.stack if item.source_object_id == source.object_id]
         self.assertEqual(2, len(triggers))
@@ -449,9 +449,7 @@ class SourceSelfOptionalRuntimeTests(unittest.TestCase):
                 bounce = self.add(engine, 'Generic Optional Bounce', zone='hand')
                 self.add(engine, 'Generic Bound Plains', ref='restricted-attachment-payment')
                 private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='entry-attachment-private')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'W': 12, 'U': 1})
-                self.checkpoint(session)
+                scenario_fixture.prepare_checkpoint(self, session, source, mana={'W': 12, 'U': 1})
                 self.cast(session, 'A', source)
                 self.assertEqual('semantic.target', self.resolve(session).kind)
                 for principal, target in (('pilot:A', human.ref), ('pilot:A', kindred.ref),
@@ -492,9 +490,7 @@ class SourceSelfOptionalRuntimeTests(unittest.TestCase):
                 spirit = None if scenario == 'no_target' else self.add(
                     engine, 'Generic Optional Spirit', ref='restricted-nonhuman')
                 bounce = self.add(engine, 'Generic Optional Bounce', zone='hand')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'W': 2, 'G': 1, 'U': 1})
-                self.checkpoint(session)
+                scenario_fixture.prepare_checkpoint(self, session, source, mana={'W': 2, 'G': 1, 'U': 1})
                 self.cast(session, 'A', source)
                 decision = self.resolve(session)
                 if scenario == 'no_target':
@@ -1024,22 +1020,17 @@ class LegendarySourceEquipmentNativeTests(unittest.TestCase):
     assert_closed = zone_actions.SelfPublicZoneRuntimeTests.assert_closed
     choose = SourceSelfOptionalRuntimeTests.choose
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'legendary-attachment.sqlite3'
-        fixtures = ROOT / 'tests/fixtures'
-        build_fixture_database([fixtures / name for name in (
-            'source-self-optional-cards.json', 'bound-effect-program-cards.json',
-            'activation-result-views-cards.json', 'named-zone-search-cards.json',
+    setUpClass = native_fixture.native_database_setup(
+        filename='legendary-attachment.sqlite3',
+        sources=(
+            'source-self-optional-cards.json',
+            'bound-effect-program-cards.json',
+            'activation-result-views-cards.json',
+            'named-zone-search-cards.json',
             'temporary-copy-subject-cards.json',
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Isamaru, Hound of Konda'
-        cls.deck = DeckDefinition('Legendary Equipment witness', [
-            DeckEntry(commander, 1, 'commander'), DeckEntry('Plains', 30),
-        ], [commander])
+        ),
+        deck_name='Legendary Equipment witness',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -1049,8 +1040,7 @@ class LegendarySourceEquipmentNativeTests(unittest.TestCase):
     def cast_coat(self, session, coat, *, active='A', mana=3):
         self.assert_closed(session, coat)
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, active=active, mana={'C': mana})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, active=active, mana={'C': mana})
         self.cast(session, 'A', coat)
         self.assertEqual([], session.state.stack[-1].targets)
         return self.resolve(session)
@@ -1130,11 +1120,10 @@ class LegendarySourceEquipmentNativeTests(unittest.TestCase):
                     offered, = [action for action in self.priority_for(game, actor)
                                 if action['id'] == 'cast:' + spell.ref]
                     mana_only, = (option for option in offered['cost_options'] if not option.get('additional_life'))
-                    transfer = game.act('pilot:' + actor, {
+                    transfer = scenario_fixture.accepted_action(self, game.act, 'pilot:' + actor, {
                         'action_id': offered['id'], 'cost_option': mana_only['id'],
                         'targets': [target.ref], 'pay': 'auto',
                     })
-                    self.assertTrue(transfer.ok, transfer.summary)
                 else:
                     self.cast(game, actor, spell, [target.ref])
                 if response == 'Cytoshape':

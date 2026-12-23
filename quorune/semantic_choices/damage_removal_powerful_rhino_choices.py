@@ -45,6 +45,7 @@ from ..semantic_runtime.damage_removal_powerful_rhino_runtime import (
     legal_own_creatures,
     parse_broker_target,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -54,6 +55,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -100,12 +102,11 @@ class PowerfulBrokerChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_broker_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{POWERFUL_BROKER_NAME}: Choose target permanent or player.",
             choice=ScalarChoice(
                 field_name="target",
@@ -119,10 +120,6 @@ class PowerfulBrokerChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -146,7 +143,7 @@ class PowerfulBrokerChoiceHandler:
             target_kind=target_kind,
             target_id=target_id,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -169,19 +166,16 @@ class RhinosRampageChoiceHandler:
         own_refs = legal_own_creatures(host_or_query, controller)
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         if not own_refs or not opp_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="missing_legal_fight_targets"),
+            return automatic_preparation(
+                reason="missing_legal_fight_targets",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{RHINOS_RAMPAGE_NAME}: Choose target creature you control.",
             choice=ObjectChoice(
                 field_name="own_creature_ref",
                 legal_refs=own_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
                 controller_relation="self",
             ),
             public_context=FrozenMap(
@@ -192,10 +186,6 @@ class RhinosRampageChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -243,19 +233,16 @@ class RhinosRampageRivalChoiceHandler:
         own_ref = str(effect.get("own_creature_ref") or "")
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         if not opp_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_opponent_creature"),
+            return automatic_preparation(
+                reason="no_legal_opponent_creature",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{RHINOS_RAMPAGE_NAME}: Choose target creature an opponent controls to fight.",
             choice=ObjectChoice(
                 field_name="opponent_creature_ref",
                 legal_refs=opp_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
                 controller_relation="opponent",
             ),
             public_context=FrozenMap(
@@ -267,10 +254,6 @@ class RhinosRampageRivalChoiceHandler:
                     "own_creature_ref": own_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -311,7 +294,7 @@ class RhinosRampageRivalChoiceHandler:
                     }
                 ),
             )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=prepend)
+        return intent_completion(intent=intent, prepend_effects=prepend)
 
 
 @dataclass(frozen=True)
@@ -333,19 +316,17 @@ class RhinosRampageDestroyArtifactChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         excess = int(effect.get("excess_damage", 0) or 0)
         if excess <= 0:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_excess_damage"),
+            return automatic_preparation(
+                reason="no_excess_damage",
                 continuation_effect=None,
             )
         candidates = legal_noncreature_artifacts_mv_le_3(host_or_query)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_noncreature_artifact_mv_le_3"),
+            return automatic_preparation(
+                reason="no_legal_noncreature_artifact_mv_le_3",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{RHINOS_RAMPAGE_NAME}: Destroy up to one target noncreature artifact with mana value 3 or less.",
             choice=ScalarChoice(
                 field_name="artifact_ref",
@@ -361,10 +342,6 @@ class RhinosRampageDestroyArtifactChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -378,28 +355,24 @@ class RhinosRampageDestroyArtifactChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         raw_choice = _extract_single_ref(response, "artifact_ref")
         if raw_choice == RHINOS_OPTION_DECLINE or raw_choice == "":
-            return SemanticChoiceCompletion(
-                intents=(
-                    RhinosRampageDestroyArtifactIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        artifact_ref="",
-                    ),
-                )
+            return intent_completion(
+                intent=RhinosRampageDestroyArtifactIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    artifact_ref="",
+                ),
             )
         legal = set(legal_noncreature_artifacts_mv_le_3(host_or_query))
         if raw_choice not in legal:
             raise SemanticChoiceError(
                 f"Illegal artifact target for Rhino's Rampage: {raw_choice}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                RhinosRampageDestroyArtifactIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    artifact_ref=raw_choice,
-                ),
-            )
+        return intent_completion(
+            intent=RhinosRampageDestroyArtifactIntent(
+                controller=controller,
+                source_ref=source_ref,
+                artifact_ref=raw_choice,
+            ),
         )
 
 

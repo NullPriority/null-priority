@@ -159,11 +159,10 @@ def controlled_death_delayed_return_node(*, node_id, line, material_line, span, 
         dependencies = CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES
     gate = explicit_capabilities_gate(dependencies,
         capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Delayed death return requires the original observer, graveyard arrivals and next-end-step owners",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event=CONTROLLED_DEATH_DELAYED_RETURN_EVENT, lowerable=True, exact=not gate.blockers,
@@ -172,8 +171,5 @@ def controlled_death_delayed_return_node(*, node_id, line, material_line, span, 
         event_condition=condition,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=(DELAYED_OBJECT_MECHANIC, "cr-603-handling-triggered-abilities"),
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        residual_ids=residual_ids, **gate.node_capabilities(),
     )

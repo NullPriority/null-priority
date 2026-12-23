@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -124,8 +125,7 @@ class TargetedSpellControlTests(InheritedNativeFixture, unittest.TestCase):
         return item
 
     def _choose(self, game, actor, fields):
-        result = game.act("pilot:" + actor, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", **fields})
 
     def _concede(self, game, seat):
         self.priority(game, seat)
@@ -165,8 +165,7 @@ class TargetedSpellControlTests(InheritedNativeFixture, unittest.TestCase):
                 second = self.add(game.engine, "Unsummon", seat="B", zone="hand")
                 for card in (original, takeover, first, second):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"B": 1})
                 self.cast(game, "A", original, ["B"])
                 subject = self._spell(game, original)
                 receipt = deepcopy(subject.to_dict()["mana_spent_counts"])
@@ -208,8 +207,7 @@ class TargetedSpellControlTests(InheritedNativeFixture, unittest.TestCase):
         self._fund(game, "B", {"C": 4, "U": 2})
         self.checkpoint(game)
         action = "cast-morph:" + creature.ref
-        cast = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         subject = self._spell(game, creature)
         self.assertNotIn("Scornful Egotist", json.dumps(game.packet("pilot:B", full=True)))
         self.cast(game, "B", takeover, [subject.ref])
@@ -349,8 +347,7 @@ class TargetedSpellControlTests(InheritedNativeFixture, unittest.TestCase):
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
         before = authoritative_state_hash(game.state)
-        bad = game.act("pilot:A", {"action_id": "choose", "targets": [terror.ref]})
-        self.assertFalse(bad.ok, bad.summary)
+        bad = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [terror.ref]})
         self.assertEqual(before, authoritative_state_hash(game.state))
         self._choose(game, "B", {"targets": [terror.ref]})
         ward, = (item for item in game.state.stack if item.semantic_key == "builtin:ward")

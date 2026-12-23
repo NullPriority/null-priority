@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -50,10 +51,7 @@ class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase)
         ordinary = self.add(game.engine, "Grizzly Bears", seat="B")
         sweep = self.add(game.engine, "Damnation", zone="hand")
         game.engine.change_control(legend.object_id, "C", reason="Legendary departure control witness")
-        self.assert_closed(game, observer)
-        self.assert_closed(game, sweep)
-        self.prepare(game, mana={"B": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, observer, sweep, mana={"B": 2, "C": 2})
         self.cast_for(game, "A", sweep, [])
         self.resolve_top(game)
         for card in (observer, legend, ordinary):
@@ -127,8 +125,7 @@ class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase)
                 previous = holder.logical_object_id
                 for card in (spell, removal, holder):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 4, "B": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 3})
                 self.cast(game, "A", spell, [holder.ref])
                 self.resolve_top(game)
                 self.assertEqual(4, game.engine._numeric_stat(holder.object_id, "power"))
@@ -158,8 +155,7 @@ class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase)
                 remote = self.add(game.engine, "Public Grave Exile", seat="B", zone="hand")
                 holder = self.add(game.engine, "Grizzly Bears")
                 game.state.players["B"].mana_pool["B"] = 1
-                self.prepare(game, mana={"C": 1, "B": 3, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 3, "U": 1})
                 self.cast(game, "A", spell, [holder.ref])
                 self.resolve_top(game)
                 self.cast(game, "A", removal, [holder.ref])

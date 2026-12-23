@@ -31,6 +31,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _extract_optional_single_ref(
@@ -120,18 +121,13 @@ class NahiriKorSoldierAttachChoiceHandler:
                 "source_ref": source_ref,
                 "token_created": True,
             }
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(cont),
-                preparation_intents=(
-                    NahiriCreateKorSoldierIntent(
-                        controller=actor,
-                        source_ref=source_ref,
-                    ),
+                intent=NahiriCreateKorSoldierIntent(
+                    controller=actor,
+                    source_ref=source_ref,
                 ),
-                auto_continue=AutoContinue(
-                    reason="Create the Kor Soldier token before offering optional Equipment attachment."
-                ),
+                reason="Create the Kor Soldier token before offering optional Equipment attachment.",
             )
 
         legal_equipment = (
@@ -149,12 +145,9 @@ class NahiriKorSoldierAttachChoiceHandler:
                 "token_created": True,
                 "legal_equipment_refs": (),
             }
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(cont),
-                auto_continue=AutoContinue(
-                    reason="No attachable Equipment controlled to attach to the Kor Soldier token."
-                ),
+                reason="No attachable Equipment controlled to attach to the Kor Soldier token.",
             )
 
         cont = {
@@ -166,29 +159,25 @@ class NahiriKorSoldierAttachChoiceHandler:
             "token_created": True,
             "legal_equipment_refs": legal_equipment,
         }
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{NAHIRI_NAME}: you may attach an Equipment you control "
-                    f"to the Kor Soldier token."
-                ),
-                choice=ObjectChoice(
-                    field_name="equipment_ref",
-                    legal_refs=legal_equipment,
-                    zones=("battlefield",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="public",
-                    controller_relation="self",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "operation": self.operation,
-                        "source_ref": source_ref,
-                        "token_ref": token_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{NAHIRI_NAME}: you may attach an Equipment you control "
+                f"to the Kor Soldier token."
+            ),
+            choice=ObjectChoice(
+                field_name="equipment_ref",
+                legal_refs=legal_equipment,
+                zones=("battlefield",),
+                minimum=0,
+                optional=True,
+                controller_relation="self",
+            ),
+            public_context=FrozenMap(
+                {
+                    "operation": self.operation,
+                    "source_ref": source_ref,
+                    "token_ref": token_ref,
+                }
             ),
             continuation_effect=FrozenMap(cont),
         )
@@ -213,15 +202,13 @@ class NahiriKorSoldierAttachChoiceHandler:
             response, "equipment_ref", label=f"{NAHIRI_NAME} +2"
         )
         if chosen is None:
-            return SemanticChoiceCompletion(
-                intents=(
-                    NahiriAttachEquipmentIntent(
-                        controller=actor,
-                        source_ref=source_ref,
-                        token_ref=token_ref,
-                        equipment_ref=None,
-                    ),
-                )
+            return intent_completion(
+                intent=NahiriAttachEquipmentIntent(
+                    controller=actor,
+                    source_ref=source_ref,
+                    token_ref=token_ref,
+                    equipment_ref=None,
+                ),
             )
         if chosen not in legal_equipment:
             raise SemanticChoiceError(
@@ -233,15 +220,13 @@ class NahiriKorSoldierAttachChoiceHandler:
             raise SemanticChoiceError(
                 f"{NAHIRI_NAME} +2: Equipment {chosen!r} is no longer legally attachable"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                NahiriAttachEquipmentIntent(
-                    controller=actor,
-                    source_ref=source_ref,
-                    token_ref=token_ref,
-                    equipment_ref=chosen,
-                ),
-            )
+        return intent_completion(
+            intent=NahiriAttachEquipmentIntent(
+                controller=actor,
+                source_ref=source_ref,
+                token_ref=token_ref,
+                equipment_ref=chosen,
+            ),
         )
 
 
@@ -287,12 +272,9 @@ class NahiriPutEquipmentChoiceHandler:
                 "source_ref": source_ref,
                 "candidate_zones": {},
             }
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(cont),
-                auto_continue=AutoContinue(
-                    reason="No Equipment card in hand or graveyard."
-                ),
+                reason="No Equipment card in hand or graveyard.",
             )
 
         state = getattr(query, "state", None)
@@ -317,29 +299,26 @@ class NahiriPutEquipmentChoiceHandler:
         }
         # Always mark actor_private so opponents never learn whether hand
         # contains Equipment cards or which cards were offered.
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{NAHIRI_NAME}: you may put an Equipment card from your "
-                    f"hand or graveyard onto the battlefield."
-                ),
-                choice=ObjectChoice(
-                    field_name="equipment_ref",
-                    legal_refs=legal_refs,
-                    zones=("hand", "graveyard"),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="self",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "operation": self.operation,
-                        "source_ref": source_ref,
-                        "optional": True,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{NAHIRI_NAME}: you may put an Equipment card from your "
+                f"hand or graveyard onto the battlefield."
+            ),
+            choice=ObjectChoice(
+                field_name="equipment_ref",
+                legal_refs=legal_refs,
+                zones=("hand", "graveyard"),
+                minimum=0,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="self",
+            ),
+            public_context=FrozenMap(
+                {
+                    "operation": self.operation,
+                    "source_ref": source_ref,
+                    "optional": True,
+                }
             ),
             continuation_effect=FrozenMap(cont),
         )
@@ -363,14 +342,12 @@ class NahiriPutEquipmentChoiceHandler:
             response, "equipment_ref", label=f"{NAHIRI_NAME} -2"
         )
         if chosen is None:
-            return SemanticChoiceCompletion(
-                intents=(
-                    NahiriPutEquipmentIntent(
-                        controller=actor,
-                        source_ref=source_ref,
-                        card_ref=None,
-                    ),
-                )
+            return intent_completion(
+                intent=NahiriPutEquipmentIntent(
+                    controller=actor,
+                    source_ref=source_ref,
+                    card_ref=None,
+                ),
             )
         if chosen not in candidate_zones:
             raise SemanticChoiceError(
@@ -381,15 +358,13 @@ class NahiriPutEquipmentChoiceHandler:
             raise SemanticChoiceError(
                 f"{NAHIRI_NAME} -2: Equipment card {chosen!r} is no longer in hand or graveyard"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                NahiriPutEquipmentIntent(
-                    controller=actor,
-                    source_ref=source_ref,
-                    card_ref=chosen,
-                    expected_from_zone=candidate_zones[chosen],
-                ),
-            )
+        return intent_completion(
+            intent=NahiriPutEquipmentIntent(
+                controller=actor,
+                source_ref=source_ref,
+                card_ref=chosen,
+                expected_from_zone=candidate_zones[chosen],
+            ),
         )
 
 
@@ -429,18 +404,13 @@ class NahiriStoneforgedBladeChoiceHandler:
             "controller": actor,
             "source_ref": source_ref,
         }
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(cont),
-            preparation_intents=(
-                NahiriCreateStoneforgedBladeIntent(
-                    controller=actor,
-                    source_ref=source_ref,
-                ),
+            intent=NahiriCreateStoneforgedBladeIntent(
+                controller=actor,
+                source_ref=source_ref,
             ),
-            auto_continue=AutoContinue(
-                reason="Created Stoneforged Blade Equipment token."
-            ),
+            reason="Created Stoneforged Blade Equipment token.",
         )
 
     def complete(

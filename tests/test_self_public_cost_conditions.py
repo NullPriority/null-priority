@@ -1,4 +1,5 @@
 """Intrinsic discounts reuse shared conditions at prospective spell-cost time."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import dataclass,replace
@@ -287,9 +288,7 @@ class GraveyardTypeThresholdCastCostTests(InheritedNativeFixture, unittest.TestC
                 self.add(game.engine, self.LAND, seat="B", zone="graveyard", ref="unrelated-opponent-land")
                 if enough:
                     self.add(game.engine, self.LAND, zone="graveyard", ref="fourth-distinct-type")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"W": 1})
                 self.priority(game, "A")
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 self.assertEqual(enough, any(row["id"] == "cast:" + source.ref for row in actions))

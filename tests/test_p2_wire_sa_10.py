@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -33,6 +34,8 @@ from quorune.rules.p2_sa_10 import (
     resolve_uss_enterprise_c_trigger,
     sword_of_kahless_pump,
 )
+from p2_wire_compiler_assertions import assert_wire_card_exact
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -83,43 +86,24 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["603.2", "608.2c", "613.1f"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=["603.2", "608.2c", "613.1f"],
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_10",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated sa-10 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical sa-10 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_10_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_10_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_10_preserves_exact_nodes_untouched"],
-                "multiplayer_tests": ["test_p2_wire_sa_10_ruling_tuvok_reselect"],
-                "privacy_tests": ["test_p2_wire_sa_10_promise_and_sword_of_kahless"],
-                "replay_tests": ["test_p2_wire_sa_10_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated sa-10 lowering for {card_name}.",
+                inputs=["oracle text matching canonical sa-10 clause"],
+                positive_tests=["test_p2_wire_sa_10_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_10_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_sa_10_preserves_exact_nodes_untouched"],
+                multiplayer_tests=["test_p2_wire_sa_10_ruling_tuvok_reselect"],
+                privacy_tests=["test_p2_wire_sa_10_promise_and_sword_of_kahless"],
+                replay_tests=["test_p2_wire_sa_10_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
@@ -159,30 +143,9 @@ class P2WireSA10CompilerTests(unittest.TestCase):
         for card_name in FAMILY_CARDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                assert_wire_card_exact(
+                    self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertIsInstance(programs, list)
-                for prog in programs:
-                    self.assertTrue(prog.key)
-                    self.assertTrue(prog.oracle_id)
-                for face in ir.faces:
-                    for node in face.nodes:
-                        self.assertTrue(node.exact)
-                        self.assertEqual(
-                            node.capability_dependencies,
-                            tuple(sorted(node.capability_dependencies)),
-                        )
 
     def test_p2_wire_sa_10_preserves_exact_nodes_untouched(self) -> None:
         sword_ir = compile_oracle_card(
@@ -313,9 +276,7 @@ class SubtypeSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
                 wrong_type = self.add(game.engine, "Hill Giant", zone="graveyard")
                 wrong_owner = self.add(game.engine, "Canyon Minotaur", zone="graveyard", seat="B")
                 secret = self.add(game.engine, "Opt", zone="hand", ref="unrevealed-return-test")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 4, "B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "B": 1})
                 self.cast_for(game, "A", spell)
                 self.assertEqual(["A"], self.resolve(game).actors)
                 game = self.replay(game, load=True)
@@ -345,8 +306,7 @@ class SubtypeSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_shared_capability_required(spell.oracle_id, "zone.move.fixed_public_set")
         self.add(game.engine, "Grizzly Bears")
         warrior = self.add(game.engine, "Goblin Piker", zone="graveyard")
-        self.prepare(game, mana={"C": 4, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 1})
         self.cast_for(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[warrior.object_id].zone)

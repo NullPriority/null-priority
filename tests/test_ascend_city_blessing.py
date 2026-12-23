@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.131: a persistent public designation precedes trigger checks."""
@@ -331,8 +332,7 @@ class AscendRuntimeTests(unittest.TestCase):
         self.lands(engine,9)
         original=self.add(engine,'Skymarcher Aspirant',seat='B',ref='ascend-public-copy-donor')
         source=self.add(engine,'Clone',zone='hand',ref='ascend-real-clone')
-        self.assert_closed(session,source);self.assert_closed(session,original)
-        self.prepare(session,mana={'C':3,'U':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, original, mana={'C':3,'U':1})
         self.cast(session,'A',source);self.assertEqual('replacement.order',self.resolve(session).kind)
         self.assertFalse(self.blessed(session));self.assertFalse(self.blessed(session,'B'))
         session=self.replay(session,load=True)
@@ -446,8 +446,7 @@ class OcelotPrideCopyTests(InheritedNativeFixture, unittest.TestCase):
     def prepare_scene(self, game, source, *, mana=None):
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def lands(self, game, count):
         for index in range(count):

@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -15,21 +16,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ShrineSpiritPaymentTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "shrine-spirit-payment.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/shrine-spirit-payment-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Shrine spirit payment", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="shrine-spirit-payment.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "shrine-spirit-payment-cards.json",
+        ),
+        deck_name="Shrine spirit payment",
+        land="Generic Bound Plains",
+    )
 
     def test_query_projection_preserves_payment_and_rejects_unbound_counts(self):
         from copy import deepcopy

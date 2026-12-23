@@ -1,4 +1,5 @@
 """Complete original gameplay for resolving creature-type destruction choices."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -111,8 +112,7 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
         solid = self.add(game.engine, "Darksteel Myr", seat="D")
         land = self.add(game.engine, "Forest", seat="B")
         walker.counters["loyalty"] = 3
-        self.prepare(game, mana={"W": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 4})
         self.cast(game, "A", spell)
         self.resolve(game)
         action, = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
@@ -121,8 +121,7 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
         for seat, ref in (("B", spared.ref), ("A", land.ref)):
             self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose", "objects": [ref]}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [spared.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [spared.ref]})
         for card, zone in ((spared, "battlefield"), (creature, "graveyard"), (walker, "graveyard"),
                            (solid, "battlefield"), (land, "battlefield"), (spell, "graveyard")):
             self.assertEqual(zone, game.state.cards[card.object_id].zone)
@@ -132,8 +131,7 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
     def test_nontargeted_spare_choice_completes_on_empty_battlefield(self):
         game = self.session(9251296)
         spell = self.add(game.engine, "Last Lantern", zone="hand")
-        self.prepare(game, mana={"W": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 4})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
@@ -149,8 +147,7 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
             self.assertFalse(game.act("pilot:A", {**action, **fields}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         start = len(game.state.events)
-        result = game.act("pilot:A", valid)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", valid)
         immutable = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", valid).ok)
         self.assertEqual(immutable, authoritative_state_hash(game.state))
@@ -224,8 +221,7 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
         self.priority(game, "B")
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [action for action in actions if action["id"].startswith(f"activate:{shielded.ref}:")]
-        response = game.act("pilot:B", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
         self.resolve_top(game)
         self.assertEqual(1, game.state.cards[shielded.object_id].regeneration_shields)
 
@@ -255,8 +251,7 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
         hexproof = self.add(game.engine, "Gladecover Scout", seat="D")
         indestructible = self.add(game.engine, "Darksteel Myr", seat="D")
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="type-destruction-private")
-        self.prepare(game, mana={"C": 5, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 2})
 
         self.cast(game, "A", spell)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
@@ -348,8 +343,7 @@ class APNAPCreatureTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:" + seat, {"action_id":"choose","creature_type":"Artifact"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, {"action_id":"choose","creature_type":kind})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id":"choose","creature_type":kind})
 
     def test_bidding_public_apnap_duplicates_union_and_changeling(self):
         game, source = self._scene(77155121)
@@ -358,8 +352,7 @@ class APNAPCreatureTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         changeling = self.add(game.engine, "Universal Automaton", seat="C", zone="graveyard")
         outside = self.add(game.engine, "Darksteel Myr", seat="D", zone="graveyard")
         self.add(game.engine, "Vedalken Orrery")
-        self.prepare(game, actor="A", active="B", mana={"C":3,"B":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="B", mana={"C":3,"B":2})
         self.cast(game, "A", source)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         previous = []
@@ -386,8 +379,7 @@ class APNAPCreatureTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         existing = self.add(game.engine, "Generic Bound Body", seat="C", ref="bidding-existing")
         image = self.add(game.engine, "Mirror Image", seat="C", zone="graveyard")
         bear = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard")
-        self.prepare(game, mana={"C":3, "B":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":3, "B":2})
         self.cast(game, "A", source)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         previous = []
@@ -400,8 +392,7 @@ class APNAPCreatureTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         options = game.packet("pilot:C",full=True)["decision"]["ctx"]["options"]
         choice = next(row["id"] for row in options if existing.ref in row["id"] and not row["id"].startswith("decline:"))
-        result = game.act("pilot:C", {"action_id":"choose", "replacement":choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id":"choose", "replacement":choice})
         self.assertIsNone(self.resolve(game))
         moved = [game.state.cards[card.object_id] for card in (bear,image)]
         self.assertEqual([("battlefield","B"),("battlefield","C")], [(row.zone,row.controller) for row in moved])

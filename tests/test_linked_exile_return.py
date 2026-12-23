@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 400.7j/603.7c: follow the exiled incarnation, never a reused card ID."""
@@ -368,17 +370,14 @@ class LinkedExileReturnIntegratedCompilerTests(unittest.TestCase):
 
 
 class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-ability-exile.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                                ROOT / "tests/fixtures/linked-exile-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked ability exile", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 24),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='linked-ability-exile.sqlite3',
+        sources=('bound-effect-program-cards.json', 'linked-exile-return-cards.json'),
+        deck_name='Linked ability exile',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=24,
+    )
 
     def linked_loop(self, name, seed, *, interrupt=False, alternative=False, historical=False):
         from quorune.continuous_effect_model import ContinuousObjectIdentity
@@ -403,8 +402,7 @@ class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         )
         if historical:
             session.state.mandatory_linked_loop = None
-        self.prepare(session, actor="C", active="C", mana={"C": 6, "W": 4, "B": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="C", active="C", mana={"C": 6, "W": 4, "B": 4})
         self.cast(session, "C", entrant)
         return session, removal, other
 
@@ -500,10 +498,9 @@ class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIsNotNone(decision)
             self.assertEqual("semantic.choice", decision.kind)
             actor, = decision.actors
-            result = session.act("pilot:" + actor, {
+            result = scenario.accepted_action(self, session.act, "pilot:" + actor, {
                 "action_id": "choose", "choice": "decline" if index == 7 else "apply",
             })
-            self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.advance_linked_loop(session))
         self.assertFalse(session.state.game_over)
         self.assertIsNone(session.state.mandatory_linked_loop.cursor)
@@ -533,9 +530,7 @@ class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         removal = self.add(session.engine, "Disenchant", zone="hand", ref="linked-journey-removal")
         blink = self.add(session.engine, "Cloudshift", seat="B", zone="hand", ref="linked-journey-target-blink")
         self.add(session.engine, "Generic Bound Plains", seat="B", ref="linked-journey-response-mana")
-        self.assert_closed(session, journey)
-        self.prepare(session, mana={"C": 2, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, journey, mana={"C": 2, "W": 2})
         self.cast(session, "A", journey)
         self.target(session, "A", [body.ref])
         blinked = self.replay(session, load=True)
@@ -569,28 +564,24 @@ class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         bounce = self.add(session.engine, "Unsummon", zone="hand", ref="linked-fiend-source-bounce")
         self.assert_closed(session, hunter)
         self.add(session.engine, "Generic Bound Plains", ref="linked-fiend-blink-mana")
-        self.prepare(session, mana={"C": 4, "W": 5, "U": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "W": 5, "U": 3})
         self.cast(session, "A", hunter)
         self.target(session, "A", [first.ref])
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         declined = self.replay(session, load=True)
-        result = declined.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, declined.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertIsNone(self.resolve(declined))
         self.assertEqual("battlefield", declined.state.cards[first.object_id].zone)
         self.replay(declined, load=True)
 
-        result = session.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("exile", session.state.cards[first.object_id].zone)
         original = session.state.cards[hunter.object_id].logical_object_id
         self.cast(session, "A", blink, [hunter.ref])
         self.target(session, "A", [second.ref])
         self.assertEqual("semantic.choice", self.resolve(session).kind)
-        result = session.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertIsNone(self.resolve(session))
         self.assertNotEqual(original, session.state.cards[hunter.object_id].logical_object_id)
         self.assertEqual(("battlefield", "B"), (session.state.cards[first.object_id].zone,
@@ -622,8 +613,7 @@ class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):
                            players=session.state.players)
         for card in (ring, doubler, pacifism, robe, wipe):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 5, "W": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5, "W": 4})
         self.cast(session, "A", ring)
         self.target(session, "A", [pacifism.ref])
         self.target(session, "A", [robe.ref])
@@ -649,8 +639,7 @@ class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(session.act("pilot:A", command).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
             session = self.replay(session, load=True)
-            result = session.act("pilot:" + actor, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:" + actor, command)
             chosen[actor] = target.object_id
         self.assertIsNone(self.resolve(session))
         for aura in (pacifism, robe):
@@ -895,13 +884,11 @@ class LinkedExileReturnActionTests(unittest.TestCase):
         decision = session.packet("pilot:A", full=True)["decision"]
         action = next(value for value in decision["ctx"]["legal"]["actions"]
                       if value.get("source") == source.ref and value["id"].startswith("activate:"))
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.assertTrue(source.tapped)
         self.assertTrue(session.state.stack or session.state.pending_trigger_batches)
         before_rejected = authoritative_state_hash(session.state)
-        rejected = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.assertEqual(before_rejected, authoritative_state_hash(session.state))
         self.finish(session)
         self.assertEqual(before_hand + 1, len(session.state.players["A"].zones["hand"]))
@@ -1028,15 +1015,12 @@ class LinkedExileReturnActionTests(unittest.TestCase):
 
         before = authoritative_state_hash(session.state)
         for targets in ([both.ref], [both.ref, both.ref], [both.ref, land.ref]):
-            result = submit(spell, 2, targets)
-            self.assertFalse(result.ok)
+            result = scenario.rejected_action_without_message(self, submit, spell, 2, targets)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        result = submit(zero, 0, [])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, submit, zero, 0, [])
         self.finish(session)
         self.assertFalse(any(trigger.active for trigger in session.state.delayed_triggers))
-        result = submit(spell, 2, [first.ref, both.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, submit, spell, 2, [first.ref, both.ref])
         self.cast(session, destroy, [first.ref])
         self.finish(session)
         self.assertEqual("graveyard", session.state.cards[first.object_id].zone)
@@ -1075,8 +1059,7 @@ class LinkedExileReturnActionTests(unittest.TestCase):
         self.assertEqual("pilot:A",principal)
         options=session.packet(principal,full=True)["decision"]["ctx"]["options"]
         selected=next(option["id"] for option in options if "PLUS" in option["id"])
-        result=session.act(principal,{"action_id":"choose","replacement":selected})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, principal,{"action_id":"choose","replacement":selected})
         self.finish(session)
         returned=session.state.cards[victim.object_id]
         self.assertEqual("battlefield",returned.zone)
@@ -1282,9 +1265,7 @@ class EssenceFluxNativeTests(InheritedNativeFixture, unittest.TestCase):
                     target = game.engine._resolve_object("A", ref, zones={"battlefield"})
                 bounce = self.add(game.engine, "Generic Blink Bounce", seat="B", zone="hand", ref="personify-bounce")
                 game.state.players["B"].mana_pool["W"] = 1
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 4, "W": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "W": 3})
                 before = authoritative_state_hash(game.state)
                 rejected = game.act("pilot:A", {"action_id": f"cast:{source.ref}", "pay": "auto",
                                                 "targets": [enemy.ref]})
@@ -1390,8 +1371,7 @@ class EssenceFluxNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         returned = game.state.cards[target.object_id]
         self.assertEqual((identity, 2, 4), (returned.logical_object_id, returned.zone_change_counter, returned.counters["+1/+1"]))
@@ -1437,17 +1417,12 @@ class EssenceFluxNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class SoulherderExileNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "soulherder-exile-events.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                                ROOT / "tests/fixtures/soulherder-exile-event-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original Soulherder exile events", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='soulherder-exile-events.sqlite3',
+        sources=('bound-effect-program-cards.json', 'soulherder-exile-event-cards.json'),
+        deck_name='Original Soulherder exile events',
+        land='Generic Bound Plains',
+    )
 
     def play(self, seed):
         game = self.session(seed)
@@ -1460,13 +1435,11 @@ class SoulherderExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         return game.state.cards[card.object_id]
 
     def act(self, game, seat, action_id, **fields):
-        result = game.act(f"pilot:{seat}", {"action_id": action_id, **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": action_id, **fields})
 
     def refuse(self, game, seat, action_id, **fields):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", {"action_id": action_id, **fields})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", {"action_id": action_id, **fields})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def exile_triggers(self, game, observer):
@@ -1488,8 +1461,7 @@ class SoulherderExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         crypt = self.add(game.engine, "Tormod's Crypt", seat="B")
         for card in (soulherder, animation, exile, alarm, crypt):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B", mana={"C": 7, "U": 1, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C": 7, "U": 1, "W": 3})
 
         action = next(item["id"] for item in game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if item["id"].startswith("activate:" + crypt.ref + ":"))
@@ -1553,8 +1525,7 @@ class SoulherderExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (soulherder, seize, flicker):
             self.assert_closed(game, card)
         borrowed.counters["+1/+1"] = 1
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.cast_for(game, "A", seize, [borrowed.ref])
         self.resolve_top(game)
         self.assertEqual(("D", "A"), (self.current(game, borrowed).owner, self.current(game, borrowed).controller))

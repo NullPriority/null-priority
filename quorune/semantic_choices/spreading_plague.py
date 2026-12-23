@@ -13,6 +13,7 @@ from ..rules.spreading_plague import (
     validate_bound_effect,
 )
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,23 +45,19 @@ class SpreadingPlagueChoiceHandler:
             event_colors=event_colors,
         )
         if not refs:
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(effect),
-                auto_continue=AutoContinue("No other creatures share a color with the entering creature."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No other creatures share a color with the entering creature.",
             )
         destroy_effect = FrozenMap({
             "op": "destroy_selected",
             "cards": tuple(refs),
             "regeneration_prohibited": regen_prohibited,
         })
-        return SemanticChoicePreparation(
-            None,
-            FrozenMap(effect),
-            auto_continue=AutoContinue(
-                "Destroy all other creatures sharing a color with the entering creature.",
-                prepend_effects=(destroy_effect,),
-            ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Destroy all other creatures sharing a color with the entering creature.",
+            prepend_effects=(destroy_effect,),
         )
 
     def complete(self, continuation, response, query):

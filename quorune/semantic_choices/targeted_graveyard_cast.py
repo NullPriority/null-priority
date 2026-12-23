@@ -34,6 +34,7 @@ from .model import (
     AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 from .memory_evidence import CHILD as DEFENDER_CAST
@@ -346,17 +347,16 @@ def execute_targeted_graveyard_cast(host, intent, *, assist_choice=None, assist_
 def _prepare_bounded_choice(effect, context, options):
     if "card" in effect:
         raise SemanticChoiceError("The bounded graveyard cast must start without a selection")
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=("Cast an artifact, instant, or sorcery from your graveyard and pay its costs?"
-                    if PAID_ATTACK_CAST in effect else
-                    "Cast another targeted opponent's spell for free, or finish?"
-                    if "per_opponent_cast" in effect else
-                    "Cast an instant or sorcery from your graveyard without paying its mana cost?"),
-            choice=CastOrDeclineChoice(options), public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": GRAVEYARD_CAST_OPERATION, "cast_options": options,
-            }),
-        ),
+    return requested_preparation(
+        prompt=("Cast an artifact, instant, or sorcery from your graveyard and pay its costs?"
+                if PAID_ATTACK_CAST in effect else
+                "Cast another targeted opponent's spell for free, or finish?"
+                if "per_opponent_cast" in effect else
+                "Cast an instant or sorcery from your graveyard without paying its mana cost?"),
+        choice=CastOrDeclineChoice(options),
+        public_context=FrozenMap({
+            "stack": context.stack_ref, "operation": GRAVEYARD_CAST_OPERATION, "cast_options": options,
+        }),
         continuation_effect=FrozenMap({**effect, "_options_fingerprint": graveyard_cast_options_fingerprint(options)}),
     )
 
@@ -404,24 +404,24 @@ class TargetedGraveyardCastChoiceHandler:
             raise SemanticChoiceError("The graveyard choice lost its resolving controller")
         options = tuple(context.query.authorized_cast_options())
         if not options:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
                 reason="The graveyard target has no legal cast option",
-            ))
+            )
         if is_bounded_graveyard_cast(effect) or "per_opponent_cast" in effect:
             return _prepare_bounded_choice(effect, context, options)
         card = context.query.object(effect["card"], zones=("graveyard",))
         if card is None or not card.logical_object_id:
             raise SemanticChoiceError("The graveyard choice lost its target")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=("Cast the targeted card and pay its costs?" if (
-                    first_paid_graveyard_cast(effect) or any_type_paid_graveyard_cast(effect))
-                        else "Play the targeted card without paying its mana cost?" if SUBTYPE_PLAY in effect
-                        else "Cast the targeted card without paying its mana cost?"),
-                choice=CastOrDeclineChoice(options), public_context=FrozenMap({
-                    "stack": context.stack_ref, "operation": self.operation, "card": card.ref, "cast_options": options,
-                }),
-            ),
+        return requested_preparation(
+            prompt=("Cast the targeted card and pay its costs?" if (
+                first_paid_graveyard_cast(effect) or any_type_paid_graveyard_cast(effect))
+                    else "Play the targeted card without paying its mana cost?" if SUBTYPE_PLAY in effect
+                    else "Cast the targeted card without paying its mana cost?"),
+            choice=CastOrDeclineChoice(options),
+            public_context=FrozenMap({
+                "stack": context.stack_ref, "operation": self.operation, "card": card.ref, "cast_options": options,
+            }),
             continuation_effect=FrozenMap({**effect, "_logical_object_id": card.logical_object_id,
                                             "_options_fingerprint": graveyard_cast_options_fingerprint(options)}),
         )
@@ -475,5 +475,5 @@ class TargetedGraveyardCastChoiceHandler:
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
         if "per_opponent_cast" in effect:
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(FrozenMap(_instruction(effect)),))
-        return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent, prepend_effects=(FrozenMap(_instruction(effect)),))
+        return intent_completion(intent=intent)

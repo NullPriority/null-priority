@@ -1,4 +1,5 @@
 """Native witnesses for whole-zone additional costs through the cast owner."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -98,8 +99,7 @@ class WholeZoneCastingTests(unittest.TestCase):
                 encoded = json.dumps(quote, ensure_ascii=True)
                 for key in ("discard_cards", "sacrifice_cards", hand.ref, other.ref):
                     self.assertNotIn(key, encoded)
-                sent = game.act("pilot:A", self.command(spell, quote))
-                self.assertTrue(sent.ok, sent.summary)
+                sent = scenario.accepted_action(self, game.act, "pilot:A", self.command(spell, quote))
                 cards = game.state.cards
                 self.assertEqual("stack", cards[spell.object_id].zone)
                 self.assertEqual("exile", cards[keeper.object_id].zone)
@@ -125,8 +125,7 @@ class WholeZoneCastingTests(unittest.TestCase):
         self.prepare(game, mana=self.payment)
         self.checkpoint(game)
         quote = self.selected(game, spell, discard_first=True)
-        cast = game.act("pilot:A", self.command(spell, quote))
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", self.command(spell, quote))
         phases = set()
         for index in range(8):
             pending = game.state.pending_decision
@@ -159,8 +158,7 @@ class WholeZoneCastingTests(unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:D", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            chosen = game.act("pilot:A", command)
-            self.assertTrue(chosen.ok, chosen.summary)
+            chosen = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(phases, {"battlefield", "hand"})
         self.assertEqual("stack", game.state.cards[spell.object_id].zone)
         self.assertEqual({"exile"}, {game.state.cards[c.object_id].zone for c in (keeper, body, *hand_cards)})
@@ -173,8 +171,7 @@ class WholeZoneCastingTests(unittest.TestCase):
         fuel = self.add(game.engine, self.disposable)
         available = self.payment.copy()
         available.pop("B")
-        self.prepare(game, mana=available)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=available)
         option = self.selected(game, spell, discard_first=False)
         command = self.command(spell, option, pay="auto")
         before = authoritative_state_hash(game.state)
@@ -182,8 +179,7 @@ class WholeZoneCastingTests(unittest.TestCase):
                       {WHOLE_ZONE_COST_FRAME_FIELD:{"schema_version":1}}, {"cost_option":"other-payment"}):
             self.assertFalse(game.act("pilot:A", {**command, **delta}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        owned = game.act("pilot:A", command)
-        self.assertTrue(owned.ok, owned.summary)
+        owned = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("stack", game.state.cards[spell.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[fuel.object_id].zone)
         self.assertFalse(game.state.players["A"].zones["battlefield"])

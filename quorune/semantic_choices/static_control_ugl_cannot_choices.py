@@ -32,6 +32,7 @@ from ..semantic_runtime.static_control_05_runtime import (
     _is_goblin_or_orc_type_line,
     legal_you_cannot_pass_targets,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -41,6 +42,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -91,7 +93,7 @@ class UglukDiesChoiceHandler:
         is_bonus = _is_goblin_or_orc_type_line(dying_tl)
         counter_count = 2 if is_bonus else 1
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{UGLUK_NAME}: Put {counter_count} +1/+1 counter(s) on {UGLUK_NAME}.",
             choice=ScalarChoice(
                 field_name="action",
@@ -108,10 +110,6 @@ class UglukDiesChoiceHandler:
                     "counter_count": counter_count,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -133,17 +131,15 @@ class UglukDiesChoiceHandler:
                 dying_tl = _card_type_line(host_or_query, dying_card)
         is_bonus = _is_goblin_or_orc_type_line(dying_tl)
         counter_count = 2 if is_bonus else 1
-        return SemanticChoiceCompletion(
-            intents=(
-                UglukDiesIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    dying_ref=dying_ref,
-                    dying_type_line=dying_tl,
-                    dying_controller=dying_controller,
-                    counter_count=counter_count,
-                ),
-            )
+        return intent_completion(
+            intent=UglukDiesIntent(
+                controller=controller,
+                source_ref=source_ref,
+                dying_ref=dying_ref,
+                dying_type_line=dying_tl,
+                dying_controller=dying_controller,
+                counter_count=counter_count,
+            ),
         )
 
 
@@ -167,18 +163,15 @@ class YouCannotPassChoiceHandler:
         turn_seq = _current_turn_sequence(host_or_query)
         legal_refs = legal_you_cannot_pass_targets(host_or_query, turn_seq)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_target",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{YOU_CANNOT_PASS_NAME}: Choose target creature that blocked or was blocked by a legendary creature this turn.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -190,10 +183,6 @@ class YouCannotPassChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -213,15 +202,13 @@ class YouCannotPassChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target ref for {YOU_CANNOT_PASS_NAME}: {target_ref}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                YouCannotPassIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    turn_sequence=turn_seq,
-                ),
-            )
+        return intent_completion(
+            intent=YouCannotPassIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                turn_sequence=turn_seq,
+            ),
         )
 
 

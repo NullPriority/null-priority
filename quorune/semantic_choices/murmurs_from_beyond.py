@@ -19,6 +19,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation
 
 
 def _split_effects(controller: str, revealed: tuple[str, ...], grave_ref: str):
@@ -62,20 +63,18 @@ class MurmursFromBeyondChoiceHandler:
 
         if stage == "start":
             if not revealed:
-                return SemanticChoicePreparation(
-                    None, FrozenMap(effect),
-                    auto_continue=AutoContinue("Library is empty; no cards revealed."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="Library is empty; no cards revealed.",
                 )
             opps = opponents_list(context.query, controller)
             if not opps:
-                return SemanticChoicePreparation(
-                    None, FrozenMap(effect),
-                    auto_continue=AutoContinue(
-                        "No opponent remains; put all revealed cards into hand.",
-                        prepend_effects=tuple(
-                            FrozenMap({"op": "move", "card": ref, "from": "library", "destination": "hand", "controller": controller, "private": True})
-                            for ref in revealed
-                        ),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="No opponent remains; put all revealed cards into hand.",
+                    prepend_effects=tuple(
+                        FrozenMap({"op": "move", "card": ref, "from": "library", "destination": "hand", "controller": controller, "private": True})
+                        for ref in revealed
                     ),
                 )
             if len(opps) == 1:
@@ -83,9 +82,10 @@ class MurmursFromBeyondChoiceHandler:
                     "op": OPERATION, "schema_version": 1, "player": opps[0], "controller": controller,
                     "count": count, "stage": "opponent_pick", "revealed": revealed, "opponent": opps[0],
                 })
-                return SemanticChoicePreparation(
-                    None, FrozenMap(effect),
-                    auto_continue=AutoContinue("Sole opponent chooses a card.", prepend_effects=(next_eff,)),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="Sole opponent chooses a card.",
+                    prepend_effects=(next_eff,),
                 )
             continuation = FrozenMap({
                 "op": OPERATION, "schema_version": 1, "player": controller, "controller": controller,

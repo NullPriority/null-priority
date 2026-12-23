@@ -1,5 +1,6 @@
 """Native CR 603.3d, 608.2b, and 122.6 evidence on the pinned Wakka card."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -60,11 +61,7 @@ class WakkaSourceCounterReceiptTests(InheritedNativeFixture, unittest.TestCase):
         support.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": rulings}), encoding="utf-8")
         path = directory / "wakka-native.sqlite3"
         build_fixture_database([fixtures / "wakka-source-counter-receipt-cards.json", support], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Counter receipt witness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Counter receipt witness')
 
     def scene(self, seed, *, from_hand=False):
         game = self.session(seed)

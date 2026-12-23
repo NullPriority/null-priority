@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -14,21 +16,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DamagedCreatureCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "damaged-creature-counter.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/damaged-creature-counter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat damage counter", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="damaged-creature-counter.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "damaged-creature-counter-cards.json",
+        ),
+        deck_name="Combat damage counter",
+        land="Generic Bound Plains",
+    )
 
     def test_damage_source_combat_and_permanent_recipient_are_required(self):
         record = self.db.lookup("Obelisk Spider", fuzzy=False)
@@ -55,9 +52,7 @@ class DamagedCreatureCounterTests(InheritedNativeFixture, unittest.TestCase):
                 bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
                 self.add(game.engine, "Island", seat="B")
                 source.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 before = {seat: game.state.players[seat].life for seat in "ABCD"}
                 self.attack(game, [(source, "B")])
                 self.until(game, lambda s: s.state.pending_decision is not None

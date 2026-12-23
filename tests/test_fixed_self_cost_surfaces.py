@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -267,12 +268,10 @@ class FixedSelfCostSurfaceRuntimeTests(unittest.TestCase):
         self.add(session.engine,'Island',zone='graveyard',ref='own-grave-land')
         self.prepare(session,mana={'C':2,'R':2});self.checkpoint(session)
         self.assertEqual(2,self.cost(session,spell)['GENERIC'])
-        result=session.act('pilot:A',{'action_id':'cast:'+spell.ref,'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'cast:'+spell.ref,'pay':'auto'})
         decision=self.resolve(session)
         self.assertEqual('semantic.target',decision.kind)
-        result=session.act('pilot:A',{'action_id':'choose','targets':[target.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','targets':[target.ref]})
         decision=self.resolve(session)
         self.assertEqual('semantic.choice',decision.kind)
         packet=session.packet('pilot:A',full=True)['decision']
@@ -322,8 +321,7 @@ class FixedSelfCostSurfaceRuntimeTests(unittest.TestCase):
         self.cast(session,prior,(target.ref,))
         requirements=self.cost(session,spell)
         self.assertEqual((1,1),(requirements['GENERIC'],requirements['U']))
-        result=session.act('pilot:A',{'action_id':'cast:'+spell.ref,'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'cast:'+spell.ref,'pay':'auto'})
         decision=self.resolve(session);self.assertEqual('semantic.choice',decision.kind)
         packet=session.packet('pilot:A',full=True)['decision']
         refs=packet['legal_actions'][0]['choice_schema']['legal_refs'];self.assertEqual(2,len(refs))
@@ -343,8 +341,7 @@ class FixedSelfCostSurfaceRuntimeTests(unittest.TestCase):
         session=self.session(60133012)
         source=self.add(session.engine,'Cactarantula',ref='actual-optional-target-draw')
         shock=self.add(session.engine,'Shock',seat='B',zone='hand',ref='opponent-targets-original')
-        self.assert_closed(session,source)
-        self.prepare(session,actor='B',active='B',mana={'R':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, actor='B', active='B', mana={'R':1})
         result=session.act('pilot:B',{'action_id':'cast:'+shock.ref,'targets':[source.ref],'pay':'auto'})
         self.assertTrue(result.ok,result.summary)
         self.assertEqual(2,len(session.state.stack))
@@ -354,8 +351,7 @@ class FixedSelfCostSurfaceRuntimeTests(unittest.TestCase):
         session=self.replay(session,load=True)
         before=len(session.state.players['A'].zones['hand'])
         self.reject(session,'choose','B',choice='apply')
-        result=session.act('pilot:A',{'action_id':'choose','choice':'apply'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','choice':'apply'})
         self.assertEqual(before+1,len(session.state.players['A'].zones['hand']))
         self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield',session.state.cards[source.object_id].zone)

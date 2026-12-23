@@ -1,4 +1,5 @@
 """CR105.3/613.1e: color scopes, timestamps and complete target companions."""
+import scenario_protocol_fixture as scenario
 import json,tempfile,unittest
 from dataclasses import replace
 from pathlib import Path
@@ -118,9 +119,7 @@ class ScopedColorNativeTests(InheritedNativeFixture,unittest.TestCase):
                 source.acquired_control_turn_count = -1
                 body = self.add(game.engine, "Grizzly Bears")
                 private = self.add(game.engine, "Counterspell", seat="C", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 6, "U": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 6, "U": 4})
                 if index == 3:
                     actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                     offers = [a for a in actions if a["id"] in (f"cast:{source.ref}", f"cast:{source.ref}:face:Illusion")]

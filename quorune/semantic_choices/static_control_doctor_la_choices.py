@@ -43,32 +43,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
-def _extract_single_ref(response: Any, field_name: str = "target_ref") -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            val = _extract_single_ref(item, field_name)
-            if val:
-                return val
-        return ""
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_ref", "selected_ref", "chosen_ref", "ref"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return ""
-        return ""
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------
@@ -144,8 +122,7 @@ class ImADoctorNotAChoiceHandler:
                 target_ref=preset,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": IM_A_DOCTOR_OP,
@@ -155,11 +132,8 @@ class ImADoctorNotAChoiceHandler:
                         "target_ref": preset,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="preset_target_bound",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="preset_target_bound",
             )
 
         if not legal_refs:
@@ -169,8 +143,7 @@ class ImADoctorNotAChoiceHandler:
                 target_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": IM_A_DOCTOR_OP,
@@ -180,20 +153,14 @@ class ImADoctorNotAChoiceHandler:
                         "target_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         choice = ObjectChoice(
             field_name="target_ref",
             legal_refs=legal_refs,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose target creature you control for {IM_A_DOCTOR_NAME}.",
@@ -217,7 +184,6 @@ class ImADoctorNotAChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -252,9 +218,8 @@ class ImADoctorNotAChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -328,8 +293,7 @@ class LaAnNoonienSinghChoiceHandler:
                 trigger_condition_met=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LAAN_OP,
@@ -340,11 +304,8 @@ class LaAnNoonienSinghChoiceHandler:
                         "trigger_condition_met": False,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="total_power_below_8",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="total_power_below_8",
             )
 
         legal_refs = legal_laan_targets(context, actor)
@@ -362,8 +323,7 @@ class LaAnNoonienSinghChoiceHandler:
                 trigger_condition_met=True,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LAAN_OP,
@@ -374,11 +334,8 @@ class LaAnNoonienSinghChoiceHandler:
                         "trigger_condition_met": True,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="preset_target_bound",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="preset_target_bound",
             )
 
         if not legal_refs:
@@ -389,8 +346,7 @@ class LaAnNoonienSinghChoiceHandler:
                 trigger_condition_met=True,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LAAN_OP,
@@ -401,20 +357,14 @@ class LaAnNoonienSinghChoiceHandler:
                         "trigger_condition_met": True,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         choice = ObjectChoice(
             field_name="target_ref",
             legal_refs=legal_refs,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose target creature that can't block this turn for {LAAN_NAME}.",
@@ -439,7 +389,6 @@ class LaAnNoonienSinghChoiceHandler:
                     "trigger_condition_met": True,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -465,9 +414,8 @@ class LaAnNoonienSinghChoiceHandler:
                 trigger_condition_met=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(
-                intents=(intent,),
-                prepend_effects=(),
+            return intent_completion(
+                intent=intent,
             )
 
         legal_refs = legal_laan_targets(context, actor)
@@ -489,9 +437,8 @@ class LaAnNoonienSinghChoiceHandler:
             trigger_condition_met=True,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

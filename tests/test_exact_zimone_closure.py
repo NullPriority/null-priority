@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -342,7 +343,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -351,7 +352,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Pay to copy the enchanted mana creature.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         bird_tokens = [
             card
             for card in engine.state.cards.values()
@@ -449,8 +449,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             return self.springheart_land_then_depart(session, source, model, land)
         play = next(row for row in session.packet("pilot:B")["decision"]["legal_actions"]
                     if row.get("card") == land.ref and row["action"] == "play_land")
-        result = session.act("pilot:B", {"action_id": play["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": play["id"]})
         self.assertEqual(1, len(engine.state.stack))
         self.assertEqual("B", engine.state.stack[-1].controller)
         return session, source, model
@@ -512,8 +511,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             before = authoritative_state_hash(session.state)
             self.assertFalse(session.act("pilot:A", {"action_id": "choose", "pay": True}).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-            result = session.act("pilot:B", {"action_id": "choose", "pay": True})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "pay": True})
         return sorted(card.printed_name for card in session.state.cards.values()
                       if card.is_token and card.zone == "battlefield")
 
@@ -631,7 +629,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
         self.assertEqual(1, remora.counters["age"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -640,7 +638,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Pay the first cumulative upkeep.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", remora.zone)
 
         engine.move_card(spell.object_id, "hand")
@@ -661,7 +658,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         self.assertEqual(
             ["A"], engine.state.pending_decision.actors
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -670,9 +667,8 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "No mana remains to pay for Mystic Remora.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(["B"], engine.state.pending_decision.actors)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -681,7 +677,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Take the Mystic Remora draw.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             before_draws + 1,
             len(engine.state.players["B"].draw_history),
@@ -706,7 +701,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
         self.assertEqual(2, remora.counters["age"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -715,7 +710,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Decline the second cumulative upkeep.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", remora.zone)
 
     def test_sylvan_library_draws_two_and_enforces_life_or_top_choices(
@@ -746,7 +740,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         )
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -755,7 +749,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Use Sylvan Library's additional draws.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             before_draws + 2,
             len(engine.state.players["B"].draw_history),
@@ -796,7 +789,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             entry["object"]
             for entry in engine.state.players["B"].draw_history[-2:]
         ]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -809,7 +802,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Keep one extra card and return the other.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             before_life - 4,
             engine.state.players["B"].life,
@@ -856,7 +848,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             "draw.replacement",
             engine.state.pending_decision.kind,
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -865,7 +857,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Replace the draw with Dredge 3.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", loam.zone)
         self.assertEqual(
             before_library - 3,
@@ -927,7 +918,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         self.assertEqual(2, tyvar.counters["loyalty"])
         self.resolve_top(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -936,7 +927,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Return the qualifying mana creature.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", bird.zone)
 
     def test_dauthi_replaces_graveyard_moves_and_casts_opponent_card_for_free(
@@ -1073,7 +1063,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             for value in triggers
             if "evoke sacrifice" in value["label"]
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "order",
@@ -1082,9 +1072,8 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Put the graveyard trigger above evoke.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.target", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1093,7 +1082,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Put the opponent's graveyard on the bottom.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(engine)
         self.assertFalse(engine.state.players["A"].zones["graveyard"])
         self.resolve_top(engine)
@@ -1116,7 +1104,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         )
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1125,7 +1113,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Attach the Staff to the entering Shaman.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(shaman.object_id, staff.attached_to)
 
         granted = next(
@@ -1310,7 +1297,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "spells_cant_be_countered_until_end", False
             )
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1318,8 +1305,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Use Dredge before the remaining spell instruction.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", loam.zone)
         self.assertTrue(
             engine.state.players["B"].stats[
@@ -1692,7 +1677,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             {"mode_1", "mode_2"},
             set(schema["legal_modes"]),
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1702,10 +1687,9 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Use the scry mode.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1714,7 +1698,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Keep the looked-at card on top.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_scryb_ranger_returns_forest_and_enforces_once_each_turn(self):
         session = self.make_session(1013)
@@ -1873,7 +1856,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             before_hand + 1,
             len(engine.state.players["B"].zones["hand"]),
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1882,7 +1865,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Put the optional land onto the battlefield.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             "replacement.order",
             engine.state.pending_decision.kind,
@@ -1893,11 +1875,10 @@ class ExactZimoneClosureTests(unittest.TestCase):
             for option in projected["ctx"]["options"]
             if option["source"] == bog.ref
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": "choose", "replacement": intrinsic},
         )
-        self.assertTrue(result.ok, result.summary)
         bog = engine.state.cards[bog.object_id]
         self.assertEqual("battlefield", bog.zone)
         self.assertFalse(bog.tapped)
@@ -1947,7 +1928,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         )
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1956,7 +1937,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Use the optional Moloid mill.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             before_graveyard + 1,
             len(engine.state.players["B"].zones["graveyard"]),

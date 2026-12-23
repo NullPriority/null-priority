@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.compiler.bolster_templates import fixed_bolster_effect_template
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, StackItem
@@ -40,7 +42,7 @@ def bolster_record(
     suffix: int,
     type_line: str = "Sorcery",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-9000-{suffix:012d}",
         name=f"Generic Bolster Fixture {suffix}",
         mana_cost="{2}",
@@ -49,17 +51,7 @@ def bolster_record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=("Bolster",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -379,7 +371,7 @@ class BolsterRuntimeTests(unittest.TestCase):
             self.database, session.engine.state
         )._decision(f"pilot:{seat}")
         selected = packet["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {
                 "action_id": "choose",
@@ -388,7 +380,6 @@ class BolsterRuntimeTests(unittest.TestCase):
                 "reason": "Choose the counter replacement order.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_bolster_offers_every_creature_tied_for_least_effective_toughness(
         self,
@@ -420,8 +411,7 @@ class BolsterRuntimeTests(unittest.TestCase):
             deathrite.ref,
             packet["legal_actions"][0]["choice_schema"]["legal_refs"],
         )
-        result = self.choose(session, "A", scute.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, "A", scute.ref)
         self.assertEqual(2, scute.counters["+1/+1"])
         self.assertNotIn("+1/+1", elf.counters)
 
@@ -460,9 +450,7 @@ class BolsterRuntimeTests(unittest.TestCase):
         before_stack = tuple(item.ref for item in engine.state.stack)
 
         scute.counters["+1/+1"] = 1
-        result = self.choose(session, "A", elf.ref)
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, self.choose, session, "A", elf.ref)
         self.assertIn("effective toughness changed", result.summary)
         current_elf = engine.state.cards[elf.object_id]
         current_scute = engine.state.cards[scute.object_id]
@@ -529,8 +517,7 @@ class BolsterRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = self.choose(session, "A", elf.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, "A", elf.ref)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertNotIn("+1/+1", elf.counters)
         self.assertIsNone(

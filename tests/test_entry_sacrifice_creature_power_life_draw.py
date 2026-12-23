@@ -1,5 +1,6 @@
 """Native evidence for life and private draws from one committed sacrifice."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -24,16 +26,11 @@ OPTIONAL = "Disciple of Freyalise // Garden of Freyalise"
 
 
 class EntrySacrificeCreaturePowerLifeDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "entry-sacrifice-creature-power-life-draw.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entry-sacrifice-creature-power-life-draw-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry sacrifice power", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="entry-sacrifice-creature-power-life-draw.sqlite3",
+        sources=("entry-sacrifice-creature-power-life-draw-cards.json",),
+        deck_name="Entry sacrifice power",
+    )
 
     def entry_program(self, name):
         original = self.db.lookup(name, fuzzy=False)
@@ -75,8 +72,7 @@ class EntrySacrificeCreaturePowerLifeDrawTests(InheritedNativeFixture, unittest.
             self.assertFalse(binding["strict"], binding)
 
     def cast_entry(self, game, source, payment, *, reserve=None):
-        self.prepare(game, mana=payment)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=payment)
         self.cast_for(game, "A", source, reserve=reserve)
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
@@ -179,9 +175,7 @@ class EntrySacrificeCreaturePowerLifeDrawTests(InheritedNativeFixture, unittest.
                 game = self.session(60820318 + pay_life)
                 modal = self.add(game.engine, OPTIONAL, zone="hand")
                 self.add(game.engine, "Grizzly Bears")
-                self.assert_closed(game, modal)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, modal)
                 before = game.state.players["A"].life
                 options = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 land, = [action for action in options if action["action"] == "play_land" and action.get("card") == modal.ref]

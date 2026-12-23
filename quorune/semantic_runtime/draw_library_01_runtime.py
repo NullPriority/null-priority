@@ -10,6 +10,7 @@ from typing import Any, Mapping
 from ..replacement.immutable import FrozenMap
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b2_08_runtime ===
@@ -425,14 +426,9 @@ def execute_warp_world_intent(sink: Any, intent: WarpWorldResolveIntent) -> dict
     8. Emit normalized ETB events (buffered by the engine until Warp World finishes
        resolving so triggers stack in APNAP order).
     """
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Warp World requires its current resolving stack spell")
+    item = _require_current_resolving_item(
+        sink, intent, 'Warp World requires its current resolving stack spell'
+    )
 
     seats = _apnap_seats(sink)
 

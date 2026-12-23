@@ -58,6 +58,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_tempt_widespread_runtime import (
     TEMPT_WITH_REFLECTIONS_CAPABILITY,
     TEMPT_WITH_REFLECTIONS_HANDLER_ID,
@@ -124,22 +125,19 @@ class MasterFormedAnewBodyThiefChoiceHandler:
             raise SemanticChoiceError("Body Thief effect is malformed")
         candidates = _eligible_body_thief_creatures(context.query, player)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No creature you control to exile with a takeover counter."),
+                reason="No creature you control to exile with a takeover counter.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Body Thief — You may exile a creature you control and put a takeover counter on it.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                ),
+        return requested_preparation(
+            prompt="Body Thief — You may exile a creature you control and put a takeover counter on it.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("battlefield",),
+                minimum=0,
+                maximum=1,
+                optional=True,
             ),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
@@ -187,7 +185,7 @@ class MasterFormedAnewBodyThiefChoiceHandler:
             counter=counter,
             reason="The Master, Formed Anew — Body Thief",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -233,17 +231,14 @@ class MasterGallifreyExileChoiceHandler:
             raise SemanticChoiceError("Make Them Pay effect is malformed")
         row = context.query.object(dying_ref, zones=("graveyard",)) if dying_ref else None
         if row is None or not getattr(row, "physical_card", True) or row.token:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="The artifact creature card is no longer in the graveyard."),
+                reason="The artifact creature card is no longer in the graveyard.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Make Them Pay — You may exile the artifact creature card from your graveyard.",
-                choice=ScalarChoice("value", ("exile", "decline")),
-                public_context=FrozenMap({"card": dying_ref}),
-            ),
+        return requested_preparation(
+            prompt="Make Them Pay — You may exile the artifact creature card from your graveyard.",
+            choice=ScalarChoice("value", ("exile", "decline")),
+            public_context=FrozenMap({"card": dying_ref}),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "dying_logical_object_id": row.logical_object_id,
@@ -282,7 +277,7 @@ class MasterGallifreyExileChoiceHandler:
         exiled_logical = f"{physical}@{int(gen_str) + 1}" if (sep and gen_str.isdigit()) else dying_logical
         tied = _highest_life_opponents(query, player)
         if not tied:
-            return SemanticChoiceCompletion(intents=(exile_intent,))
+            return intent_completion(intent=exile_intent)
         life_loss = int(effect.get("life_loss", 4))
         if len(tied) == 1:
             next_effect = FrozenMap({
@@ -306,7 +301,7 @@ class MasterGallifreyExileChoiceHandler:
                 "life_loss": life_loss,
                 "stack_ref": continuation.stack_ref,
             })
-        return SemanticChoiceCompletion(intents=(exile_intent,), prepend_effects=(next_effect,))
+        return intent_completion(intent=exile_intent, prepend_effects=(next_effect,))
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,10 +333,9 @@ class MasterGallifreyOpponentSelectChoiceHandler:
             raise SemanticChoiceError("Make Them Pay opponent selection is malformed")
         active_candidates = tuple(seat for seat in candidates if seat in context.query.active_seats)
         if not active_candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No eligible opponent remains."),
+                reason="No eligible opponent remains.",
             )
         if len(active_candidates) == 1:
             next_effect = FrozenMap({
@@ -354,19 +348,14 @@ class MasterGallifreyOpponentSelectChoiceHandler:
                 "life_loss": int(effect.get("life_loss", 4)),
                 "stack_ref": effect["stack_ref"],
             })
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason=f"Only {active_candidates[0]} has the most life.",
-                    prepend_effects=(next_effect,),
-                ),
+                reason=f"Only {active_candidates[0]} has the most life.",
+                prepend_effects=(next_effect,),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose an opponent with the most life among your opponents to face a villainous choice.",
-                choice=ScalarChoice("value", active_candidates),
-            ),
+        return requested_preparation(
+            prompt="Choose an opponent with the most life among your opponents to face a villainous choice.",
+            choice=ScalarChoice("value", active_candidates),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -429,19 +418,17 @@ class MasterGallifreyVillainousChoiceHandler:
         ):
             raise SemanticChoiceError("Wrong responder for Make Them Pay villainous choice")
         life_loss = int(effect.get("life_loss", 4))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Face a villainous choice: lose {life_loss} life, "
-                    f"or {controller} creates a token that's a copy of the exiled artifact creature."
-                ),
-                choice=ScalarChoice("value", ("lose_4_life", "create_token_copy")),
-                public_context=FrozenMap({
-                    "controller": controller,
-                    "exiled_card_ref": effect["exiled_card_ref"],
-                    "life_loss": life_loss,
-                }),
+        return requested_preparation(
+            prompt=(
+                f"Face a villainous choice: lose {life_loss} life, "
+                f"or {controller} creates a token that's a copy of the exiled artifact creature."
             ),
+            choice=ScalarChoice("value", ("lose_4_life", "create_token_copy")),
+            public_context=FrozenMap({
+                "controller": controller,
+                "exiled_card_ref": effect["exiled_card_ref"],
+                "life_loss": life_loss,
+            }),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -471,7 +458,7 @@ class MasterGallifreyVillainousChoiceHandler:
                 expected_logical_object_id=effect["exiled_logical_object_id"],
                 reason="The Master, Gallifrey's End — Make Them Pay",
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
         raise SemanticChoiceError("Choose 'lose_4_life' or 'create_token_copy'")
 
 
@@ -558,13 +545,10 @@ class BessEtbCounterChoiceHandler:
             batch_key=effect.get("_batch_key"),
             reason=BESS_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{BESS_NAME}: check entering base 1/1 creatures and put a +1/+1 counter on Bess."
-            ),
+            intent=intent,
+            reason=f"{BESS_NAME}: check entering base 1/1 creatures and put a +1/+1 counter on Bess.",
         )
 
     def complete(
@@ -618,13 +602,10 @@ class BessAttackPumpChoiceHandler:
             stack_ref=effect.get("_stack_ref"),
             reason=BESS_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{BESS_NAME}: give each other base 1/1 creature you control +X/+X until end of turn."
-            ),
+            intent=intent,
+            reason=f"{BESS_NAME}: give each other base 1/1 creature you control +X/+X until end of turn.",
         )
 
     def complete(
@@ -708,20 +689,15 @@ class ChangeOfPlansChoiceHandler:
                             _current_target_ref=ref,
                             _current_target_logical_id=expected_lid,
                         )
-                        return SemanticChoicePreparation(
-                            request=None,
+                        return automatic_preparation(
                             continuation_effect=FrozenMap(next_effect),
-                            preparation_intents=(
-                                ChangeOfPlansDrawIntent(
-                                    actor=actor,
-                                    target_ref=ref,
-                                    reason=CHANGE_OF_PLANS_NAME,
-                                ),
+                            intent=ChangeOfPlansDrawIntent(
+                                actor=actor,
+                                target_ref=ref,
+                                reason=CHANGE_OF_PLANS_NAME,
                             ),
-                            auto_continue=AutoContinue(
-                                reason=f"{CHANGE_OF_PLANS_NAME}: draw a card for {ref} conniving.",
-                                prepend_effects=(FrozenMap(next_effect),),
-                            ),
+                            reason=f"{CHANGE_OF_PLANS_NAME}: draw a card for {ref} conniving.",
+                            prepend_effects=(FrozenMap(next_effect),),
                         )
                     idx += 1
 
@@ -748,13 +724,10 @@ class ChangeOfPlansChoiceHandler:
                         _subphase="draw",
                         _target_index=idx + 1,
                     )
-                    return SemanticChoicePreparation(
-                        request=None,
+                    return automatic_preparation(
                         continuation_effect=FrozenMap(next_effect),
-                        auto_continue=AutoContinue(
-                            reason=f"{CHANGE_OF_PLANS_NAME}: no card in hand to discard for {current_ref}.",
-                            prepend_effects=(FrozenMap(next_effect),),
-                        ),
+                        reason=f"{CHANGE_OF_PLANS_NAME}: no card in hand to discard for {current_ref}.",
+                        prepend_effects=(FrozenMap(next_effect),),
                     )
                 continuation = FrozenMap(
                     _next_effect_dict(
@@ -767,27 +740,25 @@ class ChangeOfPlansChoiceHandler:
                         _current_target_logical_id=current_lid,
                     )
                 )
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=(
-                            f"{CHANGE_OF_PLANS_NAME}: Choose a card to discard for {current_ref} conniving."
-                        ),
-                        choice=ObjectChoice(
-                            "discard",
-                            candidates,
-                            ("hand",),
-                            minimum=1,
-                            maximum=1,
-                            optional=False,
-                            visibility="actor_private",
-                        ),
-                        public_context=FrozenMap(
-                            {
-                                "card_name": CHANGE_OF_PLANS_NAME,
-                                "phase": "connive_discard",
-                                "current_target_ref": current_ref,
-                            }
-                        ),
+                return requested_preparation(
+                    prompt=(
+                        f"{CHANGE_OF_PLANS_NAME}: Choose a card to discard for {current_ref} conniving."
+                    ),
+                    choice=ObjectChoice(
+                        "discard",
+                        candidates,
+                        ("hand",),
+                        minimum=1,
+                        maximum=1,
+                        optional=False,
+                        visibility="actor_private",
+                    ),
+                    public_context=FrozenMap(
+                        {
+                            "card_name": CHANGE_OF_PLANS_NAME,
+                            "phase": "connive_discard",
+                            "current_target_ref": current_ref,
+                        }
                     ),
                     continuation_effect=continuation,
                 )
@@ -807,13 +778,10 @@ class ChangeOfPlansChoiceHandler:
                 legal_refs=legal_refs,
                 reason=CHANGE_OF_PLANS_NAME,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{CHANGE_OF_PLANS_NAME}: no creatures remain to phase out."
-                ),
+                intent=intent,
+                reason=f"{CHANGE_OF_PLANS_NAME}: no creatures remain to phase out.",
             )
 
         continuation = FrozenMap(
@@ -825,25 +793,23 @@ class ChangeOfPlansChoiceHandler:
                 _phase_out_candidates=phase_out_candidates,
             )
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{CHANGE_OF_PLANS_NAME}: You may choose any number of connived creatures to phase out."
-                ),
-                choice=ObjectChoice(
-                    "phase_out",
-                    phase_out_candidates,
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=len(phase_out_candidates),
-                    optional=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": CHANGE_OF_PLANS_NAME,
-                        "phase": "phase_out",
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{CHANGE_OF_PLANS_NAME}: You may choose any number of connived creatures to phase out."
+            ),
+            choice=ObjectChoice(
+                "phase_out",
+                phase_out_candidates,
+                ("battlefield",),
+                minimum=0,
+                maximum=len(phase_out_candidates),
+                optional=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": CHANGE_OF_PLANS_NAME,
+                    "phase": "phase_out",
+                }
             ),
             continuation_effect=continuation,
         )
@@ -879,15 +845,13 @@ class ChangeOfPlansChoiceHandler:
                 _subphase="draw",
                 _target_index=idx + 1,
             )
-            return SemanticChoiceCompletion(
-                intents=(
-                    ChangeOfPlansDiscardIntent(
-                        actor=actor,
-                        target_ref=current_ref,
-                        expected_target_logical_id=current_lid,
-                        discard_ref=chosen,
-                        reason=CHANGE_OF_PLANS_NAME,
-                    ),
+            return intent_completion(
+                intent=ChangeOfPlansDiscardIntent(
+                    actor=actor,
+                    target_ref=current_ref,
+                    expected_target_logical_id=current_lid,
+                    discard_ref=chosen,
+                    reason=CHANGE_OF_PLANS_NAME,
                 ),
                 prepend_effects=(FrozenMap(next_effect),),
             )
@@ -909,14 +873,12 @@ class ChangeOfPlansChoiceHandler:
                     raise SemanticChoiceError(f"Duplicate phase_out selection {entry!r}")
                 seen.add(entry)
                 chosen_refs.append(entry)
-            return SemanticChoiceCompletion(
-                intents=(
-                    ChangeOfPlansPhaseOutIntent(
-                        actor=actor,
-                        phase_out_refs=tuple(chosen_refs),
-                        legal_refs=legal_refs,
-                        reason=CHANGE_OF_PLANS_NAME,
-                    ),
+            return intent_completion(
+                intent=ChangeOfPlansPhaseOutIntent(
+                    actor=actor,
+                    phase_out_refs=tuple(chosen_refs),
+                    legal_refs=legal_refs,
+                    reason=CHANGE_OF_PLANS_NAME,
                 ),
             )
 
@@ -1067,14 +1029,10 @@ class TemptWithReflectionsChoiceHandler:
                 accepted_opponents=accepted,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_tempt_decisions",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_tempt_decisions",
             )
 
         if "_pending_opponents" in effect:
@@ -1094,14 +1052,10 @@ class TemptWithReflectionsChoiceHandler:
                 accepted_opponents=accepted,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_pending_opponents",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_pending_opponents",
             )
 
         deciding = pending[0]
@@ -1140,8 +1094,6 @@ class TemptWithReflectionsChoiceHandler:
                     "_accepted_opponents": accepted,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -1168,7 +1120,7 @@ class TemptWithReflectionsChoiceHandler:
                 accepted_opponents=tuple(accepted),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         deciding = pending[0]
         remaining = pending[1:]
@@ -1189,7 +1141,7 @@ class TemptWithReflectionsChoiceHandler:
                     "_accepted_opponents": tuple(accepted),
                 }
             )
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(next_effect,))
+            return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
         intent = TemptWithReflectionsIntent(
             controller=actor,
@@ -1200,7 +1152,7 @@ class TemptWithReflectionsChoiceHandler:
             accepted_opponents=tuple(accepted),
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1257,14 +1209,10 @@ class WidespreadPanicChoiceHandler:
                 chosen_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="empty_hand",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="empty_hand",
             )
 
         if "chosen_ref" in effect:
@@ -1281,23 +1229,16 @@ class WidespreadPanicChoiceHandler:
                 chosen_ref=chosen_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_hand_card",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_hand_card",
             )
 
         choice = ObjectChoice(
             field_name="chosen_ref",
             legal_refs=hand_refs,
             zones=("hand",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -1326,8 +1267,6 @@ class WidespreadPanicChoiceHandler:
                     "shuffling_player": shuffling_player,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -1354,7 +1293,7 @@ class WidespreadPanicChoiceHandler:
             chosen_ref=chosen_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B4_56_CHOICE_HANDLERS = (

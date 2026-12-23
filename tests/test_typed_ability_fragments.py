@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.attachments import attach_objects
 from quorune.abilities import ActivatedAbility, CostChoice
 from quorune.ability_fragments import (
@@ -77,7 +78,7 @@ def card_record(
     oracle_text: str,
     keywords: tuple[str, ...],
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oracle_id,
         name="Typed Static Keywords",
         mana_cost="{1}{W}",
@@ -86,17 +87,9 @@ def card_record(
         oracle_text=oracle_text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("W",),
         color_identity=("W",),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

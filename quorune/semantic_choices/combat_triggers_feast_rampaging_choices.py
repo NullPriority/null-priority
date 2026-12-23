@@ -34,6 +34,7 @@ from ..semantic_runtime.combat_triggers_09_runtime import (
     legal_own_creatures,
     opponent_lost_life_last_turn,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -43,6 +44,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -98,25 +100,20 @@ class FeastOnTheFallenChoiceHandler:
             last_turn_sequence=last_turn_seq,
             effect=effect,
         ):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_opponent_lost_life_last_turn"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_opponent_lost_life_last_turn",
             )
         own_refs = legal_own_creatures(host_or_query, controller)
         if not own_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_you_control"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creature_you_control",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FEAST_ON_THE_FALLEN_NAME}: Choose target creature you control to receive a +1/+1 counter.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=own_refs,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(own_refs)),
                 controller_relation="self",
             ),
@@ -129,10 +126,6 @@ class FeastOnTheFallenChoiceHandler:
                     "last_turn_sequence": last_turn_seq,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -165,7 +158,7 @@ class FeastOnTheFallenChoiceHandler:
             turn_sequence=cur_turn,
             last_turn_sequence=last_turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -194,7 +187,7 @@ class RampagingGrowthChoiceHandler:
         basic_refs = legal_basic_lands_in_library(host_or_query, controller)
         # Hidden-info rule: do NOT place unchosen library refs or counts in public_context.
         # Always offer decline so fail-to-find and empty-library searches still shuffle.
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{RAMPAGING_GROWTH_NAME}: Search your library for a basic land card (or decline).",
             choice=ScalarChoice(
                 field_name="land_ref",
@@ -208,10 +201,6 @@ class RampagingGrowthChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -227,30 +216,26 @@ class RampagingGrowthChoiceHandler:
         cur_turn = _current_turn_sequence(host_or_query)
         raw_choice = _extract_single_ref(response, "land_ref")
         if raw_choice == RAMPAGING_OPTION_DECLINE or raw_choice == "":
-            return SemanticChoiceCompletion(
-                intents=(
-                    RampagingGrowthIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        land_ref="",
-                        turn_sequence=cur_turn,
-                    ),
-                )
+            return intent_completion(
+                intent=RampagingGrowthIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    land_ref="",
+                    turn_sequence=cur_turn,
+                ),
             )
         legal = set(legal_basic_lands_in_library(host_or_query, controller))
         if raw_choice not in legal:
             raise SemanticChoiceError(
                 f"Illegal basic land choice for {RAMPAGING_GROWTH_NAME}: {raw_choice}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                RampagingGrowthIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    land_ref=raw_choice,
-                    turn_sequence=cur_turn,
-                ),
-            )
+        return intent_completion(
+            intent=RampagingGrowthIntent(
+                controller=controller,
+                source_ref=source_ref,
+                land_ref=raw_choice,
+                turn_sequence=cur_turn,
+            ),
         )
 
 

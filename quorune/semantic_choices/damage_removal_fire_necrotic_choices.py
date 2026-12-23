@@ -37,6 +37,7 @@ from ..semantic_runtime.damage_removal_fire_necrotic_runtime import (
     legal_battlefield_creatures,
     legal_hand_cards,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -46,6 +47,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -93,20 +95,16 @@ class FireProphecyChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         creature_refs = legal_battlefield_creatures(host_or_query)
         if not creature_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FIRE_PROPHECY_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=creature_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                controller_relation="any",
             ),
             public_context=FrozenMap(
                 {
@@ -117,10 +115,6 @@ class FireProphecyChoiceHandler:
                     "damage": FIRE_PROPHECY_DAMAGE_AMOUNT,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -151,8 +145,8 @@ class FireProphecyChoiceHandler:
                 "target_ref": target_ref,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(damage_intent,),
+        return intent_completion(
+            intent=damage_intent,
             prepend_effects=(rummage_effect,),
         )
 
@@ -176,12 +170,11 @@ class FireProphecyRummageChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         hand_refs = legal_hand_cards(host_or_query, controller)
         if not hand_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_hand"),
+            return automatic_preparation(
+                reason="empty_hand",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FIRE_PROPHECY_NAME}: You may put a card from your hand on the bottom of your library. If you do, draw a card.",
             choice=ScalarChoice(
                 field_name="hand_card_ref",
@@ -196,10 +189,6 @@ class FireProphecyRummageChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -213,26 +202,22 @@ class FireProphecyRummageChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         raw_choice = _extract_single_ref(response, "hand_card_ref")
         if raw_choice == FIRE_PROPHECY_OPTION_DECLINE or raw_choice == "":
-            return SemanticChoiceCompletion(
-                intents=(
-                    FireProphecyRummageIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        card_ref="",
-                    ),
-                )
+            return intent_completion(
+                intent=FireProphecyRummageIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    card_ref="",
+                ),
             )
         legal = set(legal_hand_cards(host_or_query, controller))
         if raw_choice not in legal:
             raise SemanticChoiceError(f"Illegal hand card for Fire Prophecy: {raw_choice}")
-        return SemanticChoiceCompletion(
-            intents=(
-                FireProphecyRummageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    card_ref=raw_choice,
-                ),
-            )
+        return intent_completion(
+            intent=FireProphecyRummageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                card_ref=raw_choice,
+            ),
         )
 
 
@@ -255,20 +240,16 @@ class NecroticWoundChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         creature_refs = legal_battlefield_creatures(host_or_query)
         if not creature_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{NECROTIC_WOUND_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=creature_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                controller_relation="any",
             ),
             public_context=FrozenMap(
                 {
@@ -278,10 +259,6 @@ class NecroticWoundChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -305,7 +282,7 @@ class NecroticWoundChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_03_CHOICE_HANDLERS: tuple[Any, ...] = (

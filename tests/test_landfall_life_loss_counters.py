@@ -1,5 +1,7 @@
 """Announced landfall target, optional life loss and original source counters."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -49,11 +51,7 @@ class LandfallLifeLossCountersTests(InheritedNativeFixture, unittest.TestCase):
             sources.append(support)
         database = folder / "landfall-life-counter.sqlite3"
         build_fixture_database(sources, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Landfall life loss and source counters", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Landfall life loss and source counters')
 
     def scene(self, seed, *, seat="A"):
         game = self.session(seed)
@@ -78,8 +76,7 @@ class LandfallLifeLossCountersTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, seat)
         legal = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in legal if row.get("card") == land.ref and row["action"] == "play_land")
-        result = game.act("pilot:" + seat, {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": offer["id"]})
         self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
 
     def rejects(self, game, principal, command):
@@ -94,8 +91,7 @@ class LandfallLifeLossCountersTests(InheritedNativeFixture, unittest.TestCase):
         group, = visible["groups"]
         self.assertIn(target, group["legal_refs"])
         command = {"action_id": "choose", "targets": [target]}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual([target], game.state.stack[-1].targets)
 
     def decide(self, game, answer):
@@ -103,8 +99,7 @@ class LandfallLifeLossCountersTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         command = {"action_id": "choose", "choice": answer}
         self.rejects(game, "pilot:B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def counters(self, game, source):

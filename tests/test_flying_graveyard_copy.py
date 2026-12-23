@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import canonical_ability_fragments
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -27,17 +28,11 @@ from scripts.update_capability_evidence import build_index, discover_tests
 class FlyingGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
     card_name = "Likeness Looter"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "flying-graveyard-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/flying-graveyard-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Sorcery-speed flying creature copy", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="flying-graveyard-copy.sqlite3",
+        sources=("flying-graveyard-copy-cards.json",),
+        deck_name="Sorcery-speed flying creature copy",
+    )
 
     def scene(self, seed):
         game = self.session(seed)

@@ -1,5 +1,6 @@
 """CR 118.7. A reduced optional payment is still a declaration by the caster."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -76,10 +77,9 @@ class ReducedKickerPaymentTests(unittest.TestCase):
     def check_payment(self, game, object_id, action_id, choice, spent):
         kicked = choice == "kicked"
         pool = dict(game.state.players["A"].mana_pool)
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": action_id, "cost_option": choice, "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         spell, = game.state.stack
         self.assertEqual(spent, spell.context["mana_spent_total"])
         pool["C"] -= spent
@@ -150,8 +150,7 @@ class ReducedKickerPaymentTests(unittest.TestCase):
         hidden = self.add(game.engine, "Kicker Payment Witness", ref="HIDDEN-KICKER")
         cast = self.ready(game, card, {"C": 5, "G": 1})
         self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": cast["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": cast["id"], "pay": "auto"})
         self.advance_to(game, lambda s: s.state.cards[card.object_id].zone == "battlefield")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activate, = [row for row in actions if row["id"].startswith("activate:" + card.ref + ":")]
@@ -165,8 +164,7 @@ class ReducedKickerPaymentTests(unittest.TestCase):
                 self.assertFalse(result.ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 self.assertFalse(game.state.stack)
-        result = game.act("pilot:A", {**command, "cost_option": option["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "cost_option": option["id"]})
         self.advance_to(game, lambda s: not s.state.stack)
         self.assertEqual(1, game.state.cards[card.object_id].counters["+1/+1"])
         for seat in "BCD":

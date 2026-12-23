@@ -1,4 +1,5 @@
 """Native Aura affinity and cast-time modified target qualification."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -27,17 +29,11 @@ from scripts.update_capability_evidence import build_index, discover_tests
 class ModifiedAuraCastTests(InheritedNativeFixture, unittest.TestCase):
     name = "Pearl-Ear, Imperial Advisor"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "modified-aura-cast.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/modified-aura-cast-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Modified Aura cast and affinity", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="modified-aura-cast.sqlite3",
+        sources=("modified-aura-cast-cards.json",),
+        deck_name="Modified Aura cast and affinity",
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -57,8 +53,7 @@ class ModifiedAuraCastTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         for seat, mana in pools.items():
             game.state.players[seat].mana_pool.update(mana)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def offer(self, game, seat, card):
         self.priority(game, seat)

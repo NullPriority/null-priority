@@ -1,4 +1,5 @@
 """Focused native evidence for a persistent copy of a linked exile target."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -81,9 +82,7 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
                           for card in (first, second)),
         )
         retain_linked_graveyard_entry_source(source)
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": mana})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": mana})
         return game, source, first, second, decoy, hidden
 
     def test_untargeted_paid_copy_chooses_only_current_exact_link_at_resolution(self):
@@ -104,9 +103,7 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
         owner = ZoneTransitionOwner(engine)
         owner.move_card(stale.object_id, "graveyard", reason="Unlink the first exile")
         owner.move_card(stale.object_id, "exile", reason="A later exile has a new incarnation")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3})
 
         def activate(value):
             offer = self.quote(game, source)
@@ -128,8 +125,7 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act("pilot:" + actor, {"action_id": "choose", "objects": [ref]}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:A", {"action_id": "choose", "objects": [current.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [current.ref]})
         self.assertIsNone(self.resolve(game))
         card = game.state.cards[source.object_id]
         self.assertEqual(source.logical_object_id, card.logical_object_id)
@@ -233,8 +229,7 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
         offer, = [action for action in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if action["id"] == "cast:" + source.ref]
         command = {"action_id": offer["id"], "pay": "auto", "x": x}
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(x, game.state.stack[-1].x_value)
 
     def _entry_choice(self, game, *, decline=False):
@@ -254,9 +249,7 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(engine, self.first_model, seat="B", zone="graveyard", ref="OTHER-GRAVE")
         land = self.add(engine, self.basic, zone="graveyard", ref="OWN-GRAVE-LAND")
         hidden = self.add(engine, self.first_model, seat="C", zone="hand", ref="HIDDEN-ENTRY-REF")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "B": 1, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "B": 1, "G": 1, "U": 1})
         self._cast_announced_entry(game, source, 2)
         self.assertIsNotNone(self.resolve(game))
         choice, context = self._entry_choice(game)
@@ -273,8 +266,7 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
             rejected = game.act("pilot:" + actor, {**command, "replacement_objects": refs})
             self.assertFalse(rejected.ok, rejected.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", 3), (current.zone, current.counters.get("+1/+1")))
@@ -292,8 +284,7 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(607_250_04 + x)
                 source = self.add(game.engine, self.source_name, zone="hand", ref="ZERO-ENTRY")
                 model = self.add(game.engine, self.first_model, zone="graveyard", ref="UNCHOSEN-MODEL")
-                self.prepare(game, mana={"C": x, "B": 1, "G": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": x, "B": 1, "G": 1, "U": 1})
                 self._cast_announced_entry(game, source, x)
                 pending = self.resolve(game)
                 if x:
@@ -332,10 +323,7 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
         fork = self.add(game.engine, self.copy_spell, zone="hand", ref="COPY-CREATURE-SPELL")
         first = self.add(game.engine, self.first_model, zone="graveyard", ref="COPY-ENTRY-ONLY")
         second = self.add(game.engine, self.second_model, zone="graveyard", ref="ORIGINAL-ENTRY-ONLY")
-        self.assert_closed(game, source)
-        self.assert_closed(game, fork)
-        self.prepare(game, mana={"C": 6, "B": 1, "G": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, fork, mana={"C": 6, "B": 1, "G": 2, "U": 2})
         self._cast_announced_entry(game, source, 2)
         original = game.state.stack[-1]
         self.cast(game, "A", fork, [original.ref])
@@ -382,16 +370,14 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
                     and not action["id"].endswith(":linked-exile-copy")]
 
         initial, = copied_options()
-        used = game.act("pilot:A", {"action_id": initial["id"], "pay": "auto"})
-        self.assertTrue(used.ok, used.summary)
+        used = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": initial["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual([], copied_options())
 
         self.activate(game, current, first)
         self.assertIsNone(self.resolve(game))
         offered, = copied_options()
-        spent = game.act("pilot:A", {"action_id": offered["id"], "pay": "auto"})
-        self.assertTrue(spent.ok, spent.summary)
+        spent = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual([], copied_options())
         self.replay(game, load=True)

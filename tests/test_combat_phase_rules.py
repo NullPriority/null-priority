@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -7,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, load_assets, make_session
 from declaration_support import compiled_declaration_fragments
 from inherited_composition_fixture import InheritedNativeFixture
@@ -40,14 +43,7 @@ class CombatPhaseRuleTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def enter_step(session, step: str) -> None:
@@ -133,14 +129,13 @@ class CombatPhaseRuleTests(unittest.TestCase):
 
         for _ in range(3):
             for seat in ("A", "B"):
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     f"pilot:{seat}",
                     {
                         "a": "pass",
                         "reason": "Pass the represented combat boundary.",
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
 
         self.assertEqual(
             ("postcombat_main", "main"),
@@ -394,22 +389,17 @@ class CombatPhaseRuleTests(unittest.TestCase):
 
 
 class PrintedCombatRemovalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'printed-combat-removal.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-                                ROOT / 'tests/fixtures/combat-removal-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Printed combat removal', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='printed-combat-removal.sqlite3',
+        sources=('bound-effect-program-cards.json', 'combat-removal-cards.json'),
+        deck_name='Printed combat removal',
+        land='Generic Bound Plains',
+    )
 
     def declare_blocks(self, session, assignments):
         self.until(session, lambda s: s.state.pending_decision.kind == 'combat.blockers')
         command = {'action_id': 'block', 'blocks': {blocker.ref: attacker.ref for blocker, attacker in assignments}}
-        result = session.act('pilot:B', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', command)
 
     def activation(self, session, seat, source):
         self.priority(session, seat)
@@ -423,9 +413,7 @@ class PrintedCombatRemovalTests(InheritedNativeFixture, unittest.TestCase):
         blockers = [self.add(session.engine, 'Grizzly Bears', seat='B', ref=f'runner-blocker-{i}') for i in range(2)]
         runner.acquired_control_turn_count = -1
         runner.counters['stun'] = 1
-        self.assert_closed(session, runner)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, runner)
         self.attack(session, [(runner, 'B')])
         self.declare_blocks(session, [(blocker, runner) for blocker in blockers])
         self.assertEqual(1, self.trigger_count(session, runner))
@@ -439,8 +427,7 @@ class PrintedCombatRemovalTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(branch.state)
                 self.assertFalse(branch.act('pilot:B', command).ok)
                 self.assertEqual(before, authoritative_state_hash(branch.state))
-                applied = branch.act('pilot:A', command)
-                self.assertTrue(applied.ok, applied.summary)
+                applied = scenario.accepted_action(self, branch.act, 'pilot:A', command)
                 current = branch.state.cards[runner.object_id]
                 self.assertTrue(current.tapped)
                 self.assertEqual(int(choice == 'decline'), current.counters.get('stun', 0))
@@ -459,9 +446,7 @@ class PrintedCombatRemovalTests(InheritedNativeFixture, unittest.TestCase):
         for i in range(2):
             self.add(session.engine, 'Island', seat='C', ref=f'savior-island-{i}')
         attacker.acquired_control_turn_count = -1
-        self.assert_closed(session, savior)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, savior)
         self.attack(session, [(attacker, 'B')])
         self.declare_blocks(session, [(blocker, attacker)])
         trigger, = session.state.stack
@@ -493,8 +478,7 @@ class PrintedCombatRemovalTests(InheritedNativeFixture, unittest.TestCase):
             attacker.acquired_control_turn_count = -1
         for source in (labyrinth, spirit):
             self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         first, second = attackers
         self.attack(session, [(attacker, 'B') for attacker in attackers])
         self.declare_blocks(session, [(blocker, first)])
@@ -505,8 +489,7 @@ class PrintedCombatRemovalTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act('pilot:B', {**command, 'targets': [idle.ref]}).ok)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:B', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', command)
         self.resolve_top(session)
         self.assertIn(first.object_id, session.state.combat.attackers)
         self.assertEqual([], session.state.combat.blockers[first.object_id])
@@ -530,9 +513,7 @@ class PrintedCombatRemovalTests(InheritedNativeFixture, unittest.TestCase):
         attacker = self.add(session.engine, 'Grizzly Bears', ref='reconnaissance-attacker')
         self.add(session.engine, 'Grizzly Bears', seat='B', ref='reconnaissance-blocker')
         attacker.acquired_control_turn_count = -1
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         life = session.state.players['B'].life
         self.attack(session, [(attacker, 'B')])
         self.declare_blocks(session, [])
@@ -618,8 +599,7 @@ class DefendedAttackDrawTests(InheritedNativeFixture, unittest.TestCase):
     def test_grouped_mixed_recipients_draw_once_and_keep_the_card_private(self):
         game, mangara, walker, attackers = self.scene(508603401, count=4)
         drawn = self.add(game.engine, "Unsummon", seat="B", zone="library", ref="defended-private-draw")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, list(zip(attackers, ("B", walker.ref, walker.ref, "C"), strict=True)))
         self.assertEqual(1, self.trigger_count(game, mangara))
         self.assertEqual({}, self.watch(game, mangara))
@@ -636,9 +616,7 @@ class DefendedAttackDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Vedalken Orrery", seat="B")
         for index in range(4):
             self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"defended-wrath-payment-{index}")
-        self.assert_closed(game, wrath)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, wrath)
         self.attack(game, list(zip(attackers, ("B", walker.ref), strict=True)))
         identities = [attacker.logical_object_id for attacker in attackers]
         self.cast_for(game, "B", wrath)
@@ -662,9 +640,7 @@ class DefendedAttackDrawTests(InheritedNativeFixture, unittest.TestCase):
                 bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
                 for index in range(5):
                     self.add(game.engine, "Island", seat="B", ref=f"defended-labyrinth-payment-{index}")
-                self.assert_closed(game, labyrinth)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, labyrinth)
                 self.attack(game, [(first, "B"), (other, walker.ref)])
                 self.assertEqual(1, self.trigger_count(game, mangara))
                 self.priority(game, "B")
@@ -691,8 +667,7 @@ class DefendedAttackDrawTests(InheritedNativeFixture, unittest.TestCase):
         battle = self.add(game.engine, "Invasion of Zendikar")
         battle.battle_protector = "B"
         battle.counters["defense"] = 3
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, list(zip(attackers, ("B", battle.ref, "C"), strict=True)))
         self.assertEqual(0, self.trigger_count(game, mangara))
         self.replay(game, load=True)
@@ -723,17 +698,12 @@ BREENA = "Breena, the Demagogue"
 
 
 class GroupedOpponentAttackLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "breena-demagogue.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/breena-demagogue-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Sliver Hivelord"
-        cls.deck = DeckDefinition("Grouped opponent attacks", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='breena-demagogue.sqlite3',
+        sources=('breena-demagogue-cards.json',),
+        deck_name='Grouped opponent attacks',
+        commander='Sliver Hivelord',
+    )
 
     def send(self, game, seat, command, *, valid=True):
         before = authoritative_state_hash(game.state)

@@ -1,4 +1,5 @@
 """CR 701 keyword action boundaries under the November 2026 pin."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 import json
 from types import SimpleNamespace
@@ -480,8 +481,7 @@ class KeywordActionBoundaryTests(unittest.TestCase):
 
     def reject_unchanged(self, session, seat, command):
         before = authoritative_state_hash(session.state)
-        denied = session.act("pilot:" + seat, command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, session.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def assert_private(self, session, card, viewers):
@@ -686,8 +686,7 @@ class KeywordActionBoundaryTests(unittest.TestCase):
         session.decisions.clear()
         self.reject_unchanged(session, "A", {"action_id": owned_action})
         self.reject_unchanged(session, "B", {"action_id": borrowed_action})
-        result = session.act("pilot:A", {"action_id": borrowed_action})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": borrowed_action})
         ability, = session.state.stack
         self.assertEqual(("A", borrowed.object_id), (ability.controller, ability.source_object_id))
         self.assertEqual(0, session.state.players["A"].mana_pool.get("B", 0))
@@ -712,8 +711,7 @@ class KeywordActionBoundaryTests(unittest.TestCase):
                 session.decisions.clear()
                 command = {"action_id": f"activate:{creature.ref}:ab1"}
                 self.reject_unchanged(session, "B", command)
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertEqual(creature.object_id, session.state.stack[-1].source_object_id)
                 self.assertEqual(0, session.state.players["A"].mana_pool.get("B", 0))
                 self.assertEqual(0, session.state.cards[creature.object_id].regeneration_shields)
@@ -1046,8 +1044,7 @@ class KeywordActionBoundaryTests(unittest.TestCase):
         self.reject_unchanged(game, "A", {**pick, "cards": {"top": [], "bottom": []}})
         game = driver.replay(game, load=True)
         self.assert_private(game, top, "BCD")
-        accepted = game.act("pilot:A", pick)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", pick)
         self.assertIsNone(driver.resolve(game))
         self.assertEqual("hand", game.state.cards[top.object_id].zone)
         self.assertNotEqual(initial, game.state.cards[top.object_id].logical_object_id)

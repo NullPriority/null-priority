@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict, record_from_dict as _value_record_from_dict
 
 """Closed domain values for combat declaration static abilities."""
 
@@ -447,27 +448,14 @@ class StatComparison:
         return _native.declaration_stat_matches(self, engine, candidate, source)
 
     def to_dict(self) -> dict[str, object]:
-        return {
-            "stat": self.stat,
-            "operator": self.operator,
-            "operand": self.operand,
-            "value": self.value,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "StatComparison":
-        if not isinstance(value, Mapping) or set(value) != {
-            "stat",
-            "operator",
-            "operand",
-            "value",
-        }:
-            raise ValueError("Stat comparisons have a closed schema")
-        return cls(
-            stat=value["stat"],
-            operator=value["operator"],
-            operand=value["operand"],
-            value=value["value"],
+        return _value_record_from_dict(
+            cls, value, __class__,
+            mapping_type=Mapping,
+            shape_error='Stat comparisons have a closed schema',
         )
 
 

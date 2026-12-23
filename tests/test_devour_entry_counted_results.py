@@ -1,5 +1,7 @@
 """Committed Devour entries supply their own creature count to exact triggers."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -44,11 +46,7 @@ class DevourEntryCountedResultsTests(InheritedNativeFixture, unittest.TestCase):
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "devour-entry-results.sqlite3"
         build_fixture_database([basic, FIXTURES / "devour-entry-counted-results-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Devour entry results", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Devour entry results', land='Generic Bound Plains')
 
     def program(self, name):
         original = self.db.lookup(name, fuzzy=False)
@@ -126,8 +124,7 @@ class DevourEntryCountedResultsTests(InheritedNativeFixture, unittest.TestCase):
         rest = self.add(game.engine, "Rest in Peace", seat="C")
         for card in (source, bounce, scales, rest):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "G": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "G": 1, "U": 2})
         self.open_devour(game, source, reserve={"U": 2})
         self.assertEqual({first.ref, second.ref}, set(self.devour_legal_refs(game)))
         option = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
@@ -157,8 +154,7 @@ class DevourEntryCountedResultsTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Marrow Chomper", zone="hand")
         feed = [self.add(game.engine, name) for name in ("Grizzly Bears", "Runeclaw Bear")]
         self.add(game.engine, "Hardened Scales")
-        self.prepare(game, mana={"C": 3, "B": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 1, "G": 1})
         self.open_devour(game, source)
         self.choose_devour(game, [card.ref for card in feed[:number]])
         self.assertIsNone(self.resolve(game))
@@ -180,8 +176,7 @@ class DevourEntryCountedResultsTests(InheritedNativeFixture, unittest.TestCase):
         target_hand = [self.add(game.engine, name, seat="B", zone="hand", ref=f"tar-private-b-{index}")
                        for index, name in enumerate(("Lightning Bolt", "Counterspell", "Boomerang"))]
         other = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="tar-private-c")
-        self.prepare(game, mana={"C": 5, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 1})
         self.open_devour(game, source)
         self.choose_devour(game, [card.ref for card in food])
         pending = self.resolve(game)
@@ -214,8 +209,7 @@ class DevourEntryCountedResultsTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Cackling Counterpart", zone="hand")
         meal = self.add(game.engine, "Grizzly Bears")
         original.counters["+1/+1"] = 7
-        self.prepare(game, mana={"C": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 2})
         before_cast = len(game.state.players["A"].zones["hand"])
         self.open_devour(game, spell, targets=[original.ref])
         self.choose_devour(game, [meal.ref])

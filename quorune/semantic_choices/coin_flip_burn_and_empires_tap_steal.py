@@ -35,6 +35,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -130,11 +131,9 @@ class GoblinBangchuckersChoiceHandler:
             if not legal:
                 base_continuation["phase"] = "no_legal_targets"
                 base_continuation["target_illegal"] = True
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_legal_targets"),
+                return automatic_preparation(
+                    reason="no_legal_targets",
                     continuation_effect=FrozenMap(base_continuation),
-                    preparation_intents=(),
                 )
             request = SemanticChoiceRequest(
                 prompt=f"{GOBLIN_BANGCHUCKERS_NAME}: Choose any target for 2 damage.",
@@ -142,9 +141,6 @@ class GoblinBangchuckersChoiceHandler:
                     field_name="target_ref",
                     legal_refs=legal,
                     zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
                 ),
                 public_context=FrozenMap(
                     {
@@ -157,9 +153,7 @@ class GoblinBangchuckersChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(base_continuation),
-                preparation_intents=(),
             )
 
         # Phase 2 (resolution): Check target legality before flipping the coin.
@@ -176,11 +170,9 @@ class GoblinBangchuckersChoiceHandler:
         if not legal_now or bool(effect.get("target_illegal", False)):
             base_continuation["phase"] = "illegal_target"
             base_continuation["target_illegal"] = True
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="illegal_target"),
+            return automatic_preparation(
+                reason="illegal_target",
                 continuation_effect=FrozenMap(base_continuation),
-                preparation_intents=(),
             )
 
         # Target is legal at resolution: ask for coin call (never revealing outcome).
@@ -206,9 +198,7 @@ class GoblinBangchuckersChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(base_continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -232,16 +222,14 @@ class GoblinBangchuckersChoiceHandler:
         if phase in ("no_legal_targets", "illegal_target") or bool(
             continuation_effect.get("target_illegal", False)
         ):
-            return SemanticChoiceCompletion(
-                intents=(
-                    GoblinBangchuckersIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        target_player=target_player,
-                        target_illegal=True,
-                        damage=damage,
-                    ),
+            return intent_completion(
+                intent=GoblinBangchuckersIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    target_player=target_player,
+                    target_illegal=True,
+                    damage=damage,
                 ),
             )
 
@@ -268,31 +256,8 @@ class GoblinBangchuckersChoiceHandler:
             coin_call = "heads"
             if isinstance(response, Mapping) and response.get("coin_call") in ("heads", "tails"):
                 coin_call = str(response["coin_call"])
-            return SemanticChoiceCompletion(
-                intents=(
-                    GoblinBangchuckersIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        target_player=target_player,
-                        coin_call=coin_call,
-                        coin_won=coin_won,
-                        instruction_key=instruction_key,
-                        target_illegal=False,
-                        damage=damage,
-                    ),
-                ),
-            )
-
-        # Phase == "coin_call"
-        coin_call = _extract_str(response, "coin_call", "value", "choice").casefold()
-        if coin_call not in ("heads", "tails"):
-            raise SemanticChoiceError(
-                f"{GOBLIN_BANGCHUCKERS_NAME}: invalid coin_call {coin_call!r}; expected 'heads' or 'tails'"
-            )
-        return SemanticChoiceCompletion(
-            intents=(
-                GoblinBangchuckersIntent(
+            return intent_completion(
+                intent=GoblinBangchuckersIntent(
                     controller=controller,
                     source_ref=source_ref,
                     target_ref=target_ref,
@@ -303,6 +268,25 @@ class GoblinBangchuckersChoiceHandler:
                     target_illegal=False,
                     damage=damage,
                 ),
+            )
+
+        # Phase == "coin_call"
+        coin_call = _extract_str(response, "coin_call", "value", "choice").casefold()
+        if coin_call not in ("heads", "tails"):
+            raise SemanticChoiceError(
+                f"{GOBLIN_BANGCHUCKERS_NAME}: invalid coin_call {coin_call!r}; expected 'heads' or 'tails'"
+            )
+        return intent_completion(
+            intent=GoblinBangchuckersIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                target_player=target_player,
+                coin_call=coin_call,
+                coin_won=coin_won,
+                instruction_key=instruction_key,
+                target_illegal=False,
+                damage=damage,
             ),
         )
 
@@ -371,11 +355,9 @@ class CrownOfEmpiresChoiceHandler:
             legal = tuple(legal_crown_targets(host_or_query))
             if not legal:
                 continuation["target_illegal"] = True
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_legal_targets"),
+                return automatic_preparation(
+                    reason="no_legal_targets",
                     continuation_effect=FrozenMap(continuation),
-                    preparation_intents=(),
                 )
             request = SemanticChoiceRequest(
                 prompt=f"{CROWN_OF_EMPIRES_NAME}: Choose target creature.",
@@ -383,9 +365,6 @@ class CrownOfEmpiresChoiceHandler:
                     field_name="target_ref",
                     legal_refs=legal,
                     zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
                 ),
                 public_context=FrozenMap(
                     {
@@ -397,9 +376,7 @@ class CrownOfEmpiresChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         target_card = _card_by_ref(host_or_query, target_ref)
@@ -407,19 +384,15 @@ class CrownOfEmpiresChoiceHandler:
             effect.get("target_illegal", False)
         ):
             continuation["target_illegal"] = True
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="illegal_target"),
+            return automatic_preparation(
+                reason="illegal_target",
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         continuation["target_illegal"] = False
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="resolve_crown_of_empires"),
+        return automatic_preparation(
+            reason="resolve_crown_of_empires",
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -450,15 +423,13 @@ class CrownOfEmpiresChoiceHandler:
                     f"{CROWN_OF_EMPIRES_NAME}: target_ref must be selected"
                 )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                CrownOfEmpiresIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    target_illegal=target_illegal,
-                    stack_ref=stack_ref,
-                ),
+        return intent_completion(
+            intent=CrownOfEmpiresIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                target_illegal=target_illegal,
+                stack_ref=stack_ref,
             ),
         )
 

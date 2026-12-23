@@ -1,5 +1,6 @@
 """The actual price, target and persistent copy of an X activation stay coupled."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -25,16 +27,11 @@ GARDENS = "The Mycosynth Gardens"
 class AnnouncedArtifactCopyTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "announced-artifact-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/announced-artifact-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced artifact copy", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="announced-artifact-copy.sqlite3",
+        sources=("announced-artifact-copy-cards.json",),
+        deck_name="Announced artifact copy",
+    )
 
     def offers_with_x(self, game, source):
         self.priority(game, "A")
@@ -70,8 +67,7 @@ class AnnouncedArtifactCopyTests(InheritedNativeFixture, unittest.TestCase):
         source.counters["charge"] = 1
         one.counters["charge"] = 2
         physical = (source.object_id, source.logical_object_id, source.zone_timestamp, source.ref)
-        self.prepare(game, actor="A", active="A", mana={"R": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"R": 1, "C": 1})
         self.cast_for(game, "A", rich)
         self.assertIsNone(self.resolve(game))
         token, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
@@ -141,9 +137,7 @@ class AnnouncedArtifactCopyTests(InheritedNativeFixture, unittest.TestCase):
         expensive = self.add(game.engine, "Darksteel Forge", seat="C")
         hidden = self.add(game.engine, "Sol Ring", seat="C", zone="hand", ref="hidden-shaman-possible-artifact")
         rich = self.add(game.engine, "Strike It Rich", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, actor="A", active="A", mana={"C": 4, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, actor="A", active="A", mana={"C": 4, "R": 1})
         self.cast_for(game, "A", rich)
         self.assertIsNone(self.resolve(game))
         treasure, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")

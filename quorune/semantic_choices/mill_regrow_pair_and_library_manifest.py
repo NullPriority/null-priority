@@ -38,6 +38,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -128,11 +129,10 @@ class SuddenReclamationChoiceHandler:
                 op=self.operation,
             )
             cont["milled"] = True
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(cont),
-                preparation_intents=mill_intents,
-                auto_continue=AutoContinue(reason="mill_before_graveyard_choice"),
+                intents=mill_intents,
+                reason="mill_before_graveyard_choice",
             )
 
         if not creature_done:
@@ -147,25 +147,18 @@ class SuddenReclamationChoiceHandler:
                 cont["milled"] = True
                 cont["milled_refs"] = milled_refs
                 cont["creature_done"] = False
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=f"{SUDDEN_RECLAMATION_NAME}: choose a creature card from your graveyard to return to your hand.",
-                        choice=ObjectChoice(
-                            field_name="creature_ref",
-                            legal_refs=legal_creatures,
-                            zones=("graveyard",),
-                            minimum=1,
-                            maximum=1,
-                        ),
-                        public_context={
-                            "card": SUDDEN_RECLAMATION_NAME,
-                            "step": "choose_creature",
-                        },
-                        simultaneous_actors=(),
+                return requested_preparation(
+                    prompt=f"{SUDDEN_RECLAMATION_NAME}: choose a creature card from your graveyard to return to your hand.",
+                    choice=ObjectChoice(
+                        field_name="creature_ref",
+                        legal_refs=legal_creatures,
+                        zones=("graveyard",),
                     ),
+                    public_context={
+                        "card": SUDDEN_RECLAMATION_NAME,
+                        "step": "choose_creature",
+                    },
                     continuation_effect=FrozenMap(cont),
-                    preparation_intents=(),
-                    auto_continue=None,
                 )
             creature_done = True
 
@@ -188,25 +181,18 @@ class SuddenReclamationChoiceHandler:
                 cont["creature_done"] = True
                 cont["creature_ref"] = chosen_creature
                 cont["land_done"] = False
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=f"{SUDDEN_RECLAMATION_NAME}: choose a land card from your graveyard to return to your hand.",
-                        choice=ObjectChoice(
-                            field_name="land_ref",
-                            legal_refs=legal_lands,
-                            zones=("graveyard",),
-                            minimum=1,
-                            maximum=1,
-                        ),
-                        public_context={
-                            "card": SUDDEN_RECLAMATION_NAME,
-                            "step": "choose_land",
-                        },
-                        simultaneous_actors=(),
+                return requested_preparation(
+                    prompt=f"{SUDDEN_RECLAMATION_NAME}: choose a land card from your graveyard to return to your hand.",
+                    choice=ObjectChoice(
+                        field_name="land_ref",
+                        legal_refs=legal_lands,
+                        zones=("graveyard",),
                     ),
+                    public_context={
+                        "card": SUDDEN_RECLAMATION_NAME,
+                        "step": "choose_land",
+                    },
                     continuation_effect=FrozenMap(cont),
-                    preparation_intents=(),
-                    auto_continue=None,
                 )
             land_done = True
 
@@ -222,11 +208,9 @@ class SuddenReclamationChoiceHandler:
         cont["land_done"] = True
         cont["creature_ref"] = chosen_creature
         cont["land_ref"] = chosen_land
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(cont),
-            preparation_intents=(),
-            auto_continue=AutoContinue(reason="no_graveyard_regrow_choice_needed"),
+            reason="no_graveyard_regrow_choice_needed",
         )
 
     def complete(
@@ -249,7 +233,6 @@ class SuddenReclamationChoiceHandler:
             next_cont = dict(continuation)
             next_cont["milled"] = True
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(next_cont),),
                 repeat_effect=False,
             )
@@ -273,21 +256,17 @@ class SuddenReclamationChoiceHandler:
             )
             if remaining_lands:
                 return SemanticChoiceCompletion(
-                    intents=(),
                     prepend_effects=(FrozenMap(next_cont),),
                     repeat_effect=False,
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    SuddenReclamationRegrowIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        creature_ref=picked,
-                        land_ref="",
-                        milled_refs=milled_refs,
-                    ),
+            return intent_completion(
+                intent=SuddenReclamationRegrowIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    creature_ref=picked,
+                    land_ref="",
+                    milled_refs=milled_refs,
                 ),
-                prepend_effects=(),
                 repeat_effect=False,
             )
 
@@ -304,31 +283,25 @@ class SuddenReclamationChoiceHandler:
                 legal_refs=legal_lands,
                 label=SUDDEN_RECLAMATION_NAME,
             )
-            return SemanticChoiceCompletion(
-                intents=(
-                    SuddenReclamationRegrowIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        creature_ref=chosen_creature,
-                        land_ref=picked_land,
-                        milled_refs=milled_refs,
-                    ),
-                ),
-                prepend_effects=(),
-                repeat_effect=False,
-            )
-
-        return SemanticChoiceCompletion(
-            intents=(
-                SuddenReclamationRegrowIntent(
+            return intent_completion(
+                intent=SuddenReclamationRegrowIntent(
                     controller=controller,
                     source_ref=source_ref,
                     creature_ref=chosen_creature,
-                    land_ref=chosen_land,
+                    land_ref=picked_land,
                     milled_refs=milled_refs,
                 ),
+                repeat_effect=False,
+            )
+
+        return intent_completion(
+            intent=SuddenReclamationRegrowIntent(
+                controller=controller,
+                source_ref=source_ref,
+                creature_ref=chosen_creature,
+                land_ref=chosen_land,
+                milled_refs=milled_refs,
             ),
-            prepend_effects=(),
             repeat_effect=False,
         )
 
@@ -380,11 +353,9 @@ class WriteIntoBeingChoiceHandler:
                 op=self.operation,
             )
             cont["looked_refs"] = ()
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(cont),
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason="mill_before_graveyard_choice"),
+                reason="mill_before_graveyard_choice",
             )
 
         manifest_ref = str(effect.get("manifest_ref") or "")
@@ -398,11 +369,9 @@ class WriteIntoBeingChoiceHandler:
             cont["looked_refs"] = looked_refs
             cont["manifest_ref"] = looked_refs[0]
             cont["other_ref"] = ""
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(cont),
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason="mill_before_graveyard_choice"),
+                reason="mill_before_graveyard_choice",
             )
 
         if not manifest_ref:
@@ -413,26 +382,19 @@ class WriteIntoBeingChoiceHandler:
                 op=self.operation,
             )
             cont["looked_refs"] = looked_refs
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{WRITE_INTO_BEING_NAME}: choose one of the top two cards of your library to manifest.",
-                    choice=ObjectChoice(
-                        field_name="manifest_ref",
-                        legal_refs=looked_refs,
-                        zones=("library",),
-                        minimum=1,
-                        maximum=1,
-                    ),
-                    public_context={
-                        "card": WRITE_INTO_BEING_NAME,
-                        "looked_count": len(looked_refs),
-                        "step": "choose_manifest",
-                    },
-                    simultaneous_actors=(),
+            return requested_preparation(
+                prompt=f"{WRITE_INTO_BEING_NAME}: choose one of the top two cards of your library to manifest.",
+                choice=ObjectChoice(
+                    field_name="manifest_ref",
+                    legal_refs=looked_refs,
+                    zones=("library",),
                 ),
+                public_context={
+                    "card": WRITE_INTO_BEING_NAME,
+                    "looked_count": len(looked_refs),
+                    "step": "choose_manifest",
+                },
                 continuation_effect=FrozenMap(cont),
-                preparation_intents=(),
-                auto_continue=None,
             )
 
         if manifest_ref not in looked_refs:
@@ -451,11 +413,9 @@ class WriteIntoBeingChoiceHandler:
             cont["looked_refs"] = looked_refs
             cont["manifest_ref"] = manifest_ref
             cont["other_ref"] = ""
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(cont),
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason="mill_before_graveyard_choice"),
+                reason="mill_before_graveyard_choice",
             )
 
         cont = _base_continuation(
@@ -467,24 +427,19 @@ class WriteIntoBeingChoiceHandler:
         cont["looked_refs"] = looked_refs
         cont["manifest_ref"] = manifest_ref
         cont["other_ref"] = other_ref
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{WRITE_INTO_BEING_NAME}: put the other looked-at card on the top or bottom of your library.",
-                choice=ScalarChoice(
-                    field_name="other_placement",
-                    legal_values=("top", "bottom"),
-                    nonempty=True,
-                ),
-                public_context={
-                    "card": WRITE_INTO_BEING_NAME,
-                    "looked_count": len(looked_refs),
-                    "step": "choose_other_placement",
-                },
-                simultaneous_actors=(),
+        return requested_preparation(
+            prompt=f"{WRITE_INTO_BEING_NAME}: put the other looked-at card on the top or bottom of your library.",
+            choice=ScalarChoice(
+                field_name="other_placement",
+                legal_values=("top", "bottom"),
+                nonempty=True,
             ),
+            public_context={
+                "card": WRITE_INTO_BEING_NAME,
+                "looked_count": len(looked_refs),
+                "step": "choose_other_placement",
+            },
             continuation_effect=FrozenMap(cont),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -500,24 +455,19 @@ class WriteIntoBeingChoiceHandler:
 
         if not looked_refs:
             return SemanticChoiceCompletion(
-                intents=(),
-                prepend_effects=(),
                 repeat_effect=False,
             )
 
         if len(looked_refs) == 1:
-            return SemanticChoiceCompletion(
-                intents=(
-                    WriteIntoBeingManifestIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        manifest_ref=looked_refs[0],
-                        other_ref="",
-                        other_placement="",
-                        looked_count=1,
-                    ),
+            return intent_completion(
+                intent=WriteIntoBeingManifestIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    manifest_ref=looked_refs[0],
+                    other_ref="",
+                    other_placement="",
+                    looked_count=1,
                 ),
-                prepend_effects=(),
                 repeat_effect=False,
             )
 
@@ -535,39 +485,32 @@ class WriteIntoBeingChoiceHandler:
             next_cont["other_ref"] = remaining[0] if remaining else ""
             if remaining:
                 return SemanticChoiceCompletion(
-                    intents=(),
                     prepend_effects=(FrozenMap(next_cont),),
                     repeat_effect=False,
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    WriteIntoBeingManifestIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        manifest_ref=picked,
-                        other_ref="",
-                        other_placement="",
-                        looked_count=len(looked_refs),
-                    ),
+            return intent_completion(
+                intent=WriteIntoBeingManifestIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    manifest_ref=picked,
+                    other_ref="",
+                    other_placement="",
+                    looked_count=len(looked_refs),
                 ),
-                prepend_effects=(),
                 repeat_effect=False,
             )
 
         other_ref = str(continuation.get("other_ref") or "")
         if not other_ref:
-            return SemanticChoiceCompletion(
-                intents=(
-                    WriteIntoBeingManifestIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        manifest_ref=manifest_ref,
-                        other_ref="",
-                        other_placement="",
-                        looked_count=len(looked_refs),
-                    ),
+            return intent_completion(
+                intent=WriteIntoBeingManifestIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    manifest_ref=manifest_ref,
+                    other_ref="",
+                    other_placement="",
+                    looked_count=len(looked_refs),
                 ),
-                prepend_effects=(),
                 repeat_effect=False,
             )
 
@@ -580,18 +523,15 @@ class WriteIntoBeingChoiceHandler:
             raise SemanticChoiceError(
                 f"{WRITE_INTO_BEING_NAME}: other_placement must be 'top' or 'bottom', got {placement!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                WriteIntoBeingManifestIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    manifest_ref=manifest_ref,
-                    other_ref=other_ref,
-                    other_placement=placement,
-                    looked_count=len(looked_refs),
-                ),
+        return intent_completion(
+            intent=WriteIntoBeingManifestIntent(
+                controller=controller,
+                source_ref=source_ref,
+                manifest_ref=manifest_ref,
+                other_ref=other_ref,
+                other_placement=placement,
+                looked_count=len(looked_refs),
             ),
-            prepend_effects=(),
             repeat_effect=False,
         )
 

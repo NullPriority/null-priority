@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -9,6 +10,7 @@ import unittest
 
 from quorune.errors import GameRuleError
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import ORACLE_COMPILER_VERSION, generated_programs
 from quorune.projection import StateProjector
@@ -32,7 +34,7 @@ from tests.common import keep_all, load_assets, make_session
 
 
 def generated_proliferate_trigger_record() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-9000-000000701340",
         name="Generic Proliferate Trigger Fixture",
         mana_cost="{5}{U}",
@@ -45,17 +47,9 @@ def generated_proliferate_trigger_record() -> CardRecord:
         ),
         power="5",
         toughness="6",
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
         keywords=("Proliferate",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -190,7 +184,7 @@ class ProliferateEngineTests(unittest.TestCase):
             self.database, engine.state
         )._decision(f"pilot:{seat}")
         selected = packet["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {
                 "action_id": "choose",
@@ -199,7 +193,6 @@ class ProliferateEngineTests(unittest.TestCase):
                 "reason": "Resolve the applicable replacement order.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
     def _cast_ripples(self, session):
         from common import register_current_fixture_programs
@@ -224,8 +217,7 @@ class ProliferateEngineTests(unittest.TestCase):
         session.initial_checkpoint=checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted=session.act("pilot:A",{"action_id":f"cast:{card.ref}","pay":"auto"})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A",{"action_id":f"cast:{card.ref}","pay":"auto"})
         self.assertEqual([],session.state.stack[-1].targets)
         for _ in range(20):
             pending=session.state.pending_decision
@@ -233,8 +225,7 @@ class ProliferateEngineTests(unittest.TestCase):
                 self.assertEqual(["A"],pending.actors)
                 return card
             self.assertEqual("priority",pending.kind)
-            passed=session.act(session.pending_principals()[0],{"action_id":"pass"})
-            self.assertTrue(passed.ok,passed.summary)
+            passed = scenario.accepted_action(self, session.act, session.pending_principals()[0],{"action_id":"pass"})
         self.fail("Ripples did not reach the Proliferate choice")
 
     def _replay_ripples(self, session, *, reload=False):
@@ -274,8 +265,7 @@ class ProliferateEngineTests(unittest.TestCase):
             card.counters["charge"]=1
         engine.state.players["C"].poison=1
         spell=self._cast_ripples(session)
-        selected=self.choose(session,"A",[foreign.ref,own.ref,borrowed.ref,"C"])
-        self.assertTrue(selected.ok,selected.summary)
+        selected = scenario.accepted_action(self, self.choose, session,"A",[foreign.ref,own.ref,borrowed.ref,"C"])
         self.assertEqual({own.ref,borrowed.ref},set(self._phase_choice_refs(session)))
         self.assertEqual({"charge":2,"stun":2},own.counters)
         self.assertEqual(2,foreign.counters["charge"])
@@ -287,8 +277,7 @@ class ProliferateEngineTests(unittest.TestCase):
                            ("A",["C"]),("A",[own.ref,own.ref])):
             self.assertFalse(self.choose(session,actor,refs).ok)
             self.assertEqual(before,authoritative_state_hash(session.state))
-        passed=self.choose(session,"A",[borrowed.ref,own.ref])
-        self.assertTrue(passed.ok,passed.summary)
+        passed = scenario.accepted_action(self, self.choose, session,"A",[borrowed.ref,own.ref])
         self.assertTrue(session.state.cards[own.object_id].phased_out)
         self.assertTrue(session.state.cards[borrowed.object_id].phased_out)
         self.assertFalse(session.state.cards[foreign.object_id].phased_out)
@@ -305,8 +294,7 @@ class ProliferateEngineTests(unittest.TestCase):
                 self.add_permanent(session.engine,owner="B",name="Solemnity",ref="ripples-prevent-counters")
                 spell=self._cast_ripples(session)
                 self.assertIn(target.ref,session.state.pending_decision.payload_by_actor["A"]["options"])
-                issued=self.choose(session,"A",[target.ref] if selected else [])
-                self.assertTrue(issued.ok,issued.summary)
+                issued = scenario.accepted_action(self, self.choose, session,"A",[target.ref] if selected else [])
                 self.assertEqual(1,session.state.cards[target.object_id].counters["charge"])
                 self.assertFalse(session.state.cards[target.object_id].phased_out)
                 self.assertEqual("graveyard",session.state.cards[spell.object_id].zone)
@@ -320,8 +308,7 @@ class ProliferateEngineTests(unittest.TestCase):
         self.add_permanent(engine,owner="A",name="Doubling Season",ref="ripples-double")
         self.add_permanent(engine,owner="A",name="Doc Samson, Super Psychiatrist",ref="ripples-add")
         self._cast_ripples(session)
-        result=self.choose(session,"A",[target.ref])
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, self.choose, session,"A",[target.ref])
         self.assertEqual("replacement.order",session.state.pending_decision.kind)
         self.assertEqual(1,session.state.cards[target.object_id].counters["charge"])
         session=self._replay_ripples(session,reload=True)
@@ -331,8 +318,7 @@ class ProliferateEngineTests(unittest.TestCase):
             self.choose_replacement(session,session.state.pending_decision.actors[0])
         self.assertEqual([target.ref],list(self._phase_choice_refs(session)))
         self.assertGreater(session.state.cards[target.object_id].counters["charge"],2)
-        declined=self.choose(session,"A",[])
-        self.assertTrue(declined.ok,declined.summary)
+        declined = scenario.accepted_action(self, self.choose, session,"A",[])
         self.assertFalse(session.state.cards[target.object_id].phased_out)
         self._replay_ripples(session)
 
@@ -356,13 +342,11 @@ class ProliferateEngineTests(unittest.TestCase):
         engine.state.players["A"].counters["experience"] = 4
         self.stack_proliferate(engine)
 
-        result = self.choose(
+        result = scenario.accepted_action(self, self.choose,
             session,
             "A",
             ["A", target.ref],
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual({"charge": 3, "stun": 2}, target.counters)
         self.assertEqual(3, engine.state.players["A"].poison)
         self.assertEqual(4, engine.state.players["A"].energy)
@@ -443,9 +427,7 @@ class ProliferateEngineTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
-        result = self.choose(session, "A", [target.ref])
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, "A", [target.ref])
         self.assertEqual(2, target.counters["charge"])
         self.assertEqual(
             ORACLE_COMPILER_VERSION,
@@ -462,9 +444,7 @@ class ProliferateEngineTests(unittest.TestCase):
         self.stack_proliferate(engine)
         before = dict(target.counters)
 
-        result = self.choose(session, "A", [])
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, "A", [])
         self.assertEqual(before, target.counters)
         self.assertFalse(engine.state.stack)
 
@@ -489,9 +469,7 @@ class ProliferateEngineTests(unittest.TestCase):
         )
         self.stack_proliferate(engine)
 
-        result = self.choose(session, "A", [target.ref, "A"])
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, "A", [target.ref, "A"])
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertEqual({"charge": 1, "stun": 1}, target.counters)
         self.assertEqual(1, engine.state.players["A"].poison)
@@ -572,8 +550,7 @@ class ProliferateEngineTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = self.choose(session, "A", ["A", target.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, "A", ["A", target.ref])
         self.choose_replacement(session, "A")
         expected_hash = authoritative_state_hash(engine.state)
 

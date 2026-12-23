@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import os
@@ -291,8 +292,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
                 row for row in actions
                 if row.get("action") == "stage_cast_lifecycle" and row.get("card") == surge.ref
             )
-            res = session.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": stage["id"], "pay": "auto"})
             self.assertEqual(engine.state.cards[surge.object_id].zone, "exile")
             self.assertTrue(engine.state.cards[surge.object_id].face_down)
             # Privacy check: opponent C cannot see the face-down foretold card name.
@@ -345,14 +345,11 @@ class NonhandSpellAdmissionTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Surge of Brilliance", zone="hand")
         self.add(game.engine, "Island")
         self.add(game.engine, "Plains")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2})
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         stage, = (row for row in rows if row.get("action") == "stage_cast_lifecycle"
                   and row.get("card") == spell.ref)
-        result = game.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": stage["id"], "pay": "auto"})
         for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
             self.assertNotIn(spell.printed_name, json.dumps(game.packet(viewer, full=True)))
         self.priority(game, "A")
@@ -365,8 +362,7 @@ class NonhandSpellAdmissionTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         offer = self.action(game, "A", game.state.cards[spell.object_id])
         self.assertIn("foretell", {choice["id"] for choice in offer["cost_options"]})
-        result = game.act("pilot:A", {**command, "action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "action_id": offer["id"]})
         self.assertEqual("exile", game.state.stack[-1].context["cast_origin"])
         game = self.replay(game, load=True)
         library = game.state.players["A"].zones["library"]

@@ -1,5 +1,6 @@
 """Original mana-value capture and indefinite enchantment animation witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -61,9 +62,7 @@ class ManaValueEnchantmentAnimationWitnesses(InheritedNativeFixture, unittest.Te
         aura=self.add(game.engine,"Polished Sheath",ref="AURA-LOOM")
         attach_objects(game.state.cards,aura,source,source_timestamp=game.engine._next_zone_timestamp())
         trick=self.add(game.engine,"Retake the Loom",zone="hand") if bounce else None
-        self.assert_closed(game,source)
-        self.prepare(game,mana={"C":5,"W":4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C":5,"W":4})
         offer=self._offer(game,source)
         self.assertIn(target.ref,offer["target_schema"]["legal_refs"])
         self.assertNotIn(aura.ref,offer["target_schema"]["legal_refs"])

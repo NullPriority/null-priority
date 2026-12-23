@@ -21,6 +21,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -207,13 +208,11 @@ class ValigarmandaState:
             raise ValueError("exiled_card_ids must be distinct")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "source_ref": self.source_ref,
-            "controller": self.controller,
-            "lore_counters": self.lore_counters,
-            "exiled_card_ids": list(self.exiled_card_ids),
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'exiled_card_ids': 'list'},
+            order=('schema_version', 'source_ref', 'controller', 'lore_counters', 'exiled_card_ids'),
+        )
 
     @classmethod
     def from_dict(cls, value: Any) -> ValigarmandaState:

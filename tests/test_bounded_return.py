@@ -1,4 +1,5 @@
 """Bounded public return choices with pinned entry-trigger originals."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_granted_skulk import record
 from quorune.carddb import CardDatabase
 from quorune.compiler.controlled_return_templates import controlled_return_template
@@ -107,21 +109,16 @@ class BoundedReturnCompilerTests(unittest.TestCase):
 
 
 class BoundedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bounded-return.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/bounded-return-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Bounded return",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="bounded-return.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "bounded-return-cards.json",
+        ),
+        deck_name="Bounded return",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_actual_kazandu_stomper_can_decline_or_return_two_to_their_owners(self):
         session = self.session(608212301)
@@ -132,9 +129,7 @@ class BoundedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(session.engine, "Generic Bound Plains", seat="B", ref="foreign-land")
         hidden = self.add(session.engine, "Generic Bound Growth", seat="D", zone="hand", ref="private-return-fixture")
         session.engine.change_control(second.object_id, "A", reason="bounded return fixture")
-        self.assert_closed(session, stomper)
-        self.prepare(session, mana={"C": 5, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, stomper, mana={"C": 5, "G": 1})
         self.cast(session, "A", stomper)
         self.resolve_top(session)
         decision = self.resolve(session)
@@ -150,8 +145,7 @@ class BoundedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(session.state))
 
         declined = self.replay(session, load=True)
-        result = declined.act("pilot:A", {"action_id": "choose", "objects": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, declined.act, "pilot:A", {"action_id": "choose", "objects": []})
         self.assertTrue(all(declined.state.cards[card.object_id].zone == "battlefield" for card in (first, second, third)))
         self.replay(declined, load=True)
 
@@ -167,9 +161,7 @@ class BoundedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(608212302)
         source = self.add(session.engine, "Aviary Mechanic", zone="hand")
         foreign = self.add(session.engine, "Generic Bound Plains", seat="B")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 1, "W": 1})
         self.cast(session, "A", source)
         self.resolve_top(session)
         self.assertIsNone(self.resolve(session))
@@ -188,9 +180,7 @@ class BoundedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
                 spell = self.add(session.engine, "Time Wipe", zone="hand")
                 own = self.add(session.engine, "Generic Bound Body", ref="returned-before-destruction") if has_choice else None
                 foreign = self.add(session.engine, "Generic Bound Body", seat="B", ref="destroyed-after-choice")
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"C": 2, "W": 2, "U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={"C": 2, "W": 2, "U": 1})
                 self.cast(session, "A", spell)
                 decision = self.resolve(session)
                 if has_choice:
@@ -222,8 +212,7 @@ class BoundedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
                     session.engine.change_control(borrowed.object_id, "A", reason="return payment fixture")
                 self.assert_closed(session, kami)
                 life = session.state.players["A"].life
-                self.prepare(session, mana={"C": 3, "G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 3, "G": 1})
                 self.cast(session, "A", kami)
                 self.resolve_top(session)
                 decision = self.resolve(session)
@@ -240,8 +229,7 @@ class BoundedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertFalse(result.ok, result.summary)
                     self.assertEqual(before, authoritative_state_hash(session.state))
                 declined = self.replay(session, load=True)
-                result = declined.act("pilot:A", {"action_id": "choose", "cards": []})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, declined.act, "pilot:A", {"action_id": "choose", "cards": []})
                 self.assertEqual(life, declined.state.players["A"].life)
                 self.assertEqual("battlefield", declined.state.cards[borrowed.object_id].zone)
                 self.replay(declined, load=True)
@@ -258,13 +246,10 @@ class BoundedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         session.engine.move_card(commander_id, "battlefield", reason="return payment fixture")
         session.engine.change_control(commander_id, "A", reason="return payment fixture")
         commander = session.state.cards[commander_id]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 1, "G": 1})
         offer = next(row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                      if row["id"].startswith(f"activate:{source.ref}:"))
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         before = authoritative_state_hash(session.state)
         rejected = session.act("pilot:A", {"action_id": "choose", "cards": [source.ref]})
@@ -295,17 +280,13 @@ class BoundedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Generic Bound Body", seat="B", ref="kraken-blocker")
         blink = self.add(session.engine, "Cloudshift", zone="hand")
         self.add(session.engine, "Generic Bound Plains", ref="kraken-blink-land")
-        self.assert_closed(session, source)
-        self.assert_closed(session, blink)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, blink)
         self.attack(session, [(source, "B")])
         self.assertEqual(1, self.trigger_count(session, source))
         reentered = self.replay(session, load=True)
 
         self.assertEqual("semantic.choice", self.resolve(session).kind)
-        result = session.act("pilot:A", {"action_id": "choose", "cards": [payer.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [payer.ref]})
         self.assertEqual("hand", session.state.cards[payer.object_id].zone)
         life = session.state.players["B"].life
         damage = session.engine._numeric_stat(source.object_id, "power")

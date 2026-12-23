@@ -1,4 +1,5 @@
 """Native return of the graveyard arrivals from one qualified death."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -68,13 +69,11 @@ class FlyingCounterDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
         return item
 
     def choose(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         prior = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(prior, authoritative_state_hash(game.state))
 
     def test_last_controller_can_trigger_return_under_a_different_owner(self):
@@ -83,9 +82,7 @@ class FlyingCounterDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
         bear = self.add(game.engine, "Grizzly Bears", seat="B")
         gain = self.add(game.engine, "Act of Treason", zone="hand")
         murder = self.add(game.engine, "Murder", zone="hand", ref="controlled-death")
-        self.assert_closed(game, gain)
-        self.prepare(game, mana={"B": 2, "R": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, gain, mana={"B": 2, "R": 1, "C": 3})
         self.cast(game, "A", gain, [bear.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("A", game.state.cards[bear.object_id].controller)
@@ -105,8 +102,7 @@ class FlyingCounterDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
         flying = self.add(game.engine, "Wind Drake")
         opponent = self.add(game.engine, "Grizzly Bears", seat="B", ref="opposing-bear")
         wrath = self.add(game.engine, "Day of Judgment", zone="hand", ref="simultaneous-deaths")
-        self.prepare(game, mana={"W": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2, "C": 2})
         self.cast(game, "A", wrath)
         self.resolve_top(game)
         item = self.pending_return(game, bear)
@@ -122,8 +118,7 @@ class FlyingCounterDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
         bear = self.add(repeat.engine, "Grizzly Bears", ref="repeat-flier")
         for name in ("first-kill", "second-kill"):
             self.add(repeat.engine, "Murder", zone="hand", ref=name)
-        self.prepare(repeat, mana={"B": 4, "C": 2})
-        self.checkpoint(repeat)
+        scenario.prepare_checkpoint(self, repeat, mana={"B": 4, "C": 2})
         first, second = (next(card for card in repeat.state.cards.values() if card.ref == ref)
                          for ref in ("first-kill", "second-kill"))
         self.cast(repeat, "A", first, [bear.ref])
@@ -139,8 +134,7 @@ class FlyingCounterDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.add_source(game)
         generate = self.add(game.engine, "Raise the Alarm", zone="hand")
         kill = self.add(game.engine, "Murder", zone="hand")
-        self.prepare(game, mana={"C": 2, "W": 1, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1, "B": 2})
         self.cast(game, "A", generate)
         self.assertIsNone(self.resolve(game))
         tokens = sorted((card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"),
@@ -204,9 +198,7 @@ class FlyingCounterDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
         kill = self.add(game.engine, "Murder", zone="hand")
         if anchor:
             self.add(game.engine, "Grizzly Bears", seat="B", ref="aura-recipient")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"W": 1, "C": 2, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"W": 1, "C": 2, "B": 2})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[card.object_id].face_down)

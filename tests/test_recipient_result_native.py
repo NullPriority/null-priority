@@ -1,4 +1,5 @@
 """Original-card recipient lifetime and binding-aware optional compositions."""
+import scenario_protocol_fixture as scenario
 import unittest
 import recipient_result_fixture as fixtures
 
@@ -50,9 +51,7 @@ class RecipientResultNativeTests(fixtures.RecipientResultFixture, unittest.TestC
                 giver = self.add(s.engine, name, zone='hand')
                 victim = self.add(s.engine, 'Grizzly Bears')
                 pyro = self.add(s.engine, 'Prodigal Pyromancer')
-                self.assert_closed(s, giver)
-                self.prepare(s, mana={'C': 4, 'U': 2})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, giver, mana={'C': 4, 'U': 2})
                 self.cast(s, 'A', giver, [victim.ref] if name == 'Frozen Solid' else ())
                 self.settle(s)
                 if name == 'Hot Soup':
@@ -104,9 +103,7 @@ class RecipientResultNativeTests(fixtures.RecipientResultFixture, unittest.TestC
                 aura = self.add(s.engine, 'Cryoshatter', zone='hand')
                 victim = self.add(s.engine, 'Prodigal Pyromancer' if tap_cost else 'Grizzly Bears', ref='cryoshatter-victim')
                 pyro = victim if tap_cost else self.add(s.engine, 'Prodigal Pyromancer', ref='cryoshatter-damager')
-                self.assert_closed(s, aura)
-                self.prepare(s, mana={'U': 1})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, aura, mana={'U': 1})
                 self.cast(s, 'A', aura, [victim.ref])
                 self.settle(s)
                 self.activate(s, 'A', pyro, ['D'] if tap_cost else [victim.ref])
@@ -130,9 +127,7 @@ class RecipientResultNativeTests(fixtures.RecipientResultFixture, unittest.TestC
                     source = self.add(s.engine, name, zone='hand')
                     bolt = self.add(s.engine, 'Lightning Bolt', zone='hand')
                     self.add(s.engine, 'Divination', zone='hand', ref='private-recipient-hand')
-                    self.assert_closed(s, source)
-                    self.prepare(s, mana={'C': 3, 'G': 1, 'R': 1})
-                    self.checkpoint(s)
+                    scenario.prepare_checkpoint(self, s, source, mana={'C': 3, 'G': 1, 'R': 1})
                     self.cast_for(s, 'A', source, reserve={'R': 1})
                     self.settle(s)
                     self.cast(s, 'A', bolt, [source.ref])
@@ -154,9 +149,7 @@ class RecipientResultNativeTests(fixtures.RecipientResultFixture, unittest.TestC
         s = self.session(613655090)
         source = self.add(s.engine, 'Broodhatch Nantuko', zone='hand')
         pyro = self.add(s.engine, 'Prodigal Pyromancer')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 5, 'G': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 5, 'G': 1})
         action = next((a for a in s.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions'] if a['id'] == 'cast-morph:' + source.ref))
         r = s.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.assertTrue(r.ok, r.summary)
@@ -218,9 +211,7 @@ class RecipientResultNativeTests(fixtures.RecipientResultFixture, unittest.TestC
         s = self.session(613655120)
         source = self.add(s.engine, 'Deep-Slumber Titan', zone='hand')
         shock = self.add(s.engine, 'Shock', zone='hand')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 2, 'R': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 2, 'R': 3})
         self.cast_for(s, 'A', source, reserve={'R': 1})
         self.settle(s)
         self.assertTrue(s.state.cards[source.object_id].tapped)

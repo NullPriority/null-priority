@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent CR 608/611/613/702.16 contracts for temporary target effects.
@@ -327,8 +329,7 @@ class PublicProtectionGrantRuntimeTests(unittest.TestCase):
         loaded=self.replay(session,load=True);before=authoritative_state_hash(loaded.state)
         rejected=loaded.act('pilot:B',{'action_id':'choose','choice':'R'})
         self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(loaded.state))
-        accepted=loaded.act('pilot:A',{'action_id':'choose','choice':'R'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, loaded.act, 'pilot:A',{'action_id':'choose','choice':'R'})
         current=loaded.state.cards[target.object_id]
         self.assertEqual(ProtectionVerdict.BLOCKED,protection_verdict_for_ref(loaded.engine,
             loaded.engine._effective_card_data(current),red.ref))
@@ -489,8 +490,7 @@ class TemporaryTargetInteractionRuntimeTests(unittest.TestCase):
         response = {"action_id": action["id"], "targets": [target.ref], "pay": "auto"}
         if x is not None:
             response["x"] = x
-        result = session.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", response)
         return result
 
     def test_trusted_x_cast_uses_selected_cost_and_expires(self):
@@ -562,8 +562,7 @@ class TemporaryTargetInteractionRuntimeTests(unittest.TestCase):
         rejected = loaded.act("pilot:A", {"action_id": "choose", "choice": "R"})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(loaded.state))
-        chosen = loaded.act("pilot:B", {"action_id": "choose", "choice": "R"})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, loaded.act, "pilot:B", {"action_id": "choose", "choice": "R"})
         self.resolve(loaded)
         loaded_target = loaded.state.cards[target.object_id]
         loaded_blocker = loaded.state.cards[blocker.object_id]
@@ -675,15 +674,13 @@ class TemporaryTargetInteractionRuntimeTests(unittest.TestCase):
 
 
 class FixedTargetColorTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-target-color.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE_PATH], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed color witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='fixed-target-color.sqlite3',
+        sources=('bound-effect-program-cards.json', 'temporary-target-interaction-cards.json'),
+        deck_name='Fixed color witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def activate(self, session, source, ability, target):
         self.priority(session, "A")
@@ -735,10 +732,7 @@ class FixedTargetColorTests(InheritedNativeFixture, unittest.TestCase):
         self.add(engine, "Generic Bound Plains", ref="color-spare-plains")
         self.add(engine, "Island", ref="color-moonlace-island")
         engine.move_card(session.state.players["A"].zones["hand"][0], "library", log=False, semantic_events=False)
-        self.assert_closed(session, moonlace)
-        self.assert_closed(session, tails)
-        self.prepare(session, mana={"C": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, moonlace, tails, mana={"C": 1, "G": 1})
         self.cast(session, "A", bear)
         spell = session.state.stack[-1]
         initial_identity = session.state.cards[bear.object_id].logical_object_id
@@ -777,8 +771,7 @@ class FixedTargetColorTests(InheritedNativeFixture, unittest.TestCase):
         self.add(engine, "Island", ref="color-copy-island-one")
         self.add(engine, "Island", ref="color-copy-island-two")
         self.add(engine, "Island", ref="color-copy-island-three")
-        self.prepare(session, mana={"C": 4, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "W": 2})
         self.cast(session, "B", bolt, [original_target.ref])
         original_spell = session.state.stack[-1]
         for target in (original_target, copy_target):
@@ -824,8 +817,7 @@ class FixedTargetColorTests(InheritedNativeFixture, unittest.TestCase):
         original = session.state.stack[-1]
         copied = engine._copy_stack_item(controller="A", target=original, targets=[], target_groups={},
                                          reason="Permanent spell copy setup")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.cast(session, "A", moonlace, [copied.ref])
         self.resolve_top(session)
         self.assertEqual([], session.engine._target_snapshot(copied.ref)["colors"])
@@ -850,8 +842,7 @@ class FixedTargetColorTests(InheritedNativeFixture, unittest.TestCase):
         hidden.revealed_to = ["B"]
         thoughtlace = self.add(engine, "Thoughtlace", zone="hand")
         self.add(engine, "Island", ref="color-thoughtlace-island")
-        self.prepare(session, mana={"C": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "W": 1})
         self.activate(session, tails, "ab1", tails.ref)
         ability = session.state.stack[-1]
         self.priority(session, "A")
@@ -1024,16 +1015,14 @@ class CardTypeProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
                 for card in (source, equipment, same_color_spell, blink):
                     self.assert_closed(game, card)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, mana={"C": 1, "W": 1, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1, "R": 1})
                 self.assertIn(target.ref, self._offer(game, equipment)["target_schema"]["legal_refs"])
                 action = self._offer(game, source)
                 self.assertEqual({target.ref}, set(action["target_schema"]["legal_refs"]))
                 command = {"action_id": action["id"], "targets": [target.ref], "pay": "auto"}
                 for bad in (source, foreign, equipment):
                     self._reject_without_mutation(game, "A", {**command, "targets": [bad.ref]})
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertTrue(game.state.cards[source.object_id].tapped)
 
                 if stale:
@@ -1061,8 +1050,7 @@ class CardTypeProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self._reject_without_mutation(game, "B", choice)
                 for invalid in ("legendary", "lizard", "red", "artifact creature"):
                     self._reject_without_mutation(game, "A", {**choice, schema["field"]: invalid})
-                accepted = game.act("pilot:A", choice)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", choice)
                 self.assertIsNone(self.resolve(game))
                 target_card = game.state.cards[target.object_id]
                 self.assertEqual((ProtectionSpec(ProtectionQualityKind.CARD_TYPE, "artifact"),),

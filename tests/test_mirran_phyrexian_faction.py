@@ -1,5 +1,7 @@
 """Normal choice, branch targeting, ordered discard, and replay for Mirrodin Besieged."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -17,18 +19,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class MirranPhyrexianFactionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "mirran-phyrexian.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "mirran-phyrexian-faction-cards.json"], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mirran or Phyrexian", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='mirran-phyrexian.sqlite3',
+        sources=('bound-effect-program-cards.json', 'mirran-phyrexian-faction-cards.json'),
+        deck_name='Mirran or Phyrexian',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def enter(self, game, source, branch):
         self.assert_closed(game, source)
@@ -51,8 +48,7 @@ class MirranPhyrexianFactionTests(InheritedNativeFixture, unittest.TestCase):
         discard = self.add(game.engine, "Kefnet's Monument", zone="hand", ref="mirrodin-private-discard")
         for index in range(14):
             self.add(game.engine, "Kefnet's Monument", zone="graveyard", ref=f"mirrodin-artifact-{index}")
-        self.prepare(game, mana={"C": 4, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 1})
         self.enter(game, source, "Phyrexian")
         self.target(game, "A", ["C"])
         decision = self.resolve(game)
@@ -78,8 +74,7 @@ class MirranPhyrexianFactionTests(InheritedNativeFixture, unittest.TestCase):
         artifact = self.add(game.engine, "Kefnet's Monument", zone="hand")
         for index in range(4):
             self.add(game.engine, "Generic Bound Plains", ref=f"mirrodin-cast-mana-{index}")
-        self.prepare(game, mana={"C": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1})
         self.enter(game, source, "Mirran")
         self.cast_for(game, "A", artifact)
         self.assertEqual(1, self.trigger_count(game, source))

@@ -1,5 +1,6 @@
 """An arbitrary counter pays Fain's Treasure only from a controlled creature."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -19,16 +21,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FainCounterPaymentsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fain-counter-payments.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fain-counter-payments-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Fain counter payment", [DeckEntry(commander, 1, "commander"),
-                                                           DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="fain-counter-payments.sqlite3",
+        sources=("fain-counter-payments-cards.json",),
+        deck_name="Fain counter payment",
+    )
 
     def test_original_compiles_with_the_existing_any_counter_payment_authority(self):
         record = self.db.lookup("Fain, the Broker", fuzzy=False)
@@ -53,9 +50,7 @@ class FainCounterPaymentsTests(InheritedNativeFixture, unittest.TestCase):
         own.counters.update({"+1/+1": 1, "charge": 1})
         artifact.counters["charge"] = 1
         foreign.counters["charge"] = 1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         cost = SourceCounterRemovalCost(None, 1, 2)
         payments = source_counter_payment_choices(own, cost)
         charge, = [payment for payment in payments if payment.removals == (("charge", 1),)]

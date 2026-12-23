@@ -24,6 +24,7 @@ Covers:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -573,11 +574,10 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
         # Opponent B must not see A's private surveil card ref.
         self.assertNotIn("B", dec.payload_by_actor)
 
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "cards": {"graveyard": [top_ref], "top": []}},
         )
-        self.assertTrue(res.ok, res.summary)
         self.assertEqual(len(engine.state.players["A"].zones["graveyard"]), gy_before + 1)
         self.assertEqual(engine.state.cards[top_id].zone, "graveyard")
 
@@ -614,11 +614,10 @@ class P2Sb13DiscoveryDispersalTests(unittest.TestCase):
         self.assertIsNotNone(dec)
         self.assertEqual(dec.actors, ["A"])
         # Put both top cards into graveyard -> then draws the 3rd card!
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "cards": {"graveyard": top_two, "top": []}},
         )
-        self.assertTrue(res.ok, res.summary)
         self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 1)
         self.assertEqual(engine.state.cards[third_id].zone, "hand")
 
@@ -676,8 +675,7 @@ class P2Sb13DiscoveryDispersalTests(unittest.TestCase):
             self.assertEqual(dec_b.actors, ["B"])
             legal_b = dec_b.payload_by_actor["B"]["legal_actions"][0]["choice_schema"]["legal_refs"]
             self.assertEqual(legal_b, ["B-angel"])
-            res = session.act("pilot:B", {"action_id": "choose", "cards": ["B-angel"]})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "cards": ["B-angel"]})
 
             # Bounce step 2: Opponent C skipped (only lands) -> Opponent D!
             # D knows B chose B-angel (Scryfall 2018-10-05).
@@ -687,8 +685,7 @@ class P2Sb13DiscoveryDispersalTests(unittest.TestCase):
             self.assertEqual(dec_d.payload_by_actor["D"]["chosen_by_prior_players"], ["B-angel"])
             # B's Angel is still on battlefield until simultaneous bounce finishes.
             self.assertEqual(b_angel.zone, "battlefield")
-            res = session.act("pilot:D", {"action_id": "choose", "cards": ["D-bear"]})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, "pilot:D", {"action_id": "choose", "cards": ["D-bear"]})
 
             # Simultaneous bounce happened; now both B-angel and D-bear are in owners' hands.
             self.assertEqual(b_angel.zone, "hand")
@@ -779,11 +776,10 @@ class P2Sb13GrimCaptainsLockerTests(unittest.TestCase):
         dec = _pass_one_resolution(session)
         self.assertIsNotNone(dec)
         self.assertEqual(dec.actors, ["A"])
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "cards": {"graveyard": [], "top": [top_ref]}},
         )
-        self.assertTrue(res.ok, res.summary)
         self.assertEqual(engine.state.cards[top_id].zone, "library")
         self.assertEqual(engine.state.players["A"].zones["library"][-1], top_id)
 
@@ -863,7 +859,7 @@ class P2Sb13GrimCaptainsLockerTests(unittest.TestCase):
         ]
         self.assertTrue(cast_offer, f"Missing Escape cost offer for {early_bear.ref}")
         action, price = cast_offer[0]
-        cast_res = session.act(
+        cast_res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -874,7 +870,6 @@ class P2Sb13GrimCaptainsLockerTests(unittest.TestCase):
                 "exile_cards": [c.ref for c in exile_fodder],
             },
         )
-        self.assertTrue(cast_res.ok, cast_res.summary)
         self.assertEqual(early_bear.zone, "battlefield")
         for fodder in exile_fodder:
             self.assertEqual(fodder.zone, "exile")

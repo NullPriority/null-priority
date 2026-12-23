@@ -1,4 +1,5 @@
 """CR 702.166a-d. Declaration before payment and printed-instance identity."""
+import scenario_protocol_fixture as scenario
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -132,8 +133,7 @@ class BargainOfferTests(bargain_fixture.BargainFixture, unittest.TestCase):
         self.assertIn(old, paid['choice_schema']['sacrifice_cards']['legal_refs'])
         self.assertEqual('battlefield', s.state.cards[price.object_id].zone)
         s.engine.move_card(price.object_id, 'hand', log=False)
-        self.prepare(s, mana={'C': 5, 'G': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 5, 'G': 2})
         action, refreshed = self.bargain_action(s, spell)
         self.assertEqual(paid['id'], refreshed['id'])
         refs = refreshed['choice_schema']['sacrifice_cards']['legal_refs']

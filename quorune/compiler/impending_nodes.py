@@ -78,8 +78,5 @@ def _impending_end_step_node(*, node_id, line, span, capability_registry, capabi
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition",
                           FIXED_PUBLIC_STATE_INTERVENING_COVERAGE),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=closure.fingerprint if closure is not None else None,
+        **gate.node_capabilities(closure_is_not_none=True),
     )

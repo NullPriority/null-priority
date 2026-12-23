@@ -1,5 +1,6 @@
 """The fixed Goblin result depends on the actual private top-land outcome."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,16 +24,11 @@ ORIGINAL = "Rulik Mons, Warren Chief"
 
 
 class PrivateTopLandOrGoblinTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "private-top-land-or-goblin.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/private-top-land-or-goblin-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private top land and Goblin", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="private-top-land-or-goblin.sqlite3",
+        sources=("private-top-land-or-goblin-cards.json",),
+        deck_name="Private top land and Goblin",
+    )
 
     def test_complete_original_owns_the_attacking_source_and_exact_goblin_result(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -61,8 +58,7 @@ class PrivateTopLandOrGoblinTests(InheritedNativeFixture, unittest.TestCase):
                 game.engine.move_card(object_id, "exile", log=False, semantic_events=False)
         else:
             top = self.add(game.engine, top_name, zone="library", ref="rulik-private-top")
-        self.prepare(game, mana={"C": 1, "R": 1, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1, "G": 2})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.attack(game, [(source, "B")])

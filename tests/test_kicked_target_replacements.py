@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -460,9 +461,7 @@ class KickedCreaturePhasingTests(InheritedNativeFixture, unittest.TestCase):
         borrowed.owner = "B"
         artifact = self.add(game.engine, "Sol Ring")
         blink = self.add(game.engine, "Flicker of Fate", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"W": 6})
         self.cast_dismissal(game, source, "A", kicked=True)
         self.cast(game, "A", blink, [borrowed.ref])
         self.resolve_top(game)

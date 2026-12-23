@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import random
 import unittest
@@ -137,34 +138,31 @@ class RulesCore4ExileConformanceTests(unittest.TestCase):
         self.assertIsNone(cap_a)
 
         # Wrong pile option rolls back without consuming the decision or mutating RNG.
-        bad = engine.try_submit(
+        bad = scenario.rejected_action_without_message(self, engine.try_submit,
             token=cap_b.token,
             principal="pilot:B",
             action="choose",
             payload={"pile_id": "pile_nonexistent"},
         )
-        self.assertFalse(bad.ok)
         self.assertIsNotNone(engine.state.pending_decision)
         self.assertIsNone(engine.exile_pile_rng_state(stream_key="hn_stream"))
 
         # Valid choice on BOTH engines selects the exact same card and keeps it face down.
-        ok = engine.submit(
+        ok = scenario.accepted_action_without_message(self, engine.submit,
             token=cap_b.token,
             principal="pilot:B",
             action="choose",
             payload={"pile_id": "pile_2"},
         )
-        self.assertTrue(ok.ok)
         self.assertEqual(global_rng_before, random.getstate())
 
         replay_cap_b = replay_engine.permissions.capability_for("pilot:B")
-        replay_ok = replay_engine.submit(
+        replay_ok = scenario.accepted_action_without_message(self, replay_engine.submit,
             token=replay_cap_b.token,
             principal="pilot:B",
             action="choose",
             payload={"pile_id": "pile_2"},
         )
-        self.assertTrue(replay_ok.ok)
 
         # Receipt persisted in state.annotations verifies cleanly before reveal.
         receipt_entries = [
@@ -353,13 +351,12 @@ class RulesCore4ExileConformanceTests(unittest.TestCase):
         self.assertFalse(any(option in str(projected) for option in options))
         self.assertEqual(options, decision.payload_by_actor["B"]["choice_schema"]["options"])
         cap_b = engine.permissions.capability_for("pilot:B")
-        res = engine.submit(
+        res = scenario.accepted_action_without_message(self, engine.submit,
             token=cap_b.token,
             principal="pilot:B",
             action="choose",
             payload={"pile_id": options[1]},
         )
-        self.assertTrue(res.ok)
         choice_results = [a for a in engine.state.annotations if a.get("kind") == "exile.pile_choice_result"]
         self.assertEqual(src2.object_id, choice_results[-1]["source_object_id"])
 
@@ -517,13 +514,12 @@ class RulesCore4ExileConformanceTests(unittest.TestCase):
         delegated_ex = engine.permissions.capability_for("pilot:B", actor="A")
         self.assertIsNotNone(delegated_ex)
         self.assertEqual(["choose"], delegated_ex.allowed_actions)
-        res = engine.submit(
+        res = scenario.accepted_action_without_message(self, engine.submit,
             token=delegated_ex.token,
             principal="pilot:B",
             action="choose",
             payload={"pile_id": "pile_del"},
         )
-        self.assertTrue(res.ok)
 
 
 if __name__ == "__main__":

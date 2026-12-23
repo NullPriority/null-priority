@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -115,7 +116,7 @@ class AttackKeywordTriggerIntegrationTests(unittest.TestCase):
         )
         ordinary = self.permanent(engine, "Ordinary attacker")
 
-        result = self.declare(
+        result = scenario.accepted_action(self, self.declare,
             session,
             {
                 battle_cry.ref: "B",
@@ -123,8 +124,6 @@ class AttackKeywordTriggerIntegrationTests(unittest.TestCase):
                 ordinary.ref: "C",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         decision = session.state.pending_decision
         self.assertIsNotNone(decision)
         self.assertEqual("trigger.order", decision.kind)
@@ -163,8 +162,7 @@ class AttackKeywordTriggerIntegrationTests(unittest.TestCase):
             creature=False,
         )
 
-        result = self.declare(session, {attacker.ref: "B"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.declare, session, {attacker.ref: "B"})
         self.assertEqual(1, len(session.state.stack))
         self.assertIn("Exalted", session.state.stack[-1].label)
         engine.move_card(exalted_source.object_id, "graveyard")
@@ -188,11 +186,10 @@ class AttackKeywordTriggerIntegrationTests(unittest.TestCase):
             creature=False,
         )
 
-        result = self.declare(
+        result = scenario.accepted_action(self, self.declare,
             session,
             {first.ref: "B", second.ref: "B"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(
             any("Exalted" in item.label for item in session.state.stack)
         )
@@ -213,7 +210,7 @@ class AttackKeywordTriggerIntegrationTests(unittest.TestCase):
         )
         ordinary = self.permanent(engine, "Other attacker")
 
-        result = self.declare(
+        result = scenario.accepted_action(self, self.declare,
             session,
             {
                 battle_cry.ref: "B",
@@ -221,17 +218,15 @@ class AttackKeywordTriggerIntegrationTests(unittest.TestCase):
                 ordinary.ref: "C",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         decision = session.state.pending_decision
         trigger_refs = [
             row["id"]
             for row in decision.payload_by_actor["A"]["triggers"]
         ]
-        ordered = session.act(
+        ordered = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "order", "triggers": trigger_refs},
         )
-        self.assertTrue(ordered.ok, ordered.summary)
         self.assertEqual(2, len(session.state.stack))
 
         engine.move_card(battle_cry.object_id, "graveyard")
@@ -279,11 +274,10 @@ class AttackKeywordTriggerIntegrationTests(unittest.TestCase):
         )
         session.engine._issue_attackers()
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {melee.ref: "B"}},
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(session.state)
 
         with tempfile.TemporaryDirectory() as temporary:

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -166,8 +167,7 @@ class Batch7Wave4Tests(unittest.TestCase):
         prepare_fixture_main_phase(session, "A")
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
-        res = session.act("pilot:A", {"action_id": f"cast:{spell.ref}"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"cast:{spell.ref}"})
         chose = False
         for _ in range(10):
             dec = session.state.pending_decision
@@ -176,8 +176,7 @@ class Batch7Wave4Tests(unittest.TestCase):
             if dec.kind == "priority":
                 pass_current(session)
             elif dec.kind == "semantic.choice":
-                pick = session.act("pilot:A", {"action_id": "choose", "option": "R"})
-                self.assertTrue(pick.ok, pick.summary)
+                pick = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "option": "R"})
                 chose = True
                 break
             else:
@@ -254,8 +253,7 @@ class Batch7Wave4Tests(unittest.TestCase):
         prepare_fixture_main_phase(session_yes, "A")
         session_yes.initial_checkpoint = checkpoint_envelope(session_yes.state)
 
-        r_heal = session_yes.act("pilot:A", {"action_id": f"cast:{heal_yes.ref}"})
-        self.assertTrue(r_heal.ok, r_heal.summary)
+        r_heal = scenario.accepted_action(self, session_yes.act, "pilot:A", {"action_id": f"cast:{heal_yes.ref}"})
         self._drain_stack(session_yes)
         self.assertEqual(45, eng_yes.state.players["A"].life)
 
@@ -306,11 +304,10 @@ class Batch7Wave4Tests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
         self._advance_to_step(session, "combat", "declare_attackers")
-        atk = session.act(
+        atk = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "attack", "attackers": {ooze.ref: "B", atk_with.ref: "B", atk_bare.ref: "B"}},
         )
-        self.assertTrue(atk.ok, atk.summary)
         self._drain_stack(session)
 
         self.assertEqual(2, ooze.counters.get("+1/+1", 0))

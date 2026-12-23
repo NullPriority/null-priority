@@ -1,4 +1,5 @@
 """Receiver qualification stays live across crew, type layers and attachments."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import tempfile
@@ -154,8 +155,7 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
                     and any(c['k']=='crew' for c in r.get('cost_summary',{}).get('choose_cost',[]))]
         command = {'action_id': offered['id'], 'cost_cards': [crewman.ref], 'pay': 'auto'}
         self.reject(session,'B',command)
-        result = session.act('pilot:A',command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',command)
         total_power = session.state.stack[-1].context['crew']['total_power']
         self.assertIsNone(self.resolve(session))
         return total_power
@@ -201,8 +201,7 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
         crewman = self.add(session.engine,'Memnite')
         private = self.add(session.engine,'Counterspell',seat='C',zone='hand')
         for card in (aura,vehicle,crewman):self.assert_closed(session,card)
-        self.prepare(session,active='B',mana={'C':1,'U':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active='B', mana={'C':1,'U':1})
         self.cast(session,'A',aura,[vehicle.ref])
         self.assertIsNone(self.resolve(session))
         self.assertFalse(self.creature(session,vehicle))
@@ -224,13 +223,11 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
         crewman = self.add(session.engine,'Memnite')
         private = self.add(session.engine,'Counterspell',seat='C',zone='hand')
         for card in (aura,vehicle,crewman):self.assert_closed(session,card)
-        self.prepare(session,mana={'C':3,'U':2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':3,'U':2})
         offered = self.action(session,'A',aura)
         command = {'action_id':offered['id'],'targets':[vehicle.ref],'x':3,'pay':'auto'}
         self.reject(session,'B',command)
-        result = session.act('pilot:A',command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',command)
         session = self.replay(session,load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(3,session.state.cards[vehicle.object_id].counters.get('+1/+1',0))
@@ -249,8 +246,7 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
         for i in range(3):self.add(session.engine,'Memnite',seat='B',ref='opposing-memnite-'+str(i))
         private = self.add(session.engine,'Counterspell',seat='C',zone='hand')
         for card in (aura,vehicle,crewman,donate):self.assert_closed(session,card)
-        self.prepare(session,mana={'C':8,'W':1,'U':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':8,'W':1,'U':1})
         self.cast_for(session,'A',aura,[vehicle.ref],reserve={'U':1})
         self.assertIsNone(self.resolve(session))
         self.assertFalse(self.creature(session,vehicle))
@@ -268,14 +264,12 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
         vehicle = self.add(session.engine,'Renegade Freighter')
         private = self.add(session.engine,'Counterspell',seat='C',zone='hand')
         for card in (source,vehicle):self.assert_closed(session,card)
-        self.prepare(session,mana={'C':2,'W':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':2,'W':1})
         rows = session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         offered, = [r for r in rows if r['id'].startswith('activate:'+source.ref+':')]
         command = {'action_id':offered['id'],'targets':[],'pay':'auto'}
         self.reject(session,'B',command)
-        result = session.act('pilot:A',command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',command)
         self.assertEqual('graveyard',session.state.cards[source.object_id].zone)
         self.assertIsNone(self.resolve(session))
         pilots = [c for c in session.state.cards.values() if c.zone=='battlefield' and c.controller=='A'

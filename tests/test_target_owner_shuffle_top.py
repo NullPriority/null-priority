@@ -1,5 +1,7 @@
 """CR 608.2b and 701.24c. One legal target fixes the library owner."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -28,28 +30,20 @@ REVEAL = {"library.top.reveal", "library.reveal"}
 
 
 class TargetOwnerShuffleTopNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        path = Path(cls.temporary.name) / "owner-shuffle-top.sqlite3"
-        build_fixture_database(
-            [
-                FIXTURES / "bound-effect-program-cards.json",
-                FIXTURES / "mutate-casting-cards.json",
-                FIXTURES / "reveal-entry-cards.json",
-                FIXTURES / "target-owner-shuffle-top-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Target owner shuffle witness",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='owner-shuffle-top.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'mutate-casting-cards.json',
+            'reveal-entry-cards.json',
+            'target-owner-shuffle-top-cards.json',
+        ),
+        deck_name='Target owner shuffle witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        cleanup_temporary=True,
+        cleanup_database=True,
+    )
 
     def scene(self, seed, *, target_kind="card", names=LIBRARY_NAMES, response=False, aura_recipients=False):
         game = CommanderSession.create(
@@ -97,8 +91,7 @@ class TargetOwnerShuffleTopNativeTests(InheritedNativeFixture, unittest.TestCase
         if aura_recipients:
             for seat in ("A", "C"):
                 self.add(engine, "Generic Bound Body", seat=seat, ref=f"warp-aura-recipient-{seat}")
-        self.prepare(game, actor="A", active="D", mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="D", mana={"C": 2, "R": 1})
         return game, spell, target, library, bounce
 
     def compose_target(self, game):
@@ -109,14 +102,12 @@ class TargetOwnerShuffleTopNativeTests(InheritedNativeFixture, unittest.TestCase
         self.prepare(game, actor="B", active="B", mana={"G": 2, "C": 1})
         action = self.action(game, "B", part)
         cost, = [row["id"] for row in action["cost_options"] if row["id"].startswith("mutate")]
-        result = game.act("pilot:B", {
+        result = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": action["id"], "cost_option": cost, "targets": [target.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ("B",)), (pending.kind, tuple(pending.actors)))
-        result = game.act("pilot:B", {"action_id": "choose", "choice": "bottom"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "bottom"})
         self.assertIsNone(self.resolve(game))
         target = game.state.cards[target.object_id]
         self.assertEqual(
@@ -169,8 +160,7 @@ class TargetOwnerShuffleTopNativeTests(InheritedNativeFixture, unittest.TestCase
     def assert_rejects(self, game, actor, action):
         before = authoritative_state_hash(game.state)
         commands = len(game.commands)
-        result = game.act("pilot:" + actor, action)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, action)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(commands, len(game.commands))
 
@@ -181,8 +171,7 @@ class TargetOwnerShuffleTopNativeTests(InheritedNativeFixture, unittest.TestCase
             actor, = game.pending_principals()
             if actor == desired:
                 return
-            reply = game.act(actor, {"action_id": "pass"})
-            self.assertTrue(reply.ok, reply.summary)
+            reply = scenario.accepted_action(self, game.act, actor, {"action_id": "pass"})
         self.fail(f"Priority did not reach {desired}")
 
     @staticmethod
@@ -294,8 +283,7 @@ class TargetOwnerShuffleTopNativeTests(InheritedNativeFixture, unittest.TestCase
         replacement, = [option for option in packet["decision"]["ctx"]["options"] if not option.get("decline")]
         choose = {"action_id": "choose", "replacement": replacement["id"]}
         self.assert_rejects(game, "C", choose)
-        accepted = game.act("pilot:B", choose)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", choose)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("command", game.state.cards[target.object_id].zone)
         self.assertEqual([card.object_id for card in library], game.state.players["B"].zones["library"])
@@ -357,8 +345,7 @@ class TargetOwnerShuffleTopNativeTests(InheritedNativeFixture, unittest.TestCase
         submit = {"action_id": choice["id"], "cards": refs}
         self.assert_rejects(game, "C", submit)
         self.assert_rejects(game, "B", {**submit, "cards": [refs[0], refs[0]]})
-        result = game.act("pilot:B", submit)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", submit)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(order[:-1], game.state.players["B"].zones["library"])
         self.assertEqual("battlefield", game.state.cards[library[0].object_id].zone)
@@ -397,8 +384,7 @@ class TargetOwnerShuffleTopNativeTests(InheritedNativeFixture, unittest.TestCase
         self.assert_rejects(game, "A", submit)
         self.assert_rejects(game, "B", {**submit, "replacement": "unknown-reveal"})
         entry_start = game.state.event_sequence
-        result = game.act("pilot:B", submit)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", submit)
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[land.object_id]
         self.assertEqual(("battlefield", "B", "B", False), (current.zone, current.owner, current.controller, current.tapped))
@@ -445,8 +431,7 @@ class TargetOwnerShuffleTopNativeTests(InheritedNativeFixture, unittest.TestCase
                         self.assert_public_reveal(game, aura, library[1:])
                     attach = {"action_id": "choose", "aura_target": target_card.ref}
                     self.assert_rejects(game, "C", attach)
-                    result = game.act("pilot:B", attach)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:B", attach)
                     self.assertIsNone(self.resolve(game))
                     current = game.state.cards[aura.object_id]
                     self.assertEqual(("battlefield", "B", target_card.object_id),

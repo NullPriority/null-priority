@@ -14,6 +14,7 @@ from .model import (
     OrderingChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import requested_preparation
 
 
 OPERATION = "choose_linked_mass_entry"
@@ -83,13 +84,12 @@ class LinkedMassEntryChoice:
             prompt = ("Choose what the returning Aura will enchant." if choice.kind == "attachment"
                       else "Choose the opponent who will protect the returning Siege.")
             answer = ScalarChoice(choice.kind, choice.options)
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest(
-                prompt, answer,
-                FrozenMap({"stack": context.stack_ref, "operation": OPERATION,
-                           "objects": tuple({"id": row.ref, "name": row.printed_name} for row in rows)}),
-            ),
-            FrozenMap(effect),
+        return requested_preparation(
+            prompt=prompt,
+            choice=answer,
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": OPERATION,
+                       "objects": tuple({"id": row.ref, "name": row.printed_name} for row in rows)}),
+            continuation_effect=FrozenMap(effect),
         )
 
     def complete(self, continuation, response, query):

@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_land_64c1fcf1 as _is_land
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b2_15_runtime ===
@@ -185,14 +186,9 @@ def execute_rassilon_upkeep_intent(sink: Any, intent: RassilonUpkeepIntent) -> d
     from .intents import LifeChangeIntent
     from .zone_move_intent import ZoneMoveIntent
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Rassilon upkeep requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Rassilon upkeep requires its current resolving stack trigger'
+    )
 
     if intent.life_loss > 0:
         sink.apply_life_change_intent(
@@ -414,14 +410,9 @@ def execute_renegade_silent_end_step_intent(
     from ..phasing import phase_out_permanent
     from .intents import PlaceCountersIntent
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Renegade Silent requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Renegade Silent requires its current resolving stack trigger'
+    )
 
     goaded_ref: str | None = None
     if intent.target_ref is not None:

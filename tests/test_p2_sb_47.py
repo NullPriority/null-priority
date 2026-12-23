@@ -18,6 +18,7 @@ Cards covered (``continuous.control``):
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -392,8 +393,7 @@ class P2Sb47Vault87Tests(unittest.TestCase):
         _grant_mana_p2_sb_47(eng, "A", {"C": 3, "G": 1, "U": 1})
         _refresh_priority_p2_sb_47(session, "A")
 
-        res = session.act("pilot:A", {"action_id": f"cast:{vault.ref}", "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"cast:{vault.ref}", "pay": "auto"})
         _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
 
         # Chapter I triggers on entry and asks A to choose target non-Mutant creature
@@ -402,8 +402,7 @@ class P2Sb47Vault87Tests(unittest.TestCase):
         self.assertEqual(dec.kind, "semantic.target")
         self.assertEqual(session.pending_principals(), ["pilot:A"])
 
-        res = session.act("pilot:A", {"action_id": "choose", "targets": [b_bear.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [b_bear.ref]})
         _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
         self.assertEqual(eng.state.cards[b_bear.object_id].controller, "A")
 
@@ -414,8 +413,7 @@ class P2Sb47Vault87Tests(unittest.TestCase):
         self.assertIsNotNone(dec)
         self.assertEqual(dec.kind, "semantic.choice")
         self.assertIn(b_bear.ref, _choice_legal_refs_p2_sb_47(session, "A"))
-        res = session.act("pilot:A", {"action_id": "choose", "cards": [b_bear.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [b_bear.ref]})
         _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
 
         bear_now = eng.state.cards[b_bear.object_id]
@@ -447,11 +445,9 @@ class P2Sb47Vault87Tests(unittest.TestCase):
         _grant_mana_p2_sb_47(eng, "A", {"C": 3, "G": 1, "U": 1})
         _refresh_priority_p2_sb_47(session, "A")
 
-        res = session.act("pilot:A", {"action_id": f"cast:{vault.ref}", "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"cast:{vault.ref}", "pay": "auto"})
         _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
-        res = session.act("pilot:A", {"action_id": "choose", "targets": [b_bear.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [b_bear.ref]})
 
         # Ruling 9705: remove Vault 87 before chapter I resolves
         eng.move_card(vault.object_id, "graveyard", reason="test_removed", log=False)
@@ -467,11 +463,9 @@ class P2Sb47Vault87Tests(unittest.TestCase):
         _grant_mana_p2_sb_47(eng, "A", {"C": 3, "G": 1, "U": 1})
         _refresh_priority_p2_sb_47(session, "A")
 
-        res = session.act("pilot:A", {"action_id": f"cast:{vault.ref}", "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"cast:{vault.ref}", "pay": "auto"})
         _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
-        res = session.act("pilot:A", {"action_id": "choose", "targets": [b_bear.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [b_bear.ref]})
         _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
         self.assertEqual(eng.state.cards[b_bear.object_id].controller, "A")
 
@@ -544,7 +538,7 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
         connive_cost_option = connive_offer["cost_options"][0]["id"]
 
         # Power 3+ creature must be rejected even with a valid hybrid cost_option
-        bad = session.act(
+        bad = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": connive_offer["id"],
@@ -553,10 +547,9 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertFalse(bad.ok)
         self.assertNotIn("cost-option", bad.summary.lower())
 
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": connive_offer["id"],
@@ -565,7 +558,6 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(res.ok, res.summary)
         _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
 
         bear_now = eng.state.cards[b_bear.object_id]
@@ -590,8 +582,7 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
         _refresh_priority_p2_sb_47(session, "A")
 
         concoct_offer = _split_offer_p2_sb_47(session, "A", cc.ref, CONCOCT_FACE_NAME)
-        res = session.act("pilot:A", {"action_id": concoct_offer["id"], "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": concoct_offer["id"], "pay": "auto"})
         _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
 
         # Surveil 3 decision must be actor-private to pilot:A
@@ -604,7 +595,7 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
         self.assertNotIn(top_creature.ref, json.dumps(b_pkt))
 
         # Put Serra Angel into graveyard and keep Plains + Island on top
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -614,7 +605,6 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(res.ok, res.summary)
 
         # Ruling 34794 & 34796: immediately offered reanimation choice with no priority yield
         dec = session.state.pending_decision
@@ -657,7 +647,7 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
             res = session.act("pilot:A", {"action_id": concoct_offer["id"], "pay": "auto"})
             self.assertTrue(res.ok, res.summary)
             _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
-            res = session.act(
+            res = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
@@ -667,7 +657,6 @@ class P2Sb47ConniveConcoctTests(unittest.TestCase):
                     },
                 },
             )
-            self.assertTrue(res.ok, res.summary)
             _pass_priority_until_non_priority_or_empty_p2_sb_47(session)
             self.assertEqual(eng.state.cards[cc.object_id].zone, "graveyard")
             hashes.append(authoritative_state_hash(eng.state))

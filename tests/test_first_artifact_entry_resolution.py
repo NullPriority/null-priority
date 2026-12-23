@@ -1,5 +1,6 @@
 """Native first-resolution counter, life gain and source-incarnation evidence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_resolution_ordinal import (
     ABILITY_RESOLVED_HISTORY,
     FIRST_ABILITY_COUNTER_CONDITION,
@@ -23,17 +25,11 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class FirstArtifactEntryResolutionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "first-artifact-entry-resolution.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/first-artifact-entry-resolution-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("First artifact entry resolution", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="first-artifact-entry-resolution.sqlite3",
+        sources=("first-artifact-entry-resolution-cards.json",),
+        deck_name="First artifact entry resolution",
+    )
 
     def compile(self, card):
         return compile_oracle_card(
@@ -91,8 +87,7 @@ class FirstArtifactEntryResolutionTests(InheritedNativeFixture, unittest.TestCas
             self.add(game.engine, "Plains", ref="blink-plains")
         for card in (source, rival, *artifacts):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         return game, source, rival, artifacts, spell
 
     def queue_artifact(self, game, source, rival, artifact):

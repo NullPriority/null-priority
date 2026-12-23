@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -345,13 +346,11 @@ class SourceMaintenanceActionTests(unittest.TestCase):
                 actions = self.ready(session, source, {'C': 1})
                 action = next(row for row in actions if 'SPIRE' in row['id'])
                 self.checkpoint(session)
-                result = session.act('pilot:A', {'action_id': action['id']})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id']})
                 self.assertTrue(source.tapped)
                 self.resolve(session)
                 self.assertEqual(['A'], engine.state.pending_decision.actors)
-                paid = session.act('pilot:A', {'action_id': 'choose', 'pay': pay})
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': pay})
                 self.assertEqual('battlefield' if pay else 'graveyard', source.zone)
                 self.assertEqual(0 if pay else 1, engine.state.players['A'].mana_pool['C'])
                 self.replay(session)
@@ -404,8 +403,7 @@ class SourceMaintenanceActionTests(unittest.TestCase):
                 self.assertEqual(1, len(engine.state.stack))
                 self.assertEqual('A', engine.state.stack[-1].controller)
                 if blink:
-                    result = session.act('pilot:B', {'action_id': 'pass'})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'pass'})
                     engine.state.players['A'].mana_pool.update({'W': 1})
                     engine.permissions.invalidate_current(); engine.state.pending_decision = None
                     engine._grant_priority('A'); engine.pump(); self.checkpoint(session)
@@ -441,8 +439,7 @@ class SourceMaintenanceActionTests(unittest.TestCase):
         for selected in ([source.ref], [opponent.ref]):
             result = session.act('pilot:A', {'action_id': 'choose', 'cards': selected})
             self.assertFalse(result.ok); self.assertEqual(before, authoritative_state_hash(engine.state))
-        result = session.act('pilot:A', {'action_id': 'choose', 'cards': [token.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'cards': [token.ref]})
         self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
         self.assertNotIn(token.object_id, session.state.players['A'].zones['battlefield'])
         self.replay(session)
@@ -493,8 +490,7 @@ class SourceMaintenanceActionTests(unittest.TestCase):
         engine._grant_priority('A'); engine.pump(); self.checkpoint(session)
         self.resolve(session)
         self.assertEqual(['A'], engine.state.pending_decision.actors)
-        result = session.act('pilot:A', {'action_id': 'choose', 'cards': []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'cards': []})
         self.assertEqual('B', session.state.cards[source.object_id].controller)
         self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
         self.replay(session)
@@ -517,8 +513,7 @@ class SourceMaintenanceActionTests(unittest.TestCase):
         engine._grant_priority('A'); engine.pump(); self.checkpoint(session)
         self.resolve(session)
         self.assertEqual(['A'], engine.state.pending_decision.actors)
-        result = session.act('pilot:A', {'action_id': 'choose', 'pay': False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': False})
         self.assertEqual('graveyard', session.state.cards[recipient.object_id].zone)
         self.assertEqual('graveyard', session.state.cards[grant.object_id].zone)
         self.replay(session)

@@ -1,5 +1,7 @@
 """Native proof for a single source-entry and qualifying opponent-draw ability."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -62,13 +64,7 @@ class OpponentCommittedDrawTests(InheritedNativeFixture, unittest.TestCase):
         )
         database = root / "draw.sqlite3"
         build_fixture_database([inputs], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Opponent committed draw",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander],
-        )
+        native_fixture.finish_native_database(cls, database, deck_name='Opponent committed draw')
 
     def assert_no_trigger(self, game, source):
         self.assertEqual([], self.bowmasters_triggers(game, source))
@@ -286,9 +282,7 @@ class OpponentCommittedDrawTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, BOWMASTERS)
         tutor = self.add(game.engine, "Demonic Tutor", seat="B", zone="hand")
         selected = self.add(game.engine, "Plains", seat="B", zone="library", ref="tutored-private-card")
-        self.assert_closed(game, tutor)
-        self.prepare(game, actor="B", active="B", mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, tutor, actor="B", active="B", mana={"C": 1, "B": 1})
         self.cast_for(game, "B", tutor)
         decision = self.resolve(game)
         self.assertEqual(("semantic.search", ["B"]), (decision.kind, decision.actors))
@@ -311,8 +305,7 @@ class OpponentCommittedDrawTests(InheritedNativeFixture, unittest.TestCase):
             registry.remove(program.key)
         for program in legacy:
             registry.put(program)
-        self.prepare(game, active="B", actor="B", mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C": 2, "U": 1})
         self.cast_for(game, "B", spell)
         self.resolve_top(game)
         retired_draw_key = next(row.key for row in legacy if row.event == DRAW_EXCEPT_FIRST_OWN_STEP_EVENT)

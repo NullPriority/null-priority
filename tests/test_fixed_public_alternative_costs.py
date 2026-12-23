@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -11,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
@@ -70,7 +72,7 @@ def card_record(
     type_line: str = "Instant",
     keywords: tuple[str, ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000701001",
         name=name,
         mana_cost="{4}{U}",
@@ -79,17 +81,9 @@ def card_record(
         oracle_text=text,
         power="3" if "Creature" in type_line else None,
         toughness="3" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -705,7 +699,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
             {"W": 1, "U": 1, "B": 1, "R": 1, "G": 1},
             {key: option["requirements"][key] for key in "WUBRG"},
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -721,7 +715,6 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", commander.zone)
         self.assertEqual(
             2,
@@ -746,7 +739,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
         legal = option["choice_schema"]["exile_cards"]["legal_refs"]
         self.assertNotIn(spell.ref, legal)
         self.assertLessEqual({first.ref, second.ref}, set(legal))
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -755,7 +748,6 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", spell.zone)
         self.assertEqual("exile", first.zone)
         self.assertEqual("exile", second.zone)
@@ -775,7 +767,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
         stale = deepcopy(self.cast_action(stale_engine, stale_spell))
         stale_engine.move_card(stale_second.object_id, "graveyard", log=False)
         before = authoritative_state_hash(stale_engine.state)
-        rejected = stale_session.act(
+        rejected = scenario.rejected_action_without_message(self, stale_session.act,
             "pilot:A",
             {
                 "action_id": stale["id"],
@@ -784,7 +776,6 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(stale_engine.state))
         self.assertEqual("hand", stale_spell.zone)
 
@@ -856,11 +847,10 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
                 session.initial_checkpoint = checkpoint_envelope(engine.state)
                 session.commands.clear()
                 session.decisions.clear()
-                accepted = session.act("pilot:A", {
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": action["id"], "cost_option": option,
                     "pay": "manual", "payment": {color: 1},
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.assertEqual(4, engine.state.players["A"].mana_pool[color])
                 with tempfile.TemporaryDirectory() as temporary:
                     path = Path(temporary) / "combat-discount"
@@ -886,10 +876,9 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
         engine.state.turn_history = before_hit
         before = authoritative_state_hash(engine.state)
         for _ in range(2):
-            rejected = session.act("pilot:A", {
+            rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
                 "action_id": action["id"], "cost_option": option, "pay": "auto",
             })
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
 
@@ -1007,7 +996,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
         stale = deepcopy(self.cast_action(engine, card))
         self.remove_all_abilities(engine, card)
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": stale["id"],
@@ -1015,7 +1004,6 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.prepare_main(session)
         self.assertNotIn(
@@ -1046,7 +1034,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1055,7 +1043,6 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
             packet = json.dumps(
                 session.packet(principal, full=True), sort_keys=True
@@ -1127,8 +1114,7 @@ class ForceOfWillNativeTests(InheritedNativeFixture, unittest.TestCase):
         if normal_mana:
             game.state.players["A"].mana_pool.update({"C": 3, "U": 2})
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, active=active, actor=active)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, actor=active)
         self.cast_for(game, "B", target, targets)
         self.priority(game, "A")
         return game, force, blue, other, foreign, target
@@ -1155,13 +1141,11 @@ class ForceOfWillNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:A", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:A", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _submit(self, game, force, command, *, expected_mana):
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         item = self._spell(game, force)
         self.assertEqual(("A", "hand", expected_mana),
                          (item.controller, item.context["cast_origin"], item.context["mana_spent_total"]))
@@ -1319,13 +1303,11 @@ class WhiteAndFourFlyingTapsTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, response):
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:A", response)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:A", response)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _cast_result(self, game, source, response, *, origin, mana, taps):
-        result = game.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", response)
         item, = (row for row in game.state.stack if row.card_object_id == source.object_id)
         self.assertEqual((origin, mana), (item.context["cast_origin"], item.context["mana_spent_total"]))
         history, = (event for event in game.state.events if event.code == "stack.cast"
@@ -1350,8 +1332,7 @@ class WhiteAndFourFlyingTapsTests(InheritedNativeFixture, unittest.TestCase):
         game.state.players["A"].commander_casts[source.oracle_id] = 1
         game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
         gained_flying.acquired_control_turn_count = game.state.players["A"].turns_begun
-        self.prepare(game, mana={"C": 3, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 1})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertNotIn("cast:" + source.ref, {row["id"] for row in actions})
         self.cast_for(game, "B", leap, [gained_flying.ref])
@@ -1380,8 +1361,7 @@ class WhiteAndFourFlyingTapsTests(InheritedNativeFixture, unittest.TestCase):
 
         game, source = self.position(100906602)
         donors = [*self.donors(game), self.add(game.engine, "Wind Drake", ref="sephara-original-donor")]
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         response, _ = self._command(game, source, donors=donors)
         returning = donors[-1]
         original = returning.logical_object_id
@@ -1413,8 +1393,7 @@ class WhiteAndFourFlyingTapsTests(InheritedNativeFixture, unittest.TestCase):
         for card in (damage, removal):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"R": 1, "U": 1})
-        self.prepare(game, mana={"C": 4, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "W": 3})
         response, option = self._command(game, source, alternate=False)
         self.assertEqual((4, 3), (option["requirements"]["GENERIC"], option["requirements"]["W"]))
         self._cast_result(game, source, response, origin="hand", mana=7, taps=())

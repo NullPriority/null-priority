@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -9,6 +10,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session, packet_without_decision_capability
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.abilities import parse_activated_abilities
 from quorune.activation_usage import ActivationLimit
@@ -45,26 +47,14 @@ from quorune.semantic_runtime.mana_abilities import (
 
 
 def record(oracle_text: str, *, name: str = "Typed Mana Relic") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000000605",
         name=name,
         mana_cost="{2}",
         mana_value=2.0,
         type_line="Artifact",
         oracle_text=oracle_text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
         produced_mana=("C",),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -788,9 +778,7 @@ class SpecifiedColorManaTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Relic of Sauron")
         hidden = self.add(game.engine, "Generic Bound Plains", zone="hand", seat="B",
                           ref="hidden:B:specified")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         offer = self.activation_offer(game, source)
         expected = ({"U": 2}, {"B": 2}, {"R": 2}, {"U": 1, "B": 1},
                     {"U": 1, "R": 1}, {"B": 1, "R": 1})
@@ -798,11 +786,9 @@ class SpecifiedColorManaTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         payload = {"action_id": offer["id"]}
         for seat, amount in (("B", {"R": 2}), ("A", {"W": 2}), ("A", {"R": 3}), ("A", {"B": True})):
-            result = game.act("pilot:" + seat, {**payload, "mana_output": amount})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + seat, {**payload, "mana_output": amount})
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {**payload, "mana_output": {"U": 1, "R": 1}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**payload, "mana_output": {"U": 1, "R": 1}})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertFalse(game.state.stack)
         self.assertEqual({"U": 1, "R": 1}, {key: amount for key, amount in
@@ -819,12 +805,8 @@ class SpecifiedColorManaTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(605852)
         source = self.add(game.engine, "Relic of Sauron")
         spell = self.add(game.engine, "Generic Mixed Cost", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, spell)
-        self.prepare(game)
-        self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        scenario.prepare_checkpoint(self, game, source, spell)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertEqual("stack", game.state.cards[spell.object_id].zone)
@@ -860,12 +842,10 @@ class SpecifiedColorManaTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "cards": [discard.ref]}
         before = authoritative_state_hash(game.state)
         for seat, payload in (("C", command), ("A", {**command, "cards": [foreign.ref]})):
-            result = game.act("pilot:" + seat, payload)
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + seat, payload)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[second].zone)
         self.assertEqual("hand", game.state.cards[top].zone)
         self.replay(game, load=True)
@@ -879,20 +859,16 @@ class SpecifiedColorManaTests(InheritedNativeFixture, unittest.TestCase):
                 forest = self.add(game.engine, "Generic Specified Forest", ref="forest-A")
                 rival = self.add(game.engine, "Generic Specified Forest", seat="B", ref="forest-B")
                 plains = self.add(game.engine, "Generic Bound Plains")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 offer = self.activation_offer(game, source)
                 expected = ({"G": 3}, {"G": 2, "R": 1}, {"G": 1, "R": 2}, {"R": 3})
                 self.assertEqual({frozenset(mode.items()) for mode in expected}, self.output_options(offer))
                 payload = {"action_id": offer["id"], "mana_output": {"G": 2, "R": 1}}
                 before = authoritative_state_hash(game.state)
                 for wrong in ([], [rival.ref], [plains.ref], [forest.ref, plains.ref]):
-                    result = game.act("pilot:A", {**payload, "cost_cards": wrong})
-                    self.assertFalse(result.ok, result.summary)
+                    result = scenario.rejected_action(self, game.act, "pilot:A", {**payload, "cost_cards": wrong})
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", {**payload, "cost_cards": [forest.ref]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {**payload, "cost_cards": [forest.ref]})
                 self.assertTrue(game.state.cards[source.object_id].tapped)
                 self.assertEqual("graveyard", game.state.cards[forest.object_id].zone)
                 self.assertEqual("battlefield", game.state.cards[rival.object_id].zone)
@@ -949,10 +925,7 @@ class PoolDoublingManaTests(InheritedNativeFixture, unittest.TestCase):
         watch = self.add(game.engine, "Interdimensional Web Watch")
         blade = self.add(game.engine, "Doom Blade", zone="hand")
         target = self.add(game.engine, "Grizzly Bears", seat="B")
-        self.assert_closed(game, cube)
-        self.assert_closed(game, watch)
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, cube, watch, mana={"C": 3, "G": 1})
         mana = game.act("pilot:A", {"action_id": f"activate:{watch.ref}:ab2", "mana_output": {"B": 1, "R": 1}})
         self.assertTrue(mana.ok, mana.summary)
         return game, cube, blade, target
@@ -967,8 +940,7 @@ class PoolDoublingManaTests(InheritedNativeFixture, unittest.TestCase):
         forged = game.act("pilot:A", {**command, "mana_output": {"U": 4}})
         self.assertFalse(forged.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         actual = game.state.players["A"]
         self.assertEqual({"B": 2, "C": 0, "G": 2, "R": 2, "U": 0, "W": 0}, actual.mana_pool)
         self.assertEqual([(("B", 1), ("R", 1))], [lot.bundle for lot in mana_provenance_lots(actual)
@@ -994,9 +966,7 @@ class PoolDoublingManaTests(InheritedNativeFixture, unittest.TestCase):
     def test_cube_can_pay_to_double_an_empty_pool_and_replays(self):
         game = self.session(60503072)
         cube = self.add(game.engine, "Doubling Cube")
-        self.assert_closed(game, cube)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, cube, mana={"C": 3})
         result = game.act("pilot:A", {"action_id": f"activate:{cube.ref}:ab1", "pay": "manual", "payment": {"C": 3}})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
@@ -1187,8 +1157,7 @@ class FixedTriggeredManaRuntimeTests(unittest.TestCase):
 
     def activate(self, session, source, **choices):
         offer = next(action for action in self.actions(session) if action.get('source') == source.ref)
-        accepted = session.act('pilot:A', {'action_id': offer['id'], **choices})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offer['id'], **choices})
 
     def attach(self, session, aura, land):
         from quorune.attachments import attach_objects
@@ -1222,8 +1191,7 @@ class FixedTriggeredManaRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act('pilot:B', command).ok)
         self.assertFalse(session.act('pilot:A', {**command, 'mana_output': {'U': 1, 'G': 3}}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual((1, 3), tuple(session.state.players['A'].mana_pool[c] for c in 'UG'))
         self.assertEqual([0, 0, 0], [sum(session.state.players[s].mana_pool.values()) for s in 'BCD'])
         self.assertFalse(session.state.stack)
@@ -1251,8 +1219,7 @@ class FixedTriggeredManaRuntimeTests(unittest.TestCase):
             'mana': [{'source': workshop.ref, 'bundle': {'C': 3}}]})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', {**command, 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {**command, 'pay': 'auto'})
         self.assertTrue(session.state.cards[workshop.object_id].tapped)
         self.assertEqual((3, 0), tuple(session.state.players['A'].mana_pool[c] for c in 'CG'))
         self.assertEqual(0, sum(session.engine._spendable_mana_pool('A', spell_mana_spend_context('Instant')).values()))
@@ -1452,8 +1419,7 @@ class FixedTriggeredManaRuntimeTests(unittest.TestCase):
         colorless_offer = next(action for action in self.actions(session)
                                if action.get('source') == colorless.ref and action['ability'] == 'ab1')
         self.assertNotIn(TRIGGERED_MANA_OPTION_FIELD, colorless_offer.get('choice_schema') or {})
-        result = session.act('pilot:A', {'action_id': colorless_offer['id']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': colorless_offer['id']})
         self.assertEqual(2, session.state.players['A'].mana_pool['C'])
         for seat in 'ABC':
             self.assertNotIn(private.ref, json.dumps(session.packet(f'pilot:{seat}', full=True)))
@@ -1468,8 +1434,7 @@ class FixedTriggeredManaRuntimeTests(unittest.TestCase):
         self.ready(session, land)
         self.checkpoint(session)
         offer = next(action for action in self.actions(session) if action.get('card') == spell.ref)
-        result = session.act('pilot:A', {'action_id': offer['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offer['id'], 'pay': 'auto'})
         self.assertTrue(session.state.cards[land.object_id].tapped)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         self.assertEqual([{'R': 1}], [e.details['bundle'] for e in session.state.events if e.code == 'mana.triggered'])
@@ -1557,8 +1522,7 @@ class FixedTriggeredManaRuntimeTests(unittest.TestCase):
                     command[TRIGGERED_MANA_OPTION_FIELD] = selected
                 else:
                     self.assertNotIn(TRIGGERED_MANA_OPTION_FIELD, schema)
-                result = session.act('pilot:A', command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                 self.assertEqual((1, int(monarch == 'A')), tuple(session.state.players['A'].mana_pool[color] for color in 'UG'))
                 self.replay(session, load=True)
 
@@ -1613,16 +1577,14 @@ class FixedTriggeredManaRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', {'action_id': mana['id']}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:B', {'action_id': mana['id']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': mana['id']})
         session = self.replay(session, load=True)
         for seat, action in (('B', 'assist:finish-mana'), ('A', 'assist:finish-mana'),
                              ('B', 'assist:contribute'), ('A', 'assist:pay')):
             command = {'action_id': action}
             if action == 'assist:contribute':
                 command['assist_amount'] = 3
-            result = session.act(f'pilot:{seat}', command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f'pilot:{seat}', command)
         self.assertTrue(session.state.cards[land.object_id].tapped)
         self.assertEqual([0, 0], [sum(session.state.players[seat].mana_pool.values()) for seat in 'AB'])
         self.assertEqual([{'R': 1}], [e.details['bundle'] for e in session.state.events if e.code == 'mana.triggered'])
@@ -1728,11 +1690,10 @@ class FixedManaRuntimeTests(unittest.TestCase):
             for mode in offered
         ])
         before = engine.state.players[ring.controller].mana_pool["C"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{ring.controller}",
             {"a": "activate", "source": ring.ref, "ability": ability.ability_id},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(ring.tapped)
         self.assertEqual(before + 2, engine.state.players[ring.controller].mana_pool["C"])
 
@@ -1784,7 +1745,7 @@ class FixedManaRuntimeTests(unittest.TestCase):
         before_pool = dict(player.mana_pool)
         before_events = len(session.state.events)
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             f"pilot:{ring.controller}",
             {
                 "a": "activate",
@@ -1793,8 +1754,6 @@ class FixedManaRuntimeTests(unittest.TestCase):
                 "mana_output": {"U": 2},
             },
         )
-
-        self.assertFalse(result.ok)
         restored_ring = session.state.cards[ring.object_id]
         self.assertFalse(restored_ring.tapped)
         self.assertEqual(
@@ -1940,11 +1899,10 @@ class FixedManaRuntimeTests(unittest.TestCase):
         self.assertEqual("C", ring.controller)
         self.assertIn(ring.ref, own_sources)
         self.assertNotIn(ring.ref, opposing_sources)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"a": "activate", "source": ring.ref, "ability": ability.ability_id},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, session.state.players["C"].mana_pool["C"])
         self.assertEqual(0, session.state.players["A"].mana_pool["C"])
 
@@ -1968,11 +1926,10 @@ class FixedManaRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{ring.controller}",
             {"a": "activate", "source": ring.ref, "ability": ability.ability_id},
         )
-        self.assertTrue(result.ok, result.summary)
 
         with tempfile.TemporaryDirectory() as temporary:
             game_dir = Path(temporary) / "fixed-mana-replay"
@@ -2007,7 +1964,7 @@ class FixedManaRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{source.controller}",
             {
                 "a": "activate",
@@ -2016,7 +1973,6 @@ class FixedManaRuntimeTests(unittest.TestCase):
                 "mana_output": {"R": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, session.state.players[source.controller].mana_pool["R"])
         self.assertEqual(0, session.state.players[source.controller].mana_pool["B"])
 
@@ -2191,11 +2147,10 @@ class FixedManaRuntimeTests(unittest.TestCase):
             },
         )
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "activate", "source": source.ref, "ability": "ab1"},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertFalse(source.tapped)
         with self.assertRaises(ManaProvenanceError):
@@ -2226,7 +2181,7 @@ class FixedManaRuntimeTests(unittest.TestCase):
             "_activated_abilities",
             return_value=(ability,),
         ):
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{ring.controller}",
                 {
                     "a": "activate",
@@ -2235,7 +2190,6 @@ class FixedManaRuntimeTests(unittest.TestCase):
                     "mana_output": {"U": 1},
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             ring.tapped = False
             self.assertEqual(
                 ("unavailable", "already_activated_this_turn"),
@@ -2348,14 +2302,12 @@ class FixedManaLifeResultTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         game.engine.change_control(source.object_id, "A", reason="fixture control")
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         action = {"action_id": f"activate:{source.ref}:ab1"}
         self.reject(game, "B", action)
         self.reject(game, "A", {**action, "mana_output": {"U": 1}})
         self.reject(game, "A", {**action, "mana_output": {"C": 2}})
-        accepted = self.source_action(game, source)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, self.source_action, game, source)
         self.assertEqual(1, game.state.players["A"].mana_pool["C"])
         self.assertEqual([41, 40, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
         self.assertTrue(game.state.cards[source.object_id].tapped)
@@ -2379,13 +2331,11 @@ class FixedManaLifeResultTests(InheritedNativeFixture, unittest.TestCase):
                 for card in (source, spell, boon, heron):
                     self.assert_closed(game, card)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 if automatic:
                     self.cast(game, "A", spell)
                 else:
-                    result = self.source_action(game, source)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, self.source_action, game, source)
                 self.assertEqual("replacement.order", game.state.pending_decision.kind)
                 self.assertEqual(["pilot:A"], list(game.pending_principals()))
                 self.assertFalse(game.state.cards[source.object_id].tapped)
@@ -2400,8 +2350,7 @@ class FixedManaLifeResultTests(InheritedNativeFixture, unittest.TestCase):
                            "replacement": next(row["id"] for row in options if label in row["label"])}
                 self.reject(game, "B", command)
                 self.reject(game, "A", {**command, "replacement": "unoffered-order"})
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual([life, 40, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
                 self.assertTrue(game.state.cards[source.object_id].tapped)
                 self.assertEqual(int(not automatic), game.state.players["A"].mana_pool["C"])
@@ -2419,8 +2368,7 @@ class FixedManaLifeResultTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, spell, blocker, boon):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast(game, "A", spell)
         self.assertEqual("priority", game.state.pending_decision.kind)
         self.assertEqual([40, 40, 40, 40], [game.state.players[seat].life for seat in "ABCD"])

@@ -1,4 +1,6 @@
 """Native evidence for a fixed Food result on a retained own-hand cast entry."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -57,12 +59,7 @@ class HandCastFoodEntryTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(part)
         path = folder / "hand-cast-food-entry.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Hand-cast Food entry", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Hand-cast Food entry', land='Generic Bound Plains')
 
     def _original(self):
         card = self.db.lookup(TROLL, fuzzy=False)
@@ -78,11 +75,9 @@ class HandCastFoodEntryTests(InheritedNativeFixture, unittest.TestCase):
 
     def _accept(self, game, seat, command, *, rejected="D"):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + rejected, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + rejected, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def _cast_paid(self, game, card, payment):
         quote = self._offer(game, "A", f"cast:{card.ref}")
@@ -170,8 +165,7 @@ class HandCastFoodEntryTests(InheritedNativeFixture, unittest.TestCase):
         original = self.add(game.engine, TROLL, seat="B")
         clone = self.add(game.engine, "Clone", zone="hand")
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="food-private")
-        self.prepare(game, mana={"C": 5, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 1})
         self._cast_paid(game, clone, {"C": 3, "U": 1})
         decision = self.resolve(game)
         self.assertEqual("replacement.order", decision.kind)
@@ -198,8 +192,7 @@ class HandCastFoodEntryTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, TROLL, zone="hand")
         piper = self.add(game.engine, "Elvish Piper")
         piper.acquired_control_turn_count = -1
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         quote = self._offer(game, "A", f"activate:{piper.ref}:")
         self._accept(game, "A", {"action_id": quote, "pay": "manual", "payment": {"G": 1}})
         choice = self.resolve(game)
@@ -220,8 +213,7 @@ class HandCastFoodEntryTests(InheritedNativeFixture, unittest.TestCase):
         library = game.state.players["A"].zones["library"]
         library.remove(source.object_id)
         library.append(source.object_id)
-        self.prepare(game, mana={"C": 3, "R": 1, "G": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 1, "G": 4})
         self._cast_paid(game, impulse, {"C": 1, "R": 1})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[source.object_id].zone)

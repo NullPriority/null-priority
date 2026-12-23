@@ -1,5 +1,6 @@
 """CR 303.1, 304.1, 304.5, 306.1 and 307.5. Four-seat timing boundaries."""
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from itertools import product
@@ -66,11 +67,10 @@ class HandTimingTests(unittest.TestCase):
     def cast(self, game, seat, source, targets=(), payment=None):
         self.priority(game, seat)
         self.assertIn("cast:" + source.ref, {row["id"] for row in self.offered(game, seat)})
-        result = game.act("pilot:" + seat, {
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {
             "action_id": "cast:" + source.ref, "targets": list(targets),
             "pay": "manual", "payment": payment,
         })
-        self.assertTrue(result.ok, result.summary)
 
     blocked = restrictions.TemporaryCastRestrictionTests.blocked
 
@@ -93,8 +93,7 @@ class HandTimingTests(unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def assert_spell(self, game, source, seat):
@@ -109,8 +108,7 @@ class HandTimingTests(unittest.TestCase):
         aura = self.add(game.engine, "Black Ward", zone="hand")
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
         private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
-        self.prepare(game, mana={"W": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "R": 1})
         self.cast(game, "A", bolt, ["B"], {"R": 1})
         self.assert_spell(game, bolt, "A")
         self.blocked(game, "A", aura, {"targets": [body.ref], "pay": "manual", "payment": {"W": 1}})
@@ -153,8 +151,7 @@ class HandTimingTests(unittest.TestCase):
                 walker = self.add(game.engine, "Archangel Elspeth", zone="hand")
                 private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
                 payment = {"W": 2, "C": 2}
-                self.prepare(game, active=active, mana=payment)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, active=active, mana=payment)
                 if active == "A":
                     self.cast(game, "A", walker, payment=payment)
                     self.assert_spell(game, walker, "A")
@@ -171,16 +168,14 @@ class HandTimingTests(unittest.TestCase):
         creature = self.add(game.engine, "Grizzly Bears")
         game.engine.move_card(aura.object_id, "library", position="top", log=False)
         mana = {"G": 1, "R": 1, "C": 1}
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         self.assertTrue(ActionWindow.capture(game.state, "A").as_sorcery)
         self.cast(game, "A", cascade, payment=mana)
         decision = self.resolve(game)
         self.assertEqual("selection.exile_cast", decision.kind)
         window = ActionWindow.capture(game.state, "A")
         self.assertFalse(window.as_sorcery)
-        result = game.act("pilot:A", {"action_id": "cast", "targets": [creature.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast", "targets": [creature.ref]})
         self.assert_spell(game, aura, "A")
         self.assertFalse(game.state.delayed_triggers)
         self.assertIsNone(self.resolve(game))
@@ -202,8 +197,7 @@ class HandTimingTests(unittest.TestCase):
         pinger = self.add(game.engine, "Prodigal Pyromancer")
         pinger.acquired_control_turn_count = -1
         private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
-        self.prepare(game, actor="B", active="A", mana={"W": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="A", mana={"W": 1, "R": 1})
         self.cast(game, "B", silence, payment={"W": 1})
         self.assertIsNone(self.resolve(game))
         self.priority(game, "A")
@@ -232,8 +226,7 @@ class HandTimingTests(unittest.TestCase):
             )
             self.assertEqual(expected, game.engine._ability_availability("A", pinger, ability))
         self.assertIn(damage, options)
-        result = game.act("pilot:A", instant_command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", instant_command)
         self.assertTrue(game.state.cards[pinger.object_id].tapped)
         self.assertEqual(2, len(game.state.stack))
         self.assertEqual(pinger.object_id, game.state.stack[-1].source_object_id)
@@ -243,8 +236,7 @@ class HandTimingTests(unittest.TestCase):
         self.assertFalse(game.state.players["A"].zones["hand"])
         self.assertTrue(active_temporary_cast_restrictions(game.engine, "A"))
         self.assertIn(animate, {row["id"] for row in self.offered(game, "A")})
-        result = game.act("pilot:A", sorcery_command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", sorcery_command)
         self.assertTrue(game.state.cards[speaker.object_id].tapped)
         self.assertEqual(speaker.object_id, game.state.stack[-1].source_object_id)
         self.private_replay(game, private)

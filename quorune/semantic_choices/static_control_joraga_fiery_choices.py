@@ -35,6 +35,7 @@ from ..semantic_runtime.static_control_joraga_fiery_runtime import (
     legal_attached_equipment,
     legal_battlefield_creatures,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -45,6 +46,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, *field_names: str) -> str:
@@ -142,12 +144,9 @@ class JoragaInvocationChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason=f"{JORAGA_INVOCATION_NAME} resolves with no player choice required"
-            ),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason=f"{JORAGA_INVOCATION_NAME} resolves with no player choice required",
+            intent=intent,
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -168,7 +167,7 @@ class JoragaInvocationChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -213,19 +212,16 @@ class FieryAnnihilationChoiceHandler:
         source_ref = _source_ref_from_effect(effect, context)
         candidates = legal_battlefield_creatures(context)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_targets"),
+            return automatic_preparation(
+                reason="no_legal_creature_targets",
                 continuation_effect=FrozenMap(dict(effect)),
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FIERY_ANNIHILATION_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="creature_ref",
                 legal_refs=candidates,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -235,10 +231,6 @@ class FieryAnnihilationChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -276,7 +268,7 @@ class FieryAnnihilationChoiceHandler:
             equipment_ref="",
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -332,13 +324,12 @@ class FieryAnnihilationEquipmentChoiceHandler:
                 equipment_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_attached_equipment"),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="no_attached_equipment",
+                intent=intent,
                 continuation_effect=FrozenMap(dict(effect)),
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FIERY_ANNIHILATION_NAME}: Exile up to one target Equipment attached to that creature.",
             choice=ScalarChoice(
                 field_name="equipment_ref",
@@ -354,10 +345,6 @@ class FieryAnnihilationEquipmentChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -372,32 +359,28 @@ class FieryAnnihilationEquipmentChoiceHandler:
         raw_choice = _extract_single_ref(response, "equipment_ref")
         turn_seq = _current_turn_sequence(query)
         if raw_choice == FIERY_OPTION_DECLINE or raw_choice == "":
-            return SemanticChoiceCompletion(
-                intents=(
-                    FieryAnnihilationIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        creature_ref=creature_ref,
-                        equipment_ref="",
-                        turn_sequence=turn_seq,
-                    ),
-                )
+            return intent_completion(
+                intent=FieryAnnihilationIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    creature_ref=creature_ref,
+                    equipment_ref="",
+                    turn_sequence=turn_seq,
+                ),
             )
         legal = set(legal_attached_equipment(query, creature_ref))
         if raw_choice not in legal:
             raise SemanticChoiceError(
                 f"Illegal Equipment target for {FIERY_ANNIHILATION_NAME}: {raw_choice}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                FieryAnnihilationIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    creature_ref=creature_ref,
-                    equipment_ref=raw_choice,
-                    turn_sequence=turn_seq,
-                ),
-            )
+        return intent_completion(
+            intent=FieryAnnihilationIntent(
+                controller=controller,
+                source_ref=source_ref,
+                creature_ref=creature_ref,
+                equipment_ref=raw_choice,
+                turn_sequence=turn_seq,
+            ),
         )
 
 

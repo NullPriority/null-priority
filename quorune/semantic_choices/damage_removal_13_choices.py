@@ -89,6 +89,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_08_choices ===
@@ -135,9 +136,8 @@ class DarkSalvationChoiceHandler:
 
         if not target_player:
             if not players:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="dark_salvation_no_players"),
+                return automatic_preparation(
+                    reason="dark_salvation_no_players",
                     continuation_effect=None,
                 )
             base = self._base_effect(effect, context)
@@ -159,7 +159,6 @@ class DarkSalvationChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(base),
             )
 
@@ -170,12 +169,9 @@ class DarkSalvationChoiceHandler:
                 next_eff["_target_player"] = target_player
                 next_eff["_target_creature_ref"] = ""
                 next_eff["_target_creature_chosen"] = True
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="dark_salvation_no_creatures",
-                        prepend_effects=(FrozenMap(next_eff),),
-                    ),
+                return automatic_preparation(
+                    reason="dark_salvation_no_creatures",
+                    prepend_effects=(FrozenMap(next_eff),),
                     continuation_effect=None,
                 )
             base = self._base_effect(effect, context)
@@ -188,9 +184,7 @@ class DarkSalvationChoiceHandler:
                     field_name="target_creature",
                     legal_refs=legal_refs,
                     zones=("battlefield",),
-                    visibility="public",
                     minimum=0,
-                    maximum=1,
                 ),
                 public_context=FrozenMap(
                     {
@@ -204,13 +198,11 @@ class DarkSalvationChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(base),
             )
 
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="dark_salvation_ready"),
+        return automatic_preparation(
+            reason="dark_salvation_ready",
             continuation_effect=None,
         )
 
@@ -312,9 +304,8 @@ class EmptyTheLaboratoryChoiceHandler:
         x_value = int(effect.get("_x_value", 0) or 0)
         chosen = bool(effect.get("_sacrifices_chosen", False))
         if chosen:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_the_laboratory_ready"),
+            return automatic_preparation(
+                reason="empty_the_laboratory_ready",
                 continuation_effect=None,
             )
 
@@ -322,12 +313,9 @@ class EmptyTheLaboratoryChoiceHandler:
             next_eff = self._base_effect(effect, context)
             next_eff["_sacrifice_refs"] = ()
             next_eff["_sacrifices_chosen"] = True
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="empty_the_laboratory_x_zero",
-                    prepend_effects=(FrozenMap(next_eff),),
-                ),
+            return automatic_preparation(
+                reason="empty_the_laboratory_x_zero",
+                prepend_effects=(FrozenMap(next_eff),),
                 continuation_effect=None,
             )
 
@@ -336,12 +324,9 @@ class EmptyTheLaboratoryChoiceHandler:
             next_eff = self._base_effect(effect, context)
             next_eff["_sacrifice_refs"] = ()
             next_eff["_sacrifices_chosen"] = True
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="empty_the_laboratory_no_zombies",
-                    prepend_effects=(FrozenMap(next_eff),),
-                ),
+            return automatic_preparation(
+                reason="empty_the_laboratory_no_zombies",
+                prepend_effects=(FrozenMap(next_eff),),
                 continuation_effect=None,
             )
 
@@ -350,12 +335,9 @@ class EmptyTheLaboratoryChoiceHandler:
             next_eff = self._base_effect(effect, context)
             next_eff["_sacrifice_refs"] = tuple(c.ref for c in zombies)
             next_eff["_sacrifices_chosen"] = True
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="empty_the_laboratory_auto_all_zombies",
-                    prepend_effects=(FrozenMap(next_eff),),
-                ),
+            return automatic_preparation(
+                reason="empty_the_laboratory_auto_all_zombies",
+                prepend_effects=(FrozenMap(next_eff),),
                 continuation_effect=None,
             )
 
@@ -367,7 +349,6 @@ class EmptyTheLaboratoryChoiceHandler:
                 field_name="sacrifice_zombies",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                visibility="public",
                 minimum=required,
                 maximum=required,
             ),
@@ -382,7 +363,6 @@ class EmptyTheLaboratoryChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(base),
         )
 
@@ -444,19 +424,7 @@ P2_B4_08_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_26_choices ===
-def _extract_str_tuple(response: Any, *field_names: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x is not None and str(x))
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                return _extract_str_tuple(response[key], *field_names)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
 
 
 def _call_damage_control_followup(
@@ -524,8 +492,7 @@ class BobReluctantHydraAgentChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": BOB_OP,
@@ -534,11 +501,8 @@ class BobReluctantHydraAgentChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="no_choice_required",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="no_choice_required",
         )
 
     def complete(
@@ -557,7 +521,7 @@ class BobReluctantHydraAgentChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -649,8 +613,7 @@ class CallDamageControlChoiceHandler:
                 modes=modes,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CALL_DAMAGE_CONTROL_OP,
@@ -660,11 +623,9 @@ class CallDamageControlChoiceHandler:
                         "modes": modes,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_modes",
-                    prepend_effects=prepend,
-                ),
+                intent=intent,
+                reason="presupplied_modes",
+                prepend_effects=prepend,
             )
 
         request = SemanticChoiceRequest(
@@ -696,7 +657,6 @@ class CallDamageControlChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -745,7 +705,7 @@ class CallDamageControlChoiceHandler:
             modes=modes,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=prepend)
+        return intent_completion(intent=intent, prepend_effects=prepend)
 
 
 # ---------------------------------------------------------------------------
@@ -813,8 +773,7 @@ class CallDamageControlReturnChoiceHandler:
                 card_refs=card_refs,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CALL_DAMAGE_CONTROL_RETURN_OP,
@@ -825,11 +784,8 @@ class CallDamageControlReturnChoiceHandler:
                         "card_refs": card_refs,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_cards",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_cards",
             )
 
         if not modes or not legal:
@@ -840,8 +796,7 @@ class CallDamageControlReturnChoiceHandler:
                 card_refs=(),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CALL_DAMAGE_CONTROL_RETURN_OP,
@@ -852,11 +807,8 @@ class CallDamageControlReturnChoiceHandler:
                         "card_refs": (),
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -871,7 +823,6 @@ class CallDamageControlReturnChoiceHandler:
                 minimum=0,
                 maximum=min(len(modes), len(legal)),
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -894,7 +845,6 @@ class CallDamageControlReturnChoiceHandler:
                     "modes": modes,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -924,7 +874,7 @@ class CallDamageControlReturnChoiceHandler:
             card_refs=card_refs,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_26_CHOICE_HANDLERS = (
@@ -1046,24 +996,21 @@ class InvokeTheFiremindChoiceHandler:
 
         cont["mode"] = mode
         if mode == INVOKE_THE_FIREMIND_MODE_DRAW:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="resolve_invoke_the_firemind_draw"),
+            return automatic_preparation(
+                reason="resolve_invoke_the_firemind_draw",
                 continuation_effect=FrozenMap(cont),
             )
 
         if target_ref:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="resolve_invoke_the_firemind_damage"),
+            return automatic_preparation(
+                reason="resolve_invoke_the_firemind_damage",
                 continuation_effect=FrozenMap(cont),
             )
 
         legal_targets = _legal_any_targets(host_or_query)
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -1117,7 +1064,7 @@ class InvokeTheFiremindChoiceHandler:
                     cont["source_object_id"] = source_object_id
                 cont["x_value"] = x_value
                 cont["mode"] = mode
-                return SemanticChoiceCompletion(intents=(), prepend_effects=(FrozenMap(cont),))
+                return SemanticChoiceCompletion(prepend_effects=(FrozenMap(cont),))
 
         if mode == INVOKE_THE_FIREMIND_MODE_DRAW:
             intent_draw = InvokeTheFiremindDrawIntent(
@@ -1126,7 +1073,7 @@ class InvokeTheFiremindChoiceHandler:
                 source_object_id=source_object_id,
                 x_value=x_value,
             )
-            return SemanticChoiceCompletion(intents=(intent_draw,))
+            return intent_completion(intent=intent_draw)
 
         target_ref = _resolve_target_ref(effect, item)
         if not target_ref and response is not None:
@@ -1138,7 +1085,7 @@ class InvokeTheFiremindChoiceHandler:
             x_value=x_value,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent_dmg,))
+        return intent_completion(intent=intent_dmg)
 
 
 class SavraBlackSacrificeChoiceHandler:
@@ -1179,9 +1126,8 @@ class SavraBlackSacrificeChoiceHandler:
 
         if not _card_has_color(host_or_query, sac_card, "B", fallback_colors=fallback_colors):
             cont["not_black"] = True
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="sacrificed_creature_not_black"),
+            return automatic_preparation(
+                reason="sacrificed_creature_not_black",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -1190,16 +1136,14 @@ class SavraBlackSacrificeChoiceHandler:
         current_life = int(getattr(pstate, "life", 0)) if pstate is not None else 0
         if current_life < SAVRA_BLACK_LIFE_COST:
             cont["insufficient_life"] = True
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="insufficient_life_to_pay"),
+            return automatic_preparation(
+                reason="insufficient_life_to_pay",
                 continuation_effect=FrozenMap(cont),
             )
 
         if "pay_life" in effect:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="pay_life_preset"),
+            return automatic_preparation(
+                reason="pay_life_preset",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -1264,7 +1208,7 @@ class SavraBlackSacrificeChoiceHandler:
             pay_life=pay_life,
             opponent_choices=opponent_choices,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 class SavraGreenSacrificeChoiceHandler:
@@ -1304,16 +1248,14 @@ class SavraGreenSacrificeChoiceHandler:
 
         if not _card_has_color(host_or_query, sac_card, "G", fallback_colors=fallback_colors):
             cont["not_green"] = True
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="sacrificed_creature_not_green"),
+            return automatic_preparation(
+                reason="sacrificed_creature_not_green",
                 continuation_effect=FrozenMap(cont),
             )
 
         if "gain_life" in effect:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="gain_life_preset"),
+            return automatic_preparation(
+                reason="gain_life_preset",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -1370,7 +1312,7 @@ class SavraGreenSacrificeChoiceHandler:
             sacrificed_ref=sac_ref,
             gain_life=gain_life,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B7_40_CHOICE_HANDLERS: tuple[Any, ...] = (

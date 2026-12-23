@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import tempfile
 from pathlib import Path
@@ -23,19 +25,13 @@ class OpponentCastTests(InheritedNativeFixture, unittest.TestCase):
     _choice = casts.TargetedGraveyardCastRuntimeTests._choice
     name = "Diluvian Primordial"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-casts.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "targeted-graveyard-cast-cards.json",
-            "precons-finish-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opponent spells", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='opponent-casts.sqlite3',
+        sources=('bound-effect-program-cards.json', 'targeted-graveyard-cast-cards.json', 'precons-finish-cards.json'),
+        deck_name='Opponent spells',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_entry_cast_per_opponent(self):
         record = self.db.lookup(self.name, fuzzy=False)
@@ -69,8 +65,7 @@ class OpponentCastTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         b, c, other = [self.add(game.engine, "Concentrate", seat=seat, zone="graveyard", ref="loan-" + str(i))
                        for i, seat in enumerate("BCB")]
-        self.prepare(game, mana={"U": 2, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2, "C": 5})
         self.cast_for(game, "A", source)
         self.assertEqual("semantic.target", self.resolve(game).kind)
         targets = [{"group": "seat_b", "ref": b.ref}, {"group": "seat_c", "ref": other.ref}]

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.146/712.8c: Disturb casts the back face for its own cost."""
@@ -163,14 +164,12 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         session = self.session(7120801)
         source = self.add(session.engine, 'Lunarch Veteran // Luminous Phantom',
                           zone='hand', ref='face-default')
-        self.prepare(session, mana={'W': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'C': 1})
         action = 'cast:' + source.ref
         for seat in 'BCD':
             self.assertNotIn(source.ref, json.dumps(session.packet('pilot:' + seat, full=True)))
         self.reject(session, action, face='Luminous Phantom', cost_option='disturb', pay='auto')
-        result = session.act('pilot:A', {'action_id': action, 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action, 'pay': 'auto'})
         self.assertEqual(1, len(session.state.stack))
         self.assertEqual('Lunarch Veteran', session.state.cards[source.object_id].active_face)
         self.reject(session, action + ':face:Luminous Phantom', face='Luminous Phantom', pay='auto')
@@ -197,8 +196,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
                     engine, actor="B", target_player="A", source_id=target.object_id,
                     restriction=TemporaryCastRestrictionSpec("target", kind),
                 )
-                self.prepare(session, mana={"C": 2, "U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 1})
                 back = "Lanterns' Lift"
                 action = f"cast:{source.ref}:face:{back}"
                 rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -236,9 +234,8 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         self.assertNotIn(private.ref, json.dumps(session.packet('pilot:B', full=True)))
         self.reject(session, action_id, 'D', face=back, cost_option='disturb', pay='auto')
         self.reject(session, action_id, face=back, cost_option='normal', pay='auto')
-        result = session.act('pilot:A', {'action_id': action_id, 'face': back,
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action_id, 'face': back,
             'cost_option': 'disturb', 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
         current = session.state.cards[source.object_id]
         self.assertEqual(('stack', back), (current.zone, current.active_face))
         self.assertEqual(1, engine._effective_card_data(current)['mana_value'])
@@ -261,8 +258,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         counter = self.add(engine, 'Counterspell', seat='B', zone='hand', ref='disturb-counter')
         self.assert_closed(session, source)
         engine.state.players['B'].mana_pool['U'] = 2
-        self.prepare(session, mana={'C': 1, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'U': 1})
         self.disturb(session, source)
         spell_ref = session.state.stack[-1].ref
         self.cast(session, 'B', counter, [spell_ref])
@@ -278,9 +274,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         engine = session.engine
         source = self.add(engine, 'Lunarch Veteran // Luminous Phantom', zone='graveyard', ref='disturb-bounced')
         bounce = self.add(engine, 'Unsummon', zone='hand', ref='disturb-bounce')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'W': 2, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'W': 2, 'U': 1})
         self.disturb(session, source, reserve={'U': 1})
         self.resolve(session)
         self.cast(session, 'A', bounce, [session.state.cards[source.object_id].ref])
@@ -305,9 +299,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         self.add(engine, 'Transcendent Envoy', ref='disturb-aura-reducer')
         wrong = self.add(engine, 'Sphere of Resistance', ref='disturb-aura-increase')
         target = self.add(engine, 'Generic Bound Body', seat='B', ref='disturb-aura-target')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'U': 1})
         back = "Lanterns' Lift"
         action_id = f'cast:{source.ref}:face:{back}'
         self.reject(session, action_id, face=back, cost_option='disturb', targets=[wrong.ref], pay='auto')
@@ -334,8 +326,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
                 private = self.add(engine, 'Generic Bound Growth', seat='C', zone='hand', ref='disturb-departure-private')
                 self.assert_closed(session, source)
                 engine.state.players['B'].mana_pool['U'] = 1
-                self.prepare(session, mana={'C': 2, 'U': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1})
                 self.assertNotIn(private.ref, json.dumps(session.packet('pilot:D', full=True)))
                 self.disturb(session, source, [target.ref])
                 if attached:
@@ -363,9 +354,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         front_kill = self.add(engine, 'Murder', zone='hand', ref='disturb-front-kill')
         back_kill = self.add(engine, 'Murder', zone='hand', ref='disturb-back-kill')
         private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='disturb-history-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 10, 'B': 6, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 10, 'B': 6, 'R': 1})
         self.cast(session, 'A', shock, [target.ref])
         self.resolve(session)
         self.assertEqual('battlefield', session.state.cards[target.object_id].zone)
@@ -407,8 +396,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
             grant=TemporaryCastPermissionGrant(player='A', duration=ImpulseAccessDuration.END_OF_TURN,
                 not_before_turn_sequence=None, without_mana_cost=True, source='disturb-typed-permission-boundary'),
             reason='Existing generic cast permission does not itself authorize a free transformed cast')
-        self.prepare(session, mana={'C': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1})
         back = 'Luminous Phantom'
         action_id = f'cast:{source.ref}:face:{back}'
         offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
@@ -467,9 +455,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         control = self.add(engine, 'Generic Bound Body', ref='disturb-death-control')
         control_kill = self.add(engine, 'Murder', zone='hand', ref='disturb-control-kill')
         token_kill = self.add(engine, 'Murder', zone='hand', ref='disturb-token-kill')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 8, 'U': 3, 'B': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 8, 'U': 3, 'B': 4})
         self.disturb(session, source, reserve={'U': 2, 'B': 4})
         self.resolve(session)
         self.cast(session, 'A', copy, [session.state.cards[source.object_id].ref])
@@ -518,9 +504,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
                 source = self.add(engine, 'Baithook Angler // Hook-Haunt Drifter', zone='graveyard', ref='disturb-replacement-source')
                 self.add(engine, 'Dauthi Voidwalker', seat='B', ref='disturb-other-replacement')
                 kill = self.add(engine, 'Murder', zone='hand', ref='disturb-competing-kill')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 2, 'U': 1, 'B': 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'U': 1, 'B': 2})
                 self.disturb(session, source, reserve={'B': 2})
                 self.resolve(session)
                 self.cast(session, 'A', kill, [session.state.cards[source.object_id].ref])
@@ -584,8 +568,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
                 {'action_id':'attack','attackers':{}} if current.kind=='combat.attackers' else
                 {'action_id':'block','blocks':{}} if current.kind=='combat.blockers' else None)
             self.assertIsNotNone(command,current.kind)
-            result=session.act(session.pending_principals()[0],command)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],command)
         self.fail('Disturb composition did not reach the expected combat boundary')
 
     def test_original_disturb_granted_attack_belongs_to_recipient_controller_and_defender(self):
@@ -604,9 +587,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         defender=self.add(session.engine,'Generic Bound Body',seat='C',ref='disturb-actual-defender')
         other=self.add(session.engine,'Generic Bound Body',seat='D',ref='disturb-other-defender')
         private=self.add(session.engine,'Generic Bound Growth',seat='D',zone='hand',ref='disturb-granted-private')
-        self.assert_closed(session,aura)
-        self.prepare(session,mana={'C':4,'W':1,'U':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, mana={'C':4,'W':1,'U':1})
         self.disturb(session,aura,[body.ref]);self.resolve(session)
         self.assertEqual(body.object_id,session.state.cards[aura.object_id].attached_to)
         self.advance_to(session,active='B',phase='combat',step='declare_attackers',decision='combat.attackers')

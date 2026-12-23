@@ -1,5 +1,6 @@
 """Multiplayer keyword boundaries for November 2026 CR 702.154–165 and 702.178–179."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from unittest.mock import patch
@@ -42,13 +43,11 @@ class KeywordBoundaryTests(unittest.TestCase):
 
     def denied(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:" + seat, command)
-        self.assertFalse(denied.ok)
+        denied = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def accept(self, game, command):
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_enlist_offer_and_commit_require_the_same_trusted_link(self):
         # 702.154a-c. The paid cost taps another nonattacker. A stale offer
@@ -541,8 +540,7 @@ class KeywordBoundaryTests(unittest.TestCase):
         # Deliberate fault injection is outside the deterministic record.
         # Retry normally from the restored state, then replay the real command.
         w.checkpoint(game)
-        retry = game.act(principal, {"action_id": "pass"})
-        self.assertTrue(retry.ok, retry.summary)
+        retry = scenario.accepted_action(self, game.act, principal, {"action_id": "pass"})
         placed, = game.state.stack
         self.assertEqual(occurrence.occurrence_id, placed.stack_id)
         self.assertEqual(occurrence.ref, placed.ref)
@@ -673,8 +671,7 @@ class KeywordBoundaryTests(unittest.TestCase):
             for _ in range(12):
                 if len(game.state.stack) == len(lower):
                     break
-                result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
             self.assertEqual(lower, [entry.ref for entry in game.state.stack])
 
         for count, power, respond in ((0, 1, False), (1, 3, False), (2, 6, False), (2, 9, True)):

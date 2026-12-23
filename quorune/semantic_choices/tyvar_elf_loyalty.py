@@ -5,6 +5,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.tyvar_elf_loyalty import CAPABILITY,OPERATION
 from ..semantic_runtime.intents import PlaceCountersIntent,SetPermanentsTappedIntent
 from .model import AutoContinue,SemanticChoicePreparation,SemanticChoiceError
+from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)
 class OptionalElfCounterUntapHandler:
@@ -35,10 +36,10 @@ class OptionalElfCounterUntapHandler:
         follow=FrozenMap({**effect,'identity':identity,'stage':next_stage})
         if index==0:
             intents=(PlaceCountersIntent(context.actor,(row.ref,),'+1/+1',1,context.stack_label,source_ref=context.source_ref),) if current else ()
-            return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=intents,auto_continue=AutoContinue('Place the counter before untapping.',prepend_effects=(follow,)))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), intents=intents, reason='Place the counter before untapping.', prepend_effects=(follow,))
         if index==1:
             intents=(SetPermanentsTappedIntent((row.ref,),context.actor,False,context.stack_label),) if current else ()
-            return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=intents,auto_continue=AutoContinue('Untap before granting deathtouch.',prepend_effects=(follow,)))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), intents=intents, reason='Untap before granting deathtouch.', prepend_effects=(follow,))
         effects=(FrozenMap({'op':'grant_keyword_until_end_of_turn','card':row.ref,'keyword':'Deathtouch'}),) if current else ()
-        return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('Grant deathtouch to the original target.',prepend_effects=effects))
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Grant deathtouch to the original target.', prepend_effects=effects)
     def complete(self,continuation,response,query):raise SemanticChoiceError('The Elf result has no second choice')

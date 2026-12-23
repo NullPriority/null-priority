@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 614/616: finite entry choices compose with unconditional tapped entry."""
@@ -153,8 +154,7 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
     def play(self, session, source):
         offered = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         action = next(row['id'] for row in offered if row['id'] == 'play-land:' + source.ref)
-        result = session.act('pilot:A', {'action_id': action})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action})
         self.assertEqual('replacement.order', session.state.pending_decision.kind)
 
     def options(self, session):
@@ -174,9 +174,7 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Citadel Gate', zone='hand', ref='entry-original-gate')
         untap = [self.add(session.engine, 'Generic Chosen Mana Untap', zone='hand', ref='entry-gate-untap-' + str(i)) for i in range(2)]
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='entry-gate-private')
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.play(session, source)
         options = self.options(session)
         colors = {row['id'].rsplit(':', 1)[-1] for row in options} & set('WUBRG')
@@ -212,9 +210,7 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
             with self.subTest(tap_first=tap_first):
                 session = self.session(415010 + tap_first)
                 source = self.add(session.engine, 'Thriving Isle', zone='hand', ref='entry-original-thriving')
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.play(session, source)
                 options = self.options(session)
                 self.assertFalse(any(row['id'].endswith(':U') for row in options))
@@ -238,10 +234,7 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
         sink = self.add(session.engine, 'Generic Entry Land Sink', ref='entry-land-spending-sink')
         untap = self.add(session.engine, 'Generic Chosen Mana Untap', zone='hand', ref='entry-sunken-untap')
         spell = self.add(session.engine, 'Generic Chosen Red Spell', zone='hand', ref='entry-restricted-spell')
-        self.assert_closed(session, source)
-        self.assert_closed(session, sink)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, sink)
         self.play(session, source)
         self.finish_color(session, 'R')
         if session.state.pending_decision.kind == 'replacement.order':
@@ -259,8 +252,7 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
         self.assertNotIn('cast:' + spell.ref, {row['id'] for row in offered})
         self.reject(session, 'cast:' + spell.ref, pay='auto')
         action = self.action(session, sink, 'ab1')
-        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         self.resolve(session)
         self.assertEqual(41, session.state.players['A'].life)

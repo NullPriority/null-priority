@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 import hashlib
@@ -224,10 +225,7 @@ class AttackTransitionAssignment:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "attacker_object_id": self.attacker_object_id,
-            "recipient": self.recipient.to_dict(),
-        }
+        return _value_record_to_dict(self, __class__, convert={'recipient': 'record'})
 
     @classmethod
     def from_dict(

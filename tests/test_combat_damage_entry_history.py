@@ -1,4 +1,6 @@
 """Native evidence for a combat damage dealer's exact entry this turn."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -60,12 +62,7 @@ class CombatDamageEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
             subsets.append(part)
         path = folder / "combat-damage-entry-history.sqlite3"
         build_fixture_database(subsets, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Combat dealer entry", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Combat dealer entry', land='Generic Bound Plains')
 
     def _original(self):
         card = self.db.lookup(SAMUT, fuzzy=False)
@@ -145,8 +142,7 @@ class CombatDamageEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         fresh = self.add(game.engine, GOBLIN, zone="hand")
         old = self.add(game.engine, "Walking Corpse")
         old.acquired_control_turn_count = -1
-        self.prepare(game, mana={"C": 1, "R": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 2, "G": 1})
         self.priority(game, "A")
         offer = self.action(game, "A", samut)
         outcome = game.act("pilot:A", {"action_id": offer["id"], "pay": "manual", "payment": {"C": 1, "R": 1, "G": 1}})
@@ -175,8 +171,7 @@ class CombatDamageEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         fresh = self.add(game.engine, GOBLIN, zone="hand")
         shock = self.add(game.engine, "Shock", seat="B", zone="hand")
         self.add(game.engine, "Mountain", seat="B")
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self.cast(game, "A", fresh)
         self.assertIsNone(self.resolve(game))
         before = self._hand(game)

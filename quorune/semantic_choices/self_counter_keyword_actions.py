@@ -24,6 +24,7 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 _EFFECT_FIELDS = {"op", "action", "amount", "source"}
@@ -195,36 +196,28 @@ class FixedSelfCounterKeywordActionHandler:
             }
         )
         if not current:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation_effect,
-                preparation_intents=(),
-                auto_continue=AutoContinue(
-                    reason="the source is no longer the resolving permanent"
-                ),
+                reason="the source is no longer the resolving permanent",
             )
         assert source is not None
         if action in {"vanishing_upkeep", "vanishing_sacrifice"}:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=continuation_effect,
-                preparation_intents=_vanishing_intents(context, source, sacrifice=action == "vanishing_sacrifice"),
-                auto_continue=AutoContinue(reason="resolved Vanishing lifecycle action"),
+            return automatic_preparation(
+                continuation_effect=continuation_effect,
+                intents=_vanishing_intents(context, source, sacrifice=action == "vanishing_sacrifice"),
+                reason="resolved Vanishing lifecycle action",
             )
         if action == "fading":
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=continuation_effect,
-                preparation_intents=_fading_intents(context, source),
-                auto_continue=AutoContinue(reason="resolved Fading upkeep"),
+            return automatic_preparation(
+                continuation_effect=continuation_effect,
+                intents=_fading_intents(context, source),
+                reason="resolved Fading upkeep",
             )
         current_counter_amount = _counter_amount(source)
         if action == "adapt" and current_counter_amount:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation_effect,
-                preparation_intents=(),
-                auto_continue=AutoContinue(
-                    reason="the permanent already has a +1/+1 counter"
-                ),
+                reason="the permanent already has a +1/+1 counter",
             )
         if action == "monstrosity":
             try:
@@ -232,13 +225,9 @@ class FixedSelfCounterKeywordActionHandler:
             except PermanentDesignationError as exc:
                 raise SemanticChoiceError(str(exc)) from exc
             if monstrous_value is not None:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=continuation_effect,
-                    preparation_intents=(),
-                    auto_continue=AutoContinue(
-                        reason="the permanent is already monstrous"
-                    ),
+                    reason="the permanent is already monstrous",
                 )
         if action == "renown":
             if type(source.renowned) is not bool:
@@ -246,13 +235,9 @@ class FixedSelfCounterKeywordActionHandler:
                     "The source permanent's renowned designation is malformed"
                 )
             if source.renowned:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=continuation_effect,
-                    preparation_intents=(),
-                    auto_continue=AutoContinue(
-                        reason="the permanent is already renowned"
-                    ),
+                    reason="the permanent is already renowned",
                 )
 
         intents = []
@@ -286,13 +271,10 @@ class FixedSelfCounterKeywordActionHandler:
                     reason=context.stack_label,
                 )
             )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=continuation_effect,
-            preparation_intents=tuple(intents),
-            auto_continue=AutoContinue(
-                reason=f"resolved fixed {action} action"
-            ),
+            intents=tuple(intents),
+            reason=f"resolved fixed {action} action",
         )
 
     def complete(

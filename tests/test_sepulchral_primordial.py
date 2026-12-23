@@ -1,5 +1,7 @@
 """Native independent graveyard targets and simultaneous chosen creature entry."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import os
@@ -33,12 +35,7 @@ class SepulchralPrimordialTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_SEPULCHRAL_FIXTURE", str(fallback)))
         db = Path(cls.temporary.name) / "sepulchral-primordial.sqlite3"
         build_fixture_database([fixture], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Graveyard target witnesses", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, db, deck_name='Graveyard target witnesses')
 
     def world(self, seed, *, owner="A", zone="hand"):
         game = self.session(seed)
@@ -50,8 +47,7 @@ class SepulchralPrimordialTests(InheritedNativeFixture, unittest.TestCase):
 
     def start(self, game, *, mana=None):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def current(self, game, card):
         return game.state.cards[card.object_id]

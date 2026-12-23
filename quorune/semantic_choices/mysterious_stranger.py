@@ -20,6 +20,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _qualifying_graveyard_cards(query, owner: str) -> tuple[str, ...]:
@@ -61,10 +62,9 @@ class MysteriousStrangerExileHandler:
                 if _qualifying_graveyard_cards(context.query, seat)
             )
             if not order:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue(reason="No graveyard contains an instant or sorcery card."),
+                    reason="No graveyard contains an instant or sorcery card.",
                 )
             first = FrozenMap({
                 **effect,
@@ -72,10 +72,10 @@ class MysteriousStrangerExileHandler:
                 "current_graveyard": order[0],
                 "stack_ref": context.stack_ref,
             })
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Begin per-graveyard exile", prepend_effects=(first,)),
+                reason="Begin per-graveyard exile",
+                prepend_effects=(first,),
             )
 
         order = tuple(effect["order"])
@@ -102,16 +102,14 @@ class MysteriousStrangerExileHandler:
                     "stack_ref": context.stack_ref,
                 })
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No qualifying card left in graveyard", prepend_effects=(next_effect,)),
+                reason="No qualifying card left in graveyard",
+                prepend_effects=(next_effect,),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Exile target instant or sorcery card from {current_gy}'s graveyard.",
-                choice=ScalarChoice("value", legal_refs),
-            ),
+        return requested_preparation(
+            prompt=f"Exile target instant or sorcery card from {current_gy}'s graveyard.",
+            choice=ScalarChoice("value", legal_refs),
             continuation_effect=FrozenMap({**effect, "legal_refs": legal_refs}),
         )
 
@@ -175,19 +173,16 @@ class MysteriousStrangerCopyOfferHandler:
         if effect.get("player") != controller or context.actor != controller:
             raise SemanticChoiceError("Only the resolving controller may cast the Mysterious Stranger copy")
         if "copy_ref" not in effect:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="Select one exiled card at random and copy it if two or more were exiled",
-                    prepend_effects=(
-                        FrozenMap({
-                            "op": "move",
-                            APPLY_FIELD: 1,
-                            "action": "create_random_copy",
-                        }),
-                        FrozenMap({**effect, "copy_ref": "__lookup__"}),
-                    ),
+                reason="Select one exiled card at random and copy it if two or more were exiled",
+                prepend_effects=(
+                    FrozenMap({
+                        "op": "move",
+                        APPLY_FIELD: 1,
+                        "action": "create_random_copy",
+                    }),
+                    FrozenMap({**effect, "copy_ref": "__lookup__"}),
                 ),
             )
         # Find the created copy in exile linked to this stack item.
@@ -197,18 +192,15 @@ class MysteriousStrangerCopyOfferHandler:
             if row.owner == controller and getattr(row, "is_card_copy", False)
         ))
         if not exiled_copies:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Fewer than two cards were exiled; no copy created."),
+                reason="Fewer than two cards were exiled; no copy created.",
             )
         copy_ref = exiled_copies[-1]
         options = (f"cast:{copy_ref}", "decline")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may cast the copy without paying its mana cost.",
-                choice=ScalarChoice("value", options),
-            ),
+        return requested_preparation(
+            prompt="You may cast the copy without paying its mana cost.",
+            choice=ScalarChoice("value", options),
             continuation_effect=FrozenMap({**effect, "copy_ref": copy_ref}),
         )
 

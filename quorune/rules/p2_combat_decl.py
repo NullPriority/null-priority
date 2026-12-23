@@ -36,6 +36,7 @@ Family ``p2-combat-decl`` covers six cards without modifying existing
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -553,13 +554,7 @@ class OdricBlockControl:
     requires_all_block: bool = False  # Odric does NOT force creatures to block
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "combat_id": self.combat_id,
-            "chooser": self.chooser,
-            "source_object_id": self.source_object_id,
-            "source_logical_object_id": self.source_logical_object_id,
-            "requires_all_block": self.requires_all_block,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 @dataclass(frozen=True)
@@ -734,21 +729,7 @@ class SabinBlitzReceipt:
     drawn: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "controller": self.controller,
-            "origin_zone": self.origin_zone,
-            "discarded_card_id": self.discarded_card_id,
-            "cast_turn": self.cast_turn,
-            "haste_granted": self.haste_granted,
-            "death_draw_pending": self.death_draw_pending,
-            "end_step_sacrifice_pending": self.end_step_sacrifice_pending,
-            "on_stack": self.on_stack,
-            "countered": self.countered,
-            "sacrificed": self.sacrificed,
-            "drawn": self.drawn,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def can_cast_sabin(
@@ -975,19 +956,7 @@ class DaxosCastPermission:
     consumed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "caster": self.caster,
-            "damaged_player": self.damaged_player,
-            "card_object_id": self.card_object_id,
-            "card_logical_object_id": self.card_logical_object_id,
-            "card_name": self.card_name,
-            "mana_value": self.mana_value,
-            "is_land": self.is_land,
-            "turn_number": self.turn_number,
-            "any_color_mana": self.any_color_mana,
-            "allow_land_play": self.allow_land_play,
-            "consumed": self.consumed,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 @dataclass(frozen=True)

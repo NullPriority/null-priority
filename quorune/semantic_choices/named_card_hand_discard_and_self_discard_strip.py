@@ -42,6 +42,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -106,22 +107,16 @@ class CabalTherapyChoiceHandler:
         if not target_player:
             players = legal_player_seats(host_or_query)
             if not players:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="cabal_therapy_no_legal_player"
-                    ),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        CabalTherapyIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_player="",
-                            chosen_card_name="",
-                            had_target=False,
-                            target_illegal=True,
-                            cast_with_flashback=cast_with_flashback,
-                        ),
+                return automatic_preparation(
+                    reason="cabal_therapy_no_legal_player",
+                    intent=CabalTherapyIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_player="",
+                        chosen_card_name="",
+                        had_target=False,
+                        target_illegal=True,
+                        cast_with_flashback=cast_with_flashback,
                     ),
                 )
             continuation: dict[str, Any] = {
@@ -153,29 +148,21 @@ class CabalTherapyChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # Target already bound: verify legality as Cabal Therapy resolves (CR 608.2b).
         if target_illegal or not is_legal_target_player(host_or_query, target_player):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="cabal_therapy_target_illegal"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    CabalTherapyIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        chosen_card_name="",
-                        had_target=had_target,
-                        target_illegal=True,
-                        cast_with_flashback=cast_with_flashback,
-                    ),
+            return automatic_preparation(
+                reason="cabal_therapy_target_illegal",
+                intent=CabalTherapyIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    chosen_card_name="",
+                    had_target=had_target,
+                    target_illegal=True,
+                    cast_with_flashback=cast_with_flashback,
                 ),
             )
 
@@ -187,22 +174,16 @@ class CabalTherapyChoiceHandler:
                     f"{CABAL_THERAPY_NAME}: illegal card name {chosen_name!r} "
                     "(must be a nonland card name, CR 201.4)"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="cabal_therapy_card_name_bound"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    CabalTherapyIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        chosen_card_name=chosen_name,
-                        had_target=had_target,
-                        target_illegal=False,
-                        cast_with_flashback=cast_with_flashback,
-                    ),
+            return automatic_preparation(
+                reason="cabal_therapy_card_name_bound",
+                intent=CabalTherapyIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    chosen_card_name=chosen_name,
+                    had_target=had_target,
+                    target_illegal=False,
+                    cast_with_flashback=cast_with_flashback,
                 ),
             )
 
@@ -253,9 +234,7 @@ class CabalTherapyChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -292,7 +271,6 @@ class CabalTherapyChoiceHandler:
                     continuation_effect["legal_card_names"]
                 )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(next_effect),),
             )
 
@@ -310,19 +288,16 @@ class CabalTherapyChoiceHandler:
                 raise SemanticChoiceError(
                     f"{CABAL_THERAPY_NAME}: {chosen_name!r} is not in legal_card_names"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    CabalTherapyIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        chosen_card_name=chosen_name,
-                        had_target=had_target,
-                        target_illegal=False,
-                        cast_with_flashback=cast_with_flashback,
-                    ),
+            return intent_completion(
+                intent=CabalTherapyIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    chosen_card_name=chosen_name,
+                    had_target=had_target,
+                    target_illegal=False,
+                    cast_with_flashback=cast_with_flashback,
                 ),
-                prepend_effects=(),
             )
 
         raise SemanticChoiceError(
@@ -369,19 +344,13 @@ class CabalTherapyFlashbackChoiceHandler:
                     f"{CABAL_THERAPY_NAME}: illegal flashback sacrifice ref "
                     f"{chosen_ref!r}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="cabal_therapy_flashback_cost_bound"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    CabalTherapyFlashbackIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        sacrificed_creature_ref=chosen_ref,
-                        exile_on_leave_stack=exile_on_leave_stack,
-                    ),
+            return automatic_preparation(
+                reason="cabal_therapy_flashback_cost_bound",
+                intent=CabalTherapyFlashbackIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    sacrificed_creature_ref=chosen_ref,
+                    exile_on_leave_stack=exile_on_leave_stack,
                 ),
             )
 
@@ -407,9 +376,6 @@ class CabalTherapyFlashbackChoiceHandler:
                 field_name="sacrificed_creature_ref",
                 legal_refs=legal_creatures,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
             ),
             public_context=FrozenMap(
                 {
@@ -422,9 +388,7 @@ class CabalTherapyFlashbackChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -445,16 +409,13 @@ class CabalTherapyFlashbackChoiceHandler:
             raise SemanticChoiceError(
                 f"{CABAL_THERAPY_NAME}: illegal flashback sacrifice ref {chosen_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                CabalTherapyFlashbackIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    sacrificed_creature_ref=chosen_ref,
-                    exile_on_leave_stack=exile_on_leave_stack,
-                ),
+        return intent_completion(
+            intent=CabalTherapyFlashbackIntent(
+                controller=controller,
+                source_ref=source_ref,
+                sacrificed_creature_ref=chosen_ref,
+                exile_on_leave_stack=exile_on_leave_stack,
             ),
-            prepend_effects=(),
         )
 
 
@@ -495,20 +456,16 @@ class LastRitesChoiceHandler:
         if not target_player:
             players = legal_player_seats(host_or_query)
             if not players:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="last_rites_no_legal_player"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        LastRitesIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_player="",
-                            self_discard_refs=(),
-                            target_discard_refs=(),
-                            had_target=False,
-                            target_illegal=True,
-                        ),
+                return automatic_preparation(
+                    reason="last_rites_no_legal_player",
+                    intent=LastRitesIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_player="",
+                        self_discard_refs=(),
+                        target_discard_refs=(),
+                        had_target=False,
+                        target_illegal=True,
                     ),
                 )
             continuation = {
@@ -534,27 +491,21 @@ class LastRitesChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # Target bound: verify legality as Last Rites resolves (CR 608.2b).
         if target_illegal or not is_legal_target_player(host_or_query, target_player):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="last_rites_target_illegal"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    LastRitesIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        self_discard_refs=(),
-                        target_discard_refs=(),
-                        had_target=had_target,
-                        target_illegal=True,
-                    ),
+            return automatic_preparation(
+                reason="last_rites_target_illegal",
+                intent=LastRitesIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    self_discard_refs=(),
+                    target_discard_refs=(),
+                    had_target=had_target,
+                    target_illegal=True,
                 ),
             )
 
@@ -597,9 +548,7 @@ class LastRitesChoiceHandler:
                 )
                 return SemanticChoicePreparation(
                     request=request,
-                    auto_continue=None,
                     continuation_effect=FrozenMap(continuation),
-                    preparation_intents=(),
                 )
         else:
             raw_self = effect.get("self_discard_refs") or ()
@@ -632,20 +581,16 @@ class LastRitesChoiceHandler:
         required_count = min(len(self_discard_refs), len(available_nonland))
 
         if required_count == 0:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="last_rites_zero_target_discards"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    LastRitesIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        self_discard_refs=self_discard_refs,
-                        target_discard_refs=(),
-                        had_target=had_target,
-                        target_illegal=False,
-                    ),
+            return automatic_preparation(
+                reason="last_rites_zero_target_discards",
+                intent=LastRitesIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    self_discard_refs=self_discard_refs,
+                    target_discard_refs=(),
+                    had_target=had_target,
+                    target_illegal=False,
                 ),
             )
 
@@ -668,20 +613,16 @@ class LastRitesChoiceHandler:
                         f"{LAST_RITES_NAME}: illegal target discard ref {ref!r} "
                         "(must be a nonland card in target player's revealed hand)"
                     )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="last_rites_discards_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    LastRitesIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        self_discard_refs=self_discard_refs,
-                        target_discard_refs=target_discard_refs,
-                        had_target=had_target,
-                        target_illegal=False,
-                    ),
+            return automatic_preparation(
+                reason="last_rites_discards_bound",
+                intent=LastRitesIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    self_discard_refs=self_discard_refs,
+                    target_discard_refs=target_discard_refs,
+                    had_target=had_target,
+                    target_illegal=False,
                 ),
             )
 
@@ -708,7 +649,6 @@ class LastRitesChoiceHandler:
                 zones=("hand",),
                 minimum=required_count,
                 maximum=required_count,
-                visibility="public",
             ),
             public_context=FrozenMap(
                 {
@@ -723,9 +663,7 @@ class LastRitesChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -747,7 +685,6 @@ class LastRitesChoiceHandler:
                     f"{LAST_RITES_NAME}: illegal target player {chosen_player!r}"
                 )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -778,7 +715,6 @@ class LastRitesChoiceHandler:
                         f"{LAST_RITES_NAME}: illegal self-discard ref {ref!r}"
                     )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -818,19 +754,16 @@ class LastRitesChoiceHandler:
                     raise SemanticChoiceError(
                         f"{LAST_RITES_NAME}: illegal target discard ref {ref!r}"
                     )
-            return SemanticChoiceCompletion(
-                intents=(
-                    LastRitesIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        self_discard_refs=self_discard_refs,
-                        target_discard_refs=chosen_target,
-                        had_target=had_target,
-                        target_illegal=False,
-                    ),
+            return intent_completion(
+                intent=LastRitesIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    self_discard_refs=self_discard_refs,
+                    target_discard_refs=chosen_target,
+                    had_target=had_target,
+                    target_illegal=False,
                 ),
-                prepend_effects=(),
             )
 
         raise SemanticChoiceError(f"{LAST_RITES_NAME}: unknown choice phase {phase!r}")

@@ -1,4 +1,6 @@
 """CR106/608.2h: sealed variable mana allocation during resolution."""
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
@@ -220,8 +222,7 @@ class MainPhaseOpponentManaNativeTests(InheritedNativeFixture, unittest.TestCase
         schema = action["choice_schema"]
         self.assertEqual(set("WUBRG") | {"decline"}, set(schema["legal_values"]))
         self.assertEqual(amount, game.packet("pilot:A", full=True)["decision"]["ctx"]["amount"])
-        accepted = game.act("pilot:A", {"action_id": "choose", "choice": color})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": color})
 
     def test_carpet_counts_live_targeted_islands_and_only_commits_paid_color_once(self):
         game = self.session(106000221)
@@ -339,8 +340,7 @@ class MainPhaseOpponentManaNativeTests(InheritedNativeFixture, unittest.TestCase
         self.assertTrue(activated.ok, activated.summary)
         pending = self.resolve(game)
         self.assertEqual("semantic.choice", pending.kind)
-        retargeted = game.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(retargeted.ok, retargeted.summary)
+        retargeted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["C"]})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self._choose_mana(game, 1, "R")
         self.assertIsNone(self.resolve(game))
@@ -403,16 +403,13 @@ class RetainedColorTests(InheritedNativeFixture, unittest.TestCase):
     cases = (("Branch of Vitu-Ghazi", 2), ("Qo'noS Quartermaster", 1), ("Photon, Mighty Marvel", 2))
     reject = VariableResolutionManaNativeTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "retained.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                                ROOT / "tests/fixtures/precons-wave2-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Retained mana", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='retained.sqlite3',
+        sources=('bound-effect-program-cards.json', 'precons-wave2-cards.json'),
+        deck_name='Retained mana',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def _trigger(self, name):
         game = self.session(106000281)
@@ -448,8 +445,7 @@ class RetainedColorTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(name=name):
                 game = self._trigger(name)
                 self.assertEqual(amount, game.packet("pilot:A", full=True)["decision"]["ctx"]["amount"])
-                accepted = game.act("pilot:A", {"action_id": "choose", "choice": "U"})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "U"})
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(amount, game.state.players["A"].mana_pool.get("U", 0))
                 self.until(game, lambda s: s.state.phase == "postcombat_main")
@@ -467,8 +463,7 @@ class RetainedColorTests(InheritedNativeFixture, unittest.TestCase):
                 self.reject(game, "A", {"action_id": "choose", "choice": "C"})
                 self.reject(game, "A", {"action_id": "choose", "choice": "G", "amount": 5})
                 game = self.replay(game, load=True)
-                accepted = game.act("pilot:A", {"action_id": "choose", "choice": "R"})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "R"})
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(amount, game.state.players["A"].mana_pool.get("R", 0))
                 self.replay(game, load=True)

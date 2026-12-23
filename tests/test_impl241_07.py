@@ -1,5 +1,6 @@
 """CR 702.29. Cycling cost identity, combined triggers and private search."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -90,8 +91,7 @@ class CyclingPaymentTests(unittest.TestCase):
 
     def reject(self, session, action):
         before = authoritative_state_hash(session.state)
-        result = session.act("pilot:A", action)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", action)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_mountaincycling_reduced_exiled_and_counted_once(self):
@@ -125,8 +125,7 @@ class CyclingPaymentTests(unittest.TestCase):
         game = self.replay(game, load=True)
         self.assertEqual("semantic.search", self.resolve(game).kind)
         self.assertEqual(3, game.engine._numeric_stat(observer.object_id, "power"))
-        chosen = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.replay(game)
 
     def test_plain_discard_of_a_cycler_is_one_discard_and_no_activation(self):
@@ -140,8 +139,7 @@ class CyclingPaymentTests(unittest.TestCase):
         self.prepare(game, mana={"B": 1})
         draws = len(game.state.players["A"].draw_history)
         self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual(3, game.engine._numeric_stat(observer.object_id, "power"))
@@ -176,8 +174,7 @@ class CyclingPaymentTests(unittest.TestCase):
                 self.prepare(game, mana={"C": 1})
                 action, = self.offers(game, source)
                 self.checkpoint(game)
-                result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
                 self.assertEqual("semantic.search", self.resolve(game).kind)
                 decision = game.packet("pilot:A", full=True)["decision"]
                 candidates = {card["id"] for card in decision["ctx"]["search_cards"]}

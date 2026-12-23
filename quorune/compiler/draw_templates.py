@@ -680,16 +680,7 @@ def _draw_reveal_rider_node(
         event_condition=condition,
         mechanics=(trigger_mechanic, "cr-121-drawing-a-card"),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            closure.reachable if closure is not None else ()
-        ),
-        capability_profile=(
-            closure.profile if closure is not None else None
-        ),
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

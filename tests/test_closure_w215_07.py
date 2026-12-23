@@ -1,4 +1,5 @@
 """Direct contrasts for November CR card forms, using the existing native fixtures."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
@@ -39,8 +40,7 @@ class CardFormContrasts(unittest.TestCase):
         s.initial_checkpoint = checkpoint_envelope(e.state)
         s.commands.clear()
         s.decisions.clear()
-        result = s.act("pilot:B", {"action_id": "cast-morph:" + c.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:B", {"action_id": "cast-morph:" + c.ref})
         current = e.state.cards[c.object_id]
         self.assertEqual(("stack", True, "B"), (current.zone, current.face_down, e.state.priority_player))
         command = {"action_id": "turn-face-up:" + current.ref}
@@ -59,8 +59,7 @@ class CardFormContrasts(unittest.TestCase):
         before = authoritative_state_hash(e.state)
         self.assertFalse(s.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(e.state))
-        result = s.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:B", command)
         current = e.state.cards[c.object_id]
         self.assertFalse(current.face_down)
         self.assertEqual("Enchantment", e._effective_card_data(current)["type_line"])
@@ -107,8 +106,7 @@ class CardFormContrasts(unittest.TestCase):
             f.ready(s, c, {"C": 8, "R": 2})
             f.checkpoint(s)
             action = f.action(s, c, selected)
-            result = s.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
             for zone in ("stack", "battlefield"):
                 if zone == "battlefield":
                     f.resolve(s)

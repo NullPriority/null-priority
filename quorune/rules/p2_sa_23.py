@@ -13,6 +13,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -65,14 +66,7 @@ class InvisibleWomanResult:
     cant_be_blocked_this_turn: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "paid": self.paid,
-            "reflexive_triggered": self.reflexive_triggered,
-            "target_id": self.target_id,
-            "power_bonus": self.power_bonus,
-            "toughness_bonus": self.toughness_bonus,
-            "cant_be_blocked_this_turn": self.cant_be_blocked_this_turn,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_invisible_woman_attack(

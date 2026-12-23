@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -9,6 +10,7 @@ from unittest import mock
 
 from common import ROOT, keep_all
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_card_return import event_card_return_effect, event_card_return_intent
@@ -363,10 +365,9 @@ class EventCardReturnActionTests(unittest.TestCase):
                 self.assertTrue(passed.ok, passed.summary)
             offered = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             action = next(row for row in offered if row['id'] == 'cast:' + spell.ref)
-            result = session.act('pilot:A', {
+            result = scenario.accepted_action(self, session.act, 'pilot:A', {
                 'action_id': action['id'], 'pay': 'auto', 'sacrifice_cards': [sacrificed.ref],
             })
-            self.assertTrue(result.ok, result.summary)
             trigger, = (item for item in session.state.stack if item.source_object_id == cauldron.object_id)
             self.assertEqual('A', trigger.controller)
             self.assertEqual('A', trigger.context['previous_controller'])
@@ -622,8 +623,7 @@ class EventCardReturnActionTests(unittest.TestCase):
         self.assertEqual(['pilot:A'], list(session.pending_principals()))
         player = session.state.players['A']
         before = sum(player.mana_pool.values())
-        accepted = session.act('pilot:A', {'action_id': 'choose', 'pay': True})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': True})
         self.assertEqual(before - 4, sum(player.mana_pool.values()))
 
     def test_nim_paid_return_requires_attachment_authority_and_exact_compiler_result(self):
@@ -762,17 +762,11 @@ class EventCardReturnActionTests(unittest.TestCase):
 
 
 class OpponentSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-sacrifice-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-sacrifice-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opponent sacrifice return", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-sacrifice-return.sqlite3",
+        sources=("opponent-sacrifice-return-cards.json",),
+        deck_name="Opponent sacrifice return",
+    )
 
     def source(self, game):
         source = self.add(game.engine, "It That Betrays", ref="sacrifice-watcher")
@@ -782,8 +776,7 @@ class OpponentSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
 
     def start(self, game, *, actor="A", active="A", mana=None):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor=actor, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=actor, active=active, mana=mana)
 
     def submit(self, game, seat, response, *, accepted=True):
         before = authoritative_state_hash(game.state)

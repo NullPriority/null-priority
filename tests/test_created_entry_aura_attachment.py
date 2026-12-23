@@ -1,5 +1,6 @@
 """Native rules evidence for a created token and its entering Aura."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -17,22 +19,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CreatedEntryAuraAttachmentTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-aura-attachment.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "created-entry-aura-attachment-cards.json",
-            fixtures / "controlled-aura-receiver-base-characteristics-cards.json",
-            fixtures / "controller-land-set-phase-out-cards.json",
-            fixtures / "fixed-basic-land-token-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Created entry Aura attachment", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="entry-aura-attachment.sqlite3",
+        sources=(
+            "created-entry-aura-attachment-cards.json",
+            "controlled-aura-receiver-base-characteristics-cards.json",
+            "controller-land-set-phase-out-cards.json",
+            "fixed-basic-land-token-cards.json",
+        ),
+        deck_name="Created entry Aura attachment",
+    )
 
     def birds(self, game):
         return [card for card in game.state.cards.values()
@@ -57,8 +53,7 @@ class CreatedEntryAuraAttachmentTests(InheritedNativeFixture, unittest.TestCase)
         if remover is not None:
             self.assert_closed(game, remover)
             game.state.players["B"].mana_pool.update({"W": 1, "C": 1})
-        self.prepare(game, mana={"C": 3, "W": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 1, "G": 1})
         self.cast(game, "A", aura, [target.ref])
         self.resolve_top(game)
         self.assertEqual(target.object_id, game.state.cards[aura.object_id].attached_to)

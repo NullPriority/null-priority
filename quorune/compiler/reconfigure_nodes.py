@@ -23,9 +23,8 @@ def reconfigure_nodes(*, record, node_id, line, material_line, span,
         return None
     gate = explicit_capability_gate(RECONFIGURE_CAPABILITY,
         capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = (append_residual(residuals, kind='dependency_contract', text=line,
-        span=span, reason='Reconfigure requires its activation and attachment lifetime owners',
-        blockers=gate.blockers),) if gate.blockers else ()
+    residual_ids = gate.blocked_residuals(residuals, text=line,
+        span=span, reason='Reconfigure requires its activation and attachment lifetime owners',)
     mana, complex_symbols = mana_cost_to_vector(match['cost'])
     schema = {'zones':['battlefield'], 'categories':['permanent'], 'controller':'you',
         'creature':True, 'count':1, 'source_exclusion':True}
@@ -53,10 +52,7 @@ def reconfigure_nodes(*, record, node_id, line, material_line, span,
                 ability, requires_complete_card_program=True),),
             target_schema=schema if mode == 'attach' else None,
             mechanics=('reconfigure',), residual_ids=residual_ids,
-            capability_dependencies=gate.capabilities,
-            capability_closure=gate.closure.reachable if gate.closure else (),
-            capability_profile=gate.closure.profile if gate.closure else None,
-            capability_fingerprint=gate.closure.fingerprint if gate.closure else None))
+            **gate.node_capabilities(),))
     return tuple(nodes)
 
 

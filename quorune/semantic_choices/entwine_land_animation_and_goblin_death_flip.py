@@ -34,6 +34,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -75,18 +76,14 @@ class RudeAwakeningChoiceHandler:
 
         # Entwine chooses both modes automatically (CR 702.42a).
         if entwined:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="rude_awakening_entwined_both"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    RudeAwakeningIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=RUDE_AWAKENING_MODE_BOTH,
-                        entwined=True,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="rude_awakening_entwined_both",
+                intent=RudeAwakeningIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=RUDE_AWAKENING_MODE_BOTH,
+                    entwined=True,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -101,18 +98,14 @@ class RudeAwakeningChoiceHandler:
                 raise SemanticChoiceError(
                     f"{RUDE_AWAKENING_NAME}: invalid mode {effect.get('mode')!r}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="rude_awakening_explicit_mode"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    RudeAwakeningIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=mode,
-                        entwined=False,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="rude_awakening_explicit_mode",
+                intent=RudeAwakeningIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=mode,
+                    entwined=False,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -143,9 +136,7 @@ class RudeAwakeningChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -175,18 +166,14 @@ class RudeAwakeningChoiceHandler:
             raise SemanticChoiceError(
                 f"{RUDE_AWAKENING_NAME}: illegal mode choice {chosen!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                RudeAwakeningIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    mode=chosen,
-                    entwined=entwined,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=RudeAwakeningIntent(
+                controller=controller,
+                source_ref=source_ref,
+                mode=chosen,
+                entwined=entwined,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 
@@ -223,34 +210,26 @@ class SkirkDrillSergeantChoiceHandler:
                 raise SemanticChoiceError(
                     f"{SKIRK_DRILL_SERGEANT_NAME}: pay_cost must be a bool, got {raw_pay!r}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="skirk_drill_sergeant_explicit_payment"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SkirkDrillSergeantIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        pay_cost=raw_pay,
-                        mana_already_paid=mana_already_paid,
-                        dying_ref=dying_ref,
-                    ),
+            return automatic_preparation(
+                reason="skirk_drill_sergeant_explicit_payment",
+                intent=SkirkDrillSergeantIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    pay_cost=raw_pay,
+                    mana_already_paid=mana_already_paid,
+                    dying_ref=dying_ref,
                 ),
             )
 
         if not mana_already_paid and not can_pay_two_red(host_or_query, controller):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="skirk_drill_sergeant_cannot_pay"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SkirkDrillSergeantIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        pay_cost=False,
-                        mana_already_paid=False,
-                        dying_ref=dying_ref,
-                    ),
+            return automatic_preparation(
+                reason="skirk_drill_sergeant_cannot_pay",
+                intent=SkirkDrillSergeantIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    pay_cost=False,
+                    mana_already_paid=False,
+                    dying_ref=dying_ref,
                 ),
             )
 
@@ -281,9 +260,7 @@ class SkirkDrillSergeantChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -312,18 +289,14 @@ class SkirkDrillSergeantChoiceHandler:
                     f"{SKIRK_DRILL_SERGEANT_NAME}: illegal pay_cost choice {token!r}"
                 )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                SkirkDrillSergeantIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    pay_cost=pay_cost,
-                    mana_already_paid=mana_already_paid,
-                    dying_ref=dying_ref,
-                ),
+        return intent_completion(
+            intent=SkirkDrillSergeantIntent(
+                controller=controller,
+                source_ref=source_ref,
+                pay_cost=pay_cost,
+                mana_already_paid=mana_already_paid,
+                dying_ref=dying_ref,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 

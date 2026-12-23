@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import (
     shared_log_event_1bf4bccd as _log_event,
 )
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,48 +104,10 @@ MASS_SACRIFICE_AND_SPELL_REGROWTH_INTENT_TYPES: tuple[type[Any], ...] = (
 # ---------------------------------------------------------------------------
 
 
-def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, (list, tuple)):
-        return list(cards)
-    return []
+from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
 
 
-def _card_type_line_and_parts(
-    host_or_query: Any,
-    card: Any,
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, subtypes, supertypes = type_parts(type_line)
-        return (
-            frozenset(str(x).casefold() for x in supertypes),
-            frozenset(str(x).casefold() for x in types),
-            frozenset(str(x).casefold() for x in subtypes),
-        )
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        types_raw = ann.get("types") or ()
-        subtypes_raw = ann.get("subtypes") or ()
-        supertypes_raw = ann.get("supertypes") or ()
-        return (
-            frozenset(str(x).casefold() for x in supertypes_raw),
-            frozenset(str(x).casefold() for x in types_raw),
-            frozenset(str(x).casefold() for x in subtypes_raw),
-        )
-    return frozenset(), frozenset(), frozenset()
+from .semantic_runtime_helpers_03 import shared_card_supertypes_types_subtypes as _card_type_line_and_parts
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
@@ -506,13 +469,7 @@ def bind_mass_sacrifice_and_spell_regrowth_effect(
     op = raw_effect.get("op")
     if op not in MASS_SACRIFICE_AND_SPELL_REGROWTH_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     if op == EMRAKULS_EVANGEL_OP:

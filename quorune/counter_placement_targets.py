@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Immutable target-set snapshots for fixed permanent counter effects."""
 
@@ -203,12 +204,7 @@ class CounterPlacementTargetPermanent:
             _nonempty(value, field=f"Counter-target permanent {field}")
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "ref": self.ref,
-            "controller": self.controller,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,10 +242,7 @@ class CounterPlacementTargetSnapshot:
         object.__setattr__(self, "permanents", permanents)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "maximum_targets": self.maximum_targets,
-            "permanents": [value.to_dict() for value in self.permanents],
-        }
+        return _value_record_to_dict(self, __class__, convert={'permanents': 'record_list'})
 
     @property
     def fingerprint(self) -> str:

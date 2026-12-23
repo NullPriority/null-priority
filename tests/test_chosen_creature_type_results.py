@@ -1,4 +1,5 @@
 """Actual creature-type choices with a locked stat set and a private draw."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -95,8 +96,7 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {**command, "creature_type": "Artifact"}).ok)
         self.assertFalse(game.act("pilot:A", {**command, "creature_type": "Cat Warrior"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_exact_wire_preserves_the_distinct_queries_and_ordinary_leaf_requirements(self):
         for mode in ChosenCreatureTypeResult:
@@ -225,9 +225,7 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
         bear = self.add(game.engine, "Grizzly Bears", zone="graveyard")
         foreign = self.add(game.engine, "Raging Goblin", seat="B", zone="graveyard")
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="bloodline-private")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 5, "B": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 5, "B": 4})
 
         self.cast(game, "A", spell)
         self.assertEqual([], game.state.stack[-1].targets)
@@ -250,8 +248,7 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, BLOODLINE, zone="hand")
         own = self.add(game.engine, "Goblin Piker", zone="graveyard")
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard")
-        self.prepare(game, mana={"C": 5, "B": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 4})
 
         self.cast(game, "A", spell)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -271,8 +268,7 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
         cat = self.add(game.engine, "Frost Lynx", seat="D")
         for card in (spell, wall, changeling, traveler):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2})
 
         self.cast(game, "A", spell)
         self.assertEqual([], game.state.stack[-1].targets)
@@ -292,8 +288,7 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [action for action in actions if action["id"].startswith(f"activate:{wall.ref}:")]
-        activated = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self._choose(game, "Cat")
         self.assertIsNone(self.resolve(game))
@@ -356,8 +351,7 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="palisade-private")
         for card in (spell, wall, changeling, hexproof):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 10, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 10, "U": 3})
 
         offer = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                      if row["id"] == "cast:" + spell.ref)
@@ -371,8 +365,7 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         activation, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                        if row["id"].startswith(f"activate:{wall.ref}:")]
-        result = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self._choose(game, "Cat")
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -523,16 +516,14 @@ class OtherChosenTypeProtectionTests(InheritedNativeFixture, unittest.TestCase):
         late = self.add(game.engine, self.MATCH, zone="hand", ref="troll-entered-after-grant")
         for card in (source, member, kindred, wrong, foreign, late):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2})
         self.cast(game, "A", source)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "creature_type": "Troll"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        chosen = game.act("pilot:A", {"action_id": "choose", "creature_type": "Troll"})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "creature_type": "Troll"})
         self.assertIsNone(self.resolve(game))
         self.cast(game, "A", late)
         self.assertIsNone(self.resolve(game))

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -13,21 +15,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DeathPowerToTargetTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "death-power-to-target.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/death-power-to-target-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Death power counters", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="death-power-to-target.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "death-power-to-target-cards.json",
+        ),
+        deck_name="Death power counters",
+        land="Generic Bound Plains",
+    )
 
     def test_scalar_is_the_departed_creatures_power_and_not_the_new_targets(self):
         record = self.db.lookup("Death's Presence", fuzzy=False)
@@ -53,9 +50,7 @@ class DeathPowerToTargetTests(InheritedNativeFixture, unittest.TestCase):
         recipient = self.add(game.engine, "Grizzly Bears")
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-recipient")
         spell = self.add(game.engine, "Murder", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"B": 3})
         self.cast(game, "A", spell, [victim.ref])
         decision = self.resolve(game)
         self.assertEqual("semantic.target", decision.kind)

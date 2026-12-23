@@ -1,4 +1,5 @@
 """Fixed independent creature and land predicates over the same graveyard target."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -224,8 +225,7 @@ class GraveyardExileTypeOutcomeNativeTests(InheritedNativeFixture, unittest.Test
         ], ['Sliver Hivelord'])
 
     def cast_and_announce(self, session, source, target):
-        self.prepare(session, mana={'C': 3, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1})
         self.cast(session, 'A', source)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         self.assertEqual('semantic.target', self.resolve(session).kind)

@@ -9,6 +9,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.champion_intent import ChampionExileIntent, ReturnLinkedAbilityExileIntent
 from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
                     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 CHAMPION_RETURN_OPERATION = 'return_champion_exile'
@@ -67,17 +68,25 @@ class ChampionExileChoiceHandler:
             '_champion_offered':{row.ref:{'object_id':row.object_id,'logical_object_id':row.logical_object_id}
                                   for row in candidates}})
         if not candidates:
-            return SemanticChoicePreparation(request=None,continuation_effect=stored,
-                preparation_intents=(ChampionExileIntent(context.actor,source,effect['ability_pair'],spec,
-                                                         None,None,context.stack_label),),
-                auto_continue=AutoContinue(reason='No qualifying Champion exile is possible'))
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(
+            return automatic_preparation(
+                continuation_effect=stored,
+                intent=ChampionExileIntent(context.actor,source,effect['ability_pair'],spec,
+                                                         None,None,context.stack_label),
+                reason='No qualifying Champion exile is possible',
+            )
+        return requested_preparation(
             prompt='Exile another qualifying permanent you control, or decline and sacrifice the Champion.',
-            choice=ObjectChoice(field_name='cards',legal_refs=tuple(row.ref for row in candidates),
-                zones=('battlefield',),minimum=0,maximum=1,optional=True,visibility='public',
-                owner_relation='any',controller_relation='actor'),
-            public_context=FrozenMap({'operation':self.operation,'stack':context.stack_ref})),
-            continuation_effect=stored)
+            choice=ObjectChoice(
+                field_name='cards',
+                legal_refs=tuple(row.ref for row in candidates),
+                zones=('battlefield',),
+                minimum=0,
+                optional=True,
+                controller_relation='actor',
+            ),
+            public_context=FrozenMap({'operation':self.operation,'stack':context.stack_ref}),
+            continuation_effect=stored,
+        )
 
     def complete(self, continuation, response, query):
         effect=continuation.effect;_validate(effect,self.operation)
@@ -97,8 +106,10 @@ class ChampionExileChoiceHandler:
             current=champion_candidates(query.objects(zones=('battlefield',)),spec=spec,actor=actor,source=source)
             if not any(row.ref==refs[0] and ContinuousObjectIdentity(row.object_id,row.logical_object_id)==subject for row in current):
                 raise SemanticChoiceError('The selected Champion object is stale or no longer eligible')
-        return SemanticChoiceCompletion(intents=(ChampionExileIntent(actor,source,effect['ability_pair'],
-            spec,subject,refs[0] if refs else None,effect['_champion_reason']),))
+        return intent_completion(
+            intent=ChampionExileIntent(actor,source,effect['ability_pair'],
+                spec,subject,refs[0] if refs else None,effect['_champion_reason']),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,10 +123,12 @@ class ChampionReturnChoiceHandler(ChampionExileChoiceHandler):
         _validate(effect,self.operation)
         if set(effect) != {'op','ability_pair'}:
             raise SemanticChoiceError('A linked return has no unresolved public choice')
-        return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
-            preparation_intents=(ReturnLinkedAbilityExileIntent(context.actor,_source(context),
-                effect['ability_pair'],context.stack_label),),
-            auto_continue=AutoContinue(reason='Resolve the original source ability pair return'))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=ReturnLinkedAbilityExileIntent(context.actor,_source(context),
+                effect['ability_pair'],context.stack_label),
+            reason='Resolve the original source ability pair return',
+        )
 
     def complete(self, continuation, response, query):
         raise SemanticChoiceError('A linked return does not accept a player response')

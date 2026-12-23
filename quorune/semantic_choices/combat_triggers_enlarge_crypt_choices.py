@@ -29,6 +29,7 @@ from ..semantic_runtime.combat_triggers_enlarge_crypt_runtime import (
     available_black_mana,
     legal_enlarge_targets,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -38,30 +39,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "creature_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
 
 
 def _extract_x_value(response: Any) -> int:
@@ -101,20 +82,16 @@ class EnlargeChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_enlarge_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{ENLARGE_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=targets,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(targets)),
-                controller_relation="any",
             ),
             public_context=FrozenMap(
                 {
@@ -124,10 +101,6 @@ class EnlargeChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -151,7 +124,7 @@ class EnlargeChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -173,7 +146,7 @@ class CryptRatsChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         max_x = available_black_mana(host_or_query, controller)
         legal_values = tuple(str(i) for i in range(max_x + 1))
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{CRYPT_RATS_NAME}: Choose X (spend only black mana on X).",
             choice=ScalarChoice(
                 field_name="x_value",
@@ -188,10 +161,6 @@ class CryptRatsChoiceHandler:
                     "available_black_mana": max_x,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -216,7 +185,7 @@ class CryptRatsChoiceHandler:
             x_value=x_value,
             pay_mana=True,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_43_CHOICE_HANDLERS: tuple[Any, ...] = (

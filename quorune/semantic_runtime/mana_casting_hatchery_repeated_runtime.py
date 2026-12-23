@@ -31,6 +31,7 @@ from .mana_casting_07_runtime import (
     legal_retarget_candidates_for_snapshot,
     parse_ordinary_mana_cost_requirements,
 )
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Identifiers & dependency constants
@@ -524,14 +525,9 @@ def execute_repeated_reverberation_copy_intent(
     intent: RepeatedReverberationCopyIntent,
 ) -> tuple[str, ...]:
     """Create ``intent.copy_count`` copies of the spell or loyalty ability on the stack."""
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Repeated Reverberation copy requires its current resolving trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Repeated Reverberation copy requires its current resolving trigger'
+    )
 
     snap = thaw_value(intent.snapshot)
     orig_targets = [str(t) for t in (snap.get("targets") or ())]

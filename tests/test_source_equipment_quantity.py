@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 """CR 117.1b, 301.5, 603.3a, 608.2h and 702.6a.
 
 The current controller may Equip with priority during an opponent's turn.
@@ -51,19 +53,13 @@ class SourceEquipmentQuantityTests(unittest.TestCase):
     resolve_top = stack_fixture.SourceAttackAloneNativeTests.resolve_top
     private_replay = private_fixture.LifeGainProhibitionRuntimeTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "source-equipment-quantity.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/source-equipment-quantity-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source Equipment quantity", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-equipment-quantity.sqlite3',
+        sources=('bound-effect-program-cards.json', 'source-equipment-quantity-cards.json'),
+        deck_name='Source Equipment quantity',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -187,8 +183,7 @@ class SourceEquipmentQuantityTests(unittest.TestCase):
             self._attach(session, foreign, kemba)
             island = self.add(session.engine, "Island", seat="B")
             bounce = self.add(session.engine, "Unsummon", seat="B", zone="hand")
-        self.prepare(session, active="D", mana={})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active="D", mana={})
         self.assertTrue(self.binding(session, kemba)["strict_capability_ready"])
         self.advance(session, lambda s: s.state.active_player == "A" and s.state.step == "upkeep"
                      and any(item.source_object_id == kemba.object_id for item in s.state.stack))

@@ -53,6 +53,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.static_control_wall_gyrus_runtime import (
     GYRUS_ATTACK_CAPABILITY,
     GYRUS_ATTACK_HANDLER_ID,
@@ -129,12 +130,9 @@ class SusanForemanPlanarChoiceHandler:
             raise SemanticChoiceError("Susan Foreman planeswalk effect is malformed")
         top_two = tuple(str(c) for c in raw_top_two if isinstance(c, str) and c)
         if len(top_two) < 2:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Fewer than two cards in planar deck to reorder before planeswalking.",
-                ),
+                reason="Fewer than two cards in planar deck to reorder before planeswalking.",
             )
         first, second = top_two[0], top_two[1]
         applied_ids = tuple(
@@ -151,20 +149,18 @@ class SusanForemanPlanarChoiceHandler:
         })
         # Note: DecisionGroup delivers payload only to payload_by_actor[player].
         # public_context intentionally omits plane names so nothing leaks outside actor view.
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{SUSAN_FOREMAN_NAME}: Choose one of the top two cards of your planar deck "
-                    "to put on the bottom (the other stays on top), then planeswalk."
-                ),
-                choice=ScalarChoice("bottom_card", (first, second)),
-                public_context=FrozenMap({
-                    "operation": SUSAN_FOREMAN_OP,
-                    "source_ref": str(effect.get("source_ref") or ""),
-                    "count": 2,
-                    "visibility": "actor_private",
-                }),
+        return requested_preparation(
+            prompt=(
+                f"{SUSAN_FOREMAN_NAME}: Choose one of the top two cards of your planar deck "
+                "to put on the bottom (the other stays on top), then planeswalk."
             ),
+            choice=ScalarChoice("bottom_card", (first, second)),
+            public_context=FrozenMap({
+                "operation": SUSAN_FOREMAN_OP,
+                "source_ref": str(effect.get("source_ref") or ""),
+                "count": 2,
+                "visibility": "actor_private",
+            }),
             continuation_effect=continuation,
         )
 
@@ -197,7 +193,7 @@ class SusanForemanPlanarChoiceHandler:
             applied_source_ids=applied_ids,
             reason=SUSAN_FOREMAN_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -279,28 +275,23 @@ class TeganBraveHeartChoiceHandler:
         attacker_refs = tuple(str(r) for r in raw_refs if type(r) is str and r)
         candidates = _eligible_tegan_candidates(context.query, player, attacker_refs)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No attacking historic creature to target with Brave Heart.",
-                ),
+                reason="No attacking historic creature to target with Brave Heart.",
             )
         legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{TEGAN_JOVANKA_NAME}: Choose target attacking historic creature. "
-                    "It gets +1/+1 and gains indestructible until end of turn."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{TEGAN_JOVANKA_NAME}: Choose target attacking historic creature. "
+                "It gets +1/+1 and gains indestructible until end of turn."
+            ),
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
             ),
             continuation_effect=FrozenMap({
                 "op": TEGAN_JOVANKA_OP,
@@ -337,7 +328,7 @@ class TeganBraveHeartChoiceHandler:
             expected_logical_object_id=expected_loid,
             reason=TEGAN_JOVANKA_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B2_22_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -405,27 +396,20 @@ class GrellPhilosopherChoiceHandler:
                 ),
                 source_object_id=str(source_oid) if source_oid is not None else None,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=(
-                        f"{GRELL_PHILOSOPHER_NAME}: grant activated abilities of target "
-                        "artifact to each Horror you control until end of turn."
-                    ),
+                intent=intent,
+                reason=(
+                    f"{GRELL_PHILOSOPHER_NAME}: grant activated abilities of target "
+                    "artifact to each Horror you control until end of turn."
                 ),
             )
 
         candidates = _opponent_artifact_candidates(context.query, actor)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(),
-                auto_continue=AutoContinue(
-                    reason=f"{GRELL_PHILOSOPHER_NAME}: no legal opponent artifact targets.",
-                ),
+                reason=f"{GRELL_PHILOSOPHER_NAME}: no legal opponent artifact targets.",
             )
 
         continuation = FrozenMap(
@@ -439,27 +423,25 @@ class GrellPhilosopherChoiceHandler:
                 "_candidates": candidates,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{GRELL_PHILOSOPHER_NAME}: Choose target artifact an opponent controls "
-                    "for your Horrors to copy its activated abilities until end of turn."
-                ),
-                choice=ObjectChoice(
-                    "artifact",
-                    candidates,
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    visibility="actor_private",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": GRELL_PHILOSOPHER_NAME,
-                        "source_object_id": source_oid,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{GRELL_PHILOSOPHER_NAME}: Choose target artifact an opponent controls "
+                "for your Horrors to copy its activated abilities until end of turn."
+            ),
+            choice=ObjectChoice(
+                "artifact",
+                candidates,
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": GRELL_PHILOSOPHER_NAME,
+                    "source_object_id": source_oid,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -488,19 +470,17 @@ class GrellPhilosopherChoiceHandler:
             if str(row.ref) == target_ref:
                 target_logical_id = getattr(row, "logical_object_id", None)
                 break
-        return SemanticChoiceCompletion(
-            intents=(
-                GrellPhilosopherGrantIntent(
-                    actor=str(continuation["_actor"]),
-                    target_artifact_ref=target_ref,
-                    target_artifact_logical_id=target_logical_id,
-                    source_object_id=(
-                        str(continuation["_source_object_id"])
-                        if continuation.get("_source_object_id") is not None
-                        else None
-                    ),
+        return intent_completion(
+            intent=GrellPhilosopherGrantIntent(
+                actor=str(continuation["_actor"]),
+                target_artifact_ref=target_ref,
+                target_artifact_logical_id=target_logical_id,
+                source_object_id=(
+                    str(continuation["_source_object_id"])
+                    if continuation.get("_source_object_id") is not None
+                    else None
                 ),
-            )
+            ),
         )
 
 
@@ -547,15 +527,12 @@ class HauntedOneTapChoiceHandler:
             source_object_id=effect.get("_source_object_id"),
             source_logical_object_id=effect.get("_source_logical_object_id"),
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=(
-                    f"{HAUNTED_ONE_NAME}: commander and creatures you control sharing a "
-                    "creature type with it get +2/+0 and gain undying until end of turn."
-                ),
+            intent=intent,
+            reason=(
+                f"{HAUNTED_ONE_NAME}: commander and creatures you control sharing a "
+                "creature type with it get +2/+0 and gain undying until end of turn."
             ),
         )
 
@@ -607,13 +584,10 @@ class HauntedOneUndyingChoiceHandler:
             card_logical_id=effect.get("_card_logical_id"),
             plus_one_counters_at_death=int(effect.get("_plus_one_counters_at_death", 0)),
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="Undying: return creature with a +1/+1 counter if it had none on death.",
-            ),
+            intent=intent,
+            reason="Undying: return creature with a +1/+1 counter if it had none on death.",
         )
 
     def complete(
@@ -635,33 +609,7 @@ P2_B3_40_CHOICE_HANDLERS = (
 
 
 # === p2_b4_35_choices ===
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "chosen_ref",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return None
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
 
 
 def _resolve_mana_spent(effect: Mapping[str, Any], context: Any) -> int:
@@ -749,8 +697,7 @@ class WallOfStolenIdentityChoiceHandler:
                 chosen_ref=chosen_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": WALL_OF_STOLEN_IDENTITY_OP,
@@ -760,11 +707,8 @@ class WallOfStolenIdentityChoiceHandler:
                         "chosen_ref": chosen_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_choice",
             )
 
         legal = legal_copy_targets_for_wall(context, source_ref)
@@ -775,8 +719,7 @@ class WallOfStolenIdentityChoiceHandler:
                 chosen_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": WALL_OF_STOLEN_IDENTITY_OP,
@@ -786,11 +729,8 @@ class WallOfStolenIdentityChoiceHandler:
                         "chosen_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creatures_on_battlefield",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creatures_on_battlefield",
             )
 
         choice = ObjectChoice(
@@ -798,8 +738,6 @@ class WallOfStolenIdentityChoiceHandler:
             legal_refs=legal,
             zones=("battlefield",),
             minimum=0,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -826,7 +764,6 @@ class WallOfStolenIdentityChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -854,9 +791,8 @@ class WallOfStolenIdentityChoiceHandler:
             chosen_ref=chosen_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -909,8 +845,7 @@ class GyrusEtbCountersChoiceHandler:
             mana_spent=mana_spent,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": GYRUS_ETB_OP,
@@ -920,11 +855,8 @@ class GyrusEtbCountersChoiceHandler:
                     "mana_spent": mana_spent,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="deterministic_mana_spent_counters",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="deterministic_mana_spent_counters",
         )
 
     def complete(
@@ -948,9 +880,8 @@ class GyrusEtbCountersChoiceHandler:
             mana_spent=mana_spent,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1031,8 +962,7 @@ class GyrusAttackReanimateChoiceHandler:
                 defending_player=defending_player,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GYRUS_ATTACK_OP,
@@ -1043,11 +973,8 @@ class GyrusAttackReanimateChoiceHandler:
                         "defending_player": defending_player,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_choice",
             )
 
         legal = legal_gyrus_graveyard_targets(context, actor, source_ref)
@@ -1059,8 +986,7 @@ class GyrusAttackReanimateChoiceHandler:
                 defending_player=defending_player,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GYRUS_ATTACK_OP,
@@ -1071,11 +997,8 @@ class GyrusAttackReanimateChoiceHandler:
                         "defending_player": defending_player,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_graveyard_creature",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_graveyard_creature",
             )
 
         choice = ObjectChoice(
@@ -1083,8 +1006,6 @@ class GyrusAttackReanimateChoiceHandler:
             legal_refs=legal,
             zones=("graveyard",),
             minimum=0,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -1113,7 +1034,6 @@ class GyrusAttackReanimateChoiceHandler:
                     "defending_player": defending_player,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1147,9 +1067,8 @@ class GyrusAttackReanimateChoiceHandler:
             defending_player=defending_player,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1161,22 +1080,7 @@ P2_B4_35_CHOICE_HANDLERS = (
 
 
 # === p2_b7_17_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if (
-        isinstance(response, (list, tuple))
-        and len(response) == 1
-        and isinstance(response[0], str)
-    ):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 def _extract_target_pair(response: Any) -> tuple[str, str]:
@@ -1245,11 +1149,9 @@ class RookieMistakeChoiceHandler:
                 boost_target_ref=boost_ref,
                 shrink_target_ref=shrink_ref,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="rookie_mistake_targets_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="rookie_mistake_targets_bound",
+                intent=intent,
             )
 
         legal_refs = rookie_mistake_legal_creature_refs(host_or_query)
@@ -1260,11 +1162,9 @@ class RookieMistakeChoiceHandler:
                 boost_target_ref="",
                 shrink_target_ref="",
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="insufficient_distinct_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="insufficient_distinct_targets",
+                intent=intent,
             )
 
         continuation = dict(effect)
@@ -1283,7 +1183,6 @@ class RookieMistakeChoiceHandler:
                     field_name="shrink_target_ref",
                     zones=("battlefield",),
                     legal_refs=remaining,
-                    minimum=1,
                     maximum=min(1, len(remaining)),
                 ),
                 public_context=FrozenMap(
@@ -1362,14 +1261,12 @@ class RookieMistakeChoiceHandler:
                     f"Illegal shrink target for {ROOKIE_MISTAKE_NAME}: {shrink_ref!r}"
                 )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                RookieMistakeIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    boost_target_ref=boost_ref,
-                    shrink_target_ref=shrink_ref,
-                ),
+        return intent_completion(
+            intent=RookieMistakeIntent(
+                controller=controller,
+                source_ref=source_ref,
+                boost_target_ref=boost_ref,
+                shrink_target_ref=shrink_ref,
             ),
         )
 
@@ -1419,11 +1316,9 @@ class IronscaleHydraChoiceHandler:
             source_is_creature=source_is_creature,
             source_types=source_types,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="ironscale_hydra_replacement"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason="ironscale_hydra_replacement",
+            intent=intent,
         )
 
     def complete(

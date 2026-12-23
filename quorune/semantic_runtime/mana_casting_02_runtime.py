@@ -17,6 +17,7 @@ from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan, WinGameIntent
 from ..characteristic_evaluation import type_parts
 from .intents import IntentPlan
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_25_runtime ===
@@ -693,14 +694,9 @@ def execute_ramirez_pirate_exile_cast_intent(
     from ..impulse_access_model import ImpulseAccessDuration
     from ..zone_transitions import ZoneTransitionOwner
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Ramirez exile-cast requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Ramirez exile-cast requires its current resolving stack trigger'
+    )
 
     damaged = sink.state.players.get(intent.damaged_player)
     if damaged is None or not damaged.in_game:
@@ -1134,14 +1130,9 @@ def execute_exterminate_replicate_copies_intent(
     from ..designated_construction import IdentitySnapshot
     from ..entity_models import CardInstance, StackItem
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Exterminate! replicate requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Exterminate! replicate requires its current resolving stack trigger'
+    )
 
     template = item.context.get("copy_template")
     if not isinstance(template, Mapping):

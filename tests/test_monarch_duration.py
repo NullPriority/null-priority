@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -18,19 +20,14 @@ import test_counter_placement_events as ordering
 class MonarchDurationTests(InheritedNativeFixture, unittest.TestCase):
     order_triggers = ordering.CounterPlacementEventRuntimeTests.order_triggers
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "duration.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "twinflame-copies-cards.json",
-                                fixtures / "precons-finish-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Duration", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="duration.sqlite3",
+        sources=(
+            "twinflame-copies-cards.json",
+            "precons-finish-cards.json",
+        ),
+        deck_name="Duration",
+    )
 
     def test_monarch_duration_withdrawal_and_mutant(self):
         record = self.db.lookup("Palace Jailer", fuzzy=False)
@@ -50,9 +47,7 @@ class MonarchDurationTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(host, "Palace Jailer", zone="hand")
         bear = self.add(host, "Grizzly Bears", seat="B", ref="duration-bear")
         own = self.add(host, "Grizzly Bears", ref="duration-own")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"W": 2, "C": 2})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self.order_triggers(game)

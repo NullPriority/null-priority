@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR101.2/601.2: resolution-created can't rules govern offers and acceptance."""
@@ -381,8 +382,7 @@ class AirbendCastRestrictionNativeTests(InheritedNativeFixture, unittest.TestCas
             self.add(game.engine, "Generic Bound Plains", ref=f"wrath-white-mana-{index}")
         for index in range(3):
             self.add(game.engine, "Island", seat="B", ref=f"wrath-b-island-{index}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.next_turn(game, "B")
         self.until(game, lambda g: g.state.phase == "precombat_main")
         self.cast_for(game, "A", source, [saved.ref])
@@ -444,8 +444,7 @@ class AirbendCastRestrictionNativeTests(InheritedNativeFixture, unittest.TestCas
         land = self.add(game.engine, "Generic Bound Plains", ref="wrath-noncreature-land")
         token_ref, = game.engine.create_token("C", name="Soldier Token", quantity=1,
             characteristics={"type_line": "Creature — Soldier", "power": "1", "toughness": "1"})
-        self.prepare(game, mana={"C": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 2})
         self.cast_for(game, "A", source, [])
         self.assertEqual([], game.state.stack[-1].targets)
         self.assertIsNone(self.resolve(game))
@@ -471,8 +470,7 @@ class AirbendCastRestrictionNativeTests(InheritedNativeFixture, unittest.TestCas
         other = self.add(game.engine, "Ambush Viper", seat="C", ref="wrath-unmoved")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         game.state.players["B"].mana_pool["U"] = 1
-        self.prepare(game, mana={"C": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 2})
         self.cast_for(game, "A", source, [target.ref])
         self.cast_for(game, "B", bounce, [target.ref])
         self.resolve_top(game)

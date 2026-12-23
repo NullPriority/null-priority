@@ -8,6 +8,7 @@ from ..rules.attacking_token_results import (ATTACKING_TOKEN_OPERATION, ATTACKIN
 from ..rules.targeted_attack_die_copy import is_rolled_attacking_copy, validate_attacking_copy
 from ..semantic_runtime.intents import CreateTokenIntent
 from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation, intent_completion
 from .token_destination_plans import prepare_attacking_destinations, complete_attacking_destinations
 
 
@@ -80,29 +81,32 @@ class FixedAttackingTokenDestinationHandler:
             plan = CreatedTokenCleanupPlan(CreatedTokenCleanupSpec.from_dict(effect['token_cleanup']), source)
             effect = {**dict(effect), '_token_cleanup_plan': plan.to_dict()}
         if not context.query.attacking_token_entry_allowed and effect.get('token_entry_version') == 4:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='the trigger controller is not attacking'))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='the trigger controller is not attacking',
+            )
         if not context.query.attacking_token_entry_allowed and is_rolled_attacking_copy(effect):
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                preparation_intents=(CreateTokenIntent(
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=CreateTokenIntent(
                     actor=context.actor, controller=context.actor, name="", quantity=1, tapped=True,
                     copy_of=effect["copy_of"], copy_snapshot=FrozenMap(effect["copy_snapshot"]),
                     reason=str(context.stack_label or "Token creation"),
                     replacement_selections=tuple(effect.get("_replacement_selections", ())),
-                ),),
-                auto_continue=AutoContinue(reason="The token enters tapped without a combat assignment."),
+                ),
+                reason="The token enters tapped without a combat assignment.",
             )
         if not context.query.attacking_token_entry_allowed:
-            return SemanticChoicePreparation(request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), '_choice_actor': context.actor,
                     '_outside_combat': True, '_stack_label': context.stack_label}),
-                preparation_intents=(CreateTokenIntent(actor=context.actor, controller=context.actor,
+                intent=CreateTokenIntent(actor=context.actor, controller=context.actor,
                     name=effect['name'], quantity=effect['quantity'], tapped=effect['tapped'],
                     token_cleanup=plan, characteristics=FrozenMap(effect['characteristics']),
                     reason=str(context.stack_label or 'Token creation'),
-                    replacement_selections=tuple(effect.get('_replacement_selections', ()))),),
-                auto_continue=AutoContinue(reason='controller is not an attacking player'))
+                    replacement_selections=tuple(effect.get('_replacement_selections', ()))),
+                reason='controller is not an attacking player',
+            )
         return prepare_attacking_destinations(effect, context, operation=self.operation,
             label='entering', prefix='attacking')
 
@@ -134,12 +138,14 @@ class FixedAttackingTokenDestinationHandler:
         if effect.get('_outside_combat') is True:
             if query.attacking_token_entry_allowed or not isinstance(response, Mapping) or response:
                 raise SemanticChoiceError('Noncombat token continuation is stale or malformed')
-            return SemanticChoiceCompletion(intents=(CreateTokenIntent(actor=actor, controller=actor,
-                name=effect['name'], quantity=effect['quantity'], tapped=effect['tapped'],
-                token_cleanup=plan,
-                characteristics=FrozenMap(effect['characteristics']),
-                reason=str(effect.get('_stack_label') or 'Token creation'),
-                replacement_selections=tuple(effect.get('_replacement_selections', ()))),))
+            return intent_completion(
+                intent=CreateTokenIntent(actor=actor, controller=actor,
+                    name=effect['name'], quantity=effect['quantity'], tapped=effect['tapped'],
+                    token_cleanup=plan,
+                    characteristics=FrozenMap(effect['characteristics']),
+                    reason=str(effect.get('_stack_label') or 'Token creation'),
+                    replacement_selections=tuple(effect.get('_replacement_selections', ()))),
+            )
         if not query.attacking_token_entry_allowed:
             raise SemanticChoiceError('Attacking token continuation is outside combat')
         return complete_attacking_destinations(effect, response, query, name=effect.get('name', ''),

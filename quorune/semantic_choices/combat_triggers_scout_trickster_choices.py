@@ -76,6 +76,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
@@ -212,16 +213,13 @@ class ScoutTheCityChooseOneChoiceHandler:
                 "_source_ref": source_ref,
                 "mode": mode,
             }
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(cont),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_mode",
-                    prepend_effects=(
-                        _scout_mode_followup(
-                            mode, actor=actor, source_ref=source_ref, effect=effect
-                        ),
+                intent=intent,
+                reason="presupplied_mode",
+                prepend_effects=(
+                    _scout_mode_followup(
+                        mode, actor=actor, source_ref=source_ref, effect=effect
                     ),
                 ),
             )
@@ -253,7 +251,6 @@ class ScoutTheCityChooseOneChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(cont_map),
-            auto_continue=None,
         )
 
     def complete(
@@ -280,8 +277,8 @@ class ScoutTheCityChooseOneChoiceHandler:
             mode=mode,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=(
                 _scout_mode_followup(
                     mode, actor=actor, source_ref=source_ref, effect=effect
@@ -343,8 +340,7 @@ class ScoutTheCityLookAroundChoiceHandler:
         }
         if "card_ref" in effect:
             pick_followup["card_ref"] = effect.get("card_ref")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": SCOUT_THE_CITY_LOOK_AROUND_OP,
@@ -353,11 +349,9 @@ class ScoutTheCityLookAroundChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="mill_three_and_gain_life",
-                prepend_effects=(pick_followup,),
-            ),
+            intent=intent,
+            reason="mill_three_and_gain_life",
+            prepend_effects=(pick_followup,),
         )
 
     def complete(
@@ -369,15 +363,12 @@ class ScoutTheCityLookAroundChoiceHandler:
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
-        return SemanticChoiceCompletion(
-            intents=(
-                ScoutTheCityLookAroundIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=ScoutTheCityLookAroundIntent(
+                actor=actor,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -440,8 +431,7 @@ class ScoutTheCityLookAroundPickChoiceHandler:
                 card_ref=card_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SCOUT_THE_CITY_LOOK_AROUND_PICK_OP,
@@ -451,11 +441,8 @@ class ScoutTheCityLookAroundPickChoiceHandler:
                         "card_ref": card_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_milled_pick",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_milled_pick",
             )
 
         if not legal:
@@ -465,8 +452,7 @@ class ScoutTheCityLookAroundPickChoiceHandler:
                 card_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SCOUT_THE_CITY_LOOK_AROUND_PICK_OP,
@@ -476,11 +462,8 @@ class ScoutTheCityLookAroundPickChoiceHandler:
                         "card_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_milled_permanent_cards",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_milled_permanent_cards",
             )
 
         request = SemanticChoiceRequest(
@@ -493,9 +476,7 @@ class ScoutTheCityLookAroundPickChoiceHandler:
                 legal_refs=legal,
                 zones=("graveyard",),
                 minimum=0,
-                maximum=1,
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -516,7 +497,6 @@ class ScoutTheCityLookAroundPickChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -538,16 +518,13 @@ class ScoutTheCityLookAroundPickChoiceHandler:
                 f"Illegal milled permanent card for {SCOUT_THE_CITY_NAME}: {card_ref}"
             )
         turn_seq = _current_turn_sequence(context)
-        return SemanticChoiceCompletion(
-            intents=(
-                ScoutTheCityLookAroundPickIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    card_ref=card_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=ScoutTheCityLookAroundPickIntent(
+                actor=actor,
+                source_ref=source_ref,
+                card_ref=card_ref,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -604,8 +581,7 @@ class ScoutTheCityBringDownChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal target for {SCOUT_THE_CITY_NAME} (Bring Down): {target_ref}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SCOUT_THE_CITY_BRING_DOWN_OP,
@@ -615,23 +591,17 @@ class ScoutTheCityBringDownChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(
-                    ScoutTheCityBringDownIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=ScoutTheCityBringDownIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="presupplied_flying_target",
-                    prepend_effects=(),
-                ),
+                reason="presupplied_flying_target",
             )
 
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SCOUT_THE_CITY_BRING_DOWN_OP,
@@ -641,18 +611,13 @@ class ScoutTheCityBringDownChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(
-                    ScoutTheCityBringDownIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_ref=None,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=ScoutTheCityBringDownIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_ref=None,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="no_legal_flying_targets",
-                    prepend_effects=(),
-                ),
+                reason="no_legal_flying_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -661,9 +626,6 @@ class ScoutTheCityBringDownChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -684,7 +646,6 @@ class ScoutTheCityBringDownChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -706,16 +667,13 @@ class ScoutTheCityBringDownChoiceHandler:
                 f"Illegal target for {SCOUT_THE_CITY_NAME} (Bring Down): {target_ref}"
             )
         turn_seq = _current_turn_sequence(context)
-        return SemanticChoiceCompletion(
-            intents=(
-                ScoutTheCityBringDownIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=ScoutTheCityBringDownIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -824,8 +782,7 @@ class TrickstersStratagemChoiceHandler:
                         effect=effect,
                     ),
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TRICKSTERS_STRATAGEM_OP,
@@ -835,23 +792,18 @@ class TrickstersStratagemChoiceHandler:
                         "target_creature_ref": target_ref,
                     }
                 ),
-                preparation_intents=(
-                    TrickstersStratagemTargetIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_creature_ref=target_ref,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=TrickstersStratagemTargetIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_creature_ref=target_ref,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="presupplied_opponent_creature_target",
-                    prepend_effects=prepend,
-                ),
+                reason="presupplied_opponent_creature_target",
+                prepend_effects=prepend,
             )
 
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TRICKSTERS_STRATAGEM_OP,
@@ -861,18 +813,13 @@ class TrickstersStratagemChoiceHandler:
                         "target_creature_ref": None,
                     }
                 ),
-                preparation_intents=(
-                    TrickstersStratagemTargetIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_creature_ref=None,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=TrickstersStratagemTargetIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_creature_ref=None,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="no_legal_opponent_creature_targets",
-                    prepend_effects=(),
-                ),
+                reason="no_legal_opponent_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -884,9 +831,6 @@ class TrickstersStratagemChoiceHandler:
                 field_name="target_creature_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -909,7 +853,6 @@ class TrickstersStratagemChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(cont),
-            auto_continue=None,
         )
 
     def complete(
@@ -932,14 +875,12 @@ class TrickstersStratagemChoiceHandler:
             )
         owner_seat = owner_of_card_ref(context, target_ref)
         turn_seq = _current_turn_sequence(context)
-        return SemanticChoiceCompletion(
-            intents=(
-                TrickstersStratagemTargetIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_creature_ref=target_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=TrickstersStratagemTargetIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_creature_ref=target_ref,
+                turn_sequence=turn_seq,
             ),
             prepend_effects=(
                 _tricksters_tuck_followup(
@@ -1011,8 +952,7 @@ class TrickstersStratagemTuckChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal library position for {TRICKSTERS_STRATAGEM_NAME}: {position}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TRICKSTERS_STRATAGEM_TUCK_OP,
@@ -1024,23 +964,19 @@ class TrickstersStratagemTuckChoiceHandler:
                         "position": position,
                     }
                 ),
-                preparation_intents=(
-                    TrickstersStratagemTuckIntent(
-                        actor=owner_seat,
-                        source_ref=source_ref,
-                        target_creature_ref=target_ref,
-                        position=position,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=TrickstersStratagemTuckIntent(
+                    actor=owner_seat,
+                    source_ref=source_ref,
+                    target_creature_ref=target_ref,
+                    position=position,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="presupplied_tuck_position",
-                    prepend_effects=(
-                        _tricksters_connive_followup(
-                            controller=controller,
-                            source_ref=source_ref,
-                            effect=effect,
-                        ),
+                reason="presupplied_tuck_position",
+                prepend_effects=(
+                    _tricksters_connive_followup(
+                        controller=controller,
+                        source_ref=source_ref,
+                        effect=effect,
                     ),
                 ),
             )
@@ -1078,7 +1014,6 @@ class TrickstersStratagemTuckChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(cont),
-            auto_continue=None,
         )
 
     def complete(
@@ -1101,15 +1036,13 @@ class TrickstersStratagemTuckChoiceHandler:
                 f"Illegal library position for {TRICKSTERS_STRATAGEM_NAME}: {position}"
             )
         turn_seq = _current_turn_sequence(context)
-        return SemanticChoiceCompletion(
-            intents=(
-                TrickstersStratagemTuckIntent(
-                    actor=owner_seat,
-                    source_ref=source_ref,
-                    target_creature_ref=target_ref,
-                    position=position,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=TrickstersStratagemTuckIntent(
+                actor=owner_seat,
+                source_ref=source_ref,
+                target_creature_ref=target_ref,
+                position=position,
+                turn_sequence=turn_seq,
             ),
             prepend_effects=(
                 _tricksters_connive_followup(
@@ -1206,8 +1139,7 @@ class TrickstersStratagemConniveChoiceHandler:
                 if connive_ref
                 else ()
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TRICKSTERS_STRATAGEM_CONNIVE_OP,
@@ -1217,23 +1149,18 @@ class TrickstersStratagemConniveChoiceHandler:
                         "connive_target_ref": connive_ref,
                     }
                 ),
-                preparation_intents=(
-                    TrickstersStratagemConniveDrawIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        connive_target_ref=connive_ref,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=TrickstersStratagemConniveDrawIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    connive_target_ref=connive_ref,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="presupplied_connive_target",
-                    prepend_effects=prepend,
-                ),
+                reason="presupplied_connive_target",
+                prepend_effects=prepend,
             )
 
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TRICKSTERS_STRATAGEM_CONNIVE_OP,
@@ -1243,18 +1170,13 @@ class TrickstersStratagemConniveChoiceHandler:
                         "connive_target_ref": None,
                     }
                 ),
-                preparation_intents=(
-                    TrickstersStratagemConniveDrawIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        connive_target_ref=None,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=TrickstersStratagemConniveDrawIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    connive_target_ref=None,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="no_own_creatures_to_connive",
-                    prepend_effects=(),
-                ),
+                reason="no_own_creatures_to_connive",
             )
 
         request = SemanticChoiceRequest(
@@ -1267,9 +1189,7 @@ class TrickstersStratagemConniveChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
                 minimum=0,
-                maximum=1,
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1291,7 +1211,6 @@ class TrickstersStratagemConniveChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(cont),
-            auto_continue=None,
         )
 
     def complete(
@@ -1325,14 +1244,12 @@ class TrickstersStratagemConniveChoiceHandler:
             if connive_ref
             else ()
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                TrickstersStratagemConniveDrawIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    connive_target_ref=connive_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=TrickstersStratagemConniveDrawIntent(
+                actor=actor,
+                source_ref=source_ref,
+                connive_target_ref=connive_ref,
+                turn_sequence=turn_seq,
             ),
             prepend_effects=prepend,
         )
@@ -1394,8 +1311,7 @@ class TrickstersStratagemConniveDiscardChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal discard card for {TRICKSTERS_STRATAGEM_NAME} connive: {discard_ref}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TRICKSTERS_STRATAGEM_CONNIVE_DISCARD_OP,
@@ -1406,24 +1322,18 @@ class TrickstersStratagemConniveDiscardChoiceHandler:
                         "discard_card_ref": discard_ref,
                     }
                 ),
-                preparation_intents=(
-                    TrickstersStratagemConniveDiscardIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        connive_target_ref=connive_ref,
-                        discard_card_ref=discard_ref,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=TrickstersStratagemConniveDiscardIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    connive_target_ref=connive_ref,
+                    discard_card_ref=discard_ref,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="presupplied_connive_discard",
-                    prepend_effects=(),
-                ),
+                reason="presupplied_connive_discard",
             )
 
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TRICKSTERS_STRATAGEM_CONNIVE_DISCARD_OP,
@@ -1434,19 +1344,14 @@ class TrickstersStratagemConniveDiscardChoiceHandler:
                         "discard_card_ref": None,
                     }
                 ),
-                preparation_intents=(
-                    TrickstersStratagemConniveDiscardIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        connive_target_ref=connive_ref,
-                        discard_card_ref=None,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=TrickstersStratagemConniveDiscardIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    connive_target_ref=connive_ref,
+                    discard_card_ref=None,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="empty_hand_no_discard",
-                    prepend_effects=(),
-                ),
+                reason="empty_hand_no_discard",
             )
 
         request = SemanticChoiceRequest(
@@ -1458,9 +1363,6 @@ class TrickstersStratagemConniveDiscardChoiceHandler:
                 field_name="discard_card_ref",
                 legal_refs=legal,
                 zones=("hand",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
                 visibility="actor_private",
             ),
             public_context=FrozenMap(
@@ -1483,7 +1385,6 @@ class TrickstersStratagemConniveDiscardChoiceHandler:
                     "connive_target_ref": connive_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1506,17 +1407,14 @@ class TrickstersStratagemConniveDiscardChoiceHandler:
                 f"Illegal discard card for {TRICKSTERS_STRATAGEM_NAME} connive: {discard_ref}"
             )
         turn_seq = _current_turn_sequence(context)
-        return SemanticChoiceCompletion(
-            intents=(
-                TrickstersStratagemConniveDiscardIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    connive_target_ref=connive_ref,
-                    discard_card_ref=discard_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=TrickstersStratagemConniveDiscardIntent(
+                actor=actor,
+                source_ref=source_ref,
+                connive_target_ref=connive_ref,
+                discard_card_ref=discard_ref,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 

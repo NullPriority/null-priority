@@ -1,4 +1,5 @@
 """CR 601.2h/608.2h/707.10: results read the permanent actually paid."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -297,21 +299,18 @@ class PaidSacrificeManaValueTests(unittest.TestCase):
 
 
 class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'paid-creature-stats.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/paid-sacrifice-creature-stat-cards.json',
-            ROOT / 'tests/fixtures/paid-sacrifice-mana-value-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Paid creature stats', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 25),
-        ], ['Generic Bound Commander'])
+    setUpClass = native_database_setup(
+        filename="paid-creature-stats.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "paid-sacrifice-creature-stat-cards.json",
+            "paid-sacrifice-mana-value-cards.json",
+        ),
+        deck_name="Paid creature stats",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+        land_count=25,
+    )
 
     def cast_with_sacrifice(self, session, spell, permanent, targets=(), invalid_price=None):
         self.priority(session, 'A')
@@ -340,9 +339,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
                     copier = self.add(session.engine, "Twincast", seat="B", zone="hand")
                     for index in range(2):
                         self.add(session.engine, "Island", seat="B", ref=f"nasty-end-copy-island-{index}")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"B": 1, "C": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"B": 1, "C": 1})
                 hands = {seat: set(session.state.players[seat].zones["hand"]) for seat in "AB"}
                 identity = paid.logical_object_id
                 original = self.cast_with_sacrifice(session, source, paid, invalid_price=foreign)
@@ -375,9 +372,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
                 paid = self.add(session.engine, "Grizzly Bears")
                 self.add(session.engine, "Sol Ring")
                 coating = self.add(session.engine, "Liquimetal Coating") if granted else None
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"W": 1, "R": 1, "C": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"W": 1, "R": 1, "C": 1})
                 if coating is not None:
                     self.assert_closed(session, coating)
                     rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -402,9 +397,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
         target = self.add(session.engine, "Grizzly Bears")
         illegal = self.add(session.engine, "Sol Ring")
         blink = self.add(session.engine, "Cloudshift", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"W": 1})
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         ability = next(row for row in rows if row["id"].startswith(f"activate:{source.ref}:"))
         before = authoritative_state_hash(session.state)
@@ -440,9 +433,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
                 source = self.add(session.engine, name, zone="hand")
                 paid = self.add(session.engine, paid_name)
                 target = self.add(session.engine, "Darksteel Myr", seat="C") if index == 0 else None
-                self.assert_closed(session, source)
-                self.prepare(session, mana=mana)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana=mana)
                 before = set(session.state.cards)
                 hand = set(session.state.players["A"].zones["hand"])
                 original = self.cast_with_sacrifice(session, source, paid, [target.ref] if target else ())
@@ -468,8 +459,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
         self.add(session.engine, 'Island', seat='B', ref='twincast-island-two')
         for source in (spell, creature, growth, copier):
             self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'G': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'G': 3})
         self.cast_for(session, 'A', growth, [creature.ref])
         self.assertIsNone(self.resolve(session))
         hands = {seat: set(session.state.players[seat].zones['hand']) for seat in 'AB'}
@@ -505,9 +495,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
                 foreign = self.add(session.engine, 'Grizzly Bears', seat='B', ref='foreign-price')
                 shrink = self.add(session.engine, 'Hydrosurge', seat='B', zone='hand')
                 self.add(session.engine, 'Island', seat='B')
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={'C': 1, 'R': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={'C': 1, 'R': 1})
                 if negative:
                     self.cast_for(session, 'B', shrink, [creature.ref])
                     self.assertIsNone(self.resolve(session))
@@ -539,10 +527,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
         first_bear = self.add(session.engine, 'Grizzly Bears')
         second_bear = self.add(session.engine, 'Grizzly Bears', seat='B', ref='explosion-recipient')
         wall = self.add(session.engine, 'Wall of Omens', seat='C')
-        self.assert_closed(session, carrion)
-        self.assert_closed(session, explosion)
-        self.prepare(session, mana={'C': 6, 'B': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, carrion, explosion, mana={'C': 6, 'B': 4})
 
         first = self.cast_with_sacrifice(session, carrion, giant)
         self.assertEqual(3, first.context[PAID_SACRIFICE_STAT_CONTEXT]['power'])
@@ -570,8 +555,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
         self.add(session.engine, 'Island', seat='B', ref='mana-value-copy-island-2')
         for source in (spell, artifact, copier):
             self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 1, 'B': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'B': 2})
         hands = {seat: set(session.state.players[seat].zones['hand']) for seat in 'AB'}
         snapshot = PaidSacrificeManaValueSnapshot(artifact.logical_object_id, 4).to_dict()
         original = self.cast_with_sacrifice(session, spell, artifact, invalid_price=foreign)
@@ -600,9 +584,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
         spell = self.add(session.engine, "Reckoner's Bargain", zone='hand')
         artifact = self.add(session.engine, 'Thran Dynamo')
         self.add(session.engine, 'Dauthi Voidwalker', seat='B')
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={'C': 1, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={'C': 1, 'B': 1})
         size = len(session.state.players['A'].zones['hand'])
         original = self.cast_with_sacrifice(session, spell, artifact)
         self.assertEqual(4, original.context[PAID_SACRIFICE_MANA_VALUE_CONTEXT]['mana_value'])
@@ -622,9 +604,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
                 body = self.add(session.engine, 'Grizzly Bears')
                 bounce = self.add(session.engine, 'Unsummon', seat='B', zone='hand')
                 self.add(session.engine, 'Island', seat='B')
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={'C': 4, 'R': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={'C': 4, 'R': 1})
                 self.cast_with_sacrifice(session, spell, artifact, [body.ref], invalid_price=body)
                 if target_leaves:
                     self.cast_for(session, 'B', bounce, [body.ref])
@@ -645,8 +625,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
             self.assert_closed(session, source)
         copy_ref, = session.engine.create_token('A', name='', copy_of=body.ref, reason='paid-value fixture')
         copied_creature = next(card for card in session.state.cards.values() if card.ref == copy_ref)
-        self.prepare(session, mana={'C': 1, 'W': 1, 'B': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1, 'B': 2})
         self.cast_for(session, 'A', producer, reserve={'B': 2})
         self.assertIsNone(self.resolve(session))
         token = next(card for card in session.state.cards.values()

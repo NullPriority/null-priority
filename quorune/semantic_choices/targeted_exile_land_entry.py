@@ -12,6 +12,7 @@ from .model import (
     AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _eligible_land(row, owner):
@@ -111,19 +112,18 @@ def _prepare_payment(effect, context, candidates, progress):
     step = _payment_step(progress, candidates, context.query)
     if step is None:
         intent = _entry_intent(effect["instruction"], progress["selected"], progress["paid"])
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
-            auto_continue=AutoContinue("Put the chosen exiled land cards onto the battlefield together."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=intent,
+            reason="Put the chosen exiled land cards onto the battlefield together.",
         )
     index, amount = step
     ref = progress["selected"][index]
     name = next(name for key, _, name in candidates if key == ref)
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f"Pay {amount} life as {name} enters?",
-            choice=ScalarChoice("pay", (True, False)),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], "card": ref}),
-        ),
+    return requested_preparation(
+        prompt=f"Pay {amount} life as {name} enters?",
+        choice=ScalarChoice("pay", (True, False)),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], "card": ref}),
         continuation_effect=FrozenMap({
             **effect, "_stack_ref": context.stack_ref,
             "_options_fingerprint": discover_options_fingerprint((ref, amount)),
@@ -139,20 +139,20 @@ def prepare_targeted_exile_land_entry(effect, context):
             raise SemanticChoiceError("Only one exiled land may enter")
         return _prepare_payment(effect, context, candidates, effect[EXILE_LAND_ENTRY_PAYMENT_FIELD])
     if not candidates:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("No land in this batch." if single else
-                                       "The targeted opponent owns no face-up land cards in exile."))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=("You may put one of these exiled lands onto the battlefield." if single else
-                    "Choose any number of the targeted opponent's exiled land cards to put onto the battlefield."),
-            choice=ObjectChoice(field_name="objects", legal_refs=tuple(ref for ref, _, _ in candidates),
-                                zones=("exile",), minimum=0, maximum=1 if single else len(candidates), optional=True),
-            public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": effect["op"],
-                "objects": [{"id": ref, "name": name} for ref, _, name in candidates],
-            }),
-        ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No land in this batch." if single else
+                                       "The targeted opponent owns no face-up land cards in exile.",
+        )
+    return requested_preparation(
+        prompt=("You may put one of these exiled lands onto the battlefield." if single else
+                "Choose any number of the targeted opponent's exiled land cards to put onto the battlefield."),
+        choice=ObjectChoice(field_name="objects", legal_refs=tuple(ref for ref, _, _ in candidates),
+                            zones=("exile",), minimum=0, maximum=1 if single else len(candidates), optional=True),
+        public_context=FrozenMap({
+            "stack": context.stack_ref, "operation": effect["op"],
+            "objects": [{"id": ref, "name": name} for ref, _, name in candidates],
+        }),
         continuation_effect=FrozenMap({
             **effect, "_stack_ref": context.stack_ref, "_options_fingerprint": _fingerprint(candidates),
         }),

@@ -18,6 +18,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,17 +51,14 @@ class CaitSithLuckySlotsPumpHandler:
             if row.controller == controller and "creature" in row.types
         ))
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No legal creature you control for Lucky Slots pump."),
+                reason="No legal creature you control for Lucky Slots pump.",
             )
         power = effect["power"]
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Choose a creature you control to get +{power}/+0 until end of turn.",
-                choice=ScalarChoice("value", legal_refs),
-            ),
+        return requested_preparation(
+            prompt=f"Choose a creature you control to get +{power}/+0 until end of turn.",
+            choice=ScalarChoice("value", legal_refs),
             continuation_effect=FrozenMap({**effect, "legal_refs": legal_refs}),
         )
 

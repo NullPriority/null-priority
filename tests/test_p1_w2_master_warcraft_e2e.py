@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import keep_all, load_assets, make_session
@@ -105,8 +106,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
         self.assertEqual(set(offer["candidates"]), {c1.ref, c2.ref})
 
         # Stage 1: B chooses only c1 to attack (no defender assignment).
-        res1 = session.act("pilot:B", {"action_id": "attack", "attackers": [c1.ref]})
-        self.assertTrue(res1.ok, res1.summary)
+        res1 = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "attack", "attackers": [c1.ref]})
 
         # Stage 2: A assigns defenders for c1 (B cannot choose defenders for A).
         pending2 = engine.state.pending_decision
@@ -137,8 +137,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
         resolve_master_warcraft(engine, actor="B", source_object_id="mw-empty")
         engine._issue_attackers()
 
-        res = session.act("pilot:B", {"action_id": "attack", "attackers": []})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "attack", "attackers": []})
         self.assertTrue(engine.state.combat.attackers_declared)
         self.assertEqual(engine.state.combat.attackers, {})
         self.assertFalse(engine.state.cards[c1.object_id].tapped)
@@ -161,8 +160,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
         resolve_master_warcraft(engine, actor="B", source_object_id="mw-tax")
         engine._issue_attackers()
 
-        res1 = session.act("pilot:B", {"action_id": "attack", "attackers": [c1.ref]})
-        self.assertTrue(res1.ok, res1.summary)
+        res1 = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "attack", "attackers": [c1.ref]})
 
         offer2 = engine.state.pending_decision.payload_by_actor["A"]
         self.assertTrue(offer2["declaration_costs"])
@@ -490,13 +488,11 @@ class CombatControlSpellTests(InheritedNativeFixture, unittest.TestCase):
         select = {"action_id": "attack", "attackers": [attacker.ref]}
         self.reject(game, "A", select)
         self.reject(game, "B", {"action_id": "attack", "attackers": [attacker.ref, attacker.ref]})
-        result = game.act("pilot:B", select)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", select)
         self.assertEqual(["A"], game.state.pending_decision.actors)
         assign = {"action_id": "attack", "attackers": {attacker.ref: "C"}}
         self.reject(game, "B", assign)
-        result = game.act("pilot:A", assign)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", assign)
         self.assertEqual({attacker.object_id: "C"}, game.state.combat.attackers)
         self.priority(game, "B")
         self.assertFalse(any(row.get("card") == second.ref for row in game.engine._priority_action_hints("B")["actions"]))
@@ -506,8 +502,7 @@ class CombatControlSpellTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(["B"], game.state.pending_decision.actors)
         blocks = {"action_id": "block", "blocks": {blocker.ref: [attacker.ref]}}
         self.reject(game, "C", blocks)
-        result = game.act("pilot:B", blocks)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", blocks)
         self.assertEqual({attacker.object_id: [blocker.object_id]}, game.state.combat.blockers)
         game = self.replay(game, load=True)
         advance_fixture_turn(game.engine)

@@ -31,6 +31,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -102,19 +103,15 @@ class SphinxBoneWandChoiceHandler:
         if not target_ref:
             legal_targets = legal_any_target_refs(host_or_query)
             if not legal_targets:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="sphinx_bone_wand_no_legal_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        SphinxBoneWandIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref="",
-                            put_counter=False,
-                            had_target=False,
-                            target_illegal=True,
-                        ),
+                return automatic_preparation(
+                    reason="sphinx_bone_wand_no_legal_target",
+                    intent=SphinxBoneWandIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref="",
+                        put_counter=False,
+                        had_target=False,
+                        target_illegal=True,
                     ),
                 )
             continuation = {
@@ -130,9 +127,6 @@ class SphinxBoneWandChoiceHandler:
                     field_name="target_ref",
                     legal_refs=legal_targets,
                     zones=("battlefield", "players"),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
                 ),
                 public_context=FrozenMap(
                     {
@@ -149,37 +143,29 @@ class SphinxBoneWandChoiceHandler:
 
         # If target already became illegal before asking "may", fizzle immediately (Ruling 3).
         if not had_target or target_illegal or not is_legal_any_target(host_or_query, target_ref):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="sphinx_bone_wand_target_illegal"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SphinxBoneWandIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        put_counter=False,
-                        had_target=had_target,
-                        target_illegal=True,
-                    ),
+            return automatic_preparation(
+                reason="sphinx_bone_wand_target_illegal",
+                intent=SphinxBoneWandIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    put_counter=False,
+                    had_target=had_target,
+                    target_illegal=True,
                 ),
             )
 
         # Step 2: if put_counter was already bound, auto-continue.
         if "put_counter" in effect:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="sphinx_bone_wand_choice_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SphinxBoneWandIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        put_counter=bool(effect.get("put_counter")),
-                        had_target=had_target,
-                        target_illegal=target_illegal,
-                    ),
+            return automatic_preparation(
+                reason="sphinx_bone_wand_choice_bound",
+                intent=SphinxBoneWandIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    put_counter=bool(effect.get("put_counter")),
+                    had_target=had_target,
+                    target_illegal=target_illegal,
                 ),
             )
 
@@ -242,23 +228,20 @@ class SphinxBoneWandChoiceHandler:
                 }
             )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(next_effect,),
             )
 
         if phase == "choose_counter":
             put_counter = _extract_bool_choice(response, "put_counter")
             target_ref = str(continuation_effect.get("target_ref") or "")
-            return SemanticChoiceCompletion(
-                intents=(
-                    SphinxBoneWandIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        put_counter=put_counter,
-                        had_target=bool(continuation_effect.get("had_target", True)),
-                        target_illegal=bool(continuation_effect.get("target_illegal", False)),
-                    ),
+            return intent_completion(
+                intent=SphinxBoneWandIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    put_counter=put_counter,
+                    had_target=bool(continuation_effect.get("had_target", True)),
+                    target_illegal=bool(continuation_effect.get("target_illegal", False)),
                 ),
             )
 
@@ -321,20 +304,16 @@ class RedSunsZenithChoiceHandler:
         if not target_ref:
             legal_targets = legal_any_target_refs(host_or_query)
             if not legal_targets:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="red_suns_zenith_no_legal_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        RedSunsZenithIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref="",
-                            x_value=x_value,
-                            had_target=False,
-                            target_illegal=True,
-                            turn_sequence=turn_sequence,
-                        ),
+                return automatic_preparation(
+                    reason="red_suns_zenith_no_legal_target",
+                    intent=RedSunsZenithIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref="",
+                        x_value=x_value,
+                        had_target=False,
+                        target_illegal=True,
+                        turn_sequence=turn_sequence,
                     ),
                 )
             continuation = {
@@ -352,9 +331,6 @@ class RedSunsZenithChoiceHandler:
                     field_name="target_ref",
                     legal_refs=legal_targets,
                     zones=("battlefield", "players"),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
                 ),
                 public_context=FrozenMap(
                     {
@@ -370,26 +346,20 @@ class RedSunsZenithChoiceHandler:
                 continuation_effect=FrozenMap(continuation),
             )
 
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason=(
-                    "red_suns_zenith_target_illegal"
-                    if (not had_target or target_illegal or not is_legal_any_target(host_or_query, target_ref))
-                    else "red_suns_zenith_resolve"
-                )
+        return automatic_preparation(
+            reason=(
+                "red_suns_zenith_target_illegal"
+                if (not had_target or target_illegal or not is_legal_any_target(host_or_query, target_ref))
+                else "red_suns_zenith_resolve"
             ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                RedSunsZenithIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    x_value=x_value,
-                    had_target=had_target,
-                    target_illegal=target_illegal,
-                    turn_sequence=turn_sequence,
-                ),
+            intent=RedSunsZenithIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                x_value=x_value,
+                had_target=had_target,
+                target_illegal=target_illegal,
+                turn_sequence=turn_sequence,
             ),
         )
 
@@ -415,17 +385,15 @@ class RedSunsZenithChoiceHandler:
             if isinstance(turn_seq_raw, int) and not isinstance(turn_seq_raw, bool)
             else None
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                RedSunsZenithIntent(
-                    controller=str(continuation_effect.get("controller") or ""),
-                    source_ref=str(continuation_effect.get("source_ref") or ""),
-                    target_ref=chosen,
-                    x_value=max(0, int(continuation_effect.get("x_value", 0))),
-                    had_target=True,
-                    target_illegal=False,
-                    turn_sequence=turn_sequence,
-                ),
+        return intent_completion(
+            intent=RedSunsZenithIntent(
+                controller=str(continuation_effect.get("controller") or ""),
+                source_ref=str(continuation_effect.get("source_ref") or ""),
+                target_ref=chosen,
+                x_value=max(0, int(continuation_effect.get("x_value", 0))),
+                had_target=True,
+                target_illegal=False,
+                turn_sequence=turn_sequence,
             ),
         )
 

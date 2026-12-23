@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,18 +15,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FateSweepTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fate.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "precons-finish-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Sweep", [DeckEntry(commander, 1, "commander"),
-                                            DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='fate.sqlite3',
+        sources=('bound-effect-program-cards.json', 'precons-finish-cards.json'),
+        deck_name='Sweep',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_order_and_withdrawal(self):
         with self.assertRaises(ValueError):
@@ -40,8 +37,7 @@ class FateSweepTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(768846)
         source = self.add(game.engine, "Oblivion Stone", ref="marker", seat="A")
         target = self.add(game.engine, "Generic Bound Plains", ref="marked", seat="B")
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         cmd = {"action_id": "activate:" + source.ref + ":ab1", "pay": "auto", "targets": [target.ref]}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", cmd).ok)
@@ -59,8 +55,7 @@ class FateSweepTests(InheritedNativeFixture, unittest.TestCase):
         saved.counters.update({"fate": 2, "charge": 1})
         land.counters["fate"] = 1
         doomed.counters["charge"] = 1
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5})
         cmd = {"action_id": "activate:" + source.ref + ":ab2", "pay": "auto"}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", dict(cmd, targets=[saved.ref])).ok)

@@ -1,4 +1,5 @@
 """Dusk and Dawn through their normal split-face and public graveyard owners."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -163,9 +164,7 @@ class OwnGraveyardPowerReturnTests(InheritedNativeFixture, unittest.TestCase):
         artifact = self.add(game.engine, "Sol Ring", zone="graveyard")
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="dawn-foreign-bear")
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="dawn-private")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 5, "W": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 5, "W": 4})
 
         item = self._cast_face(game, spell, "Dusk")
         self.assertNotIn("fixed_cast_lifecycle", item.context)
@@ -196,8 +195,7 @@ class OwnGraveyardPowerReturnTests(InheritedNativeFixture, unittest.TestCase):
         ring = self.add(game.engine, "Sol Ring", seat="B", zone="graveyard")
         for card in (spell, wurm, lord):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 2})
 
         self._cast_face(game, spell, "Dawn")
         self.assertEqual(2, game.engine._numeric_stat(wurm.object_id, "power"))

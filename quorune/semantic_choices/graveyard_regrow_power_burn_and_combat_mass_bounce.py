@@ -31,6 +31,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -96,17 +97,13 @@ class MorgueBurstChoiceHandler:
                     f"{MORGUE_BURST_NAME}: illegal creature target {chosen_creature!r}"
                 )
             if not damage_targets:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="morgue_burst_no_damage_targets"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        MorgueBurstIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            creature_ref=chosen_creature,
-                            damage_target_ref="",
-                        ),
+                return automatic_preparation(
+                    reason="morgue_burst_no_damage_targets",
+                    intent=MorgueBurstIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        creature_ref=chosen_creature,
+                        damage_target_ref="",
                     ),
                 )
             continuation = {
@@ -139,9 +136,7 @@ class MorgueBurstChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # Explicit full target specification: validate and auto-continue.
@@ -156,33 +151,25 @@ class MorgueBurstChoiceHandler:
                 raise SemanticChoiceError(
                     f"{MORGUE_BURST_NAME}: illegal damage target {explicit_damage!r}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="morgue_burst_explicit_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MorgueBurstIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        creature_ref=explicit_creature,
-                        damage_target_ref=explicit_damage,
-                    ),
+            return automatic_preparation(
+                reason="morgue_burst_explicit_targets",
+                intent=MorgueBurstIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    creature_ref=explicit_creature,
+                    damage_target_ref=explicit_damage,
                 ),
             )
 
         # No legal creature cards in controller's graveyard -> fizzle intent.
         if not creature_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="morgue_burst_no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MorgueBurstIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        creature_ref="",
-                        damage_target_ref="",
-                    ),
+            return automatic_preparation(
+                reason="morgue_burst_no_legal_creatures",
+                intent=MorgueBurstIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    creature_ref="",
+                    damage_target_ref="",
                 ),
             )
 
@@ -209,8 +196,6 @@ class MorgueBurstChoiceHandler:
                 field_name="creature_ref",
                 legal_refs=creature_refs,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -223,9 +208,7 @@ class MorgueBurstChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -255,17 +238,13 @@ class MorgueBurstChoiceHandler:
                 raise SemanticChoiceError(
                     f"{MORGUE_BURST_NAME}: illegal damage target {chosen_damage!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    MorgueBurstIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        creature_ref=chosen_creature,
-                        damage_target_ref=chosen_damage,
-                    ),
+            return intent_completion(
+                intent=MorgueBurstIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    creature_ref=chosen_creature,
+                    damage_target_ref=chosen_damage,
                 ),
-                prepend_effects=(),
-                repeat_effect=None,
             )
 
         allowed_creatures = frozenset(
@@ -278,17 +257,13 @@ class MorgueBurstChoiceHandler:
             )
         preset_damage = str(continuation_effect.get("damage_target_ref") or "").strip()
         if preset_damage:
-            return SemanticChoiceCompletion(
-                intents=(
-                    MorgueBurstIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        creature_ref=chosen_creature,
-                        damage_target_ref=preset_damage,
-                    ),
+            return intent_completion(
+                intent=MorgueBurstIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    creature_ref=chosen_creature,
+                    damage_target_ref=preset_damage,
                 ),
-                prepend_effects=(),
-                repeat_effect=None,
             )
 
         next_effect = FrozenMap(
@@ -301,9 +276,7 @@ class MorgueBurstChoiceHandler:
             }
         )
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(next_effect,),
-            repeat_effect=None,
         )
 
 
@@ -330,15 +303,11 @@ class RestoreThePeaceChoiceHandler:
             effect.get("controller") or getattr(item, "controller", "") or ""
         )
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="restore_the_peace_no_targets"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                RestoreThePeaceIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                ),
+        return automatic_preparation(
+            reason="restore_the_peace_no_targets",
+            intent=RestoreThePeaceIntent(
+                controller=controller,
+                source_ref=source_ref,
             ),
         )
 

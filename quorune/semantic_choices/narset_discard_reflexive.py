@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.narset_discard_reflexive import CAPABILITY,OPERATION,NarsetDiscardIntent
 from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 @dataclass(frozen=True,slots=True)
@@ -24,13 +25,22 @@ class NarsetDiscardChoice:
                 or effect['player']!=context.actor or context.actor!=context.stack_controller):
             raise SemanticChoiceError('Narset discard lost its original resolving controller')
         rows=tuple(sorted(context.query.objects(zones=('hand',),owner=context.actor),key=lambda row:row.ref))
-        if not rows:return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('No hand card can be discarded.'))
-        return SemanticChoicePreparation(SemanticChoiceRequest('You may discard one card.',
-            ObjectChoice(field_name='cards',legal_refs=tuple(row.ref for row in rows),zones=('hand',),
-                         minimum=0,maximum=1,optional=True,visibility='actor_private',owner_relation='you'),
+        if not rows:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No hand card can be discarded.')
+        return requested_preparation(
+            prompt='You may discard one card.',
+            choice=ObjectChoice(
+                field_name='cards',
+                legal_refs=tuple(row.ref for row in rows),
+                zones=('hand',),
+                minimum=0,
+                optional=True,
+                visibility='actor_private',
+                owner_relation='you',
+            ),
             public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,
-                'cards':[{'ref':row.ref,'name':row.printed_name} for row in rows]})),
-            FrozenMap({**effect,'_stack_ref':context.stack_ref,'_hand':{row.ref:row.logical_object_id for row in rows}}))
+                'cards':[{'ref':row.ref,'name':row.printed_name} for row in rows]}),
+            continuation_effect=FrozenMap({**effect,'_stack_ref':context.stack_ref,'_hand':{row.ref:row.logical_object_id for row in rows}}),
+        )
     def complete(self,continuation,response,query):
         effect=continuation.effect;refs=response.get('cards')
         if (set(effect)!={'op','schema_version','player','_hand','_stack_ref'} or effect['_stack_ref']!=continuation.stack_ref
@@ -41,4 +51,4 @@ class NarsetDiscardChoice:
         row=query.object(refs[0],zones=('hand',));actor=effect['player']
         if row is None or row.owner!=actor or effect['_hand'].get(refs[0])!=row.logical_object_id:
             raise SemanticChoiceError('The original hand incarnation changed')
-        return SemanticChoiceCompletion(intents=(NarsetDiscardIntent(actor,continuation.stack_ref,row.ref,row.logical_object_id),))
+        return intent_completion(intent=NarsetDiscardIntent(actor,continuation.stack_ref,row.ref,row.logical_object_id))

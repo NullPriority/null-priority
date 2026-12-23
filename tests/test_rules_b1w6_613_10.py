@@ -1,6 +1,7 @@
 """CR 613.10 post-object timestamp-ordered player continuous effect tests (Rules B1-w6)."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -439,8 +440,7 @@ class Cr613_10MultiplayerReplayTests(InheritedNativeFixture, unittest.TestCase):
         outcome_late = ResolvedTurnMatchOutcomeProtection("OP-late", "S-late", t_virtue + 5, "A")
         game.state.continuous_effects.extend([outcome_late, rule_early])
 
-        self.prepare(game, actor="B", active="B", mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"R": 1})
 
         before_hash = authoritative_state_hash(game.state)
         before_a = evaluate_player_continuous_effects(game.engine, "A")

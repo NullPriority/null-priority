@@ -1,4 +1,5 @@
 """Authenticated announced-X spell subset and exact exile remainder."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -71,8 +72,7 @@ class AnnouncedSubsetTests(InheritedNativeFixture, unittest.TestCase):
         below, exact, land, high, low = batch
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"U": 1, "R": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "R": 1, "C": 4})
         result = game.act("pilot:A", {"action_id": "cast:" + source.ref, "x": 4, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -83,11 +83,9 @@ class AnnouncedSubsetTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", request).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         request["cast"]["cost_option"] = next(row["id"] for row in options if row["card"] == exact.ref)
-        result = game.act("pilot:A", request)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", request)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         for card in (land, high, low, source):
             self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
         self.assertEqual("stack", game.state.cards[exact.object_id].zone)

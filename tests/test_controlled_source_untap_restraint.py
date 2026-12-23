@@ -1,5 +1,6 @@
 """The original entry trigger taps and retains a controller-dependent untap restraint."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -30,16 +32,11 @@ CANDIDATES = ("Dungeon Geists", "Icefall Regent", "Tidebinder Mage")
 class ControlledSourceUntapRestraintTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-source-untap-restraint.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-source-untap-restraint-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controlled-source untap restraint", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controlled-source-untap-restraint.sqlite3",
+        sources=("controlled-source-untap-restraint-cards.json",),
+        deck_name="Controlled-source untap restraint",
+    )
 
     def test_complete_original_creature_entries_keep_flying_and_the_icefall_cast_tax(self):
         for name in CANDIDATES:
@@ -141,8 +138,7 @@ class ControlledSourceUntapRestraintTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(game, card)
         red.tapped = True
         blue.tapped = True
-        self.prepare(game, actor="A", active="A", mana={"U": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"U": 4})
         self.cast_for(game, "A", source, reserve={"U": 2})
         self.until(game, lambda value: value.state.pending_decision.kind == "semantic.target")
         for target in (blue, own):

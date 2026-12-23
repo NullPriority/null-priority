@@ -1,6 +1,7 @@
 """Focused tests for Early Card Batch 1 (F4) shared-owner additions."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import os
 import unittest
 
@@ -870,9 +871,7 @@ class CombatDamageDestroyTokenTests(InheritedNativeFixture, unittest.TestCase):
                 if mode == "bounce":
                     bounce = self.add(game.engine, "Unsummon", seat="C", zone="hand")
                     self.add(game.engine, "Island", seat="C")
-                self.assert_closed(game, spell)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell)
                 self.attack(game, [(attacker, "B"), (other, "D")])
                 self.priority(game, "B")
                 action = self.action(game, "B", spell)

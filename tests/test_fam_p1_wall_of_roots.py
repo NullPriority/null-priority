@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Wall of Roots (-0/-1 counter once-per-turn mana ability)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -158,14 +159,12 @@ class FamP1WallOfRootsTests(InheritedNativeFixture, unittest.TestCase):
     def test_fam_p1_wall_of_roots_activates_once_per_turn_adds_g_and_replays(self):
         game = self._extended_session(71400501)
         wall = self.add(game.engine, "Wall of Roots", seat="A", ref="wall")
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
 
         # Find mana ability action for Wall of Roots.
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         wall_action = next(a for a in actions if a.get("id", "").startswith(f"activate:{wall.ref}:"))
-        res1 = game.act("pilot:A", {"action_id": wall_action["id"]})
-        self.assertTrue(res1.ok, res1.summary)
+        res1 = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": wall_action["id"]})
 
         wall_card = game.state.cards[wall.object_id]
         self.assertFalse(wall_card.tapped)
@@ -175,8 +174,7 @@ class FamP1WallOfRootsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(4, game.engine._numeric_stat(wall.object_id, "toughness"))
 
         # Negative: second activation on the SAME turn must be rejected.
-        res_dup = game.act("pilot:A", {"action_id": wall_action["id"]})
-        self.assertFalse(res_dup.ok)
+        res_dup = scenario.rejected_action_without_message(self, game.act, "pilot:A", {"action_id": wall_action["id"]})
         self.assertEqual(1, wall_card.counters.get("-0/-1", 0))
         self.assertEqual(1, game.state.players["A"].mana_pool.get("G", 0))
 
@@ -185,13 +183,11 @@ class FamP1WallOfRootsTests(InheritedNativeFixture, unittest.TestCase):
 
         # Next turn resets once-per-turn limit -> can activate again!
         advance_fixture_turn(game.engine)
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
         g_before = game.state.players["A"].mana_pool.get("G", 0)
         actions2 = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         wall_action2 = next(a for a in actions2 if a.get("id", "").startswith(f"activate:{wall.ref}:"))
-        res2 = game.act("pilot:A", {"action_id": wall_action2["id"]})
-        self.assertTrue(res2.ok, res2.summary)
+        res2 = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": wall_action2["id"]})
         wall_card = game.state.cards[wall.object_id]
         self.assertEqual(2, wall_card.counters.get("-0/-1", 0))
         self.assertEqual(g_before + 1, game.state.players["A"].mana_pool.get("G", 0))

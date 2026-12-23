@@ -32,6 +32,7 @@ from quorune.rules.p2_sa_07 import (
     resolve_uhura_activation,
     validate_uhura_free_cast,
 )
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -78,43 +79,24 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["602.2", "603.2", "608.2", "614.1"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=["602.2", "603.2", "608.2", "614.1"],
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_07",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated sa-07 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical sa-07 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_07_all_wired_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_07_fail_closed_without_cap_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_07_preserves_exact_nodes_and_non_lowerable"],
-                "multiplayer_tests": ["test_p2_wire_sa_07_ruling_uhura_distinct_lands_and_free_cast"],
-                "privacy_tests": ["test_p2_wire_sa_07_ruling_chekov_multidraw_empty_and_no_match"],
-                "replay_tests": ["test_p2_wire_sa_07_all_wired_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated sa-07 lowering for {card_name}.",
+                inputs=["oracle text matching canonical sa-07 clause"],
+                positive_tests=["test_p2_wire_sa_07_all_wired_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_07_fail_closed_without_cap_or_none"],
+                interaction_tests=["test_p2_wire_sa_07_preserves_exact_nodes_and_non_lowerable"],
+                multiplayer_tests=["test_p2_wire_sa_07_ruling_uhura_distinct_lands_and_free_cast"],
+                privacy_tests=["test_p2_wire_sa_07_ruling_chekov_multidraw_empty_and_no_match"],
+                replay_tests=["test_p2_wire_sa_07_all_wired_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -120,8 +121,7 @@ class EntryValueConsumerTests(unittest.TestCase):
                 for index in range(other_count):
                     self.add(session.engine, "Generic Bound Body", ref=f"other-creature-{index}")
                 self.assertTrue(self.binding(session, chauffeur)["strict_capability_ready"])
-                self.prepare(session, mana={"C": 4, "W": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 4, "W": 2})
                 self.normal(session, chauffeur, {"C": 4, "W": 1})
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.settle(session))

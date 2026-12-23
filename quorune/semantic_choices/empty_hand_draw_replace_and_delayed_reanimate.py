@@ -31,6 +31,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -107,15 +108,11 @@ class BloodScrivenerChoiceHandler:
             return SemanticChoicePreparation(
                 request=request,
                 continuation_effect=continuation,
-                preparation_intents=(),
-                auto_continue=None,
             )
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=continuation,
-            preparation_intents=(),
-            auto_continue=AutoContinue(reason="blood_scrivener_draw_ready"),
+            reason="blood_scrivener_draw_ready",
         )
 
     def complete(
@@ -145,10 +142,8 @@ class BloodScrivenerChoiceHandler:
             draw_count=draw_count,
             replacement_order=order,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
-            repeat_effect=None,
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -217,11 +212,9 @@ class RescueFromTheUnderworldChoiceHandler:
                     "cast_turn_sequence": cast_turn_seq,
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason="rescue_underworld_target_preset"),
+                reason="rescue_underworld_target_preset",
             )
 
         if not legal_targets:
@@ -240,11 +233,9 @@ class RescueFromTheUnderworldChoiceHandler:
                     "cast_turn_sequence": cast_turn_seq,
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason="rescue_underworld_no_legal_target"),
+                reason="rescue_underworld_no_legal_target",
             )
 
         request = SemanticChoiceRequest(
@@ -253,8 +244,6 @@ class RescueFromTheUnderworldChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_targets,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -283,8 +272,6 @@ class RescueFromTheUnderworldChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -333,10 +320,8 @@ class RescueFromTheUnderworldChoiceHandler:
             target_illegal=target_illegal,
             cast_turn_sequence=cast_turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
-            repeat_effect=None,
+        return intent_completion(
+            intent=intent,
         )
 
 

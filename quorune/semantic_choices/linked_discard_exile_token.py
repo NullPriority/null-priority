@@ -23,6 +23,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _eligible_row(query, identity):
@@ -93,32 +94,29 @@ class LinkedDiscardExileTokenChoiceHandler:
             if (row := _eligible_row(context.query, identity)) is not None
         ]
         if not offered:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No card is exiled with this artifact."),
+                reason="No card is exiled with this artifact.",
             )
         sealed = FrozenMap({**effect, "_eligible": [identity.to_dict() for identity, _ in offered]})
         rows = [row for _, row in offered]
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Put a card exiled with this artifact into its owner's graveyard.",
-                choice=ObjectChoice(
-                    "card",
-                    tuple(row.ref for row in rows),
-                    ("exile",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    visibility="public",
-                ),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "operation": SPEND_OP,
-                    "binding_id": binding,
-                    "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
-                }),
+        return requested_preparation(
+            prompt="Put a card exiled with this artifact into its owner's graveyard.",
+            choice=ObjectChoice(
+                "card",
+                tuple(row.ref for row in rows),
+                ("exile",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="public",
             ),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "operation": SPEND_OP,
+                "binding_id": binding,
+                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
+            }),
             continuation_effect=sealed,
         )
 
@@ -152,7 +150,7 @@ class LinkedDiscardExileTokenChoiceHandler:
             expected_zone_change_counter=counter,
         )
         token = treasure_token_effect() if "land" in row.types else rogue_token_effect()
-        return SemanticChoiceCompletion(
-            intents=(move,),
+        return intent_completion(
+            intent=move,
             prepend_effects=(FrozenMap(token),),
         )

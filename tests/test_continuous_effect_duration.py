@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import load_assets, make_rules_fixture_session
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardRecord
 from quorune.attachments import attach_objects
@@ -68,7 +70,7 @@ from quorune.semantics import SemanticProgram
 
 
 def activated_characteristic_card(text: str) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000611200",
         name="Activated Characteristic Fixture",
         mana_cost="{2}",
@@ -77,17 +79,6 @@ def activated_characteristic_card(text: str) -> CardRecord:
         oracle_text=text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -99,7 +90,7 @@ def characteristic_card(
     oracle_suffix: int,
 ) -> CardRecord:
     creature = "Creature" in type_line
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{oracle_suffix:012d}",
         name=name,
         mana_cost="{2}",
@@ -109,16 +100,8 @@ def characteristic_card(
         power="2" if creature else None,
         toughness="2" if creature else None,
         loyalty="4" if "Planeswalker" in type_line else None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -1905,10 +1888,9 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("arbiter", {"action_id": "resolve", "effects": [
+        result = scenario.accepted_action(self, session.act, "arbiter", {"action_id": "resolve", "effects": [
             {"op": "change_control", "card": card.ref, "controller": "A"},
         ]})
-        self.assertTrue(result.ok, result.summary)
         card = engine.state.cards[card.object_id]
         with self.subTest(boundary="combat"):
             self.assertEqual("B", card.attacking)
@@ -1954,9 +1936,8 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         def resolve(operation, controller):
-            result = session.act("arbiter", {"action_id":"resolve", "effects":[
+            result = scenario.accepted_action(self, session.act, "arbiter", {"action_id":"resolve", "effects":[
                 {"op":operation, "card":card.ref, "controller":controller}]})
-            self.assertTrue(result.ok, result.summary)
         before = authoritative_state_hash(engine.state)
         rejected = session.act("pilot:A", {"action_id":"resolve", "effects":[{"op":"change_control", "card":card.ref, "controller":"C"}]})
         self.assertFalse(rejected.ok)
@@ -2540,8 +2521,7 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertIn(
             "Lifelink",
@@ -2810,8 +2790,7 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(3, engine._numeric_stat(source.object_id, "power"))
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "continuous-duration-record"
@@ -2908,8 +2887,7 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "controlled-characteristic-record"
             session.save(record_dir)
@@ -2988,8 +2966,7 @@ class EntryDeathShrinkNativeTests(InheritedNativeFixture, unittest.TestCase):
             return StateProjector(self.db, game.state)._snapshot("pilot:" + player)
 
         projections = {player: projection(player) for player in "ABCD"}
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         for player, original in projections.items():
             self.assertEqual(original, projection(player))
@@ -3003,8 +2980,7 @@ class EntryDeathShrinkNativeTests(InheritedNativeFixture, unittest.TestCase):
         rows = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["triggers"]
         command = {"action_id": "order", "triggers": [row["id"] for row in rows]}
         self.assert_rejected(game, "D", command)
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_actual_massacre_girl_simultaneous_deaths_and_menace(self):
         game, source, private = self.scene(60371101)
@@ -3154,8 +3130,7 @@ class EntryDeathShrinkNativeTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         ability, = (row for row in actions if row["id"].startswith("activate:" + village.ref + ":")
                     and row.get("cost_summary", {}).get("m"))
-        activated = game.act("pilot:A", {"action_id": ability["id"], "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": ability["id"], "pay": "auto"})
         self.resolve_top(game)
         self.assertEqual((3, 3), self.stats(game, village))
         self.cast(game, "C", murder, [source.ref])

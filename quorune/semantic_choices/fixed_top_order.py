@@ -25,6 +25,7 @@ from .model import (
     AutoContinue, ObjectChoice, OrderingChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceContinuation,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _PAID_CYCLE_STATE = "_paid_private_top_cycle_state"
@@ -149,9 +150,10 @@ def _prepare_paid_top_cycle(effect, context):
     if state.stage == "decide" and context.query.player_life_for_payment(actor) < 1:
         state = replace(state, stage="top")
     if state.stage == "top" and len(state.refs) < 2:
-        return SemanticChoicePreparation(
-            None, state.effect(), preparation_intents=(*inspected, _paid_top_cycle_finish(state, state.refs)),
-            auto_continue=AutoContinue(reason="Shuffle and restore the final private look"),
+        return automatic_preparation(
+            continuation_effect=state.effect(),
+            intents=(*inspected, _paid_top_cycle_finish(state, state.refs)),
+            reason="Shuffle and restore the final private look",
         )
     return SemanticChoicePreparation(
         _paid_top_cycle_request(state, rows), state.effect(), preparation_intents=inspected,
@@ -177,15 +179,15 @@ def _complete_paid_top_cycle(continuation, response, query):
             raise SemanticChoiceError("The resolving controller cannot pay for another look")
         payment = PayLifeIntent(state.actor, state.actor, 1, state.label)
         if len(state.refs) >= 2:
-            return SemanticChoiceCompletion(intents=(payment,), repeat_effect=replace(state, stage="bottom").effect())
+            return intent_completion(intent=payment, repeat_effect=replace(state, stage="bottom").effect())
         bottom = (_paid_top_cycle_bottom(state, state.refs),) if state.refs else ()
         return SemanticChoiceCompletion(intents=(payment, *bottom), repeat_effect=restart)
     order = partition_refs(value, field="cards")
     if len(order) != len(state.refs) or set(order) != set(state.refs):
         raise SemanticChoiceError("Order every card in the exact looked group once")
     if state.stage == "bottom":
-        return SemanticChoiceCompletion(intents=(_paid_top_cycle_bottom(state, order),), repeat_effect=restart)
-    return SemanticChoiceCompletion(intents=(_paid_top_cycle_finish(state, order),))
+        return intent_completion(intent=_paid_top_cycle_bottom(state, order), repeat_effect=restart)
+    return intent_completion(intent=_paid_top_cycle_finish(state, order))
 
 
 class FixedTopLibraryOrderingHandler(LibraryOrderingHandler):
@@ -284,19 +286,17 @@ class FixedHandTopOrderingHandler:
         rows = _private_hand_rows(context.query, actor)
         required = min(spec.count, len(rows))
         if not required:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(reason="empty hand"))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason="empty hand")
         choice = ObjectChoice(
             field_name="cards", legal_refs=tuple(row.ref for row in rows), zones=("hand",),
             minimum=required, maximum=required, visibility="actor_private",
             schema_extras=FrozenMap({"order": "top_to_bottom"}),
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Put {required} card(s) from your hand on top of your library, top card first.",
-                choice=choice,
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation,
-                    "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
-            ),
+        return requested_preparation(
+            prompt=f"Put {required} card(s) from your hand on top of your library, top card first.",
+            choice=choice,
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation,
+                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
             continuation_effect=FrozenMap({**dict(effect), "_choice_actor": actor,
                 "_hand_incarnations": {row.ref: row.logical_object_id for row in rows},
                 "_stack_label": context.stack_label}),
@@ -327,7 +327,7 @@ class FixedHandTopOrderingHandler:
             actor=actor, object_refs=tuple(reversed(refs)), expected_zones=("hand",),
             destination="library", reason=reason, owned_only=True,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 def _targeted_graveyard_rows(effect, query, stack_ref, actor):
@@ -365,9 +365,10 @@ def _shuffle_graveyard_targets(effect, parent, refs):
         destination="library", reason=parent.label, owned_only=True,
     ),) if refs else ()
     shuffle = ShuffleLibraryIntent(parent.controller, parent.controller, parent.label)
-    return SemanticChoicePreparation(
-        None, FrozenMap(effect), auto_continue=AutoContinue(reason="shuffle the resolving controller's library"),
-        preparation_intents=(*moves, shuffle),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason="shuffle the resolving controller's library",
+        intents=(*moves, shuffle),
     )
 
 
@@ -396,14 +397,12 @@ def _prepare_departed_library_order(effect, context):
         "cards", order.members, visibility="actor_private",
         schema_extras=FrozenMap({"order": "bottom_to_top" if order.position == "bottom" else "top_to_bottom"}),
     )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose the order of the cards entering your library.",
-            choice=choice,
-            public_context=FrozenMap({"stack": parent.ref, "operation": GRAVEYARD_LIBRARY_ORDER_OPERATION,
-                "objects": [{"id": row.ref, "name": row.printed_name if row.known_to_actor else "Face-down card"}
-                            for row in rows]}),
-        ),
+    return requested_preparation(
+        prompt="Choose the order of the cards entering your library.",
+        choice=choice,
+        public_context=FrozenMap({"stack": parent.ref, "operation": GRAVEYARD_LIBRARY_ORDER_OPERATION,
+            "objects": [{"id": row.ref, "name": row.printed_name if row.known_to_actor else "Face-down card"}
+                        for row in rows]}),
         continuation_effect=FrozenMap(effect),
     )
 
@@ -417,10 +416,12 @@ def _complete_departed_library_order(continuation, response, query):
         raise SemanticChoiceError(str(exc)) from exc
     if set(chosen) != set(order.members) or parent.controller != continuation.semantic_frame.controller:
         raise SemanticChoiceError("Order each original departed card exactly once")
-    return SemanticChoiceCompletion(intents=(MoveObjectsSimultaneouslyIntent(
-        actor=parent.controller, object_refs=order.members, expected_zones=order.origin_zones,
-        destination="library", reason=parent.label, library_order=replace(order, members=chosen),
-    ),))
+    return intent_completion(
+        intent=MoveObjectsSimultaneouslyIntent(
+            actor=parent.controller, object_refs=order.members, expected_zones=order.origin_zones,
+            destination="library", reason=parent.label, library_order=replace(order, members=chosen),
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,22 +451,21 @@ class GraveyardLibraryOrderingHandler:
         if effect["position"] == "shuffle":
             return _shuffle_graveyard_targets(effect, parent, refs)
         if len(refs) < 2:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), auto_continue=AutoContinue(reason="no library permutation needed"),
-                preparation_intents=(_graveyard_library_move(effect, parent, refs),) if refs else (),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="no library permutation needed",
+                intents=(_graveyard_library_move(effect, parent, refs),) if refs else (),
             )
         position = effect["position"]
         choice = OrderingChoice(
             "cards", refs, visibility="actor_private",
             schema_extras=FrozenMap({"order": "top_to_bottom" if position == "top" else "bottom_to_top"}),
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Order the targeted cards at the {position} of their owner's library.",
-                choice=choice,
-                public_context=FrozenMap({"stack": parent.ref, "operation": self.operation,
-                    "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
-            ),
+        return requested_preparation(
+            prompt=f"Order the targeted cards at the {position} of their owner's library.",
+            choice=choice,
+            public_context=FrozenMap({"stack": parent.ref, "operation": self.operation,
+                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
             continuation_effect=FrozenMap({
                 **dict(effect), "_graveyard_incarnations": {row.ref: row.logical_object_id for row in rows},
             }),
@@ -488,7 +488,7 @@ class GraveyardLibraryOrderingHandler:
             raise SemanticChoiceError(str(exc)) from exc
         if set(order) != set(incarnations):
             raise SemanticChoiceError("Order every surviving graveyard target exactly once")
-        return SemanticChoiceCompletion(intents=(_graveyard_library_move(effect, parent, order),))
+        return intent_completion(intent=_graveyard_library_move(effect, parent, order))
 
 
 FIXED_TOP_ORDER_HANDLERS = (FixedTopLibraryOrderingHandler(

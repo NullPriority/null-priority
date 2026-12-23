@@ -1,4 +1,6 @@
 """Source tap and per-opponent current poison thresholds through native play."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -31,21 +33,17 @@ PROFILE = "commander_review"
 
 
 class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-tapped-poison.sqlite3"
-        build_fixture_database([
-            FIXTURES / "bound-effect-program-cards.json",
-            FIXTURES / "counter-prohibition-cards.json",
-            FIXTURES / "source-tapped-poison-life-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Current opponent poison thresholds", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-tapped-poison.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'counter-prohibition-cards.json',
+            'source-tapped-poison-life-cards.json',
+        ),
+        deck_name='Current opponent poison thresholds',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def compiled_source(self):
         record = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -126,10 +124,7 @@ class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="atlas-private")
         for seat, count in zip("ABCD", (4, 2, 2, 0)):
             game.state.players[seat].poison = count
-        self.assert_closed(game, atlas)
-        self.assert_closed(game, prologue)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, atlas, prologue)
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         (offered,) = (row for row in actions if row.get("source") == atlas.ref and row.get("mana_ability"))

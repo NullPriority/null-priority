@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -11,6 +12,7 @@ import uuid
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.library_search_templates import (
     FIXED_LIBRARY_SEARCH_CAPABILITY_ID,
@@ -41,7 +43,7 @@ def card_record(
     type_line: str = "Sorcery",
     name: str = "Fixed Library Search Fixture",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000000301",
         name=name,
         mana_cost="{2}{G}",
@@ -50,17 +52,8 @@ def card_record(
         oracle_text=oracle_text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -718,7 +711,7 @@ class FixedLibrarySearchRuntimeTests(unittest.TestCase):
         before_shuffle = session.state.players["B"].stats.get(
             "shuffle_count", 0
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -727,7 +720,6 @@ class FixedLibrarySearchRuntimeTests(unittest.TestCase):
                 "reason": "Find the effective Goblin through Changeling.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", card.zone)
         self.assertEqual("B", card.controller)
         self.assertEqual(
@@ -755,7 +747,7 @@ class FixedLibrarySearchRuntimeTests(unittest.TestCase):
         failed_before_shuffle = failed.state.players["B"].stats.get(
             "shuffle_count", 0
         )
-        failed_result = failed.act(
+        failed_result = scenario.accepted_action(self, failed.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -764,7 +756,6 @@ class FixedLibrarySearchRuntimeTests(unittest.TestCase):
                 "reason": "Exercise the restrictive hidden-search fail-to-find rule.",
             },
         )
-        self.assertTrue(failed_result.ok, failed_result.summary)
         self.assertEqual(
             failed_before_shuffle + 1,
             failed.state.players["B"].stats["shuffle_count"],
@@ -793,7 +784,7 @@ class FixedLibrarySearchRuntimeTests(unittest.TestCase):
         before_shuffle = session.state.players["B"].stats.get(
             "shuffle_count", 0
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -802,7 +793,6 @@ class FixedLibrarySearchRuntimeTests(unittest.TestCase):
                 "reason": "Move two basic lands in one tapped entry batch.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         cards = [
             next(card for card in session.state.cards.values() if card.ref == ref)
             for ref in refs
@@ -850,7 +840,7 @@ class FixedLibrarySearchRuntimeTests(unittest.TestCase):
                 before_shuffle = session.state.players["B"].stats.get(
                     "shuffle_count", 0
                 )
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:B",
                     {
                         "action_id": "choose",
@@ -859,7 +849,6 @@ class FixedLibrarySearchRuntimeTests(unittest.TestCase):
                         "reason": "Resolve the typed hand-search projection boundary.",
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual("hand", card.zone)
                 self.assertEqual(
                     before_shuffle + 1,

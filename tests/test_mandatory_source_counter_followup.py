@@ -1,5 +1,6 @@
 """Native mandatory counter payment evidence for original triggered abilities."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -19,16 +21,11 @@ ORIGINALS = ("Clockwork Hydra", "Noosegraf Mob")
 
 
 class MandatorySourceCounterFollowupTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "mandatory-source-counter-followup.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/mandatory-source-counter-followup-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mandatory source counters", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="mandatory-source-counter-followup.sqlite3",
+        sources=("mandatory-source-counter-followup-cards.json",),
+        deck_name="Mandatory source counters",
+    )
 
     def programs(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -80,8 +77,7 @@ class MandatorySourceCounterFollowupTests(InheritedNativeFixture, unittest.TestC
                 for card in (hydra, fervor, bear, bounce, blink):
                     if card is not None:
                         self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 5})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 5})
                 self.cast_for(game, "A", hydra)
                 self.resolve_top(game)
                 self.assertEqual(4, game.state.cards[hydra.object_id].counters["+1/+1"])
@@ -111,8 +107,7 @@ class MandatorySourceCounterFollowupTests(InheritedNativeFixture, unittest.TestC
         fervor = self.add(game.engine, "Fervor", seat="B")
         for card in (hydra, bear, fervor):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(bear, "B")])
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "combat.blockers")
@@ -141,8 +136,7 @@ class MandatorySourceCounterFollowupTests(InheritedNativeFixture, unittest.TestC
         self.add(game.engine, "Mountain", seat="B")
         for card in (mob, bolt):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "B", bolt, ["C"])
         spell, trigger = game.state.stack
         self.assertEqual(bolt.object_id, spell.card_object_id)

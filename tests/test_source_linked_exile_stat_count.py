@@ -1,5 +1,6 @@
 """A fixed self modifier counts only current cards exiled by its linked ability."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -17,16 +19,11 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class SourceLinkedExileStatCountTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-linked-exile-stat-count.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-linked-exile-stat-count-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Live associated exile count", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="source-linked-exile-stat-count.sqlite3",
+        sources=("source-linked-exile-stat-count-cards.json",),
+        deck_name="Live associated exile count",
+    )
 
     def test_complete_original_retains_vigilance_and_both_linked_abilities(self):
         admitted, semantics = register_card(self.db, self.registry, "Lumbering Battlement")
@@ -107,8 +104,7 @@ class SourceLinkedExileStatCountTests(InheritedNativeFixture, unittest.TestCase)
         second = self.add(game.engine, "Grizzly Bears", ref="linked-count-copy-second")
         for card in (source, resonator):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "W": 1})
         self.cast_for(game, "A", source, reserve={"C": 2})
         self.resolve_top(game)
         trigger = game.state.stack[-1]

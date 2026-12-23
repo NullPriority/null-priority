@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Ascent of the Worthy (p1_res2 row 10)."""
@@ -150,8 +151,7 @@ class AscentOfTheWorthyReplayTests(InheritedNativeFixture, unittest.TestCase):
         )
 
     def _cast_saga(self, session, saga):
-        self.prepare(session, mana={"C": 1, "W": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "W": 1, "B": 1})
         self.cast(session, "A", saga)
         # Resolve spell -> Saga enters with lore 1 -> chapter I triggers.
         self.assertIsNone(self.resolve_top(session))
@@ -281,8 +281,7 @@ class AscentOfTheWorthyReplayTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(session, saga)
         saga_card = session.state.cards[saga.object_id]
         saga_card.counters["lore"] = 2
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
 
         # Advance to A's next precombat main -> lore counter 3 added -> Chapter III targets `dead_bear`!
         self._advance_to_next_own_turn(session)

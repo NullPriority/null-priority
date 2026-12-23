@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR701.10e: place existing counts at this instruction, before replacements."""
@@ -116,8 +117,7 @@ class CounterDoublingActionTests(unittest.TestCase):
         self.register_fixture_cards_on_add = True
         game = self.session(282040)
         hydra = self.add(game.engine, "Benevolent Hydra", zone="hand")
-        self.prepare(game, mana={"C": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 2})
         self.priority(game, "A")
         result = game.act("pilot:A", {"action_id": f"cast:{hydra.ref}", "pay": "auto", "x": 2})
         self.assertTrue(result.ok, result.summary)
@@ -131,8 +131,7 @@ class CounterDoublingActionTests(unittest.TestCase):
         hydra.counters["+1/+1"] = 1
         recipient = self.add(game.engine, "Generic Bound Body", ref="hydra-controlled-recipient")
         opponent = self.add(game.engine, "Generic Bound Body", seat="B", ref="hydra-other-controller")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.priority(game, "A")
         action, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                    if row["id"].startswith(f"activate:{hydra.ref}:")]

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -19,18 +21,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DiscardedCardCastTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "discarded-card-cast.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "targeted-graveyard-cast-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Resolving a discarded card", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='discarded-card-cast.sqlite3',
+        sources=('bound-effect-program-cards.json', 'targeted-graveyard-cast-cards.json'),
+        deck_name='Resolving a discarded card',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def _scene(self, seed, *, counters=3, selected="Lightning Bolt"):
         session = self.session(seed)
@@ -43,8 +40,7 @@ class DiscardedCardCastTests(InheritedNativeFixture, unittest.TestCase):
         return session, source, discard, bystander
 
     def _combat(self, session, source):
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session)
         self.attack(session, [(source, "B")])
         self.until(session, lambda current: self.trigger_count(current, source) == 1)
         self.assertEqual("priority", session.state.pending_decision.kind)

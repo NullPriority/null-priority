@@ -15,6 +15,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _PAID_LAND_FIELD = "_paid_land"
@@ -45,14 +46,14 @@ def prepare_targeted_discard_copy(effect, context):
     if LAND_PAYMENT_FIELD in effect:
         return prepare_return_controller_land_payment(effect, context)
     if not _validate_offer(effect, actor=context.actor, stack_ref=context.stack_ref, query=context.query):
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue("The selected land was not sacrificed"))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Copy this spell?",
-            choice=ScalarChoice(field_name="choice", legal_values=("copy", "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects"}),
-        ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The selected land was not sacrificed",
+        )
+    return requested_preparation(
+        prompt="Copy this spell?",
+        choice=ScalarChoice(field_name="choice", legal_values=("copy", "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects"}),
         continuation_effect=FrozenMap(effect),
     )
 
@@ -91,14 +92,18 @@ def prepare_return_controller_land_payment(effect, context):
     if source is None or len(source.targets) != 1 or not source.targets[0] or effect["player"] != actor:
         raise SemanticChoiceError("The land payment lost its resolving target")
     if actor not in context.query.active_seats:
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue("The returned permanent's controller left the game"))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The returned permanent's controller left the game",
+        )
     prepared = prepare_fixed_payment_cost(
         _land_payment(actor), {**effect, RETURN_TARGET_FIELD: source.targets[0]}, context,
     )
     if not prepared.request.public_context["payable"]:
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue("The returned permanent's controller has no eligible land"))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The returned permanent's controller has no eligible land",
+        )
     return prepared
 
 

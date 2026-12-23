@@ -13,6 +13,7 @@ from .model import (
     AutoContinue, OrderingChoice, ReferenceSetChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _offer(effect, actor, query):
@@ -95,21 +96,24 @@ class ConvokedConniveChoiceHandler:
         if len(current) == 1:
             steps = (_next_steps(next(iter(current.values()))) if single
                      else _legacy_steps(effect, current, remaining, current))
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(
-                reason="One paid creature connives.", prepend_effects=steps,
-            ))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="One paid creature connives.",
+                prepend_effects=steps,
+            )
         objects = []
         for reference, original in current.items():
             row = context.query.object(reference, zones=("battlefield",))
             label = (row.printed_name if row is not None and row.logical_object_id == original.logical_object_id
                      else "Departed paid creature")
             objects.append({"id": reference, "name": label})
-        return SemanticChoicePreparation(SemanticChoiceRequest(
-            "Choose one paid creature to connive." if single else "Order your paid creatures to connive.",
-            (ReferenceSetChoice("cards", tuple(current), minimum=1, maximum=1) if single
-             else OrderingChoice("cards", tuple(current), visibility="public")),
-            FrozenMap({"stack": context.stack_ref, "operation": OPERATION, "objects": objects}),
-        ), FrozenMap(effect))
+        return requested_preparation(
+            prompt="Choose one paid creature to connive." if single else "Order your paid creatures to connive.",
+            choice=ReferenceSetChoice("cards", tuple(current), minimum=1, maximum=1) if single
+             else OrderingChoice("cards", tuple(current), visibility="public"),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": OPERATION, "objects": objects}),
+            continuation_effect=FrozenMap(effect),
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect

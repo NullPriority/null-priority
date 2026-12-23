@@ -23,6 +23,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -59,8 +60,7 @@ class ChandrasFuryTargetChoiceHandler:
                     f"Illegal target {preselected!r} for {CHANDRAS_FURY_NAME}"
                 )
             target_kind = str(payload.get("target_kind") or resolve_fury_target_kind(context, preselected) or "player")
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -69,14 +69,11 @@ class ChandrasFuryTargetChoiceHandler:
                         "legal_targets": tuple(legal_targets),
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="target_already_selected",
-                    prepend_effects=({"target_ref": preselected, "target_kind": target_kind},),
-                ),
+                reason="target_already_selected",
+                prepend_effects=({"target_ref": preselected, "target_kind": target_kind},),
             )
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -85,27 +82,23 @@ class ChandrasFuryTargetChoiceHandler:
                         "legal_targets": (),
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=({"target_ref": "", "target_kind": ""},),
-                ),
+                reason="no_legal_targets",
+                prepend_effects=({"target_ref": "", "target_kind": ""},),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{CHANDRAS_FURY_NAME}: choose target player or planeswalker.",
-                choice=ScalarChoice(
-                    field_name="target_ref",
-                    legal_values=tuple(legal_targets),
-                    nonempty=True,
-                ),
-                public_context={
-                    "handler_id": self.handler_id,
-                    "actor": controller,
-                    "operation": self.operation,
-                    "source_ref": source_ref,
-                    "legal_targets": list(legal_targets),
-                },
+        return requested_preparation(
+            prompt=f"{CHANDRAS_FURY_NAME}: choose target player or planeswalker.",
+            choice=ScalarChoice(
+                field_name="target_ref",
+                legal_values=tuple(legal_targets),
+                nonempty=True,
             ),
+            public_context={
+                "handler_id": self.handler_id,
+                "actor": controller,
+                "operation": self.operation,
+                "source_ref": source_ref,
+                "legal_targets": list(legal_targets),
+            },
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,

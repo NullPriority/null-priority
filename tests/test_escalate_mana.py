@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -35,24 +36,19 @@ PROTECTION = {"hexproof", "indestructible"}
 
 
 class EscalateManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "escalate-mana.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "all-kind-counter-cards.json",
-            fixtures / "activation-result-views-cards.json",
-            fixtures / "escalate-mana-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Escalate mana", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="escalate-mana.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "ability-source-counter-cards.json",
+            "all-kind-counter-cards.json",
+            "activation-result-views-cards.json",
+            "escalate-mana-cards.json",
+        ),
+        deck_name="Escalate mana",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def scene(self, seed, *, mana, b_mana=None, shared_creature=False):
         game = self.session(seed)

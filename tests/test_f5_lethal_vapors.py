@@ -1,4 +1,5 @@
 """Lethal Vapors: creature-entry destruction and public self-destroy + turn skip."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
 from quorune.compiler.scheduled_turn_skip_templates import self_destroy_then_turn_skip_template
@@ -28,19 +30,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class LethalVaporsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "f5-lethal-vapors.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/f5-lethal-vapors-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Lethal Vapors witness",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="f5-lethal-vapors.sqlite3",
+        sources=("f5-lethal-vapors-cards.json",),
+        deck_name="Lethal Vapors witness",
+    )
 
     def position(self, seed):
         game = self.session(seed)
@@ -286,8 +280,7 @@ class LethalVaporsTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_opponent_public_activation_destroys_and_skips_activators_next_turn(self):
         game, source = self.position(75590104)
-        self.prepare(game, actor="A", active="A", mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
         start = game.state.event_sequence
 
         self.pass_until_priority(game, "B")

@@ -1,4 +1,5 @@
 """Actual Creeping Renaissance permanent-type choices and Flashback."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -143,9 +144,7 @@ class OwnGraveyardTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Forest", zone="graveyard")
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="type-return-foreign")
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="type-return-private")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 8, "G": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 8, "G": 4})
 
         self._cast_and_wait(game, spell, 7)
         game = self.replay(game, load=True)
@@ -170,8 +169,7 @@ class OwnGraveyardTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, ORIGINAL, zone="graveyard")
         foreign = self.add(game.engine, "Sol Ring", seat="B", zone="graveyard")
         own = self.add(game.engine, "Forest", zone="graveyard")
-        self.prepare(game, mana={"C": 5, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 2})
 
         self._cast_and_wait(game, spell, 0)
         self._choose(game, "battle")

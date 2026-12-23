@@ -1,5 +1,7 @@
 """An equipped attacker yields a separate optional draw for each assigned blocker."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -43,11 +45,7 @@ class InfiltrationLensTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "infiltration-lens.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(LENS, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Infiltration Lens', land='Generic Bound Plains')
 
     def test_lens_offers_two_separate_choices_for_two_actual_blockers_of_its_attachment(self):
         game = self.session(8193401)
@@ -59,9 +57,7 @@ class InfiltrationLensTests(InheritedNativeFixture, unittest.TestCase):
             for index in range(3)
         ]
         wearer.acquired_control_turn_count = other.acquired_control_turn_count = -1
-        self.assert_closed(game, lens)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, lens, mana={"C": 2})
         self.cast_for(game, "A", lens, reserve={"C": 1})
         self.settle(game)
         self.priority(game, "A")
@@ -73,8 +69,7 @@ class InfiltrationLensTests(InheritedNativeFixture, unittest.TestCase):
         self.attack(game, [(wearer, "B"), (other, "B")])
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
         blocks = {blockers[0].ref: wearer.ref, blockers[1].ref: wearer.ref, blockers[2].ref: other.ref}
-        result = game.act("pilot:B", {"action_id": "block", "blocks": blocks})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": blocks})
         while game.state.pending_decision.kind == "trigger.order":
             refs = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
             result = game.act(game.pending_principals()[0], {"action_id": "order", "triggers": refs})
@@ -90,8 +85,7 @@ class InfiltrationLensTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(game.state))
             for seat in "BCD":
                 self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
-            result = game.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertEqual(expected, len(game.state.players["A"].zones["hand"]))
         self.assertEqual(0, self.trigger_count(game, lens))
         self.replay(game, load=True)

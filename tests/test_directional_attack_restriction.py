@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,17 +25,11 @@ PROFILE = "commander_review"
 
 
 class DirectionalAttackRestrictionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "directional-attacks.sqlite3"
-        build_fixture_database([ROOT/"tests/fixtures/directional-attack-restriction-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Directional attacks", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="directional-attacks.sqlite3",
+        sources=("directional-attack-restriction-cards.json",),
+        deck_name="Directional attacks",
+    )
 
     def act(self, game, actor, command, *, accepted=True):
         before = authoritative_state_hash(game.state)

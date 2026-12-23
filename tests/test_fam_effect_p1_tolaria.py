@@ -1,6 +1,7 @@
 """Focused compiler, runtime, and replay tests for P1 card Tolaria."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -140,8 +141,7 @@ class TolariaP1RuntimeTests(unittest.TestCase):
         target = self.add(session.engine, "Generic Bound Body", seat="B", ref="tolaria-target")
         target.counters["banding"] = 1
         target.counters["flying"] = 1
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assertTrue(self.binding(session, land)["strict_capability_ready"])
 
         # Advance cleanly to A's priority outside upkeep: non-mana ability MUST NOT be offered.

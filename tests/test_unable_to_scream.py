@@ -1,5 +1,6 @@
 """A live Aura prevents face-up effects and the ordinary special action."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -48,11 +49,7 @@ class UnableToScreamTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "unable-to-scream.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(AURA, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Unable to Scream', land='Generic Bound Plains')
 
     def _actions(self, game):
         self.priority(game, "A")

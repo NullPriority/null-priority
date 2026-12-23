@@ -9,6 +9,7 @@ from ..rules.controlled_arrival_proliferate import (
     controlled_arrival_proliferate_effect,
 )
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 _PROLIFERATE_ONCE = FrozenMap({"op": "proliferate", PROLIFERATE_ORDER_VERSION_FIELD: 1})
@@ -35,9 +36,11 @@ class ControlledArrivalProliferateHandler:
             raise SemanticChoiceError("Repeated Proliferate requires the original resolving controller")
         quantity = sum(row.entered_this_turn and not row.token and "creature" in row.types
                        for row in context.query.objects(zones=("battlefield",), controller=context.actor))
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("Proliferate for the current nontoken creature arrivals",
-                                       prepend_effects=(_PROLIFERATE_ONCE,) * quantity))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Proliferate for the current nontoken creature arrivals",
+            prepend_effects=(_PROLIFERATE_ONCE,) * quantity,
+        )
 
     def complete(self, continuation, response, query):
         raise SemanticChoiceError("The arrival count has no player choice")

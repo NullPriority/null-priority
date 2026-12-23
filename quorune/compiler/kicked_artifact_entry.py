@@ -50,7 +50,5 @@ def kicked_artifact_entry_node(
         active_zone="battlefield", event="permanent.enter.self",
         event_condition=kicked_artifact_entry_condition(), lowerable=True, exact=not residual_ids,
         template_id="kicked-entry-artifact-control-and-equipment-v1", effects=effects, target_schema=targets,
-        mechanics=mechanics, residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        mechanics=mechanics, residual_ids=residual_ids, **gate.node_capabilities(),
     )

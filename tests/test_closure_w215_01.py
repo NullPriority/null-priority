@@ -1,5 +1,6 @@
 """Replacement installation and payment provenance at real decision boundaries."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 import test_saga_announced_counter_allocation as saga
@@ -22,9 +23,7 @@ class InstallationTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Reach Through Mists", zone="hand", ref=ref)
             for ref in ("early-draw", "late-draw")
         ]
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "U": 3, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "U": 3, "R": 1})
         early, middle, late = reversed(game.state.players["A"].zones["library"][-3:])
         before = self.draw_count(game, "A")
         self.cast_for(game, "A", source, reserve={"U": 2})
@@ -82,9 +81,7 @@ class TriggerPlacementTests(InheritedNativeFixture, unittest.TestCase):
                 source.counters["lore"] = 1
                 creature = self.add(game.engine, "Generic Bound Body", seat=seat)
                 lore = self.add(game.engine, "Generic Reflexive Lore", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 1, "W": 1, "B": 1, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "W": 1, "B": 1, "G": 1})
                 self.cast(game, "A", lore, [source.ref])
                 decision = self.resolve(game)
                 if seat == "A":

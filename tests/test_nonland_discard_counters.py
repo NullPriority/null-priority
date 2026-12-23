@@ -1,5 +1,6 @@
 """A nonland discard triggers separately after a nontargeted tap activation."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 
@@ -33,9 +34,7 @@ class NonlandDiscardCountersTests(InheritedNativeFixture, unittest.TestCase):
                 artifact = self.add(game.engine, "Obsianus Golem", seat="B")
                 selected = self.add(game.engine, "Grizzly Bears" if nonland else "Plains",
                                     zone="hand", ref="private-discard")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
                 self.assertFalse(offer.get("target_schema"))

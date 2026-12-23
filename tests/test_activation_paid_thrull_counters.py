@@ -1,4 +1,5 @@
 """CR 602.5b and 608.2h: a timed Thrull payment and two source counter effects."""
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -40,11 +41,7 @@ class ActivationPaidThrullCountersTests(InheritedNativeFixture, unittest.TestCas
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "activation-paid-thrull.sqlite3"
         build_fixture_database([basic, FIXTURES / "activation-paid-thrull-counter-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid Thrull counters", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Paid Thrull counters', land='Generic Bound Plains')
 
     def program(self):
         card = self.db.lookup(NAME, fuzzy=False)

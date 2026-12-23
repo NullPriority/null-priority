@@ -1,4 +1,5 @@
 """Actual paid spell occurrences and ordered original-source transformation."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -108,8 +109,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
         for name in ("Sol Ring", "Grizzly Bears", "Plains"):
             self.add(game.engine, name, zone="graveyard")
         hidden = self.add(game.engine, "Generic Bound Growth", zone="hand", seat="C", ref="emperor-private")
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         self.activate_mana(game, source, "U")
         self.cast(game, "A", spell, ["A"])
         trigger, = [item for item in game.state.stack if item.kind == "triggered_ability"]
@@ -163,8 +163,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
                 spell = self.add(game.engine, "Inspiration", zone="hand")
                 self.add(game.engine, "Hardened Scales")
                 blink = self.add(game.engine, "Cloudshift", zone="hand")
-                self.prepare(game, mana={"U": 1, "C": 3, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"U": 1, "C": 3, "W": 1})
                 self.cast_for(game, "A", spell, ["A"], reserve={"W": 1})
                 self.assertEqual(1, self.trigger_count(game, source))
                 if departure:
@@ -183,8 +182,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
         game = self.session(8021447)
         source = self.source(game)
         creature = self.add(game.engine, "Grizzly Bears", zone="hand")
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         self.activate_mana(game, source, "R")
         self.priority(game, "A")
         self.assertFalse(any(row["id"] == "cast:" + creature.ref

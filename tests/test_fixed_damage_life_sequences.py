@@ -1,4 +1,5 @@
 """CR608.2c: fixed life gain is independent of damage actually dealt."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import json,tempfile,unittest
 from dataclasses import replace
@@ -481,8 +482,7 @@ class CombatDealerCharacteristicsTests(InheritedNativeFixture, unittest.TestCase
         self.add(game.engine, 'Generic Bound Plains', seat='B', ref='combat-bounce-mana')
         for card in (source, excluded, attacker, pump, bounce):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         initial = {seat: player.life for seat, player in game.state.players.items()}
         self.attack(game, [(attacker, 'B')])
         self.until(game, lambda s: self.trigger_count(s, source) == 1)
@@ -622,8 +622,7 @@ class EquippedAttackerPowerDamageTests(InheritedNativeFixture, unittest.TestCase
         attach_objects(game.state.cards,equipment,attacker,source_timestamp=equipment.zone_timestamp,players=game.state.players)
         for card in (equipment,attacker,walker,pump,move,retreat):
             self.assert_closed(game,card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         target = walker.ref if case in {'walker','walker-removed','walker-reentered'} else 'B'
         self.attack(game,[(attacker,target)])
         self.assertEqual(1,self.trigger_count(game,equipment))

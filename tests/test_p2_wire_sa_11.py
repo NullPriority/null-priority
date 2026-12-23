@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -40,6 +41,11 @@ from quorune.rules.p2_sa_11 import (
     resolve_world_at_war_combat_begin_untap,
     vox_triggers_on_event,
 )
+from p2_wire_compiler_assertions import (
+    assert_wire_card_exact,
+    assert_wire_card_missing_capability,
+)
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -90,43 +96,24 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["603.2", "608.2c", "613.1f"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=["603.2", "608.2c", "613.1f"],
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_11",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated sa-11 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical sa-11 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_11_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_11_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_11_preserves_exact_nodes_untouched"],
-                "multiplayer_tests": ["test_p2_wire_sa_11_ruling_vox_and_world_at_war"],
-                "privacy_tests": ["test_p2_wire_sa_11_farragut_and_unification_helpers"],
-                "replay_tests": ["test_p2_wire_sa_11_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated sa-11 lowering for {card_name}.",
+                inputs=["oracle text matching canonical sa-11 clause"],
+                positive_tests=["test_p2_wire_sa_11_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_11_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_sa_11_preserves_exact_nodes_untouched"],
+                multiplayer_tests=["test_p2_wire_sa_11_ruling_vox_and_world_at_war"],
+                privacy_tests=["test_p2_wire_sa_11_farragut_and_unification_helpers"],
+                replay_tests=["test_p2_wire_sa_11_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
@@ -167,30 +154,9 @@ class P2WireSA11CompilerTests(unittest.TestCase):
         for card_name in FAMILY_CARDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                assert_wire_card_exact(
+                    self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertIsInstance(programs, list)
-                for prog in programs:
-                    self.assertTrue(prog.key)
-                    self.assertTrue(prog.oracle_id)
-                for face in ir.faces:
-                    for node in face.nodes:
-                        self.assertTrue(node.exact)
-                        self.assertEqual(
-                            node.capability_dependencies,
-                            tuple(sorted(node.capability_dependencies)),
-                        )
 
     def test_p2_wire_sa_11_preserves_exact_nodes_untouched(self) -> None:
         prom_ir = compile_oracle_card(
@@ -257,27 +223,10 @@ class P2WireSA11CompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
-                ir_missing = compile_oracle_card(
-                    record,
-                    capability_registry=_registry_without_cap(cap_id),
-                    capability_profile="commander_review",
+                assert_wire_card_missing_capability(
+                    self, record, cap_id,
+                    lambda: compile_oracle_card, lambda: _registry_without_cap,
                 )
-                self.assertNotEqual(ir_missing.status, "exact")
-                blockers_missing = {
-                    b for res in ir_missing.material_residuals for b in res.blockers
-                }
-                self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
-
-                ir_none = compile_oracle_card(
-                    record,
-                    capability_registry=None,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_none.status, "exact")
-                blockers_none = {
-                    b for res in ir_none.material_residuals for b in res.blockers
-                }
-                self.assertIn(f"capability:{cap_id}", blockers_none)
 
     def test_p2_wire_sa_11_fragment_matches_schema(self) -> None:
         frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
@@ -322,9 +271,7 @@ class RegisteredSecondMainCombatTests(InheritedNativeFixture, unittest.TestCase)
         idle.tapped = True
         for i in range(10):
             self.add(game.engine, "Mountain", ref=f"land-{i}")
-        self.assert_closed(game, first)
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, first, mana={"C": 3, "R": 2})
         self.cast(game, "A", first)
         first_grant = game.state.stack[-1].ref
         self.assertIsNone(self.resolve(game))
@@ -362,8 +309,7 @@ class RegisteredSecondMainCombatTests(InheritedNativeFixture, unittest.TestCase)
 
         game = self.session(70302181)
         spell = self.add(game.engine, "World at War", zone="hand", ref="rebound")
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         first_turn = game.state.turn_sequence

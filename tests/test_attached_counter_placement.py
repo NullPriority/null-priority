@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -10,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, load_assets, make_session
 from quorune.attachment_references import (
     AttachmentReferenceError,
@@ -589,14 +591,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     def session_with_daily_regimen(self, *, players: int, seed: int):
         return self.session_with_card(
@@ -700,8 +695,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         stack_item = engine.state.stack[-1]
         snapshot = SourceAttachmentSnapshot.from_dict(
             stack_item.context["source_attachment_snapshot"]
@@ -719,8 +713,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         source, target = self.prepare_activation(session)
         action = self.action(session, source)
 
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         pinned_source_identity = engine.state.stack[-1].context[
             "source_logical_object_id"
         ]
@@ -843,8 +836,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.pass_until(
             session,
             lambda: (
@@ -859,14 +851,13 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
             self.assertIsNone(projector._decision(f"pilot:{seat}"))
         self.assertNotIn(target.object_id, json.dumps(projected, sort_keys=True))
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertGreater(target.counters["+1/+1"], 1)
         self.assert_replays(session)
 

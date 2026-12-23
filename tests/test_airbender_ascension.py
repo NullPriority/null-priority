@@ -1,5 +1,6 @@
 """Native Airbend announcements and original-source quest counter blink."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 import os
@@ -34,11 +35,7 @@ class AirbenderAscensionTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_AIRBENDER_FIXTURE", str(fallback)))
         database = Path(cls.temporary.name) / "airbender-ascension.sqlite3"
         build_fixture_database([fixture, ROOT / "tests/fixtures/precons-finish-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Airbend witnesses", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Airbend witnesses')
 
     def world(self, seed, *, count=None, seat="A"):
         game = self.session(seed)

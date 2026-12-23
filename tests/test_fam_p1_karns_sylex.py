@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Karn's Sylex (tapped entry, pay-life prohibition, X-MV exile sweep)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -166,8 +167,7 @@ class FamP1KarnsSylexTests(InheritedNativeFixture, unittest.TestCase):
         bears = self.add(game.engine, "Grizzly Bears", seat="B", ref="bears")
         giant = self.add(game.engine, "Hill Giant", seat="B", ref="giant")
         plains = self.add(game.engine, "Plains", seat="B", ref="b-plains")
-        self.prepare(game, actor="A", active="A", mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 5})
 
         # In hand: life payment prohibition is NOT active.
         self.assertFalse(cast_activate_life_payment_prohibited(game.engine, "A"))
@@ -225,19 +225,15 @@ class FamP1KarnsSylexTests(InheritedNativeFixture, unittest.TestCase):
             if pending.kind == "cleanup.discard":
                 ctx = game.packet(principal, full=True)["decision"]["ctx"]
                 cards = [row["id"] for row in ctx["hand"][:ctx["count"]]]
-                res = game.act(principal, {"action_id": "discard", "cards": cards})
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
                 continue
             self.assertIn(pending.kind, commands)
-            res = game.act(principal, commands[pending.kind])
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, principal, commands[pending.kind])
         self.assertFalse(game.state.cards[sylex_hand.object_id].tapped)
-        self.prepare(game, actor="A", active="A", mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 2})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         sweep = next(a for a in actions if a.get("id", "").startswith(f"activate:{sylex_hand.ref}:"))
-        act = game.act("pilot:A", {"action_id": sweep["id"], "x": 2, "pay": "auto"})
-        self.assertTrue(act.ok, act.summary)
+        act = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": sweep["id"], "x": 2, "pay": "auto"})
         self.assertEqual("exile", game.state.cards[sylex_hand.object_id].zone)
         self.assertEqual(0, game.state.players["A"].mana_pool.get("C", 0))
         # Once Sylex leaves the battlefield, the prohibition ends immediately!

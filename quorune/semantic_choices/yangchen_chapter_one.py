@@ -20,6 +20,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _ROOT_FIELDS = {"op", "schema_version", "player", "min_mana_value"}
@@ -113,8 +114,7 @@ class YangchenChapterOneHandler:
 
         eligible = _eligible_refs(query, controller, min_mv)
         if step_index >= len(order) or not eligible:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": YANGCHEN_CH1_OPERATION,
@@ -127,10 +127,8 @@ class YangchenChapterOneHandler:
                         "step_index": step_index,
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="Finish Yangchen chapter I exile choices.",
-                    prepend_effects=_commit_effects(controller, chosen),
-                ),
+                reason="Finish Yangchen chapter I exile choices.",
+                prepend_effects=_commit_effects(controller, chosen),
             )
         chooser = order[step_index]
         stored = FrozenMap(
@@ -145,18 +143,15 @@ class YangchenChapterOneHandler:
                 "step_index": step_index,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose up to one permanent with mana value 3 or greater controlled by an opponent of the Saga's controller.",
-                choice=ObjectChoice(
-                    field_name="cards",
-                    legal_refs=eligible,
-                    minimum=0,
-                    maximum=1,
-                    zones=("battlefield",),
-                ),
-                public_context=FrozenMap({"stack": context.stack_ref, "chooser": chooser}),
+        return requested_preparation(
+            prompt="Choose up to one permanent with mana value 3 or greater controlled by an opponent of the Saga's controller.",
+            choice=ObjectChoice(
+                field_name="cards",
+                legal_refs=eligible,
+                minimum=0,
+                zones=("battlefield",),
             ),
+            public_context=FrozenMap({"stack": context.stack_ref, "chooser": chooser}),
             continuation_effect=stored,
         )
 

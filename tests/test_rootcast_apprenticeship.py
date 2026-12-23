@@ -1,5 +1,6 @@
 """Rootcast retains independent scopes for three selections from four printed modes."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -82,9 +83,7 @@ class RootcastApprenticeshipTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Grizzly Bears", ref="rootcast-other-counter-target")
         artifact = self.add(game.engine, "Sol Ring", seat="B", ref="rootcast-artifact-sacrifice")
         spared = self.add(game.engine, "Sol Ring", seat="B", ref="rootcast-artifact-spared")
-        self.assert_closed(game, repeated)
-        self.prepare(game, mana={"C": 6, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, repeated, mana={"C": 6, "G": 2})
         self._cast_occurrences(game, repeated, ["mode_3", "mode_3_repeat_2", "mode_3_repeat_3"],
                                ["A", "B", "C"], reserve={"C": 3, "G": 1})
         self.settle(game)

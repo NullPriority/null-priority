@@ -1,5 +1,7 @@
 """The printed exile batches retain their order and normal zone authority."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,20 +23,15 @@ from test_controller_creature_keyword_absence import register_card
 class FixedMixedZoneExileTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "mixed-zone-exile.sqlite3"
-        fixture = ROOT / "tests/fixtures"
-        build_fixture_database([fixture / name for name in (
-            "fixed-mixed-zone-exile-cards.json", "mana-tapped-land-next-untap-cards.json",
-            "additional-conditional-modifier-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mixed zone exile", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='mixed-zone-exile.sqlite3',
+        sources=(
+            'fixed-mixed-zone-exile-cards.json',
+            'mana-tapped-land-next-untap-cards.json',
+            'additional-conditional-modifier-cards.json',
+        ),
+        deck_name='Mixed zone exile',
+    )
 
     def observe_exile_batches(self, game):
         actual = ZoneTransitionOwner.move_cards_simultaneously
@@ -61,9 +58,7 @@ class FixedMixedZoneExileTests(InheritedNativeFixture, unittest.TestCase):
         revitalize = self.add(game.engine, "Revitalize", seat="B", zone="hand")
         for n in range(2):
             self.add(game.engine, "Plains", seat="B", ref=f"wedding-ring-mana-{n}")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "W": 2})
         self.cast(game, "A", source)
         decision = self.resolve(game)
         self.assertEqual("semantic.target", decision.kind)
@@ -73,8 +68,7 @@ class FixedMixedZoneExileTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(result.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
         self.assertIsNone(self.resolve(game))
         copy, = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
         self.assertEqual(("Wedding Ring", "B"), (copy.printed_name, copy.controller))
@@ -103,8 +97,7 @@ class FixedMixedZoneExileTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Wedding Ring", seat="B", ref="independent-opponent-ring")
         off_turn = self.add(game.engine, "Revitalize", seat="B", zone="hand")
         game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
         original = source.logical_object_id
         self.cast(game, "A", blink, [source.ref, land.ref])
         self.assertIsNone(self.resolve(game))
@@ -134,8 +127,7 @@ class FixedMixedZoneExileTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Shock", seat="B", zone="hand", ref="hex-other-private-hand")
         second = self.add(game.engine, "Worldfire", zone="library", ref="hex-second-draw")
         first = self.add(game.engine, "Island", zone="library", ref="hex-first-draw")
-        self.prepare(game, mana={"R": 13})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 13})
         self.cast(game, "A", spell)
         private = json.dumps(game.packet("pilot:B", full=True))
         for card in (land, shock, first, second):
@@ -158,8 +150,7 @@ class FixedMixedZoneExileTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         action = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if row["id"] == f"play-land:{land.ref}")
-        played = game.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"]})
         self.assertIsNone(self.resolve(game))
         before = game.state.players["B"].life
         self.cast(game, "A", shock, ["B"])
@@ -185,8 +176,7 @@ class FixedMixedZoneExileTests(InheritedNativeFixture, unittest.TestCase):
                 parked = self.add(game.engine, "Plains", zone="hand", ref="hex-exile-instead") if keep else None
                 redirected = self.add(game.engine, "Shock", zone="hand", ref="hex-redirected")
                 fresh = self.add(game.engine, "Island", zone="library", ref="hex-draw-only-if-actual")
-                self.prepare(game, mana={"R": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"R": 3})
                 self.cast(game, "A", spell)
                 collector = zone_replacements.collect_zone_change_replacement_effects
                 redirect = ReplacementEffect(
@@ -213,8 +203,7 @@ class FixedMixedZoneExileTests(InheritedNativeFixture, unittest.TestCase):
     def test_hex_magic_next_turn_expiry_leaves_the_original_card_exiled(self):
         game, spell = self._hex_magic(61127304)
         parked = self.add(game.engine, "Plains", zone="hand", ref="hex-parked-land")
-        self.prepare(game, mana={"R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 3})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         turns = game.state.players["A"].turns_begun
@@ -294,8 +283,7 @@ class FixedMixedZoneExileTests(InheritedNativeFixture, unittest.TestCase):
         sentinel = self.add(game.engine, "Island", seat="B", zone="library")
         for card in (spell, both_types, land, immune_type, concealed, dead):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"R": 10})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"R": 10})
         self.cast_for(game, "A", spell)
         self.assertNotIn(json.dumps(concealed.ref), json.dumps(game.packet("pilot:D", full=True)))
         expected = self.current_hands_and_graveyards(game) | {both_types.object_id, land.object_id}
@@ -315,13 +303,10 @@ class FixedMixedZoneExileTests(InheritedNativeFixture, unittest.TestCase):
         first = self.add(game.engine, "Island", seat="A")
         second = self.add(game.engine, "Plains", seat="B", ref="cycle-land")
         creature = self.add(game.engine, "Grizzly Bears", seat="C")
-        self.assert_closed(game, spell)
-        self.prepare(game, actor="A", active="A", mana={"R": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, actor="A", active="A", mana={"R": 7})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cycling, = (action for action in actions if action["id"].startswith("activate:" + spell.ref + ":"))
-        accepted = game.act("pilot:A", {"action_id": cycling["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": cycling["id"], "pay": "auto"})
         self.assertEqual(2, len(game.state.stack))
         self.assertEqual("triggered_ability", game.state.stack[-1].kind)
         drawn_before = len(game.state.players["A"].zones["hand"])

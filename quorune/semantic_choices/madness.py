@@ -25,6 +25,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import intent_completion, requested_preparation
 
 
 def _options_fingerprint(options: tuple[Mapping[str, Any], ...]) -> str:
@@ -90,21 +91,19 @@ class MadnessCastChoiceHandler:
             )
         options = tuple(context.query.authorized_cast_options())
         choices = ("cast", "decline") if options else ("decline",)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Cast the discarded card for its Madness cost?",
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=choices,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "card": context.source_ref,
-                        "cast_options": list(options),
-                    }
-                ),
+        return requested_preparation(
+            prompt="Cast the discarded card for its Madness cost?",
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=choices,
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "card": context.source_ref,
+                    "cast_options": list(options),
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -143,25 +142,23 @@ class MadnessCastChoiceHandler:
                 if key not in {"action", "cast", "choice"}
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                MadnessChoiceIntent(
-                    actor=str(effect["_choice_actor"]),
-                    source=SemanticSourceContext(
-                        stack_ref=continuation.stack_ref,
-                        object_id=str(effect["_source_object_id"]),
-                        logical_object_id=str(
-                            effect["_source_logical_object_id"]
-                        ),
-                        card_ref=str(effect["_source_ref"]),
+        return intent_completion(
+            intent=MadnessChoiceIntent(
+                actor=str(effect["_choice_actor"]),
+                source=SemanticSourceContext(
+                    stack_ref=continuation.stack_ref,
+                    object_id=str(effect["_source_object_id"]),
+                    logical_object_id=str(
+                        effect["_source_logical_object_id"]
                     ),
-                    lifecycle=spec,
-                    reason="Madness cast choice",
-                    choice=choice,
-                    response=FrozenMap(cast_response),
-                    options_fingerprint=str(
-                        effect["_options_fingerprint"]
-                    ),
+                    card_ref=str(effect["_source_ref"]),
+                ),
+                lifecycle=spec,
+                reason="Madness cast choice",
+                choice=choice,
+                response=FrozenMap(cast_response),
+                options_fingerprint=str(
+                    effect["_options_fingerprint"]
                 ),
             ),
         )

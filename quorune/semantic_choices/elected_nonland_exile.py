@@ -14,6 +14,7 @@ from .model import (
     AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _identity(row):
@@ -25,8 +26,12 @@ def _wire_rows(rows):
 
 
 def _continue(effect, follow=None, *, intents=(), reason):
-    return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=intents,
-        auto_continue=AutoContinue(reason=reason, prepend_effects=() if follow is None else (FrozenMap(follow),)))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=intents,
+        reason=reason,
+        prepend_effects=() if follow is None else (FrozenMap(follow),),
+    )
 
 
 def _committed_tops(query, pending, *, stop_if_unmoved=False):
@@ -139,12 +144,18 @@ def prepare_nonland_election(effect, context):
         facts = {"opponents": opponents}
     else:
         prompt = "Choose one exiled nonland card to exclude from casting."
-        choice = ObjectChoice(field_name="objects", legal_refs=tuple(card.ref for card in candidates),
-                              zones=("exile",), owner_relation="any")
+        choice = ObjectChoice(
+            field_name="objects",
+            legal_refs=tuple(card.ref for card in candidates),
+            zones=("exile",),
+        )
         facts = {"objects": [{"id": card.ref, "name": card.printed_name} for card in candidates]}
-    return SemanticChoicePreparation(SemanticChoiceRequest(prompt=prompt, choice=choice,
-        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], **facts})),
-        FrozenMap(effect))
+    return requested_preparation(
+        prompt=prompt,
+        choice=choice,
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], **facts}),
+        continuation_effect=FrozenMap(effect),
+    )
 
 
 def complete_nonland_election(continuation, response, query):

@@ -94,6 +94,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_24_choices ===
@@ -159,29 +160,21 @@ class VulpineHarvesterReanimateChoiceHandler:
             or type(expected_logical_id) is not str
             or not expected_logical_id
         ):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Vulpine Harvester target artifact is unavailable.",
-                ),
+                reason="Vulpine Harvester target artifact is unavailable.",
             )
         snapshots = _normalize_snapshots(effect.get("_attacker_snapshots"))
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(
-                VulpineHarvesterReanimateIntent(
-                    actor=actor,
-                    target_ref=target_ref,
-                    expected_target_logical_id=expected_logical_id,
-                    attacker_snapshots=snapshots,
-                    reason=VULPINE_HARVESTER_NAME,
-                ),
+            intent=VulpineHarvesterReanimateIntent(
+                actor=actor,
+                target_ref=target_ref,
+                expected_target_logical_id=expected_logical_id,
+                attacker_snapshots=snapshots,
+                reason=VULPINE_HARVESTER_NAME,
             ),
-            auto_continue=AutoContinue(
-                reason="Vulpine Harvester returns target artifact if mana value <= attacking Phyrexians' total power.",
-            ),
+            reason="Vulpine Harvester returns target artifact if mana value <= attacking Phyrexians' total power.",
         )
 
     def complete(
@@ -239,8 +232,7 @@ class ExpandTheSphereChoiceHandler:
 
         if not legal_land_refs:
             # No lands among top 6: put them on bottom in random order and proliferate twice.
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         **dict(effect),
@@ -249,44 +241,38 @@ class ExpandTheSphereChoiceHandler:
                         "_legal_land_refs": (),
                     }
                 ),
-                preparation_intents=(
-                    ExpandTheSphereIntent(
-                        actor=actor,
-                        looked_refs=looked_refs,
-                        selected_land_refs=(),
-                        reason=EXPAND_THE_SPHERE_NAME,
-                    ),
+                intent=ExpandTheSphereIntent(
+                    actor=actor,
+                    looked_refs=looked_refs,
+                    selected_land_refs=(),
+                    reason=EXPAND_THE_SPHERE_NAME,
                 ),
-                auto_continue=AutoContinue(
-                    reason="No land cards among the top six; bottoming them and proliferating twice.",
-                ),
+                reason="No land cards among the top six; bottoming them and proliferating twice.",
             )
 
         max_pick = min(EXPAND_THE_SPHERE_MAX_LANDS, len(legal_land_refs))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{EXPAND_THE_SPHERE_NAME}: Choose up to two land cards from "
-                    "among the top six cards of your library to put onto the "
-                    "battlefield tapped. The rest go on the bottom in a random "
-                    "order; proliferate for each fewer than two."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    legal_land_refs,
-                    ("library",),
-                    minimum=0,
-                    maximum=max_pick,
-                    optional=True,
-                    visibility="actor_private",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": EXPAND_THE_SPHERE_NAME,
-                        "looked_count": len(looked_refs),
-                        "max_lands": EXPAND_THE_SPHERE_MAX_LANDS,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{EXPAND_THE_SPHERE_NAME}: Choose up to two land cards from "
+                "among the top six cards of your library to put onto the "
+                "battlefield tapped. The rest go on the bottom in a random "
+                "order; proliferate for each fewer than two."
+            ),
+            choice=ObjectChoice(
+                "cards",
+                legal_land_refs,
+                ("library",),
+                minimum=0,
+                maximum=max_pick,
+                optional=True,
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": EXPAND_THE_SPHERE_NAME,
+                    "looked_count": len(looked_refs),
+                    "max_lands": EXPAND_THE_SPHERE_MAX_LANDS,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -336,14 +322,12 @@ class ExpandTheSphereChoiceHandler:
                     f"Card {ref!r} is not an eligible land card among the top six"
                 )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ExpandTheSphereIntent(
-                    actor=actor,
-                    looked_refs=looked_refs,
-                    selected_land_refs=selected_refs,
-                    reason=EXPAND_THE_SPHERE_NAME,
-                ),
+        return intent_completion(
+            intent=ExpandTheSphereIntent(
+                actor=actor,
+                looked_refs=looked_refs,
+                selected_land_refs=selected_refs,
+                reason=EXPAND_THE_SPHERE_NAME,
             ),
         )
 
@@ -385,10 +369,9 @@ class ExpandTheSphereProliferateChoiceHandler:
                 "Expand the Sphere proliferate requires a valid actor"
             )
         if remaining <= 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No proliferates remaining."),
+                reason="No proliferates remaining.",
             )
 
         objects = tuple(
@@ -405,31 +388,26 @@ class ExpandTheSphereProliferateChoiceHandler:
         )
         refs = (*objects, *players)
         if not refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No permanents or players with counters to proliferate.",
-                ),
+                reason="No permanents or players with counters to proliferate.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{EXPAND_THE_SPHERE_NAME}: Choose any number of permanents "
-                    f"and/or players with counters to proliferate ({remaining} remaining)."
-                ),
-                choice=ReferenceSetChoice(
-                    field_name="objects",
-                    legal_refs=refs,
-                    minimum=0,
-                    maximum=len(refs),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": EXPAND_THE_SPHERE_NAME,
-                        "remaining": remaining,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{EXPAND_THE_SPHERE_NAME}: Choose any number of permanents "
+                f"and/or players with counters to proliferate ({remaining} remaining)."
+            ),
+            choice=ReferenceSetChoice(
+                field_name="objects",
+                legal_refs=refs,
+                minimum=0,
+                maximum=len(refs),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": EXPAND_THE_SPHERE_NAME,
+                    "remaining": remaining,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -666,9 +644,6 @@ class FortunateFewChoiceHandler:
                     field_name="chosen_ref",
                     legal_refs=legal,
                     zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    distinct=True,
                 ),
                 public_context=FrozenMap(
                     {
@@ -698,11 +673,10 @@ class FortunateFewChoiceHandler:
             player_choices=tuple((str(s), None if r is None else str(r)) for s, r in player_choices),
             reason=FORTUNATE_FEW_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(reason="no_remaining_choices"),
+            intent=intent,
+            reason="no_remaining_choices",
         )
 
     def complete(
@@ -753,7 +727,6 @@ class FortunateFewChoiceHandler:
                 "player_choices": player_choices,
             }
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(next_cont),),
             )
 
@@ -765,7 +738,7 @@ class FortunateFewChoiceHandler:
             player_choices=tuple((str(s), None if r is None else str(r)) for s, r in player_choices),
             reason=FORTUNATE_FEW_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -815,11 +788,10 @@ class KindredChargeChoiceHandler:
                 chosen_creature_type=preset.strip(),
                 reason=KINDRED_CHARGE_NAME,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="preset_creature_type"),
+                intent=intent,
+                reason="preset_creature_type",
             )
 
         options = available_creature_types_for_controller(host, controller)
@@ -876,7 +848,7 @@ class KindredChargeChoiceHandler:
             chosen_creature_type=chosen_type,
             reason=KINDRED_CHARGE_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -924,11 +896,10 @@ class KindredChargeDelayedExileChoiceHandler:
             rider_id=rider_id,
             reason=f"{KINDRED_CHARGE_NAME} delayed exile",
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(reason="delayed_exile_auto_resolve"),
+            intent=intent,
+            reason="delayed_exile_auto_resolve",
         )
 
     def complete(
@@ -1070,8 +1041,7 @@ class AtlantisAttacksTeamworkChoiceHandler:
                 threshold=threshold,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ATLANTIS_ATTACKS_TEAMWORK_OP,
@@ -1084,11 +1054,8 @@ class AtlantisAttacksTeamworkChoiceHandler:
                         "threshold": threshold,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_teamwork_declaration",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_teamwork_declaration",
             )
 
         request = SemanticChoiceRequest(
@@ -1118,7 +1085,6 @@ class AtlantisAttacksTeamworkChoiceHandler:
                     "threshold": threshold,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1152,7 +1118,7 @@ class AtlantisAttacksTeamworkChoiceHandler:
             threshold=threshold,
             turn_sequence=_current_turn_sequence(context),
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1241,8 +1207,7 @@ class AtlantisAttacksChoiceHandler:
                 bounce_target_refs=bounce_refs,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ATLANTIS_ATTACKS_OP,
@@ -1255,11 +1220,8 @@ class AtlantisAttacksChoiceHandler:
                         "bounce_target_refs": bounce_refs,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_modal_selection",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_modal_selection",
             )
 
         request = SemanticChoiceRequest(
@@ -1290,7 +1252,6 @@ class AtlantisAttacksChoiceHandler:
                     "used_teamwork": used_teamwork,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1343,7 +1304,7 @@ class AtlantisAttacksChoiceHandler:
             bounce_target_refs=bounce_refs,
             turn_sequence=_current_turn_sequence(context),
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1399,8 +1360,7 @@ class AuntMayEtbChoiceHandler:
             entering_object_id=entering_oid,
             turn_sequence=_current_turn_sequence(context),
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": AUNT_MAY_OP,
@@ -1411,11 +1371,8 @@ class AuntMayEtbChoiceHandler:
                     "entering_object_id": entering_oid,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="aunt_may_etb_gain_life",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="aunt_may_etb_gain_life",
         )
 
     def complete(
@@ -1435,7 +1392,7 @@ class AuntMayEtbChoiceHandler:
             entering_object_id=entering_oid,
             turn_sequence=_current_turn_sequence(context),
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_19_CHOICE_HANDLERS = (

@@ -1,4 +1,6 @@
 """CR 113.6m/113.8/400.7: exact source returns with complete-card admission."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -240,17 +242,13 @@ class TriggeredGraveyardBattlefieldRuntimeTests(unittest.TestCase):
     private_replay = native.AbilitySourceCounterRuntimeTests.private_replay
     advance = journeys.AbilityLabelCompositionTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'triggered-graveyard-entry.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/triggered-graveyard-battlefield-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Triggered graveyard entry', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='triggered-graveyard-entry.sqlite3',
+        sources=('bound-effect-program-cards.json', 'triggered-graveyard-battlefield-cards.json'),
+        deck_name='Triggered graveyard entry',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -267,8 +265,7 @@ class TriggeredGraveyardBattlefieldRuntimeTests(unittest.TestCase):
         self.assertEqual(['A'], session.state.pending_decision.actors)
         command = {'action_id': 'choose', 'choice': 'apply' if accept else 'decline'}
         self.reject(session, command, seat='B')
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def land(self, session, card, *, seat='A'):
         self.priority(session, seat)
@@ -277,8 +274,7 @@ class TriggeredGraveyardBattlefieldRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(offered, self.actions(session, seat))
         command = {'action_id': offered['id']}
         self.reject(session, command, seat='D')
-        result = session.act('pilot:' + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:' + seat, command)
 
     def test_actual_land_is_owner_relative_and_optional_return_preserves_haste_condition(self):
         for active, accept, low_life in (('B', True, False), ('A', False, False),
@@ -291,8 +287,7 @@ class TriggeredGraveyardBattlefieldRuntimeTests(unittest.TestCase):
                 if low_life:
                     session.state.players['B'].life = 10
                 self.ready(session, source, land)
-                self.prepare(session, actor=active, active=active)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, actor=active, active=active)
                 self.land(session, land, seat=active)
                 if active == 'A':
                     self.assertEqual('semantic.choice', self.settle(session).kind)
@@ -314,8 +309,7 @@ class TriggeredGraveyardBattlefieldRuntimeTests(unittest.TestCase):
         dragon = self.add(session.engine, 'Shivan Dragon', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         self.ready(session, source, dragon)
-        self.prepare(session, actor='B', active='B', mana={'C': 4, 'R': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor='B', active='B', mana={'C': 4, 'R': 2})
         self.cast(session, dragon, seat='B')
         self.assertEqual('semantic.choice', self.settle(session).kind)
         session = self.private_replay(session, private)
@@ -333,8 +327,7 @@ class TriggeredGraveyardBattlefieldRuntimeTests(unittest.TestCase):
         spell = self.add(session.engine, 'Think Twice', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         self.ready(session, source, spell)
-        self.prepare(session, mana={'C': 3, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'U': 2})
         self.cast(session, spell)
         self.assertIsNone(self.settle(session))
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
@@ -366,16 +359,14 @@ class TriggeredGraveyardBattlefieldRuntimeTests(unittest.TestCase):
                 land = self.add(session.engine, 'Mountain', zone='hand')
                 private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
                 self.ready(session, source, land)
-                self.prepare(session, mana={'C': 4, 'R': 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 4, 'R': 2})
                 self.land(session, land)
                 self.assertEqual('semantic.choice', self.settle(session).kind)
                 session = self.private_replay(session, private)
                 self.assertEqual(['A'], session.state.pending_decision.actors)
                 command = {'action_id': 'choose', 'pay': pay}
                 self.reject(session, command, seat='B')
-                result = session.act('pilot:A', command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                 self.assertIsNone(self.settle(session))
                 current = session.state.cards[source.object_id]
                 self.assertEqual('battlefield' if pay else 'graveyard', current.zone)
@@ -393,8 +384,7 @@ class TriggeredGraveyardBattlefieldRuntimeTests(unittest.TestCase):
                 heal = self.add(session.engine, 'Revitalize', zone='hand')
                 private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
                 self.ready(session, source, heal)
-                self.prepare(session, mana={'C': 1, 'W': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1})
                 if gain:
                     self.cast(session, heal)
                     self.assertIsNone(self.settle(session))

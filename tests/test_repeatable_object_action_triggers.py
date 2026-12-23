@@ -1,4 +1,5 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -70,16 +71,13 @@ class RepeatableObjectActionCompilerTests(unittest.TestCase):
 
 
 class RepeatableObjectActionRuntimeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory()
-        path=Path(cls.temporary.name)/'actions.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/repeatable-object-action-triggers.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Repeatable object actions',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='actions.sqlite3',
+        sources=('bound-effect-program-cards.json', 'repeatable-object-action-triggers.json'),
+        deck_name='Repeatable object actions',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

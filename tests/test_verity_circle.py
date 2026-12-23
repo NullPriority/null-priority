@@ -1,5 +1,6 @@
 """Verity Circle watches real opponent tap transitions outside attack declaration."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -78,9 +79,7 @@ class VerityCircleTests(InheritedNativeFixture, unittest.TestCase):
             body.acquired_control_turn_count = -1
         hidden = self.add(game.engine, "Grizzly Bears", zone="library", ref="verity-private-top")
         self.assertEqual(hidden.object_id, game.state.players["A"].zones["library"][-1])
-        self.assert_closed(game, circle)
-        self.prepare(game, active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, circle, active="B")
         hand = len(game.state.players["A"].zones["hand"])
 
         self._tap_elf_for_green(game, "A", own)

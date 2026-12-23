@@ -18,6 +18,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -440,22 +441,7 @@ def bind_p2_b7_27_effect(
     op = raw_effect.get("op")
     if op not in P2_B7_27_OPS:
         return None
-    controller = str(
-        raw_effect.get("controller") or getattr(item, "controller", "") or ""
-    )
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    source_object_id = str(
-        raw_effect.get("source_object_id")
-        or getattr(item, "source_object_id", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
-    if source_object_id:
-        bound["source_object_id"] = source_object_id
+    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
     if op == LILIANAS_SCROUNGER_OP:
         bound["creature_died_this_turn"] = creature_died_this_turn(
             host, raw_effect, item

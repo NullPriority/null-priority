@@ -148,7 +148,4 @@ def source_maintenance_node(*, node_id: str, line: str, material_line: str,
         lowerable=True, exact=not residual_ids, template_id="fixed-source-maintenance-v1",
         effects=(template.spec.effect(),), runtime_coverage=coverage, mechanics=(SOURCE_MAINTENANCE_MECHANIC,
             FIXED_EFFECT_PAYMENT_MECHANIC, *template.extra_mechanics, "cr-603-handling-triggered-abilities"),
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        residual_ids=residual_ids, **gate.node_capabilities(),)

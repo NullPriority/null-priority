@@ -35,6 +35,7 @@ from ..semantic_runtime.damage_removal_faerie_ill_runtime import (
     _current_turn_sequence,
     legal_hand_cards,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -44,6 +45,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -91,7 +93,7 @@ class FaerieSlumberPartyChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FAERIE_SLUMBER_PARTY_NAME}: Resolve return all creatures and create Faerie tokens.",
             choice=ScalarChoice(
                 field_name="action",
@@ -106,10 +108,6 @@ class FaerieSlumberPartyChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -122,14 +120,12 @@ class FaerieSlumberPartyChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         turn_seq = _current_turn_sequence(host_or_query)
-        return SemanticChoiceCompletion(
-            intents=(
-                FaerieSlumberPartyIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
-            )
+        return intent_completion(
+            intent=FaerieSlumberPartyIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
+            ),
         )
 
 
@@ -156,7 +152,7 @@ class IllTimedExplosionChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{ILL_TIMED_EXPLOSION_NAME}: Draw two cards.",
             choice=ScalarChoice(
                 field_name="action",
@@ -170,10 +166,6 @@ class IllTimedExplosionChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -193,13 +185,11 @@ class IllTimedExplosionChoiceHandler:
                 "source_ref": source_ref,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                IllTimedExplosionDrawIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    count=2,
-                ),
+        return intent_completion(
+            intent=IllTimedExplosionDrawIntent(
+                controller=controller,
+                source_ref=source_ref,
+                count=2,
             ),
             prepend_effects=(next_effect,),
         )
@@ -230,12 +220,10 @@ class IllTimedExplosionDiscardChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         hand_refs = legal_hand_cards(host_or_query, controller)
         if len(hand_refs) < 2:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="fewer_than_two_cards_in_hand"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="fewer_than_two_cards_in_hand",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{ILL_TIMED_EXPLOSION_NAME}: You may discard two cards. "
                 "When you do, deal X damage to each creature (X = greatest mana value)."
@@ -257,10 +245,6 @@ class IllTimedExplosionDiscardChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -274,14 +258,12 @@ class IllTimedExplosionDiscardChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         selected = _extract_multi_refs(response, "discard_refs")
         if not selected:
-            return SemanticChoiceCompletion(
-                intents=(
-                    IllTimedExplosionDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        discard_refs=(),
-                    ),
-                )
+            return intent_completion(
+                intent=IllTimedExplosionDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    discard_refs=(),
+                ),
             )
         if len(selected) != 2:
             raise SemanticChoiceError(
@@ -297,14 +279,12 @@ class IllTimedExplosionDiscardChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal discard ref for Ill-Timed Explosion: {ref}"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                IllTimedExplosionDiscardIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    discard_refs=selected,
-                ),
-            )
+        return intent_completion(
+            intent=IllTimedExplosionDiscardIntent(
+                controller=controller,
+                source_ref=source_ref,
+                discard_refs=selected,
+            ),
         )
 
 

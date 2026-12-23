@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.138b-c: Escape payment, rather than graveyard origin, gates counters."""
@@ -139,9 +140,7 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
         fodder = [self.add(game.engine, "Generic Bound Plains", zone="graveyard",
                            ref=f"recorded-cast-entry-{index}") for index in range(7)]
         private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand", ref="nonhand-entry-private")
-        self.assert_closed(game, observer)
-        self.prepare(game, mana={"C": 9, "R": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, observer, mana={"C": 9, "R": 3, "G": 2})
         action = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if row.get("card") == observer.ref)
         accepted = game.act("pilot:A", {"action_id": action["id"], "cost_option": "escape",
@@ -234,8 +233,7 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
         fodder = [self.add(engine, 'Generic Bound Plains', zone='graveyard', ref=f'escape-fodder-{i}') for i in range(5)]
         self.assert_closed(session, source)
         private = self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='escape-private-card')
-        self.prepare(session, mana={'C':5,'G':2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':5,'G':2})
         action = next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
             if row.get('card') == source.ref)
         option = next(row for row in action['cost_options'] if row['id'] == 'escape')
@@ -249,8 +247,7 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
                 [fodder[0].ref]*4,[c.ref for c in fodder[:3]]):
             self.assertFalse(session.act('pilot:A',{**command,'exile_cards':bad_refs}).ok)
             self.assertEqual(before,authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A',command)
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',command)
         source = session.state.cards[source.object_id]
         fodder = [session.state.cards[card.object_id] for card in fodder]
         self.assertEqual('stack',source.zone)
@@ -283,15 +280,12 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
         session = self.session(70213832)
         source = self.add(session.engine,'Voracious Typhon',zone='hand')
         blink = self.add(session.engine,'Flicker of Fate',zone='hand')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':2,'G':2,'W':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':2,'G':2,'W':1})
         self.cast(session,'A',source)
         self.resolve(session)
         self.assertEqual({},source.counters)
         # A subsequent noncast entry is a fresh object, with no Escape payment.
-        self.prepare(session,mana={'C':1,'W':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':1,'W':1})
         self.cast(session,'A',blink,[source.ref])
         self.resolve(session)
         self.assertEqual('battlefield',source.zone)
@@ -307,9 +301,7 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
         fodder = [self.add(engine,'Generic Bound Plains',zone='graveyard',ref=f'woe-fodder-{i}') for i in range(4)]
         clone = self.add(engine,'Clone',zone='hand')
         blink = self.add(engine,'Flicker of Fate',zone='hand')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':3,'B':2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':3,'B':2})
         cast = next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row.get('card')==source.ref)
         accepted = session.act('pilot:A',{'action_id':cast['id'],'cost_option':'escape','exile_cards':[card.ref for card in fodder],'pay':'auto'})
         self.assertTrue(accepted.ok,accepted.summary)
@@ -338,8 +330,7 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
         self.assertEqual(1,sum(card.is_token and card.printed_name=='Goat Token' and card.zone=='battlefield' for card in session.state.cards.values()))
         self.replay(session,load=True)
 
-        self.prepare(session,mana={'C':3,'U':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':3,'U':1})
         self.cast(session,'A',clone)
         decision = self.resolve(session)
         self.assertEqual('replacement.order',decision.kind)
@@ -354,8 +345,7 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
         self.assertEqual({},copied.counters)
         self.assertEqual(3,session.engine._numeric_stat(copied.object_id,'power'))
         old_identity = source.logical_object_id
-        self.prepare(session,mana={'C':1,'W':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':1,'W':1})
         self.cast(session,'A',blink,[source.ref])
         self.resolve(session)
         source = session.state.cards[source.object_id]
@@ -380,9 +370,7 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
         engine = session.engine
         source = self.add(engine,'Generic Escape Method Control',zone='graveyard')
         for i in range(4):self.add(engine,'Generic Bound Plains',zone='graveyard',ref=f'method-fodder-{i}')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':5,'G':2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':5,'G':2})
         action = next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row.get('card')==source.ref)
         self.assertIn('normal',[option['id'] for option in action['cost_options']])
         self.assertIn('escape',[option['id'] for option in action['cost_options']])
@@ -439,8 +427,7 @@ class EscapeSacrificeLifeDrawLandTests(InheritedNativeFixture, unittest.TestCase
         command={"action_id":"choose"}
         if card is not None:
             command["card"]=game.state.cards[card.object_id].ref
-        result=game.act("pilot:A",command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",command)
 
     def test_escape_entry_receipt_preserves_v1_and_rejects_other_origins(self):
         from quorune.source_entry_cast_information import CastSpellReceipt
@@ -460,11 +447,8 @@ class EscapeSacrificeLifeDrawLandTests(InheritedNativeFixture, unittest.TestCase
         source=self.add(game.engine,self.original,zone="hand")
         played=self.add(game.engine,"Plains",zone="hand")
         drawn=self.add(game.engine,"Forest",zone="library")
-        self.assert_closed(game,source)
-        self.prepare(game,mana={"C":1,"G":1,"U":1})
-        self.checkpoint(game)
-        accepted=game.act("pilot:A",{"action_id":"play-land:"+played.ref})
-        self.assertTrue(accepted.ok,accepted.summary)
+        scenario.prepare_checkpoint(self, game, source, mana={"C":1,"G":1,"U":1})
+        accepted = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":"play-land:"+played.ref})
         plays=game.state.players["A"].land_plays_remaining
         self.assertEqual(0,plays)
         life=game.state.players["A"].life
@@ -495,8 +479,7 @@ class EscapeSacrificeLifeDrawLandTests(InheritedNativeFixture, unittest.TestCase
                        for slot in range(5))
         for card in (source,raise_uro,doubler,haste,dredge):
             self.assert_closed(game,card)
-        self.prepare(game,mana={"B":1,"C":3,"G":2,"U":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B":1,"C":3,"G":2,"U":2})
         reanimation = self.action(game, "A", raise_uro)
         result = game.act("pilot:A", {"action_id": reanimation["id"], "targets": [source.ref],
                                       "pay": "manual", "payment": {"B": 1, "C": 3}})
@@ -506,8 +489,7 @@ class EscapeSacrificeLifeDrawLandTests(InheritedNativeFixture, unittest.TestCase
         self.resolve_top(game)
         self.assertEqual("graveyard",game.state.cards[source.object_id].zone)
         self.assertIsNotNone(self.resolve(game))
-        result=game.act("pilot:A",{"action_id":"choose","choice":"draw"})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":"choose","choice":"draw"})
         self.land_choice(game)
         self.assertEqual("hand",game.state.cards[land.object_id].zone)
 
@@ -522,8 +504,7 @@ class EscapeSacrificeLifeDrawLandTests(InheritedNativeFixture, unittest.TestCase
         before=authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A",{**command,"exile_cards":[current.ref,*command["exile_cards"][:4]]}).ok)
         self.assertEqual(before,authoritative_state_hash(game.state))
-        result=game.act("pilot:A",command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",command)
         self.assertTrue(all(game.state.cards[card.object_id].zone=="exile" for card in fodder))
         game=self.replay(game,load=True)
         self.resolve_top(game)
@@ -535,8 +516,7 @@ class EscapeSacrificeLifeDrawLandTests(InheritedNativeFixture, unittest.TestCase
         self.assertIsNotNone(self.resolve(game))
         self.assertEqual(life+6,game.state.players["A"].life)
         self.assertEqual("draw.replacement",game.state.pending_decision.kind)
-        result=game.act("pilot:A",{"action_id":"choose","choice":dredge.ref})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":"choose","choice":dredge.ref})
         self.assertEqual("hand",game.state.cards[dredge.object_id].zone)
         self.land_choice(game,land)
         self.assertEqual("battlefield",game.state.cards[land.object_id].zone)

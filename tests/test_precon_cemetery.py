@@ -1,4 +1,6 @@
 """Ominous Cemetery costs and owner-directed movement."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import json
 import tempfile
@@ -18,17 +20,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CemeteryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cemetery.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "precons-wave3-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cemetery", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                              DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='cemetery.sqlite3',
+        sources=('bound-effect-program-cards.json', 'precons-wave3-cards.json'),
+        deck_name='Cemetery',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_owner_dependency(self):
         card = self.db.lookup("Ominous Cemetery")
@@ -58,9 +56,7 @@ class CemeteryTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Ominous Cemetery")
         bear = self.add(game.engine, "Generic Bound Body", seat="B")
         game.engine.change_control(bear.object_id, "C", reason="Separate owner from controller")
-        self.assert_closed(game, land)
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, land, mana={"C": 5})
         command = {"action_id": f"activate:{land.ref}:ab2", "targets": [bear.ref], "pay": "auto"}
         for pilot, attempt in (("B", command), ("A", dict(command, targets=[land.ref])),
                                ("A", dict(command, pay="manual", payment={"C": 4}))):

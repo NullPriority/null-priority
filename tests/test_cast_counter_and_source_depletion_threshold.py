@@ -1,5 +1,7 @@
 """The original source's committed depletion count is read after placement."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -37,11 +39,7 @@ class CastCounterAndSourceDepletionThresholdTests(InheritedNativeFixture, unitte
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "source-depletion.sqlite3"
         build_fixture_database([basic, FIXTURES / "cast-counter-and-source-depletion-threshold-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source depletion", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Source depletion', land='Generic Bound Plains')
 
     def programs(self):
         record = self.db.lookup(NAME, fuzzy=False)
@@ -104,8 +102,7 @@ class CastCounterAndSourceDepletionThresholdTests(InheritedNativeFixture, unitte
         private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="decree-private")
         for card in (source, season, vorinclex, verdict):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B", mana={"C": 1, "W": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1, "W": 2, "U": 1})
         self.cast_for(game, "B", verdict)
         original_spell, trigger = game.state.stack
         self.assertEqual(original_spell.ref, trigger.context["stack"])
@@ -120,8 +117,7 @@ class CastCounterAndSourceDepletionThresholdTests(InheritedNativeFixture, unitte
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        selected = game.act("pilot:A", command)
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual([original_spell.ref], [item.ref for item in game.state.stack])
         self.assertIsNone(self.resolve(game))
@@ -138,10 +134,7 @@ class CastCounterAndSourceDepletionThresholdTests(InheritedNativeFixture, unitte
                 source.counters["depletion"] = count
                 restriction = self.add(game.engine, "Solemnity")
                 bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
-                self.assert_closed(game, source)
-                self.assert_closed(game, restriction)
-                self.prepare(game, actor="B", active="B", mana={"R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, restriction, actor="B", active="B", mana={"R": 1})
                 self.cast_for(game, "B", bolt, ["D"])
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(destination, game.state.cards[source.object_id].zone)
@@ -175,14 +168,11 @@ class CastCounterAndSourceDepletionThresholdTests(InheritedNativeFixture, unitte
     def test_actual_cycling_draw_stays_legal_with_no_spell_to_counter(self):
         game = self.session(701612215)
         source = self.add(game.engine, NAME, zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "U": 2})
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [offer for offer in offers if offer["id"].startswith(f"activate:{source.ref}:")]
         hand = set(game.state.players["A"].zones["hand"]) - {source.object_id}
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, len(set(game.state.players["A"].zones["hand"]) - hand))

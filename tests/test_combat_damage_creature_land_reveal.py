@@ -1,5 +1,6 @@
 """Committed combat damage, public optional roles, and both transforming faces."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from hashlib import sha256
 import json
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -30,17 +32,11 @@ PROFILE = "commander_review"
 
 
 class CombatDamageCreatureLandRevealTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "combat-damage-creature-land.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/combat-damage-creature-land-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat damage reveal", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="combat-damage-creature-land.sqlite3",
+        sources=("combat-damage-creature-land-cards.json",),
+        deck_name="Combat damage reveal",
+    )
 
     def send(self, game, seat, command, *, accepted=True):
         before = authoritative_state_hash(game.state)
@@ -94,8 +90,7 @@ class CombatDamageCreatureLandRevealTests(InheritedNativeFixture, unittest.TestC
         self.add(engine, "Island", seat="B", ref="combat-reveal-blue")
         if trample:
             blocker = self.add(engine, "Grizzly Bears", seat="B", ref="combat-reveal-blocker")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         if trample:
             self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
@@ -191,8 +186,7 @@ class CombatDamageCreatureLandRevealTests(InheritedNativeFixture, unittest.TestC
                 murder = self.add(engine, "Murder", seat="B", zone="hand", ref="temple-murder")
                 for index in range(3):
                     self.add(engine, "Swamp", seat="B", ref=f"temple-swamp-{index}")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.cast(game, "B", murder, [source.ref])
                 self.resolve_top(game)
                 self.assertEqual(1, self.trigger_count(game, source))

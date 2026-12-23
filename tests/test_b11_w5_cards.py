@@ -1,4 +1,5 @@
 """Batch 11 Wave 5: Spectral Prison, Crystallization (Aura target announcement generalization)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -6,8 +7,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
 from quorune.compiler.target_announcement_bindings import target_announcement_binding_spec
@@ -18,19 +21,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class Batch11Wave5Tests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b11-w5.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/b11-w5-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Batch 11 Wave 5 fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="b11-w5.sqlite3",
+        sources=("b11-w5-cards.json",),
+        deck_name="Batch 11 Wave 5 fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -45,18 +40,10 @@ class Batch11Wave5Tests(InheritedNativeFixture, unittest.TestCase):
 
     def _assert_b11w5_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=demoted,
-            capability_profile="commander_review",
+        assert_demoted_capability_blocks_card(
+            self, raw, record, capability_id,
+            lambda: CapabilityRegistry, lambda: compile_oracle_card,
         )
-        self.assertNotEqual("exact", ir.status, f"{record.name} should fail closed without {capability_id}")
-        self.assertTrue(ir.material_residuals)
 
     def test_b11w5_cards_compile_exact_and_trusted_and_fail_closed(self):
         cases = (
@@ -125,8 +112,7 @@ class Batch11Wave5Tests(InheritedNativeFixture, unittest.TestCase):
         pinger.entered_battlefield_turn_sequence = -1
         pinger.acquired_control_turn_count = -1
         bolt = self.add(game.engine, "Lightning Bolt", seat="A", zone="hand", ref="spell-bolt")
-        self.prepare(game, actor="A", active="A", mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"R": 1})
 
         # Negative: targeting enchanted creature with an activated ABILITY does NOT trigger Spectral Prison.
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -156,8 +142,7 @@ class Batch11Wave5Tests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, crystal)
         bolt1 = self.add(game.engine, "Lightning Bolt", seat="A", zone="hand", ref="bolt-other")
         bolt2 = self.add(game.engine, "Lightning Bolt", seat="A", zone="hand", ref="bolt-enc")
-        self.prepare(game, actor="A", active="A", mana={"R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"R": 2})
 
         # Negative: targeting another creature does NOT trigger Crystallization.
         self.cast_for(game, "A", bolt1, targets=[other.ref])

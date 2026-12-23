@@ -1,5 +1,6 @@
 """The delayed return adds counters from the original cards' prospective entry types."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -31,16 +33,11 @@ PROFILE = "commander_review"
 class LinkedReturnEntryTypeCounterTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-return-entry-type-counters.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/linked-return-entry-type-counters-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked return counters by entry type", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="linked-return-entry-type-counters.sqlite3",
+        sources=("linked-return-entry-type-counters-cards.json",),
+        deck_name="Linked return counters by entry type",
+    )
 
     def test_complete_semesters_end_keeps_its_two_bound_phases_and_exact_target_union(self):
         report, semantics = register_card(self.db, self.registry, "Semester's End")
@@ -94,8 +91,7 @@ class LinkedReturnEntryTypeCounterTests(InheritedNativeFixture, unittest.TestCas
             self.assert_closed(game, card)
         walker.counters["loyalty"] = 6
         loamspeaker.acquired_control_turn_count = -1
-        self.prepare(game, actor="A", active="A", mana={"C": 3, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 3, "W": 1})
         action, = (ability for ability in game.engine._activated_abilities(loamspeaker) if not ability.mana_ability)
         activation = f"activate:{loamspeaker.ref}:{action.ability_id}"
         self.priority(game, "A")
@@ -148,8 +144,7 @@ class LinkedReturnEntryTypeCounterTests(InheritedNativeFixture, unittest.TestCas
         scales = self.add(game.engine, "Hardened Scales", seat="B")
         for card in (spell, borrow, creature, scales):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"U": 7, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"U": 7, "W": 1})
         self.cast_for(game, "A", borrow, [creature.ref], reserve={"U": 3, "W": 1})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("A", self.current(game, creature).controller)

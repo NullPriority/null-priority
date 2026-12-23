@@ -19,6 +19,7 @@ import unittest
 from types import SimpleNamespace
 
 from common import ROOT
+from common import minimal_card_record
 from quorune.carddb import CardRecord
 from quorune.compiler.echo_nodes import (
     VARIABLE_ECHO_CAPABILITY,
@@ -41,7 +42,7 @@ FIXED_MANA_ECHO_CAPABILITY = "trigger.keyword.echo.fixed_mana"
 
 
 def _b4w10_echo_record(text: str, suffix: int, keywords: tuple[str, ...] = ("Echo",)) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-9010-{suffix:012d}",
         name=f"B4w10 Echo Fixture {suffix}",
         mana_cost="{2}{R}",
@@ -50,17 +51,9 @@ def _b4w10_echo_record(text: str, suffix: int, keywords: tuple[str, ...] = ("Ech
         oracle_text=text,
         power="6",
         toughness="5",
-        loyalty=None,
-        defense=None,
         colors=("R",),
         color_identity=("R",),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

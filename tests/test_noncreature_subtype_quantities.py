@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 205.3: subtype quantities retain their correlated card-type domains."""
@@ -198,21 +200,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class NoncreatureSubtypeQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name)/'subtype-quantities.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/noncreature-subtype-quantity-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Subtype quantities', [DeckEntry('Isamaru, Hound of Konda',1,'commander'),
-            DeckEntry('Generic Bound Plains',14)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='subtype-quantities.sqlite3',
+        sources=('bound-effect-program-cards.json', 'noncreature-subtype-quantity-cards.json'),
+        deck_name='Subtype quantities',
+        land='Generic Bound Plains',
+        land_count=14,
+    )
 
     def reject(self, s, seat, command):
         before = authoritative_state_hash(s.state)
-        result = s.act('pilot:'+seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
         self.assertEqual(before, authoritative_state_hash(s.state))
 
     def activate(self, s, seat, source):
@@ -223,8 +221,7 @@ class NoncreatureSubtypeQuantityNativeTests(InheritedNativeFixture, unittest.Tes
         self.assertEqual(1, len(offered), offered)
         command = {'action_id': offered[0]['id'], 'pay': 'auto'}
         self.reject(s, 'D' if seat!='D' else 'C', command)
-        result = s.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:'+seat, command)
 
     def clues(self, s, seat):
         return [c for c in s.state.cards.values() if c.zone=='battlefield' and c.controller==seat
@@ -236,10 +233,7 @@ class NoncreatureSubtypeQuantityNativeTests(InheritedNativeFixture, unittest.Tes
         copy = self.add(s.engine, 'Reverberate', seat='B', zone='hand')
         targets = {seat:self.add(s.engine,'Memnite',seat=seat,ref='clue-target-'+seat) for seat in 'AB'}
         s.state.players['B'].mana_pool.update({'R':2})
-        self.assert_closed(s, spell)
-        self.assert_closed(s, copy)
-        self.prepare(s, mana={'G':1,'C':2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, spell, copy, mana={'G':1,'C':2})
         self.cast(s,'A',spell,[targets['A'].ref])
         self.cast(s,'B',copy,[s.state.stack[-1].ref])
         decision = self.resolve(s)
@@ -267,9 +261,7 @@ class NoncreatureSubtypeQuantityNativeTests(InheritedNativeFixture, unittest.Tes
         self.add(s.engine,'Charisma Bobblehead',seat='B')
         self.add(s.engine,'Changeling Outcast')
         private = self.add(s.engine,'Intelligence Bobblehead',zone='hand',ref='private-bobblehead')
-        self.assert_closed(s,source)
-        self.prepare(s,mana={'C':5})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C':5})
         hand = len(s.state.players['A'].zones['hand'])
         self.activate(s,'A',source)
         self.assertTrue(s.state.cards[source.object_id].tapped)
@@ -287,9 +279,7 @@ class NoncreatureSubtypeQuantityNativeTests(InheritedNativeFixture, unittest.Tes
         self.add(s.engine,'Lava Spike',zone='graveyard',ref='own-arcane-sorcery')
         self.add(s.engine,'Lava Spike',seat='B',zone='graveyard',ref='other-arcane-sorcery')
         private = self.add(s.engine,'Peer Through Depths',zone='hand',ref='private-arcane-instant')
-        self.assert_closed(s,spell)
-        self.prepare(s,mana={'R':1,'C':3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, spell, mana={'R':1,'C':3})
         self.cast(s,'A',spell,['B'])
         s = self.replay(s,load=True)
         self.assertIsNone(self.resolve(s))

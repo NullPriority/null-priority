@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Cemetery Tampering (Hideaway 5 + upkeep mill/play)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -199,12 +200,10 @@ class FamP1CemeteryTamperingTests(InheritedNativeFixture, unittest.TestCase):
         hidden_giant = self.add(game.engine, "Hill Giant", seat="A", zone="library", ref="cem-giant")
         for idx in range(4):
             self.add(game.engine, "Swamp", seat="A", zone="library", ref=f"cem-top-{idx}")
-        self.prepare(game, actor="A", active="A", mana={"B": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"B": 1, "C": 2})
 
         # Cast Cemetery Tampering -> resolves -> Hideaway 5 private selection.
-        cast = game.act("pilot:A", {"action": "cast", "card": tampering.ref})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action": "cast", "card": tampering.ref})
         pending = self.resolve(game)
         self.assertEqual("semantic.choice", pending.kind)
         ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
@@ -251,8 +250,7 @@ class FamP1CemeteryTamperingTests(InheritedNativeFixture, unittest.TestCase):
         # Upkeep trigger fires: offer optional mill 3 -> accept -> 19 cards -> NO play offer.
         pending = advance_to_choice(game, "A")
         self.assertIsNotNone(pending)
-        mill_yes = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(mill_yes.ok, mill_yes.summary)
+        mill_yes = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(19, len(game.state.players["A"].zones["graveyard"]))
         self.assertEqual("exile", game.state.cards[hidden_giant.object_id].zone)
@@ -260,8 +258,7 @@ class FamP1CemeteryTamperingTests(InheritedNativeFixture, unittest.TestCase):
         # Next upkeep trigger: mill 3 -> 22 cards (>= 20) -> offers free play -> casts Hill Giant!
         pending = advance_to_choice(game, "A")
         self.assertIsNotNone(pending)
-        mill_yes2 = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(mill_yes2.ok, mill_yes2.summary)
+        mill_yes2 = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         play_pending = self.resolve(game)
         self.assertIsNotNone(play_pending)
         self.assertEqual("semantic.choice", play_pending.kind)
@@ -272,11 +269,10 @@ class FamP1CemeteryTamperingTests(InheritedNativeFixture, unittest.TestCase):
         with mock.patch("quorune.rules.capabilities.load_default_capability_registry", return_value=self.extended_registry):
             game = self.replay(game, load=True)
         opt_id = play_ctx["cast_options"][0]["id"]
-        cast_free = game.act(
+        cast_free = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": "choose", "choice": "play", "cost_option": opt_id, "card": hidden_giant.ref},
         )
-        self.assertTrue(cast_free.ok, cast_free.summary)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[hidden_giant.object_id].zone)
         with mock.patch("quorune.rules.capabilities.load_default_capability_registry", return_value=self.extended_registry):

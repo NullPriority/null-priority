@@ -40,6 +40,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_0afef171 as _extract_selected_refs,
     shared_extract_str_01e289f5 as _extract_str,
@@ -87,18 +88,14 @@ class EnshroudingMistChoiceHandler:
         source_ref = _resolve_source_ref(effect, item)
         explicit = str(effect.get("target_ref") or "")
         if explicit:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="enshrouding_mist_explicit_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    EnshroudingMistIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=explicit,
-                        power_bonus=ENSHROUDING_MIST_POWER_BONUS,
-                        toughness_bonus=ENSHROUDING_MIST_TOUGHNESS_BONUS,
-                    ),
+            return automatic_preparation(
+                reason="enshrouding_mist_explicit_target",
+                intent=EnshroudingMistIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=explicit,
+                    power_bonus=ENSHROUDING_MIST_POWER_BONUS,
+                    toughness_bonus=ENSHROUDING_MIST_TOUGHNESS_BONUS,
                 ),
             )
 
@@ -108,16 +105,12 @@ class EnshroudingMistChoiceHandler:
             source_ref=source_ref,
         )
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="enshrouding_mist_no_legal_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    EnshroudingMistIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                    ),
+            return automatic_preparation(
+                reason="enshrouding_mist_no_legal_targets",
+                intent=EnshroudingMistIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
                 ),
             )
 
@@ -135,8 +128,6 @@ class EnshroudingMistChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -180,15 +171,13 @@ class EnshroudingMistChoiceHandler:
             raise SemanticChoiceError(
                 f"{ENSHROUDING_MIST_NAME} illegal target creature selection: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                EnshroudingMistIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    power_bonus=ENSHROUDING_MIST_POWER_BONUS,
-                    toughness_bonus=ENSHROUDING_MIST_TOUGHNESS_BONUS,
-                ),
+        return intent_completion(
+            intent=EnshroudingMistIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                power_bonus=ENSHROUDING_MIST_POWER_BONUS,
+                toughness_bonus=ENSHROUDING_MIST_TOUGHNESS_BONUS,
             ),
         )
 
@@ -226,19 +215,15 @@ class NightsnareTargetChoiceHandler:
                     if isinstance(explicit_discards, (list, tuple))
                     else ()
                 )
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="nightsnare_explicit_resolution"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        NightsnareIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_opponent=explicit_opponent,
-                            chosen_nonland_ref=explicit_nonland,
-                            opponent_discard_refs=discards,
-                            mode="controller_picked" if explicit_nonland else "opponent_discarded",
-                        ),
+                return automatic_preparation(
+                    reason="nightsnare_explicit_resolution",
+                    intent=NightsnareIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_opponent=explicit_opponent,
+                        chosen_nonland_ref=explicit_nonland,
+                        opponent_discard_refs=discards,
+                        mode="controller_picked" if explicit_nonland else "opponent_discarded",
                     ),
                 )
             return NightsnareChooseNonlandChoiceHandler().prepare(
@@ -254,17 +239,13 @@ class NightsnareTargetChoiceHandler:
 
         opponents = legal_opponent_seats(host_or_query, controller)
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="nightsnare_no_legal_opponents"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    NightsnareIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_opponent="",
-                        mode="fizzled",
-                    ),
+            return automatic_preparation(
+                reason="nightsnare_no_legal_opponents",
+                intent=NightsnareIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_opponent="",
+                    mode="fizzled",
                 ),
             )
 
@@ -350,17 +331,13 @@ class NightsnareChooseNonlandChoiceHandler:
         target_opponent = str(effect.get("target_opponent") or "")
         opponents = set(legal_opponent_seats(host_or_query, controller))
         if not target_opponent or target_opponent not in opponents:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="nightsnare_target_illegal_on_reveal"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    NightsnareIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_opponent=target_opponent,
-                        mode="fizzled",
-                    ),
+            return automatic_preparation(
+                reason="nightsnare_target_illegal_on_reveal",
+                intent=NightsnareIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_opponent=target_opponent,
+                    mode="fizzled",
                 ),
             )
 
@@ -370,18 +347,14 @@ class NightsnareChooseNonlandChoiceHandler:
 
         # If hand is empty, nothing can be chosen or discarded.
         if not all_hand_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="nightsnare_empty_hand"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    NightsnareIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_opponent=target_opponent,
-                        opponent_discard_refs=(),
-                        mode="opponent_discarded",
-                    ),
+            return automatic_preparation(
+                reason="nightsnare_empty_hand",
+                intent=NightsnareIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_opponent=target_opponent,
+                    opponent_discard_refs=(),
+                    mode="opponent_discarded",
                 ),
             )
 
@@ -389,36 +362,28 @@ class NightsnareChooseNonlandChoiceHandler:
         # so the opponent discards up to two cards (choosing if more than 2).
         if not nonland_refs:
             if len(all_hand_refs) <= NIGHTSNARE_FALLBACK_DISCARD_COUNT:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="nightsnare_all_lands_discard_all"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        NightsnareIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_opponent=target_opponent,
-                            opponent_discard_refs=all_hand_refs,
-                            mode="opponent_discarded",
-                        ),
+                return automatic_preparation(
+                    reason="nightsnare_all_lands_discard_all",
+                    intent=NightsnareIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_opponent=target_opponent,
+                        opponent_discard_refs=all_hand_refs,
+                        mode="opponent_discarded",
                     ),
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="nightsnare_all_lands_opponent_chooses_two",
-                    prepend_effects=(
-                        FrozenMap(
-                            {
-                                "op": NIGHTSNARE_OPPONENT_DISCARD_TWO_OP,
-                                "controller": controller,
-                                "source_ref": source_ref,
-                                "target_opponent": target_opponent,
-                            }
-                        ),
+            return automatic_preparation(
+                reason="nightsnare_all_lands_opponent_chooses_two",
+                prepend_effects=(
+                    FrozenMap(
+                        {
+                            "op": NIGHTSNARE_OPPONENT_DISCARD_TWO_OP,
+                            "controller": controller,
+                            "source_ref": source_ref,
+                            "target_opponent": target_opponent,
+                        }
                     ),
                 ),
-                continuation_effect=FrozenMap({}),
             )
 
         continuation = dict(effect)
@@ -438,7 +403,6 @@ class NightsnareChooseNonlandChoiceHandler:
                 legal_refs=nonland_refs,
                 zones=("hand",),
                 minimum=0,
-                maximum=1,
                 optional=True,
             ),
             public_context=FrozenMap(
@@ -487,29 +451,25 @@ class NightsnareChooseNonlandChoiceHandler:
                 raise SemanticChoiceError(
                     f"{NIGHTSNARE_NAME} choice must be a nonland card from {target_opponent}'s hand: {picked!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    NightsnareIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_opponent=target_opponent,
-                        chosen_nonland_ref=picked,
-                        mode="controller_picked",
-                    ),
+            return intent_completion(
+                intent=NightsnareIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_opponent=target_opponent,
+                    chosen_nonland_ref=picked,
+                    mode="controller_picked",
                 ),
             )
 
         # Controller declined: target opponent discards two cards (all if <= 2 in hand).
         if len(all_hand_refs) <= NIGHTSNARE_FALLBACK_DISCARD_COUNT:
-            return SemanticChoiceCompletion(
-                intents=(
-                    NightsnareIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_opponent=target_opponent,
-                        opponent_discard_refs=all_hand_refs,
-                        mode="opponent_discarded",
-                    ),
+            return intent_completion(
+                intent=NightsnareIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_opponent=target_opponent,
+                    opponent_discard_refs=all_hand_refs,
+                    mode="opponent_discarded",
                 ),
             )
         return SemanticChoiceCompletion(
@@ -552,18 +512,14 @@ class NightsnareOpponentDiscardTwoChoiceHandler:
         all_hand_refs = hand_card_refs(host_or_query, target_opponent)
 
         if len(all_hand_refs) <= NIGHTSNARE_FALLBACK_DISCARD_COUNT:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="nightsnare_opponent_discard_remaining"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    NightsnareIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_opponent=target_opponent,
-                        opponent_discard_refs=all_hand_refs,
-                        mode="opponent_discarded",
-                    ),
+            return automatic_preparation(
+                reason="nightsnare_opponent_discard_remaining",
+                intent=NightsnareIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_opponent=target_opponent,
+                    opponent_discard_refs=all_hand_refs,
+                    mode="opponent_discarded",
                 ),
             )
 
@@ -627,15 +583,13 @@ class NightsnareOpponentDiscardTwoChoiceHandler:
             raise SemanticChoiceError(
                 f"{NIGHTSNARE_NAME} illegal discard selection for {target_opponent}: {chosen!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                NightsnareIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_opponent=target_opponent,
-                    opponent_discard_refs=chosen,
-                    mode="opponent_discarded",
-                ),
+        return intent_completion(
+            intent=NightsnareIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_opponent=target_opponent,
+                opponent_discard_refs=chosen,
+                mode="opponent_discarded",
             ),
         )
 

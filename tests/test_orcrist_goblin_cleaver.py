@@ -1,5 +1,6 @@
 """Orcrist chooses an actual creature type after its equipped attacker hits."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -56,9 +57,7 @@ class OrcristGoblinCleaverTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Grizzly Bears", seat="C", ref="orcrist-opposing-bear")
         self.add(game.engine, "Giant Spider", ref="orcrist-nonmatching-spider")
         bearer.acquired_control_turn_count = -1
-        self.assert_closed(game, equipment)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, equipment, mana={"C": 3})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         equip, = (row for row in actions if row["id"].startswith(f"activate:{equipment.ref}:"))

@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -18,20 +19,15 @@ GRANTED = {"haste", "double strike"}
 
 
 class EquippedClassKeywordsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-class-keywords.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/equipped-class-keywords-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Class level equipped keywords", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="equipped-class-keywords.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "equipped-class-keywords-cards.json",
+        ),
+        deck_name="Class level equipped keywords",
+        land="Generic Bound Plains",
+    )
 
     def test_class_keyword_child_requires_the_exact_native_clause(self):
         record = self.db.lookup(CARD, fuzzy=False)

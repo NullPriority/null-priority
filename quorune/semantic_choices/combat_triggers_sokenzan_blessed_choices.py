@@ -31,6 +31,7 @@ from ..semantic_runtime.combat_triggers_19_runtime import (
     legal_controlled_artifacts,
     legal_controlled_creatures,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -39,26 +40,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
-def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        if response.lower() in ("", "decline", "none"):
-            return ()
-        return (response,)
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Multi-ref response entries must be strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported multi-ref response: {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
 
 
 @dataclass(frozen=True)
@@ -79,19 +64,15 @@ class SokenzanSmelterChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         if not can_pay_generic_mana(host_or_query, controller, 1):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="insufficient_mana"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="insufficient_mana",
             )
         legal_refs = legal_controlled_artifacts(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_controlled_artifacts"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_controlled_artifacts",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{SOKENZAN_SMELTER_NAME}: You may pay {{1}} and sacrifice an artifact to create a 3/1 red Construct artifact creature token with haste.",
             choice=ObjectChoice(
                 field_name="artifact_ref",
@@ -110,10 +91,6 @@ class SokenzanSmelterChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -127,24 +104,20 @@ class SokenzanSmelterChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         refs = _extract_multi_refs(response, "artifact_ref")
         if not refs:
-            return SemanticChoiceCompletion(
-                intents=(
-                    SokenzanSmelterIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        artifact_ref="",
-                    ),
+            return intent_completion(
+                intent=SokenzanSmelterIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    artifact_ref="",
                 ),
             )
         if len(refs) > 1 or refs[0] not in request.choice.legal_refs:
             raise SemanticChoiceError(f"Illegal artifact sacrifice target: {refs!r}")
-        return SemanticChoiceCompletion(
-            intents=(
-                SokenzanSmelterIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    artifact_ref=refs[0],
-                ),
+        return intent_completion(
+            intent=SokenzanSmelterIntent(
+                controller=controller,
+                source_ref=source_ref,
+                artifact_ref=refs[0],
             ),
         )
 
@@ -168,18 +141,15 @@ class BlessedDefianceChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_controlled_creatures(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BLESSED_DEFIANCE_NAME}: Choose target creature you control to get +2/+0 and lifelink until end of turn.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -190,10 +160,6 @@ class BlessedDefianceChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -210,14 +176,12 @@ class BlessedDefianceChoiceHandler:
         if len(refs) != 1 or refs[0] not in request.choice.legal_refs:
             raise SemanticChoiceError(f"Illegal creature target for {BLESSED_DEFIANCE_NAME}: {refs!r}")
         turn_seq = _current_turn_sequence(host_or_query)
-        return SemanticChoiceCompletion(
-            intents=(
-                BlessedDefianceIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=refs[0],
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=BlessedDefianceIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=refs[0],
+                turn_sequence=turn_seq,
             ),
         )
 

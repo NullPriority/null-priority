@@ -1,3 +1,4 @@
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from dataclasses import replace
@@ -24,11 +25,7 @@ class AnthemTests(InheritedNativeFixture, unittest.TestCase):
         path = Path(tmp.name) / "anthem.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/precons-finish-cards.json",
                                 ROOT / "tests/fixtures/multikicker-distinct-target-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        name = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Anthem", [DeckEntry(name, 1, "commander"),
-                                             DeckEntry("Plains", 30)], [name])
+        native_fixture.finish_native_database(cls, path, deck_name='Anthem')
 
     def test_entry(self):
         for count in (0, 1, 2):

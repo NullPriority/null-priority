@@ -1,4 +1,5 @@
 """The actual controller's receipt and existing permanent counter replacement."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -17,20 +19,17 @@ NAME="Winding Constrictor"
 
 
 class ReceivedCounterReplacementTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=TemporaryDirectory()
-        path=Path(cls.temporary.name)/"received-counters.sqlite3"
-        fixtures=ROOT/"tests/fixtures"
-        build_fixture_database([fixtures/"bound-effect-program-cards.json",
-                                fixtures/"combat-removal-cards.json",
-                                fixtures/"source-explore-cards.json",
-                                fixtures/"turn-counter-placement-history-cards.json"],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        commander="Isamaru, Hound of Konda"
-        cls.deck=DeckDefinition("Received player counters",
-            [DeckEntry(commander,1,"commander"),DeckEntry("Generic Bound Plains",30)],[commander])
+    setUpClass = native_database_setup(
+        filename="received-counters.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "combat-removal-cards.json",
+            "source-explore-cards.json",
+            "turn-counter-placement-history-cards.json",
+        ),
+        deck_name="Received player counters",
+        land="Generic Bound Plains",
+    )
 
     def proliferate(self, game, spell, refs):
         self.cast_for(game,"B",spell)
@@ -63,9 +62,7 @@ class ReceivedCounterReplacementTests(InheritedNativeFixture, unittest.TestCase)
         a,b=game.state.players["A"],game.state.players["B"]
         a.energy=a.poison=b.poison=1
         body.counters["+1/+1"]=1
-        self.assert_closed(game,snake)
-        self.prepare(game,active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, snake, active="B")
         game=self.proliferate(game,first,[body.ref,"A","B"])
         self.assertEqual((3,3,2,3),self.values(game,body))
         self.cast_for(game,"B",remove,[snake.ref])

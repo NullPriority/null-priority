@@ -19,6 +19,7 @@ from .model import (
     AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def scoped_exchange_search(effect):
@@ -64,9 +65,10 @@ class ArtifactSearchExchangeChoiceHandler:
         return FrozenMap(fixed_shuffle_effect(actor))
 
     def _skip(self, effect, actor, reason):
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason, prepend_effects=(self._shuffle(actor),)),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason=reason,
+            prepend_effects=(self._shuffle(actor),),
         )
 
     @staticmethod
@@ -77,21 +79,19 @@ class ArtifactSearchExchangeChoiceHandler:
             {"search_cards": tuple({"id": row.ref, "name": row.printed_name} for row in rows)}
             if library else {"objects": refs}
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=("Choose an artifact card or fail to find." if library
-                        else "Choose one artifact to sacrifice."),
-                choice=ObjectChoice(
-                    field_name="card", legal_refs=refs, zones=("library" if library else "battlefield",),
-                    minimum=0 if library else 1, maximum=len(refs) and 1, optional=library,
-                    visibility="actor_private" if library else "public",
-                    owner_relation="actor" if library else "any",
-                    controller_relation="any" if library else "actor",
-                    predicates=FrozenMap({"types": ["artifact"]}),
-                    schema_extras=FrozenMap({"rules_may_fail_to_find": True}) if library else FrozenMap(),
-                ),
-                public_context=FrozenMap({**context, "stack": effect["stack"]}),
+        return requested_preparation(
+            prompt=("Choose an artifact card or fail to find." if library
+                    else "Choose one artifact to sacrifice."),
+            choice=ObjectChoice(
+                field_name="card", legal_refs=refs, zones=("library" if library else "battlefield",),
+                minimum=0 if library else 1, maximum=len(refs) and 1, optional=library,
+                visibility="actor_private" if library else "public",
+                owner_relation="actor" if library else "any",
+                controller_relation="any" if library else "actor",
+                predicates=FrozenMap({"types": ["artifact"]}),
+                schema_extras=FrozenMap({"rules_may_fail_to_find": True}) if library else FrozenMap(),
             ),
+            public_context=FrozenMap({**context, "stack": effect["stack"]}),
             continuation_effect=FrozenMap({**dict(effect), "_allowed": {
                 row.ref: row.logical_object_id for row in rows
             }}),
@@ -130,19 +130,16 @@ class ArtifactSearchExchangeChoiceHandler:
         row, requirements = self._payment(effect, context.query, actor)
         if not context.query.cost_is_affordable(actor, requirements):
             settlement = self._settle(row, actor, False, requirements, None)
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                preparation_intents=settlement.intents,
-                auto_continue=AutoContinue(
-                    "Artifact exchange payment is unavailable", prepend_effects=settlement.prepend_effects,
-                ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=settlement.intents,
+                reason="Artifact exchange payment is unavailable",
+                prepend_effects=settlement.prepend_effects,
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Pay the generic mana difference or decline.",
-                choice=ScalarChoice(field_name="pay", legal_values=(True, False)),
-                public_context=FrozenMap({"stack": effect["stack"], "cost": requirements}),
-            ),
+        return requested_preparation(
+            prompt="Pay the generic mana difference or decline.",
+            choice=ScalarChoice(field_name="pay", legal_values=(True, False)),
+            public_context=FrozenMap({"stack": effect["stack"], "cost": requirements}),
             continuation_effect=FrozenMap(effect),
         )
 
@@ -205,16 +202,16 @@ class ArtifactSearchExchangeChoiceHandler:
             if not _eligible_sacrifice(row, actor):
                 raise SemanticChoiceError("The selected artifact cannot be sacrificed")
             paid = PaidSacrificeManaValueSnapshot(row.logical_object_id, value)
-            return SemanticChoiceCompletion(
-                intents=(_locked_move(row, actor, "graveyard", "Artifact search exchange", sacrifice=True),),
+            return intent_completion(
+                intent=_locked_move(row, actor, "graveyard", "Artifact search exchange", sacrifice=True),
                 prepend_effects=(FrozenMap({**remaining, "phase": "search", "paid": paid.to_dict()}),),
             )
         if row.owner != actor or selected not in query.library_search_refs(actor):
             raise SemanticChoiceError("Artifact exchange candidate is outside the permitted library scope")
         paid = PaidSacrificeManaValueSnapshot.from_dict(effect["paid"])
         if value <= paid.mana_value:
-            return SemanticChoiceCompletion(
-                intents=(_locked_move(row, actor, "battlefield", "Artifact search exchange"),),
+            return intent_completion(
+                intent=_locked_move(row, actor, "battlefield", "Artifact search exchange"),
                 prepend_effects=(self._shuffle(actor),),
             )
         return SemanticChoiceCompletion(prepend_effects=(FrozenMap({

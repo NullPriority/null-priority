@@ -1,4 +1,5 @@
 """Pinned targeted-card conditional result: both material consequences remain."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError
 import json
@@ -265,6 +266,7 @@ from pathlib import Path
 import tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -582,18 +584,11 @@ class GraveyardPermanentCardCounterContractTests(unittest.TestCase):
 
 
 class GraveyardPermanentCardCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'graveyard-permanent-source-counter.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/graveyard-permanent-source-counter-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            'Targeted permanent card source counter',
-            [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Plains', 30)],
-            ['Isamaru, Hound of Konda'],
-        )
+    setUpClass = native_database_setup(
+        filename="graveyard-permanent-source-counter.sqlite3",
+        sources=("graveyard-permanent-source-counter-cards.json",),
+        deck_name="Targeted permanent card source counter",
+    )
 
     def prepare_sash(self, seed, *, in_hand=False):
         game = self.session(seed)
@@ -648,8 +643,7 @@ class GraveyardPermanentCardCounterNativeTests(InheritedNativeFixture, unittest.
         ir = compile_oracle_card(self.db.lookup('Lion Sash'), capability_registry=self.registry,
             capability_profile='commander_review')
         self.assertEqual('exact', ir.status, ir.material_residuals)
-        self.prepare(game, mana={'C': 5, 'W': 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 5, 'W': 4})
         self.cast_for(game, 'A', sash)
         self.assertIsNone(self.resolve(game))
 

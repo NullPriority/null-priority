@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -592,9 +593,7 @@ class RulesB12W4TriggerAndDungeonTests(InheritedNativeFixture, unittest.TestCase
         own_one = self.add(game.engine, "Generic Bound Body", ref="src-own-1")
         own_two = self.add(game.engine, "Generic Bound Body", ref="src-own-2")
         foreign = self.add(game.engine, "Generic Bound Body", seat="C", ref="src-foreign")
-        self.assert_closed(game, observer)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, observer)
 
         # Prevent 1 damage to B so own_one's 3 becomes 2 dealt.
         game.state.damage_prevention_shields.append(

@@ -14,6 +14,7 @@ from ..target_permanent_shuffle_reveal_model import (
 )
 from .fixed_library_selection import _current_library_top, _identity
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,13 +47,15 @@ class TargetPermanentShuffleRevealHandler:
         ):
             raise SemanticChoiceError("The shuffled library belongs to the announced permanent's owner")
         if owner not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), auto_continue=AutoContinue("The owner left the game."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The owner left the game.",
             )
         top = _current_library_top(context.query, owner)
         if top is None:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), auto_continue=AutoContinue("The owner's library is empty."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The owner's library is empty.",
             )
 
         entry = ()
@@ -68,16 +71,14 @@ class TargetPermanentShuffleRevealHandler:
                     "owner": owner,
                 },
             }),)
-        return SemanticChoicePreparation(
-            None,
-            FrozenMap(effect),
-            preparation_intents=(
-                RevealLibraryCardsIntent(
-                    actor=owner, player=owner, viewer=owner, refs_top_first=(top.ref,),
-                    reason=context.stack_label, public=True, announce_public_top=True,
-                ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=RevealLibraryCardsIntent(
+                actor=owner, player=owner, viewer=owner, refs_top_first=(top.ref,),
+                reason=context.stack_label, public=True, announce_public_top=True,
             ),
-            auto_continue=AutoContinue("Apply the printed result to the revealed top.", prepend_effects=entry),
+            reason="Apply the printed result to the revealed top.",
+            prepend_effects=entry,
         )
 
     def complete(self, continuation, response, query):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import os
 from pathlib import Path
@@ -409,9 +410,7 @@ class PaidExilePowerNativeTests(InheritedNativeFixture, unittest.TestCase):
                 dragon = self.add(game.engine, "Shivan Dragon", seat="C")
                 walker = self.add(game.engine, "Jace Beleren", seat="D")
                 walker.counters["loyalty"] = 3
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 1, "B": 1, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "B": 1, "R": 1})
                 self.priority(game, "A")
                 offer = self.action(game, "A", spell)
                 command = {"action_id": offer["id"], "pay": "auto", "targets": []}

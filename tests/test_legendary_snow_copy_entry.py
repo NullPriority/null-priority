@@ -1,4 +1,5 @@
 """Native evidence for legendary snow copy entries and their retained values."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -79,8 +80,7 @@ class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         return self.resolve(game)
 
     def _keep_legend(self, game, keep):
@@ -88,8 +88,7 @@ class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "card": keep.ref}
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def _assert_changeling_copy(self, game, card):
@@ -113,8 +112,7 @@ class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, original)
         mana = {kind: self.copy_mana.get(kind, 0) + self.echo_mana.get(kind, 0)
                 for kind in self.copy_mana.keys() | self.echo_mana.keys()}
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         options = self._offer(game, source)
         self.assertNotIn(opposed.ref, json.dumps(options))
         self.assertNotIn(hidden.ref, json.dumps(options))

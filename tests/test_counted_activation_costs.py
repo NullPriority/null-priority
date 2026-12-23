@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -91,17 +93,13 @@ class CountedActivationActionTests(unittest.TestCase):
     # Independent CR 118.3/601.2h/602.2b contract: the complete fixed cost is
     # paid before the stack ability; 701.21a sacrifices controlled objects to
     # their owners' graveyards. One instruction moves the set simultaneously.
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'counted-cost.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/fixed-resolution-payment-cards.json',
-            ROOT / 'tests/fixtures/scryfall-exact-lists.json',
-            ROOT / 'tests/fixtures/counted-activation-costs.json',
-        ], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Counted payment deck', [DeckEntry('Generic Payment Commander', 1, 'commander'), DeckEntry('Generic Payment Plains', 30)], ['Generic Payment Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='counted-cost.sqlite3',
+        sources=('fixed-resolution-payment-cards.json', 'scryfall-exact-lists.json', 'counted-activation-costs.json'),
+        deck_name='Counted payment deck',
+        commander='Generic Payment Commander',
+        land='Generic Payment Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -298,22 +296,20 @@ class CountedActivationActionTests(unittest.TestCase):
         self.replay(session)
 
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 
 
 class ForageNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "forage-costs.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/counted-activation-costs.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Flourishing Squirrels", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="forage-costs.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "counted-activation-costs.json",
+        ),
+        deck_name="Flourishing Squirrels",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def _forage_action(self, session, source):
         self.priority(session, "A")
@@ -323,8 +319,7 @@ class ForageNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def _rejected(self, session, principal, command):
         before = authoritative_state_hash(session.state)
-        failed = session.act(f"pilot:{principal}", command)
-        self.assertFalse(failed.ok, failed.summary)
+        failed = scenario.rejected_action(self, session.act, f"pilot:{principal}", command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def _token_squirrels(self, session, seat):
@@ -352,8 +347,7 @@ class ForageNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn("menace", engine._combat_keywords(source))
         self.assertIn("menace", engine._combat_keywords(own))
         self.assertNotIn("menace", engine._combat_keywords(foreign))
-        self.prepare(session, mana={})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={})
         action = self._forage_action(session, source)
         field = action["choice_schema"]["cost_cards"]
         self.assertEqual([1, 3], field["allowed_counts"])
@@ -365,8 +359,7 @@ class ForageNativeTests(InheritedNativeFixture, unittest.TestCase):
             ("A", [graveyard[0].ref, graveyard[1].ref, foreign_graveyard.ref]),
         ):
             self._rejected(session, actor, {**offer, "cost_cards": refs})
-        accepted = session.act("pilot:A", {**offer, "cost_cards": [meal.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {**offer, "cost_cards": [meal.ref]})
         self.assertTrue(session.state.cards[forest.object_id].tapped)
         self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
         self.assertIn(meal.object_id, session.state.players["B"].zones["graveyard"])
@@ -391,9 +384,7 @@ class ForageNativeTests(InheritedNativeFixture, unittest.TestCase):
                      for index in range(3)]
         foreign = self.add(engine, "Forage Squirrel Witness", seat="C", zone="graveyard", ref="FORAGE-EXILE-FOREIGN")
         self.add(engine, "Forage Food Witness", seat="D", ref="FORAGE-EXILE-OTHER-FOOD")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2})
         action = self._forage_action(session, source)
         field = action["choice_schema"]["cost_cards"]
         self.assertEqual([3], field["allowed_counts"])
@@ -432,11 +423,10 @@ class ForageNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.priority(session, actor)
                 actions = session.packet(f"pilot:{actor}", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action, = [row for row in actions if row["id"].startswith(f"activate:{warrens.ref}:")]
-                executed = session.act(f"pilot:{actor}", {
+                executed = scenario.accepted_action(self, session.act, f"pilot:{actor}", {
                     "action_id": action["id"], "pay": "auto",
                     "cost_cards": [card.ref for card in selected],
                 })
-                self.assertTrue(executed.ok, executed.summary)
                 expected = int(actor == "A" and foods > 0)
                 self.assertEqual(expected, sum(item.kind == "triggered_ability" for item in session.state.stack))
                 self.assertIsNone(self.resolve(session))

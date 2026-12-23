@@ -16,6 +16,7 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 def _colors(effect: Mapping[str, Any]) -> tuple[str, ...]:
@@ -85,13 +86,12 @@ class OpponentCastColorDrawHandler:
                 context.query.opponent_cast_colors_this_turn(player)
             )
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {"op": self.operation, "player": player, "colors": colors,
                  **({SPELL_COLOR_HISTORY_FIELD: 1} if sealed else {})}
             ),
-            preparation_intents=(
+            intents=(
                 DrawCardsIntent(
                     player=player,
                     count=1,
@@ -101,12 +101,10 @@ class OpponentCastColorDrawHandler:
             )
             if matched
             else (),
-            auto_continue=AutoContinue(
-                reason=(
-                    "opponent cast a matching color this turn"
-                    if matched
-                    else "no opponent cast a matching color this turn"
-                )
+            reason=(
+                "opponent cast a matching color this turn"
+                if matched
+                else "no opponent cast a matching color this turn"
             ),
         )
 

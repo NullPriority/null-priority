@@ -1,4 +1,5 @@
 """Pinned CR609.3/701.20 count boundaries before any library inspection."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -337,9 +338,7 @@ class BlockedDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
         first = self.add(game.engine, "Generic Bound Plains", zone="library", ref="flame-first-land")
         lands = [self.add(game.engine, name, ref=f"duelist-mana-{index}")
                  for index, name in enumerate(("Mountain", "Mountain", "Wastes", "Wastes"))]
-        self.assert_closed(game, spark)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spark)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         self.send(game, "A", {"action_id": "attack", "attackers": {source.ref: "B", unblocked.ref: "C"}})
         self.priority(game, "A")
@@ -460,8 +459,7 @@ class BlockedDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
         top_land = self.add(game.engine, "Generic Bound Plains", zone="library", ref="vault-key-land")
         self.assert_closed(game, key)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 3, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 2})
         self.cast(game, "A", key)
         self.assertIsNone(self.resolve(game))
         equip, = (ability for ability in game.engine._activated_abilities(game.state.cards[key.object_id])

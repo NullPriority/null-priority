@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Printed grants: CR 113.7a, 604.1, 611.3 and 613.1f establish expectations."""
@@ -281,8 +282,7 @@ class TemporaryQuotedGrantRuntimeTests(unittest.TestCase):
         foreign = self.add(engine, 'Generic Bound Plains', seat='C', ref='foreign-growth-land')
         action = self.ready(session, spell, {'G': 1})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.resolve(session)
         session = self.replay(session, load=True)
         engine = session.engine
@@ -696,11 +696,9 @@ class TypedGrantCarrierTests(unittest.TestCase):
         action_id = f"activate:{land.ref}:{ability.ability_id}"
         self.assertTrue(any(a["id"] == action_id for a in actions))
         before = authoritative_state_hash(session.state)
-        wrong = session.act("pilot:B", {"action_id": action_id})
-        self.assertFalse(wrong.ok)
+        wrong = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"action_id": action_id})
         self.assertEqual(before, authoritative_state_hash(session.state))
-        activated = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertTrue(land.tapped)
         self.assertFalse(aura.tapped)
         self.cast(session, destroy, targets=(aura.ref,))
@@ -742,8 +740,7 @@ class TypedGrantCarrierTests(unittest.TestCase):
         ability = next(a for a in session.engine._activated_abilities(source) if a.builtin_semantic_key and "ability:granted" in a.builtin_semantic_key)
         action_id = f"activate:{source.ref}:{ability.ability_id}"
         self.assertTrue(any(a["id"] == action_id for a in self.priority(session, "A")))
-        result = session.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         self.cast(session, destroy, targets=(aura.ref,))
         self.resolve(session)
         self.assertFalse(any(a.builtin_semantic_key == ability.builtin_semantic_key for a in session.engine._activated_abilities(source)))
@@ -992,9 +989,7 @@ class ControlledFirebendingGrantTests(InheritedNativeFixture, unittest.TestCase)
         self.add(game.engine, "Grizzly Bears", seat="B", ref="comet-foretell-enemy")
         for index in range(3):
             self.add(game.engine, "Mountain", ref=f"comet-foretell-mountain-{index}")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2})
         legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in legal if row.get("action") == "stage_cast_lifecycle" and row.get("card") == spell.ref]
         self.send(game, "A", {"action_id": offer["id"], "pay": "auto"})

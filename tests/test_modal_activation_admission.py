@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -245,16 +246,14 @@ class ModalActivationAdmissionTests(unittest.TestCase):
         player.energy, player.poison = 3, 2
         player.counters["experience"] = 1
         game.state.players["B"].energy = 1
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         action = self.amplifier_action(game, source)
         self.assertIsNotNone(action)
         cost = {"action_id": action["id"], "modes": ["mode_2"], "pay": "auto"}
         self.reject(game, {**cost, "targets": [other.ref]})
         self.reject(game, {**cost, "modes": ["mode_1", "mode_2"], "targets": [other.ref]})
         self.reject(game, cost, "pilot:B")
-        result = game.act("pilot:A", cost)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", cost)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertEqual({"energy": 3, "experience": 1, "poison": 2}, player_counter_snapshot(player))
@@ -273,14 +272,12 @@ class ModalActivationAdmissionTests(unittest.TestCase):
         target.counters.update({"charge": 3, "flying": 1})
         private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
         game.state.players["A"].energy = 2
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         action = self.amplifier_action(game, source)
         self.assertIsNotNone(action)
         cost = {"action_id": action["id"], "modes": ["mode_1"], "pay": "auto"}
         self.reject(game, cost)
-        result = game.act("pilot:A", {**cost, "targets": [target.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**cost, "targets": [target.ref]})
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"charge": 6, "flying": 2}, game.state.cards[target.object_id].counters)

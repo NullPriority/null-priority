@@ -157,17 +157,7 @@ def _card_type_parts(
     return frozenset(), frozenset(), frozenset()
 
 
-def _current_turn_sequence(host_or_query: Any, explicit: int | None = None) -> int:
-    if explicit is not None:
-        return int(explicit)
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return 1
-    for attr in ("turn_sequence", "turn_number", "turn"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
-            return val
-    return 1
+from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
 
 
 def _player_state(host_or_query: Any, seat: str) -> Any | None:

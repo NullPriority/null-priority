@@ -1,5 +1,6 @@
 """Native action, privacy and replay evidence for fixed hand ninjutsu grants."""
 
+import scenario_protocol_fixture as scenario_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -182,8 +183,7 @@ class HandNinjutsuGrantTests(InheritedNativeFixture, unittest.TestCase):
             "action_id": "choose", "cards": {"hand": [], "bottom": [card.ref for card in viewed]},
         }).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", answer)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario_fixture.accepted_action(self, game.act, "pilot:A", answer)
         self.assertEqual("hand", game.state.cards[viewed[1].object_id].zone)
         self.assertEqual([viewed[0].object_id, viewed[2].object_id], game.state.players["A"].zones["library"][:2])
         for seat in "BCD":
@@ -263,8 +263,7 @@ class HandNinjutsuGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", partition).ok)
         self.assertFalse(game.act("pilot:A", {"action_id": action["id"], "choice": "keep"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", partition)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario_fixture.accepted_action(self, game.act, "pilot:A", partition)
         self.assertEqual("hand", game.state.cards[looked[1].object_id].zone)
         self.assertEqual(
             [looked[2].object_id, looked[0].object_id], game.state.players["A"].zones["library"][:2],
@@ -502,10 +501,9 @@ class HandNinjutsuGrantTests(InheritedNativeFixture, unittest.TestCase):
                         offer for offer in offered_activations(game, copier)
                         if original.ref in json.dumps(offer.get("target_schema", {}))
                     )
-                    result = game.act("pilot:A", {
+                    result = scenario_fixture.accepted_action(self, game.act, "pilot:A", {
                         "action_id": copy_action["id"], "targets": [original.ref], "pay": "auto",
                     })
-                    self.assertTrue(result.ok, result.summary)
                     self.resolve_top(game)
                     copied = game.state.stack[-1]
                     self.assertEqual(original.ref, copied.context.get("copied_from_stack"))

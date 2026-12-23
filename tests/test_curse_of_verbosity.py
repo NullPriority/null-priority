@@ -1,4 +1,5 @@
 """The Aura observes direct attacks and checks current attackers on resolution."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_to_player
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -20,20 +22,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CurseOfVerbosityTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "curse-of-verbosity.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "curse-of-verbosity-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Verbosity", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="curse-of-verbosity.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "curse-of-verbosity-cards.json",
+        ),
+        deck_name="Verbosity",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def case(self, mode):
         session = self.session(694360)
@@ -54,9 +52,7 @@ class CurseOfVerbosityTests(InheritedNativeFixture, unittest.TestCase):
             walker = self.add(session.engine, "Jace Beleren", seat="B")
             walker.counters["loyalty"] = 3
             second_recipient = walker.ref
-        self.assert_closed(session, aura)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura)
         self.attack(session, [(attacker, "D" if mode == "walker" else "B"), (other, second_recipient)])
         self.assertEqual(0 if mode == "walker" else 1, self.trigger_count(session, aura))
         if mode == "walker":

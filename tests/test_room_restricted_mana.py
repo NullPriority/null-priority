@@ -9,6 +9,7 @@ from common import ROOT
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_restriction_model import (
     ROOM_CAST_UNLOCK_MANA_CAPABILITY,
@@ -30,21 +31,16 @@ class RoomRestrictedManaTests(InheritedNativeFixture, unittest.TestCase):
     new_tokens = token_cases.RoomDoorCountTokenTests.new_tokens
     room = "Kiln Alcove // Rook Loft"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "room-restricted-mana.sqlite"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "room-restricted-mana-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Room mana witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="room-restricted-mana.sqlite",
+        sources=(
+            "bound-effect-program-cards.json",
+            "room-restricted-mana-cards.json",
+        ),
+        deck_name="Room mana witness",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_first_main_mana_pays_for_room_cast_and_unlock_and_replays(self):
         game = self.session(70962701)

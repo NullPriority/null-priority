@@ -14,6 +14,7 @@ from .intent_replacement import serialized_replacement_selections
 from .model import (
     AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _intent(effect, stack_ref, actor, query=None):
@@ -42,10 +43,10 @@ def _intent(effect, stack_ref, actor, query=None):
 def prepare_damage_library_cast_commit(effect, context):
     if DAMAGE_GRAVE_ORDER in effect or context.actor != context.stack_controller:
         raise SemanticChoiceError("Only the original controller can commit the private library selection.")
-    return SemanticChoicePreparation(
-        None, FrozenMap(effect),
-        preparation_intents=(_intent(effect, context.stack_ref, context.actor, context.query),),
-        auto_continue=AutoContinue(reason="Move the original private and graveyard selections."),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intent=_intent(effect, context.stack_ref, context.actor, context.query),
+        reason="Move the original private and graveyard selections.",
     )
 
 
@@ -107,4 +108,4 @@ def complete_damage_library_graveyard_order(continuation, response, query):
         intent = replace(intent, graveyard_orders=order, replacement_selections=thaw_value(saved["replacement_selections"]))
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoiceCompletion(intents=(intent,))
+    return intent_completion(intent=intent)

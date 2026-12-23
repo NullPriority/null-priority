@@ -1,5 +1,6 @@
 """CR 502.4 and 704.5x at the next real priority window."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 import test_impl241_18 as boundary
@@ -62,8 +63,7 @@ class BoundaryHandoffTests(unittest.TestCase):
         self.reject(game, "order", "B", triggers=order[:1])
         self.reject(game, "order", "D", triggers=order)
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "order", "triggers": order})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "order", "triggers": order})
         self.assertEqual(["Draw", "Held", "C", "D", "A"], [item.label for item in game.state.stack])
         self.assertEqual("B", game.state.priority_player)
         self.assertEqual(epoch + 1, game.state.priority_epoch)
@@ -108,8 +108,7 @@ class BoundaryHandoffTests(unittest.TestCase):
         engine.pump()
         self.checkpoint(game)
         for seat in "ABCD":
-            result = game.act("pilot:" + seat, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "pass"})
         self.assertEqual("end_step", game.state.step)
         self.assertIsNone(game.state.additional_beginning_phases)
         self.assertIs(game.state.upkeep_completed, True)
@@ -225,8 +224,7 @@ class SuspendedDrawTests(unittest.TestCase):
         self.reject(game, "choose", "D", choice="draw")
         self.reject(game, "choose", "B", choice="stale")
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "choose", "choice": "draw"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "draw"})
         self.assertEqual(before + 1, len(game.state.players["B"].zones["hand"]))
         self.assertEqual("B", game.state.priority_player)
         self.assertFalse(game.state.pending_trigger_batches)

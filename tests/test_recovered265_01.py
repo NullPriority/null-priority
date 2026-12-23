@@ -1,5 +1,6 @@
 """CR 702 interaction controls using isolated native fixtures."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
@@ -602,8 +603,7 @@ class KeywordEngineBoundaryTests(unittest.TestCase):
         ability_id = next(ability.ability_id for ability in engine._activated_abilities(beast)
                           if "level counter" in ability.effect_text)
         command = {"action_id": f"activate:{beast.ref}:{ability_id}"}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, game.state.cards[beast.object_id].counters.get("level", 0))
         # Even with enough mana for another activation, a nonempty stack
         # precludes this sorcery-speed ability.
@@ -717,8 +717,7 @@ class KeywordEngineBoundaryTests(unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:B", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            result = game.act("pilot:D", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:D", command)
             self.assertEqual(index + 2, sum(game.state.cards[c.object_id].zone == "graveyard" for c in lands))
         self.assertEqual("battlefield", game.state.cards[lands[-1].object_id].zone)
         f.replay(game)
@@ -736,8 +735,7 @@ class KeywordEngineBoundaryTests(unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", decision).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", decision)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", decision)
                 game = f.replay(game, load=True)
                 first, second = (game.state.cards[key] for key in (first_id, second_id))
                 self.assertEqual(("hand", "hand"), (first.zone, second.zone))
@@ -805,8 +803,7 @@ class KeywordEngineBoundaryTests(unittest.TestCase):
         game.initial_checkpoint = lifecycle.checkpoint_envelope(engine.state)
         game.commands.clear()
         game.decisions.clear()
-        result = game.act("pilot:A", {"action": "choose", "choice": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action": "choose", "choice": "cast"})
         self.assertEqual(before, game.state.players["A"].mana_pool)
         self.assertNotIn("rebound_from_hand", game.state.stack[-1].context)
         f.resolve_stack(game)

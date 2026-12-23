@@ -1,6 +1,7 @@
 """CR 613.10 companion write-time timestamps, ordering, cleanup expiry, and replay tests (Rules B1-w8)."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import ProtectionQualityKind, ProtectionSpec, StaticComponentSpec, ability_fragment_to_dict
 from quorune.all_player_turn_rule_model import AllPlayerTurnRule, ResolvedAllPlayerTurnRule
 from quorune.carddb import CardDatabase
@@ -140,27 +142,17 @@ class Cr613_10CompanionTimestampUnitTests(unittest.TestCase):
 
 
 class Cr613_10CompanionTimestampLiveTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        database = Path(cls.temporary.name) / "b1w8-613-10.sqlite3"
-        build_fixture_database(
-            [
-                fixtures / "bound-effect-program-cards.json",
-                fixtures / "veil-color-spell-protection-cards.json",
-                fixtures / "next-personal-turn-protection-cards.json",
-            ],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition(
-            "CR 613.10 B1-w8 live fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="b1w8-613-10.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "veil-color-spell-protection-cards.json",
+            "next-personal-turn-protection-cards.json",
+        ),
+        deck_name="CR 613.10 B1-w8 live fixture",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -172,8 +164,7 @@ class Cr613_10CompanionTimestampLiveTests(InheritedNativeFixture, unittest.TestC
         for card in cards:
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"B": 1, "C": 3, "R": 1, "U": 6, "W": 1})
-        self.prepare(game, mana={"C": 5, "U": 2, "G": 3, "R": 2, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 2, "G": 3, "R": 2, "W": 3})
 
     def test_veil_companion_timestamps_order_against_static_and_journal_replay_and_expire(self):
         game = self.session(61310801)
@@ -321,8 +312,7 @@ class Cr613_10CompanionTimestampLiveTests(InheritedNativeFixture, unittest.TestC
                 if card_id == tp.object_id:
                     card_id = game.state.players[seat].zones["hand"][1]
                 game.engine.move_card(card_id, "library")
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
 
         static_ts = static_card.zone_timestamp
         turn = game.state.turn_sequence

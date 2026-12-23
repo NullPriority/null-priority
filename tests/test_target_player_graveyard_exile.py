@@ -1,5 +1,6 @@
 """CR 608.2b/c and 701. The chosen player exiles their own current matching set."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -17,21 +19,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TargetPlayerGraveyardExileTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "graveyard-exile.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/independent-target-clause-cards.json",
-            ROOT / "tests/fixtures/target-player-graveyard-exile-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Exile actor", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="graveyard-exile.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "independent-target-clause-cards.json",
+            "target-player-graveyard-exile-cards.json",
+        ),
+        deck_name="Exile actor",
+        land="Generic Bound Plains",
+    )
 
     def test_closed_target_seat_and_own_graveyard(self):
         source = self.db.lookup("Mudhole")
@@ -57,9 +54,7 @@ class TargetPlayerGraveyardExileTests(InheritedNativeFixture, unittest.TestCase)
                 creature = self.add(game.engine, "Grizzly Bears", zone="graveyard", seat="B")
                 lands = [self.add(game.engine, name, zone="graveyard", seat="B")
                          for name in ("Island", "Forest")[:count]]
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"R": 1, "C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"R": 1, "C": 2})
                 before = authoritative_state_hash(game.state)
                 result = game.act("pilot:A", {"action_id": "cast:" + spell.ref,
                                              "targets": [creature.ref], "pay": "auto"})

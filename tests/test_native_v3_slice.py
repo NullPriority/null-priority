@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -394,7 +395,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
             for item in packet["decision"]["legal_actions"]
             if item.get("source") == zimone.ref
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": action["id"],
@@ -403,7 +404,6 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
                 "reason": "Convert recurring fodder into a draw and tapped land.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         engine.permissions.invalidate_current()
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
@@ -530,8 +530,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
                 session.save(path, include_review=False)
                 self.assertEqual(before, replay_record(path, self.db, verify=True)["final_state_hash"])
                 session = CommanderSession.load(self.db, path)
-                chosen = session.act("pilot:B", response)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, session.act, "pilot:B", response)
                 entered = session.state.cards[choice.object_id]
                 self.assertEqual(("battlefield", True), (entered.zone, entered.tapped))
                 self.assertEqual(library_size - 2, len(session.state.players["B"].zones["library"]))
@@ -577,7 +576,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
         engine._prepare_stack_resolution()
         packet = session.packet("pilot:A", full=True)
         self.assertEqual("semantic.target", packet["decision"]["kind"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -586,7 +585,6 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
                 "reason": "Target Wellspring for the required hasty 4/4 Warform.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         engine.permissions.invalidate_current()
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
@@ -762,7 +760,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
             if item.get("card") == reb.ref
         )
         self.assertIn(zimone.ref, action["target_schema"]["legal_refs"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -774,7 +772,6 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
                 "reason": "REB can legally destroy the blue Zimone and Dina permanent.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         engine.permissions.invalidate_current()
         engine.state.priority_player = None
         engine._prepare_stack_resolution()

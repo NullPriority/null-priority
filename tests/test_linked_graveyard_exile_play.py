@@ -1,5 +1,6 @@
 """Native linked-opponent redirection, own-turn play and the typed Ward price."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,22 +26,19 @@ WARD_CAPABILITY = "trigger.keyword.ward.three_nonland_permanents"
 
 
 class LinkedGraveyardExilePlayTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-graveyard-play.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "linked-graveyard-exile-play-cards.json",
-            "state-qualified-zone-cards.json", "cast-target-copy-cards.json",
-            "graveyard-exile-replacement-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Linked exile play", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='linked-graveyard-play.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'linked-graveyard-exile-play-cards.json',
+            'state-qualified-zone-cards.json',
+            'cast-target-copy-cards.json',
+            'graveyard-exile-replacement-cards.json',
+        ),
+        deck_name='Linked exile play',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_compiler_pairs_exact_replacement_and_life_permission_with_distinct_ward(self):
         printed = self.db.lookup(CARD, fuzzy=False)

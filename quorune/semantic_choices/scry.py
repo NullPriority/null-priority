@@ -30,6 +30,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def consult_library_choice(host, error: type[Exception], message: str,
@@ -447,22 +448,19 @@ class ScryChoiceHandler:
             )
         refs = context.query.library_refs(context.actor, top_first=True)[:count]
         if count == 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="Scry 0 creates no Scry event"
-                ),
+                reason="Scry 0 creates no Scry event",
             )
         if not refs:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Positive Scry completes with an empty library"),
-                preparation_intents=(ScryLibraryIntent(
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Positive Scry completes with an empty library",
+                intent=ScryLibraryIntent(
                     actor=context.actor, player=context.actor,
                     arrangement=ScryArrangement((), (), ()),
                     requested_count=count, reason=context.stack_label,
-                ),),
+                ),
             )
         rows = private_partition_rows(context, effect["player"], refs)
         continuation = FrozenMap({
@@ -513,16 +511,14 @@ class ScryChoiceHandler:
                 or window.refs != expected):
             raise SemanticChoiceError("Scry actor query changed the inspected references")
         arrangement = window.arrange(response)
-        return SemanticChoiceCompletion(
-            intents=(
-                ScryLibraryIntent(
-                    actor=actor,
-                    player=actor,
-                    arrangement=arrangement,
-                    requested_count=continuation.effect["count"],
-                    reason=str(continuation.effect["_stack_label"]),
-                ),
-            )
+        return intent_completion(
+            intent=ScryLibraryIntent(
+                actor=actor,
+                player=actor,
+                arrangement=arrangement,
+                requested_count=continuation.effect["count"],
+                reason=str(continuation.effect["_stack_label"]),
+            ),
         )
 
 

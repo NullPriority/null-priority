@@ -1,4 +1,6 @@
 """Whole-card populate consumers and combat-copy validation."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -20,9 +22,7 @@ class PopulateConsumers(unittest.TestCase):
         cls.addClassCleanup(cls.temp.cleanup)
         path = Path(cls.temp.name) / "populate.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/precons-finish-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
+        native_fixture.finish_native_database(cls, path, cleanup_database=True)
 
     def ready(self, name):
         report, _ = register_card(self.db, self.registry, name)
@@ -82,16 +82,13 @@ from quorune.record import authoritative_state_hash
 
 
 class PopulateGames(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "games.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                                ROOT / "tests/fixtures/precons-finish-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Populate", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='games.sqlite3',
+        sources=('bound-effect-program-cards.json', 'precons-finish-cards.json'),
+        deck_name='Populate',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def reject(self, s, command):
         before = authoritative_state_hash(s.state)
@@ -99,8 +96,7 @@ class PopulateGames(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(s.state))
 
     def choose(self, s, **fields):
-        result = s.act("pilot:A", {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:A", {"action_id": "choose", **fields})
 
     def tokens(self, s):
         return [c for c in s.state.cards.values() if c.zone == "battlefield" and c.controller == "A" and c.is_token]
@@ -114,8 +110,7 @@ class PopulateGames(InheritedNativeFixture, unittest.TestCase):
     def test_ghired_combat_copy_rollback_and_replay(self):
         s = self.session(631156)
         ghired = self.add(s.engine, "Ghired, Conclave Exile", zone="hand")
-        self.prepare(s, mana={"C": 2, "G": 1, "R": 1, "W": 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={"C": 2, "G": 1, "R": 1, "W": 1})
         rhino = self.rhino(s, ghired)
         self.until(s, lambda game: game.state.active_player == "B")
 
@@ -130,8 +125,7 @@ class PopulateGames(InheritedNativeFixture, unittest.TestCase):
             principal, = s.pending_principals()
             ctx = s.packet(principal, full=True)["decision"]["ctx"]
             cards = [row["id"] for row in ctx["hand"][:ctx["count"]]]
-            result = s.act(principal, {"action_id": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, principal, {"action_id": "discard", "cards": cards})
         self.attack(s, [(s.state.cards[ghired.object_id], "B")])
         self.assertIsNotNone(self.resolve(s))
         self.reject(s, {"action_id": "choose", "card": ghired.ref})
@@ -150,15 +144,13 @@ class PopulateGames(InheritedNativeFixture, unittest.TestCase):
         ghired = self.add(s.engine, "Ghired, Conclave Exile", zone="hand")
         spell = self.add(s.engine, "Ghired's Belligerence", zone="hand")
         victim = self.add(s.engine, "Generic Bound Body", seat="C")
-        self.prepare(s, mana={"C": 10, "G": 1, "R": 3, "W": 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={"C": 10, "G": 1, "R": 3, "W": 1})
         token = self.rhino(s, ghired)
         actions = s.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(a for a in actions if a["id"] == "cast:" + spell.ref)
         command = {"action_id": action["id"], "x": 6, "targets": [victim.ref], "pay": "auto"}
         self.reject(s, {**command, "damage_allocation": {victim.ref: 5}})
-        result = s.act("pilot:A", {**command, "damage_allocation": {victim.ref: 6}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:A", {**command, "damage_allocation": {victim.ref: 6}})
         self.assertIsNotNone(self.resolve(s))
         self.assertEqual("graveyard", s.state.cards[victim.object_id].zone)
         self.assertIsNone(s.packet("pilot:B", full=True)["decision"])
@@ -173,8 +165,7 @@ class PopulateGames(InheritedNativeFixture, unittest.TestCase):
         ghired = self.add(s.engine, "Ghired, Conclave Exile", zone="hand")
         self.add(s.engine, "Promise of Aclazotz // Foul Rebirth")
         other = self.add(s.engine, "Generic Bound Body", seat="B")
-        self.prepare(s, mana={"C": 2, "G": 1, "R": 1, "W": 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={"C": 2, "G": 1, "R": 1, "W": 1})
         token = self.rhino(s, ghired)
         self.until(s, lambda game: game.state.step == "end_step")
         self.assertIsNotNone(self.resolve(s))
@@ -190,8 +181,7 @@ class PopulateGames(InheritedNativeFixture, unittest.TestCase):
         s = self.session(631159)
         spell = self.add(s.engine, "Promise of Aclazotz // Foul Rebirth", zone="hand")
         victim = self.add(s.engine, "Generic Bound Body")
-        self.prepare(s, mana={"C": 2, "B": 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={"C": 2, "B": 1})
         result = s.act("pilot:A", {"action_id": "cast:" + spell.ref + ":face:Foul Rebirth",
                                    "face": "Foul Rebirth", "targets": [], "pay": "auto"})
         self.assertTrue(result.ok, result.summary)

@@ -1,4 +1,5 @@
 """Original token observers use ordinary native spells and APNAP stacking."""
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,16 +13,12 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SingularTokenEntryNativeTests(actions.OptionalResultFollowupFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'singular-token-entry.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-                               ROOT / 'tests/fixtures/singular-token-entry-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Singular token entry', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-                                 DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='singular-token-entry.sqlite3',
+        sources=('bound-effect-program-cards.json', 'singular-token-entry-cards.json'),
+        deck_name='Singular token entry',
+        land='Generic Bound Plains',
+    )
 
     def test_actual_wildwood_and_swarmkeeper_distinguish_simultaneous_noncreature_and_foreign_tokens_then_attack(self):
         s = self.session(111660100)

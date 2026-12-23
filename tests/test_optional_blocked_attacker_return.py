@@ -8,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.combat_removal import OPTIONAL_BLOCKED_ATTACKER_RETURN_VERSION
@@ -22,16 +23,11 @@ ORIGINAL = "Grazilaxx, Illithid Scholar"
 
 
 class OptionalBlockedAttackerReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-blocked-attacker-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/optional-blocked-attacker-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Blocked attacker return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="optional-blocked-attacker-return.sqlite3",
+        sources=("optional-blocked-attacker-return-cards.json",),
+        deck_name="Blocked attacker return",
+    )
 
     def test_complete_original_keeps_the_blocked_attacker_and_separate_damage_batch(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)

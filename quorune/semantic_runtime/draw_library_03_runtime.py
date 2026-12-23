@@ -15,6 +15,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b2_21_runtime ===
@@ -1046,14 +1047,9 @@ def execute_haunting_imitation_intent(sink: Any, intent: HauntingImitationIntent
     """
     from ..token_creation import create_tokens, token_copy_snapshot
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Haunting Imitation requires its current resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'Haunting Imitation requires its current resolving stack item'
+    )
 
     active_player = getattr(sink.state, "active_player", None) or intent.actor
     seats = _active_seats_in_apnap_order(sink, active_player)
@@ -1177,14 +1173,9 @@ def execute_imposing_grandeur_intent(sink: Any, intent: ImposingGrandeurIntent) 
       greatest mana value of a commander they own on the battlefield or in the
       command zone.
     """
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Imposing Grandeur requires its current resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'Imposing Grandeur requires its current resolving stack item'
+    )
 
     discarded_counts: dict[str, int] = {}
     drawn_counts: dict[str, int] = {}

@@ -15,6 +15,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _choice_source(effect, actor, query):
@@ -51,16 +52,15 @@ def prepare_source_upkeep_handoff(effect, context):
     instruction, source = _choice_source(effect, context.actor, context.query)
     continuation = FrozenMap(effect)
     if source is None or instruction["recipient"] not in context.query.active_seats:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=continuation,
-            auto_continue=AutoContinue("The original handoff is unavailable.", _decline_effects(instruction, source)),
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="The original handoff is unavailable.",
+            prepend_effects=_decline_effects(instruction, source),
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Give the active opponent control of this permanent until end of turn?",
-            choice=ScalarChoice(field_name="choice", legal_values=("apply", "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "offer_optional_effect"}),
-        ),
+    return requested_preparation(
+        prompt="Give the active opponent control of this permanent until end of turn?",
+        choice=ScalarChoice(field_name="choice", legal_values=("apply", "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "offer_optional_effect"}),
         continuation_effect=continuation,
     )
 
@@ -75,7 +75,9 @@ def complete_source_upkeep_handoff(continuation, response, query):
         raise SemanticChoiceError("Choose apply or decline")
     if source is None or instruction["recipient"] not in query.active_seats:
         raise SemanticChoiceError("The original handoff is unavailable")
-    return SemanticChoiceCompletion(intents=(UpkeepSourceHandoffIntent(
-        actor=actor, object_ref=instruction["card"], controller=instruction["recipient"], source=source,
-        reason="Opponent-upkeep control handoff",
-    ),))
+    return intent_completion(
+        intent=UpkeepSourceHandoffIntent(
+            actor=actor, object_ref=instruction["card"], controller=instruction["recipient"], source=source,
+            reason="Opponent-upkeep control handoff",
+        ),
+    )

@@ -215,16 +215,7 @@ def can_pay_phyrexian_life(life_total: int, *, symbol_count: int = 1) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, (list, tuple)):
-        return list(cards)
-    return []
+from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
 
 
 def _card_ref(card: Any) -> str:
@@ -347,16 +338,7 @@ def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozense
     return frozenset(types), frozenset(subtypes), frozenset(supertypes)
 
 
-def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
-    if isinstance(fallback, int) and not isinstance(fallback, bool):
-        return fallback
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return None
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    return None
+from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
 
 
 def _player_state(host_or_query: Any, seat: str) -> Any:
@@ -386,20 +368,7 @@ def _append_annotation(sink: Any, entry: dict[str, Any]) -> None:
         anns.append(dict(entry))
 
 
-def _active_seats(host_or_query: Any) -> tuple[str, ...]:
-    active = getattr(host_or_query, "active_seats", None)
-    if active:
-        return tuple(str(s) for s in active)
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return ()
-    turn_order = getattr(state, "turn_order", None)
-    if turn_order:
-        return tuple(str(s) for s in turn_order)
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return tuple(str(s) for s in players.keys())
-    return ()
+from .semantic_runtime_helpers_01 import shared_active_seats as _active_seats
 
 
 def _optional_int(raw: Any) -> int | None:

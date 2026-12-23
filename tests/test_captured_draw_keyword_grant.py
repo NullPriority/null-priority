@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousEffect, ContinuousObjectIdentity
@@ -34,22 +35,15 @@ class CapturedDrawKeywordGrantTests(InheritedNativeFixture, unittest.TestCase):
     lands = movement_fixture.FixedOneCounterMovementTests.lands
     activate = movement_fixture.FixedOneCounterMovementTests.activate
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "captured-draw-keyword-grant.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "external-entry-counter-cards.json",
-            fixtures / "captured-draw-keyword-grant-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Captured draw and grant", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="captured-draw-keyword-grant.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "external-entry-counter-cards.json",
+            "captured-draw-keyword-grant-cards.json",
+        ),
+        deck_name="Captured draw and grant",
+    )
 
     def test_original_draw_and_keyword_grant_require_the_complete_captured_set_owner(self):
         card = self.db.lookup("Inspiring Call", fuzzy=False)

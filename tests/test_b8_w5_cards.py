@@ -18,6 +18,7 @@ from quorune.rules.named_sacrifice_cost_model import (
     named_creature_sacrifice_predicate,
 )
 from quorune.rules.named_sacrifice_costs import named_sacrifice_payload_dependencies
+from compiler_contract_fixture import assert_compiled_programs_strict
 from common import resolve_pinned_card_db
 
 PINNED_DB = resolve_pinned_card_db()
@@ -32,23 +33,11 @@ class Batch8Wave5CardTests(unittest.TestCase):
 
     def _compile_and_bind_strict(self, name: str, expected_programs: int):
         record = self.db.lookup(name, fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        return assert_compiled_programs_strict(
+            self, record, name, expected_programs,
+            lambda: compile_oracle_card, lambda: generated_programs,
+            lambda: bind_semantic_program_runtime,
         )
-        self.assertEqual(ir.status, "exact", f"{name}: {[r.text for f in ir.faces for r in f.residuals]}")
-        for face in ir.faces:
-            self.assertEqual(face.residuals, ())
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), expected_programs)
-        for prog in programs:
-            bound = bind_semantic_program_runtime(
-                prog, capability_registry=self.registry, profile="commander_review",
-            )
-            self.assertTrue(bound["strict"], f"{name}: {bound}")
-            self.assertEqual(bound["blockers"], [])
-        return record, ir, programs
 
     def test_b8w5_ambush_commander_controlled_subtype_land_animation(self) -> None:
         record, _ir, programs = self._compile_and_bind_strict("Ambush Commander", 2)

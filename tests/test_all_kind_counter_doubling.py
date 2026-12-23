@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -389,8 +390,7 @@ class CounterInstructionOrderTests(unittest.TestCase):
     def skate_placement(self, game, *targets):
         skate = self.add(game.engine, "Deepglow Skate", seat="B", zone="hand", ref="pir-skate")
         self.assertTrue(self.binding(game, skate)["strict_capability_ready"])
-        self.prepare(game, actor="B", active="B", mana={"U": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"U": 1, "C": 4})
         self.cast(game, "B", skate)
         pending = self.resolve(game)
         self.assertEqual("semantic.target", pending.kind)
@@ -449,8 +449,7 @@ class CounterInstructionOrderTests(unittest.TestCase):
         for source in (pir, grumgully, goblin, rites):
             binding = self.binding(game, source)
             self.assertTrue(binding["strict_capability_ready"], (source.printed_name, binding["blockers"]))
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1})
         cast = game.act("pilot:A", {"action_id": f"cast:{rites.ref}", "sacrifice_cards": [goblin.ref], "pay": "auto"})
         self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("replacement.order", self.resolve(game).kind)

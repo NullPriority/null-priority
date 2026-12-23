@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _car
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_18_runtime ===
@@ -218,14 +219,9 @@ def execute_experiment_twelve_power_counters_intent(
         prepare_counter_placements,
     )
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Experiment Twelve requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Experiment Twelve requires its current resolving stack trigger'
+    )
 
     card = sink.state.cards.get(intent.target_object_id)
     if (
@@ -335,14 +331,9 @@ def execute_printlifter_ooze_token_intent(
     from ..entry_counter_model import EffectEntryCounter
     from ..token_creation import create_tokens
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Printlifter Ooze requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Printlifter Ooze requires its current resolving stack trigger'
+    )
 
     other_creatures = 0
     for card in sink.state.cards.values():

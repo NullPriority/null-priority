@@ -7,6 +7,7 @@ from .model import (
     AutoContinue, ReferenceSetChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _CHOICE_FIELDS = {"_choice_actor", "_legal_refs", "_stack_label", "_source_ref"}
@@ -32,15 +33,15 @@ def _current_recipients(effect, actor, query):
 def prepare_counter_phase_out_choice(effect, context):
     eligible = _current_recipients(effect, context.actor, context.query)
     if not eligible:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("No permanent you control received a counter"))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No permanent you control received a counter",
+        )
     refs = tuple(eligible)
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose any number of permanents that received a counter to phase out.",
-            choice=ReferenceSetChoice(field_name="objects", legal_refs=refs, minimum=0, maximum=len(refs)),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "proliferate", "options": refs}),
-        ),
+    return requested_preparation(
+        prompt="Choose any number of permanents that received a counter to phase out.",
+        choice=ReferenceSetChoice(field_name="objects", legal_refs=refs, minimum=0, maximum=len(refs)),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "proliferate", "options": refs}),
         continuation_effect=FrozenMap({
             **dict(effect), "_choice_actor": context.actor, "_legal_refs": refs,
             "_stack_label": context.stack_label, "_source_ref": context.source_ref,

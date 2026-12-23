@@ -1,5 +1,6 @@
 """Firespitter Whelp observes one controller cast and one disjunctive qualification."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -44,11 +45,7 @@ class FirespitterWhelpTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "firespitter-whelp.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(WHELP, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Firespitter Whelp', land='Generic Bound Plains')
 
     def test_firespitter_qualifies_each_branch_once_from_the_controllers_real_cast(self):
         game = self.session(324077)

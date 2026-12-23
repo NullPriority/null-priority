@@ -1,5 +1,6 @@
 """Execution evidence follows actual resolutions, including command-born spells."""
 
+import scenario_protocol_fixture as scenario
 from types import SimpleNamespace, MappingProxyType
 from copy import deepcopy
 from pathlib import Path
@@ -172,8 +173,7 @@ class ResolutionCaptureRuntimeTests(unittest.TestCase):
         target = self.add(session.engine, 'Grizzly Bears', seat='B') if name=='Giant Growth' else None
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
-        self.prepare(session, mana={'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1})
         before = len(session.commands)
         self.assertFalse(session.state.stack)
         self.cast(session, source, (target.ref,) if target is not None else ())

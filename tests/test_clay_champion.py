@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -35,21 +36,16 @@ class ClayChampionTests(InheritedNativeFixture, unittest.TestCase):
     binding = paid_controls.PaidColorEntryTests.binding
     private_replay = paid_controls.PaidColorEntryTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "clay-champion.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/paid-color-pair-entry-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Clay Champion",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="clay-champion.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "paid-color-pair-entry-cards.json",
+        ),
+        deck_name="Clay Champion",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def prepare_clay(self, seed, payment, *, opponent_mana=None, removal=(), bring_back=False):
         session = self.session(seed)

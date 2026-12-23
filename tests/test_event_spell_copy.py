@@ -1,4 +1,6 @@
 """A cast trigger copies the referenced spell through current/LKI information."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -10,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_qualified_zone_event_queries import query_record
 import test_activation_public_state as native
 from quorune.carddb import CardDatabase
@@ -374,13 +377,12 @@ class EventSpellCopyNativeTests(unittest.TestCase):
     assert_closed=native.ActivationPublicStateNativeTests.assert_closed
     until=native.ActivationPublicStateNativeTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'event-spell-copy.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/event-spell-copy-cards.json',
-            ROOT/'tests/fixtures/fixed-resolution-mana-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Event copy',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='event-spell-copy.sqlite3',
+        sources=('bound-effect-program-cards.json', 'event-spell-copy-cards.json', 'fixed-resolution-mana-cards.json'),
+        deck_name='Event copy',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
@@ -409,8 +411,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "targets": ["bad-ref"]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_thousand_year_storm_counts_only_the_original_casters_earlier_qualified_casts(self):
         from quorune.rules.prior_qualified_cast_copy import PRIOR_CAST_COPY_COUNT
@@ -522,8 +523,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         action, = [row for key, row in offers.items() if key.startswith(f"activate:{source.ref}:")]
         self.assertTrue(action["mana_ability"])
         response = {"action_id": action["id"], "pay": "manual", "payment": {"C": 4}}
-        result = session.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", response)
 
     def test_codie_pays_an_x_spell_then_scans_to_the_first_strictly_lesser_sorcery(self):
         from quorune.rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
@@ -537,8 +537,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         split = self.add(session.engine, "Wear // Tear", zone="library", ref="codie-equal-split")
         equal = self.add(session.engine, "Divination", zone="library", ref="codie-equal-sorcery")
         permanent = self.add(session.engine, "Grizzly Bears", zone="library", ref="codie-low-permanent")
-        self.prepare(session, mana={"C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4})
 
         options = self._codie_offers(session)
         self.assertNotIn(f"cast:{blocked.ref}", options)
@@ -546,8 +545,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:A", {"action_id": f"cast:{blocked.ref}", "pay": "auto"}).ok)
         self.assertEqual(state_before, authoritative_state_hash(session.state))
         land_option, = [row for row in options.values() if row["action"] == "play_land" and land.ref in row["id"]]
-        played = session.act("pilot:A", {"action_id": land_option["id"]})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": land_option["id"]})
         self.assertEqual("battlefield", session.state.cards[land.object_id].zone)
         action = self.action(session, "A", spell)
         self.assertFalse(session.state.cards[source.object_id].tapped)
@@ -581,10 +579,9 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         option = self._codie_offers(session)[f"cast:{candidate.ref}"]
         self.assertEqual({"without_mana_cost"}, {row["id"] for row in option["cost_options"]})
         mana = dict(session.state.players["A"].mana_pool)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": option["id"], "cost_option": "without_mana_cost", "pay": "manual", "payment": {},
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(mana, dict(session.state.players["A"].mana_pool))
         self.finish(session)
         self.assertEqual("graveyard", session.state.cards[candidate.object_id].zone)
@@ -607,18 +604,16 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.checkpoint(session)
         self._activate_codie(session, source)
         offer = self.action(session, "A", spell)
-        cast = session.act("pilot:A", {
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": offer["id"], "x": 1, "targets": ["B"], "pay": "manual",
             "payment": {"R": 1, "U": 1},
         })
-        self.assertTrue(cast.ok, cast.summary)
         original, = [item for item in session.state.stack if NEXT_CAST_LIBRARY_ACCESS in item.context]
         action, = [row for key, row in self._codie_offers(session).items()
                    if key.startswith(f"activate:{resonator.ref}:")]
-        copied = session.act("pilot:A", {
+        copied = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": action["id"], "targets": [original.ref], "pay": "manual", "payment": {"C": 2},
         })
-        self.assertTrue(copied.ok, copied.summary)
         self.until(session, lambda game: sum(NEXT_CAST_LIBRARY_ACCESS in item.context for item in game.state.stack) == 2)
         first_instance, second_instance = [item for item in session.state.stack if NEXT_CAST_LIBRARY_ACCESS in item.context]
         self.assertEqual(original.ref, first_instance.ref)
@@ -693,8 +688,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
                 creature = self.add(session.engine, "Grizzly Bears", ref="codie-sacrifice-cost")
                 spell = self.add(session.engine, "Blaze", zone="hand", ref="codie-cost-trigger")
                 candidate = self.add(session.engine, "Village Rites", zone="library", ref="codie-rites")
-                self.prepare(session, mana={"C": 4})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 4})
                 offer = self.action(session, "A", spell)
                 result = session.act("pilot:A", {"action_id": offer["id"], "x": 1, "targets": ["B"], "pay": "auto"})
                 self.assertTrue(result.ok, result.summary)
@@ -748,11 +742,10 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.assertIsNone(self.resolve(session))
 
         self.priority(session, "A")
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": self.action(session, "A", spell)["id"],
             "targets": ["B"], "x": 3, "pay": "auto", "reserve": {"R": 1},
         })
-        self.assertTrue(result.ok, result.summary)
         original = next(item for item in session.state.stack if item.card_object_id == spell.object_id)
         first_copy, = triggers(session)
         self.assertEqual(original.ref, first_copy.context["stack"])
@@ -782,8 +775,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         response = {"action_id": "choose", "targets": ["C"]}
         self.assertFalse(session.act("pilot:B", response).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", response)
         copied, = [item for item in session.state.stack if item.kind == "spell_copy"]
         self.assertEqual((3, ["C"]), (copied.x_value, copied.targets))
         self.assertEqual([], triggers(session))
@@ -833,8 +825,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.cast_for(session, "A", next_instant, ["D"])
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         session = self.replay(session, load=True)
-        decision = session.act("pilot:A", {"action_id": "choose"})
-        self.assertTrue(decision.ok, decision.summary)
+        decision = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[opposing_artifact.object_id].zone)
         self.assertEqual(34, session.state.players["D"].life)
@@ -887,8 +878,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
                 later = self.add(game.engine, "Lightning Bolt", zone="hand", ref="twinferno-unmodified-spell")
                 self.assert_closed(game, spell)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, mana={"C": 3, "G": 2, "R": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 2, "R": 4})
                 action = self.action(game, "A", spell)
                 command = {"action_id": action["id"], "modes": ["mode_1" if copy_mode else "mode_2"], "pay": "auto"}
                 if not copy_mode:
@@ -897,8 +887,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
                     self.assertFalse(forged.ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                     command["targets"] = [fighter.ref]
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(int(copy_mode), len(self.next_cast_registrations(game)))
                 self.assertEqual(not copy_mode, "double strike" in game.engine._combat_keywords(game.state.cards[fighter.object_id]))
@@ -971,8 +960,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.cast_for(session, "B", counter, [original.ref])
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": ["C"]})
         copied = next(item for item in session.state.stack if item.kind == "spell_copy")
         self.assertEqual(3, copied.x_value)
         self.finish(session)
@@ -987,9 +975,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         first = self.add(session.engine, "Doublecast", zone="hand")
         second = self.add(session.engine, "Teach by Example", zone="hand")
         spell = self.add(session.engine, "Blaze", zone="hand")
-        self.assert_closed(session, first)
-        self.prepare(session, mana={"C": 1, "R": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, first, mana={"C": 1, "R": 5})
         for source in (first, second):
             self.cast_for(session, "A", source, reserve={"C": 1})
             self.finish(session)
@@ -1005,12 +991,10 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         group = next(group for group in session.state.pending_trigger_batches[0].groups if group.controller == "A")
         refs = [item.ref for item in reversed(group.items)]
         self.assertEqual(2, len(refs))
-        result = session.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "order", "triggers": refs})
         for seat in "CD":
             self.assertEqual("semantic.choice", self.resolve(session).kind)
-            result = session.act("pilot:A", {"action_id": "choose", "targets": [seat]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [seat]})
         self.finish(session)
         self.assertEqual((39, 39, 39), tuple(session.state.players[seat].life for seat in "BCD"))
         self.replay(session, load=True)
@@ -1020,8 +1004,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         source = self.add(session.engine, "Doublecast", zone="hand")
         spell = self.add(session.engine, "Lightning Bolt", zone="hand")
         self.add(session.engine, "Mountain", ref="later-turn-mountain")
-        self.prepare(session, mana={"R": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 2})
         offered = self.action(session, "A", source)
         result = session.act("pilot:A", {"action_id": offered["id"], "pay": "manual", "payment": {"R": 2}})
         self.assertTrue(result.ok, result.summary)
@@ -1043,8 +1026,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         spell = self.add(session.engine, "Blaze", zone="hand")
         for card in (source, bastion):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 5, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5, "R": 1})
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offered, = [row for row in rows if row["id"].startswith("activate:" + bastion.ref + ":")
                     and "proliferate" in row["label"].casefold()]
@@ -1065,8 +1047,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.assertEqual(1, len(triggers))
         for seat in "CD":
             self.assertEqual("semantic.choice", self.resolve(session).kind)
-            result = session.act("pilot:A", {"action_id": "choose", "targets": [seat]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [seat]})
         self.finish(session)
         self.assertEqual((39, 39, 39), tuple(session.state.players[seat].life for seat in "BCD"))
         self.replay(session)
@@ -1264,8 +1245,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         for card in (source, beast, bird, doubler):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 3, "U": 1, "C": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 3, "U": 1, "C": 8})
         self.cast(game, "A", bear)
         self.assertIsNone(self.resolve(game))
         self.cast(game, "A", bird)
@@ -1274,8 +1254,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "choice": "apply"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertIsNone(self.resolve(game))
         self.assertFalse(any(card.is_token for card in game.state.cards.values()))
 
@@ -1291,8 +1270,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
         casts = len(game.engine._current_turn_history("spell_cast"))
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         copied, = (item for item in game.state.stack if item.kind == "spell_copy")
         self.assertIs(True, copied.context["kicked"])
         self.assertEqual((), copied.mana_colors_spent)
@@ -1320,8 +1298,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.assert_closed(game, source)
         self.assert_closed(game, counter)
         game.state.players["B"].mana_pool.update({"U": 2})
-        self.prepare(game, mana={"U": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "C": 1})
         self.cast(game, "A", bird)
         spell, = (item for item in game.state.stack if item.card_object_id == bird.object_id)
         self.cast(game, "B", counter, [spell.ref])
@@ -1329,8 +1306,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
         self.assertEqual("graveyard", game.state.cards[bird.object_id].zone)
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         copied, = (item for item in game.state.stack if item.kind == "spell_copy")
         self.assertIsNotNone(copied.card_object_id)
         self.finish(game)
@@ -1352,8 +1328,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
                 for card in (source, legend, foreign, counter):
                     self.assert_closed(game, card)
                 game.state.players["B"].mana_pool.update({"G": 1, "C": 1, "U": 2})
-                self.prepare(game, mana={"G": 1, "U": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"G": 1, "U": 1, "W": 1})
                 self.cast(game, "A", legend)
                 self.cast_for(game, "B", foreign, reserve={"U": 2})
                 self.assertEqual(2, game.state.players["B"].mana_pool["U"])
@@ -1393,10 +1368,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         source = self.add(game.engine, "Double Major", zone="hand")
         hidden = self.add(game.engine, "Lumithread Field", zone="hand", ref="permanent-copy-hidden")
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, source)
-        self.assert_closed(game, hidden)
-        self.prepare(game, mana={"C": 3, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, hidden, mana={"C": 3, "G": 1, "U": 1})
         morph = game.act("pilot:A", {"action_id": f"cast-morph:{hidden.ref}", "pay": "auto",
                                     "reserve": {"G": 1, "U": 1}})
         self.assertTrue(morph.ok, morph.summary)
@@ -1668,12 +1640,7 @@ class DirectCastSpellTokenNativeTests(InheritedNativeFixture, unittest.TestCase)
         basic.write_text(json.dumps(data), encoding="utf-8")
         db = folder / "direct-cast-token.sqlite3"
         build_fixture_database([basic, ROOT / "tests/fixtures/self-cast-permanent-token-copy-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Direct cast token", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, db, deck_name='Direct cast token', land='Generic Bound Plains')
 
     def finish(self, session):
         EventSpellCopyNativeTests.finish(self, session)
@@ -1717,8 +1684,7 @@ class DirectCastSpellTokenNativeTests(InheritedNativeFixture, unittest.TestCase)
         private = self.add(engine,"Counterspell",seat="D",zone="hand",ref="direct-copy-private")
         for card in (source, plunder, borrowed, artifact, creature):
             self.assert_closed(session,card)
-        self.prepare(session,mana={"C":2,"U":6,"G":1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C":2,"U":6,"G":1})
 
         spell, _trigger = self.cast_source(session,source,reserve={"U":4,"G":1})
         self.resolve_top(session)
@@ -1736,8 +1702,7 @@ class DirectCastSpellTokenNativeTests(InheritedNativeFixture, unittest.TestCase)
         command={"action_id":offer["id"],"targets":[borrowed.ref],"pay":"auto","reserve":{"G":1}}
         if offer.get("cost_options"):
             command["cost_option"]=offer["cost_options"][0]["id"]
-        cast=session.act("pilot:A",command)
-        self.assertTrue(cast.ok,cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A",command)
         self.assertEqual("semantic.choice",self.resolve(session).kind)
         choices=session.packet("pilot:A",full=True)["decision"]["ctx"]["cast_options"]
         command={"action_id":"choose","choice":"cast","cast":{"cost_option":choices[0]["id"],"targets":["C"]}}
@@ -1745,8 +1710,7 @@ class DirectCastSpellTokenNativeTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(session.act("pilot:D",command).ok)
         self.assertEqual(before,authoritative_state_hash(session.state))
         session=self.replay(session,load=True)
-        accepted=session.act("pilot:A",command)
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A",command)
         self.finish(session)
         self.assertEqual(38,session.state.players["C"].life)
         clues=[card for card in session.state.cards.values() if card.zone=="battlefield" and card.is_token
@@ -1757,8 +1721,7 @@ class DirectCastSpellTokenNativeTests(InheritedNativeFixture, unittest.TestCase)
         self.priority(session,"A")
         actions=lambda: session.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
         offered, = (row for row in actions() if row["id"].startswith("activate:"+token.ref+":"))
-        accepted=session.act("pilot:A",{"action_id":offered["id"],"pay":"auto"})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A",{"action_id":offered["id"],"pay":"auto"})
         self.assertTrue(session.state.cards[token.object_id].tapped)
         (restriction, lot), = session.state.players["A"].stats["restricted_mana"].items()
         self.assertEqual({"C":1},lot)
@@ -1861,8 +1824,7 @@ class DirectCastSpellTokenNativeTests(InheritedNativeFixture, unittest.TestCase)
 
         session=self.session(707100403)
         source=self.add(session.engine,"Osgood, Operation Double",zone="hand")
-        self.prepare(session,mana={"C":2,"U":2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C":2,"U":2})
         self.cast_source(session,source)
         original=token_creation.create_tokens
         committed=[]
@@ -1918,20 +1880,14 @@ class ArchaicAndVastlandsNativeTests(InheritedNativeFixture, unittest.TestCase):
             files.append(part)
         db = folder / "archaic-vastlands.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Archaic and Vastlands", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, db, deck_name='Archaic and Vastlands', land='Generic Bound Plains')
 
     def okay(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def cast_face(self, game, source, name, *, payment=None):
@@ -2037,8 +1993,7 @@ class ArchaicAndVastlandsNativeTests(InheritedNativeFixture, unittest.TestCase):
         b = self.library(game, "B", ["Lightning Bolt", "Counterspell", "Grizzly Bears"], leave_lower=False)
         c = self.library(game, "C", ["Grizzly Bears", "Generic Bound Plains", "Grizzly Bears"], leave_lower=False)
         self.library(game, "D", [], leave_lower=False)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         self.cast_face(game, source, VASTLANDS_BACK)
         self.assertEqual(VASTLANDS_BACK, game.state.cards[source.object_id].active_face)
         self.assertEqual("choice.apnap", self.resolve(game).kind)
@@ -2115,20 +2070,17 @@ class ArchaicAndVastlandsNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class MagecraftRummageOrdinalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory()
-        path=Path(cls.temporary.name)/"magecraft-ordinal.sqlite3"
-        fixtures=ROOT/"tests/fixtures"
-        build_fixture_database([fixtures/name for name in (
-            "bound-effect-program-cards.json","event-spell-copy-cards.json",
-            "ability-source-counter-cards.json","earthbend-cards.json",
-        )],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition("Magecraft ordinal",[
-            DeckEntry("Isamaru, Hound of Konda",1,"commander"),DeckEntry("Generic Bound Plains",30),
-        ],["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='magecraft-ordinal.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'event-spell-copy-cards.json',
+            'ability-source-counter-cards.json',
+            'earthbend-cards.json',
+        ),
+        deck_name='Magecraft ordinal',
+        land='Generic Bound Plains',
+    )
 
     def _ashling(self,seed):
         game=self.session(seed)
@@ -2142,8 +2094,7 @@ class MagecraftRummageOrdinalTests(InheritedNativeFixture, unittest.TestCase):
         price=next(game.state.cards[oid] for oid in game.state.players["A"].zones["hand"]
                    if game.state.cards[oid].printed_name=="Generic Bound Plains")
         hand=len(game.state.players["A"].zones["hand"])
-        result=game.act("pilot:A",{"action_id":"choose","cards":[price.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":"choose","cards":[price.ref]})
         self.assertEqual(hand,len(game.state.players["A"].zones["hand"]))
         self.assertEqual("graveyard",game.state.cards[price.object_id].zone)
 
@@ -2153,8 +2104,7 @@ class MagecraftRummageOrdinalTests(InheritedNativeFixture, unittest.TestCase):
         twin=self.add(game.engine,"Twincast",zone="hand")
         enemy=self.add(game.engine,"Grizzly Bears",seat="B")
         friend=self.add(game.engine,"Grizzly Bears",ref="ashling-friendly")
-        self.prepare(game,mana={"R":1,"U":2,"G":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R":1,"U":2,"G":1})
         self.cast(game,"A",bolt,["D"])
         self._rummage(game)
         original,=[item for item in game.state.stack if item.card_object_id==bolt.object_id]
@@ -2166,8 +2116,7 @@ class MagecraftRummageOrdinalTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("battlefield",game.state.cards[friend.object_id].zone)
         self.assertEqual([38,38,38],[game.state.players[seat].life for seat in "BCD"])
         self.assertEqual("semantic.choice",self.resolve(game).kind)
-        result=game.act("pilot:A",{"action_id":"choose","targets":["D"]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":"choose","targets":["D"]})
         self.assertTrue(any(item.kind=="spell_copy" for item in game.state.stack))
         game=self.replay(game,load=True)
         self._rummage(game)
@@ -2228,17 +2177,11 @@ class MagecraftRummageOrdinalTests(InheritedNativeFixture, unittest.TestCase):
 class ActiveTurnSecondActionNativeTests(InheritedNativeFixture, unittest.TestCase):
     name = "The Council of Four"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "active-turn-interactions.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/the-council-of-four-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Four-seat action turns", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="active-turn-interactions.sqlite3",
+        sources=("the-council-of-four-cards.json",),
+        deck_name="Four-seat action turns",
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -2383,8 +2326,7 @@ class ActiveTurnSecondActionNativeTests(InheritedNativeFixture, unittest.TestCas
         self.priority(game, "A")
         command = {"action_id": f"play-land:{land.ref}"}
         self.reject(game, "D", **command)
-        play = game.act("pilot:A", command)
-        self.assertTrue(play.ok, play.summary)
+        play = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertFalse(game.state.stack)
 
         self.cast(game, "A", first)
@@ -2436,8 +2378,7 @@ class ActiveTurnSecondActionNativeTests(InheritedNativeFixture, unittest.TestCas
         draw = self.add(game.engine, "Divination", zone="hand", ref="council-attempted-double-draw")
         remains = self.add_top(game, "Mountain", "A", "council-prohibited-card")
         successful = self.add_top(game, "Plains", "A", "council-only-committed-draw")
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
         self.cast(game, "A", draw)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([successful.ref], [row["object"] for row in self.draws(game, "A")])

@@ -1,4 +1,5 @@
 """Optional graveyard returns choose current owned cards after mandatory mill."""
+import scenario_protocol_fixture as scenario_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -74,8 +75,7 @@ class OpponentReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         cards = [self.add(game.engine, "Generic Bound Plains", seat=seat, zone="graveyard",
                           ref="snake-yard-" + str(i)) for i, seat in enumerate("AABBC")]
-        self.prepare(game, mana={"G": 1, "C": 2})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, mana={"G": 1, "C": 2})
         self.cast_for(game, "A", source)
         self.target(game, "A", [cards[0].ref])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -586,8 +586,7 @@ class GraveyardReturnChoiceNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", {"action_id": action["id"]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario_fixture.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.assertEqual(1, session.state.cards[tyvar.object_id].counters["loyalty"])
         self.assertEqual([], session.state.stack[-1].targets)
         return action["id"]
@@ -778,8 +777,7 @@ class TakenumaNativeTests(unittest.TestCase):
         return action
 
     def act(self, session, action, **fields):
-        result = session.act("pilot:A", {"action_id": action, **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario_fixture.accepted_action(self, session.act, "pilot:A", {"action_id": action, **fields})
 
     def test_channel_price_and_choices_from_the_settled_graveyard_replay(self):
         from quorune.record import authoritative_state_hash
@@ -940,9 +938,7 @@ class EachGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
             alternative = self.add(game.engine, "Doomed Traveler", zone="library", ref="breach-alternative")
             self.assertEqual(fresh.object_id, game.state.players["B"].zones["library"][-1])
             selected = (own, fresh, foreign)
-        self.assert_closed(game, breach)
-        self.prepare(game, mana={"C": 12, "B": 4, "G": 2})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, breach, mana={"C": 12, "B": 4, "G": 2})
         before = {seat: len(game.state.players[seat].zones["library"]) for seat in "ABCD"}
         self.cast(game, "A", breach)
         decision = self.resolve(game)
@@ -964,8 +960,7 @@ class EachGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", invalid).ok)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario_fixture.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def test_actual_breach_mills_then_chooses_and_reanimates_one_card_per_graveyard(self):
@@ -1256,9 +1251,7 @@ class LivelyDirgeTests(unittest.TestCase):
         ], ["Generic Bound Commander"])
 
     def start(self, game, source, modes, generic):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"B": 1, "C": generic})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, source, mana={"B": 1, "C": generic})
         action = "cast:" + source.ref
         self.reject(game, action, modes=[], pay="auto")
         self.reject(game, action, modes=[modes[0], modes[0]], pay="auto")

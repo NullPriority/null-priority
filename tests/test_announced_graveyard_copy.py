@@ -1,4 +1,5 @@
 """Paid and replayed announced-value copies of the controller's graveyard cards."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -70,8 +71,7 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
     def _prepare_source(self, game, source, mana):
         self.assert_closed(game, source)
         source.counters["+1/+1"] = 1
-        self.prepare(game, mana={"C": mana})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": mana})
 
     def test_exact_paid_named_copy_preserves_the_object_and_retains_x(self):
         game = self.session(202_300_11)

@@ -1,5 +1,6 @@
 """CR 605.3b, 122.6. Immediate mana with source counters or a live count."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from unittest.mock import patch
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -12,6 +13,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -20,20 +22,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ManaCounterAndPowerCountTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "restricted.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/mana-counter-and-power-count-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Restricted", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="restricted.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "mana-counter-and-power-count-cards.json",
+        ),
+        deck_name="Restricted",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def activate(self, game, source, bundle):
         self.priority(game, "A")
@@ -52,9 +50,7 @@ class ManaCounterAndPowerCountTests(InheritedNativeFixture, unittest.TestCase):
         barrel = self.add(game.engine, "Exploding Barrel")
         self.add(game.engine, "Doubling Season")
         private = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand")
-        self.assert_closed(game, barrel)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, barrel, mana={})
         self.activate(game, barrel, {"U": 1})
         self.assertEqual({"pressure": 2}, game.state.cards[barrel.object_id].counters)
         self.assertEqual(1, game.state.players["A"].mana_pool["U"])
@@ -88,9 +84,7 @@ class ManaCounterAndPowerCountTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Colossal Dreadmaw")
         self.add(game.engine, "Colossal Dreadmaw", seat="B", ref="opposing-large")
         self.add(game.engine, "Grizzly Bears")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={})
         self.activate(game, source, {"G": 2})
         self.assertEqual(2, game.state.players["A"].mana_pool["G"])
         self.replay(game, load=True)

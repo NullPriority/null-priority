@@ -1,10 +1,12 @@
 """Announced target pricing and private library ordering."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.errors import GameRuleError
@@ -15,22 +17,18 @@ from quorune.rules.capabilities import load_default_capability_registry
 
 
 class DireDowndraftPricingTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "dire-downdraft.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "creature-power-multiple-cards.json",
-            fixtures / "self-target-reduction-cards.json",
-            fixtures / "dire-downdraft-pricing-cards.json",
-        ], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        ruler = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Announced-target price",
-            [DeckEntry(ruler, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [ruler])
+    setUpClass = native_database_setup(
+        filename="dire-downdraft.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "creature-power-multiple-cards.json",
+            "self-target-reduction-cards.json",
+            "dire-downdraft-pricing-cards.json",
+        ),
+        deck_name="Announced-target price",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -52,8 +50,7 @@ class DireDowndraftPricingTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:"+foreign,command).ok)
         self.assertEqual(before,authoritative_state_hash(game.state))
         game=self.replay(game,load=True)
-        result=game.act("pilot:"+owner,command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:"+owner,command)
         self.assertIsNone(self.resolve(game))
         index=0 if choice=="bottom" else -1
         self.assertEqual(target.object_id,game.state.players[owner].zones["library"][index])
@@ -68,8 +65,7 @@ class DireDowndraftPricingTests(InheritedNativeFixture, unittest.TestCase):
         target.tapped=True
         self.assert_closed(game,response)
         game.state.players["B"].mana_pool.update({"C":1,"U":1})
-        self.prepare(game,mana={"C":2,"U":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":2,"U":1})
         before=authoritative_state_hash(game.state)
         rejected=game.act("pilot:A",{"action_id":"cast:"+spell.ref,"targets":[foreign.ref],"pay":"auto"})
         self.assertFalse(rejected.ok)
@@ -85,8 +81,7 @@ class DireDowndraftPricingTests(InheritedNativeFixture, unittest.TestCase):
     def test_full_price_can_choose_an_ordinary_untapped_creature(self):
         game, spell = self.scene(71022302)
         target=self.add(game.engine,"Grizzly Bears",seat="B",ref="FULL-PRICE")
-        self.prepare(game,mana={"C":3,"U":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":3,"U":1})
         self.cast(game,"A",spell,[target.ref])
         self.paid(game,spell,4)
         self.finish(game,target,"B",choice="top")
@@ -97,8 +92,7 @@ class DireDowndraftPricingTests(InheritedNativeFixture, unittest.TestCase):
         target.acquired_control_turn_count=-1
         for index in range(3):
             self.add(game.engine,"Island",ref=f"CASTING-MANA-{index}")
-        self.prepare(game,actor="B",active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.until(game,lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind=="combat.attackers")
         result=game.act("pilot:B", {"action_id":"attack","attackers":{target.ref:"C"}})
         self.assertTrue(result.ok,result.summary)
@@ -132,14 +126,12 @@ class DireDowndraftPricingTests(InheritedNativeFixture, unittest.TestCase):
                 component=ContinuousObjectIdentity(part.object_id,part.logical_object_id)
                 ZoneTransitionOwner(host).commit_composition_merge(prepare_composition_merge(
                     host,target=target,source=component,stack_ref=item.ref,position=MergePosition.BOTTOM))
-                self.prepare(game,mana={"C":3,"U":1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C":3,"U":1})
                 self.cast(game,"A",spell,[root.ref])
                 self.paid(game,spell,4)
                 choice=self.resolve(game)
                 self.assertEqual(("semantic.choice",["C"]),(choice.kind,choice.actors))
-                accepted=game.act("pilot:C",{"action_id":"choose","choice":position})
-                self.assertTrue(accepted.ok,accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:C",{"action_id":"choose","choice":position})
                 self.assertEqual(["pilot:C"],list(game.pending_principals()))
                 packet=game.packet("pilot:C",full=True)
                 legal=packet["decision"]["ctx"]["legal_actions"][0]["choice_schema"]["legal_refs"]

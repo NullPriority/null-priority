@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -136,8 +137,7 @@ class NextPlayerUntapRestrictionTests(InheritedNativeFixture, unittest.TestCase)
         original.tapped = True
         other.tapped = True
         old_land.tapped = True
-        self.prepare(game, actor="A", active="A", mana={"U": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"U": 6})
         self.cast_for(game, "A", spell, [original.ref], reserve={"U": 2})
         self.cast_for(game, "A", copy_spell, [game.state.stack[-1].ref])
         pending = self.resolve(game)
@@ -149,8 +149,7 @@ class NextPlayerUntapRestrictionTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual((NextPlayerUntapRestriction("A", NextPlayerUntapScope.LANDS),),
                          game.state.next_player_untap_restrictions)
         self.priority(game, "A")
-        played = game.act("pilot:A", {"action_id": "play-land:" + new_land.ref})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + new_land.ref})
         self.assertTrue(game.state.cards[new_land.object_id].tapped)
         game = self.replay(game, load=True)
         self.next_kefnet_own_upkeep(game)
@@ -194,8 +193,7 @@ class NextPlayerUntapRestrictionTests(InheritedNativeFixture, unittest.TestCase)
         self.priority(game, seat)
         actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row for row in actions if row["id"].startswith("activate:" + card.ref + ":")]
-        result = game.act("pilot:" + seat, {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": action["id"], "pay": "auto"})
 
     def test_exhaustion_live_permanents_and_manual_untap(self):
         game = self.playing(50219071)
@@ -214,8 +212,7 @@ class NextPlayerUntapRestrictionTests(InheritedNativeFixture, unittest.TestCase)
         land.counters["stun"] = 1
         for card in (spell, manual, fetch):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
         legacy = game.state.to_dict()
         self.assertNotIn("next_player_untap_restrictions", legacy)
         self.assertEqual(legacy, GameState.from_dict(legacy).to_dict())
@@ -233,8 +230,7 @@ class NextPlayerUntapRestrictionTests(InheritedNativeFixture, unittest.TestCase)
 
         self.cast(game, "B", manual, [manual_creature.ref])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        chosen = game.act("pilot:B", {"action_id": "choose", "choice": "untap"})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "untap"})
         self.assertFalse(game.state.cards[manual_creature.object_id].tapped)
         self.assertEqual(scheduled, game.state.next_player_untap_restrictions)
 
@@ -242,8 +238,7 @@ class NextPlayerUntapRestrictionTests(InheritedNativeFixture, unittest.TestCase)
         choice = self.resolve(game)
         self.assertIsNotNone(choice)
         self.assertEqual("search.fetch", choice.kind)
-        chosen = game.act("pilot:B", {"action_id": "choose", "search_card": late.ref})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "search_card": late.ref})
         self.assertEqual("graveyard", game.state.cards[fetch.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[late.object_id].zone)
         self.assertFalse(game.state.cards[late.object_id].tapped)
@@ -273,8 +268,7 @@ class NextPlayerUntapRestrictionTests(InheritedNativeFixture, unittest.TestCase)
         land.tapped = creature.tapped = True
         for card in (vapors[0], warps[0], stasis):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 8, "U": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "U": 6})
         sequence = game.state.turn_sequence
         for card in (*vapors, *warps):
             self.cast(game, "A", card, ["A"])
@@ -300,8 +294,7 @@ class NextPlayerUntapRestrictionTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual(scheduled, game.state.next_player_untap_restrictions)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        declined = game.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertEqual("graveyard", game.state.cards[stasis.object_id].zone)
 
         self.until(game, lambda session: session.state.turn_sequence == sequence + 2)

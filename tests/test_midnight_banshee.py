@@ -1,5 +1,6 @@
 """CR 105.2, 122.1, 603.2 and 608.2c for a current noncolor counter set."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 from dataclasses import replace
 
@@ -84,9 +85,7 @@ class MidnightBansheeNativeTests(InheritedNativeFixture, unittest.TestCase):
         colorless = self.add(game.engine, "Generic Negative Colorless", seat="C")
         black_green = self.add(game.engine, "Yargle and Multani", seat="B")
         land = self.add(game.engine, "Generic Bound Plains", seat="D")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "B": 3})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
 

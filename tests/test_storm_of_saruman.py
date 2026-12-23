@@ -1,5 +1,7 @@
 """The controller's second actual cast gets a retargetable nonlegendary copy."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -45,11 +47,7 @@ class StormOfSarumanTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "storm-of-saruman.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(STORM, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Storm of Saruman', land='Generic Bound Plains')
 
     def _cast_enchantment(self, game, storm):
         self.assert_closed(game, storm)
@@ -62,8 +60,7 @@ class StormOfSarumanTests(InheritedNativeFixture, unittest.TestCase):
         storm = self.add(game.engine, STORM, zone="hand", ref="saruman-enchantment")
         third = self.add(game.engine, "Memnite", zone="hand", ref="saruman-third-spell")
         commander, = (card for card in game.state.cards.values() if card.owner == "A" and card.is_commander)
-        self.prepare(game, mana={"C": 4, "U": 2, "W": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 2, "W": 1, "R": 1})
         self._cast_enchantment(game, storm)
         self.cast_for(game, "A", commander, reserve={"R": 1})
         self.assertEqual(1, self.trigger_count(game, storm))

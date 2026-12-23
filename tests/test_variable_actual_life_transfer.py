@@ -1,4 +1,5 @@
 """Actual aggregate loss uses the existing declared/public quantity owners."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from dataclasses import replace
@@ -115,8 +116,7 @@ class VariableActualLifeTransferNativeTests(InheritedNativeFixture,unittest.Test
             with self.subTest(x=x):
                 s=self.session(119700510+x);spell=self.add(s.engine,'Exsanguinate',zone='hand')
                 pride=self.add(s.engine,"Ajani's Pridemate");private=self.add(s.engine,'Counterspell',seat='C',zone='hand',ref='variable-life-private')
-                self.assert_closed(s,spell);self.assert_closed(s,pride)
-                self.prepare(s,mana={'B':2,'C':3});self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, spell, pride, mana={'B':2,'C':3})
                 self.reject(s,'A',{'action_id':'cast:'+spell.ref,'x':-1,'targets':[],'pay':'auto'})
                 self.cast_x(s,spell,x);self.assertEqual(3-x,sum(s.state.players['A'].mana_pool.values()))
                 s=self.replay(s,load=True);self.assertIsNone(self.resolve(s))

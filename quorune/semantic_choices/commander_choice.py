@@ -37,9 +37,12 @@ class CommanderOffer:
         return SemanticChoiceRequest(
             prompt=prompt,
             choice=ObjectChoice(
-                field_name="objects", legal_refs=tuple(row.ref for row in self.rows), zones=self.zones,
-                minimum=0 if self.optional else 1, maximum=1, optional=self.optional,
-                visibility="public", owner_relation=owner_relation,
+                field_name="objects",
+                legal_refs=tuple(row.ref for row in self.rows),
+                zones=self.zones,
+                minimum=0 if self.optional else 1,
+                optional=self.optional,
+                owner_relation=owner_relation,
             ),
             public_context=FrozenMap({
                 "stack": context.stack_ref, "operation": operation,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
 import unittest
 from tests.test_fixed_control_effects import (
     CardDatabase,
@@ -16,24 +17,18 @@ from tests.test_fixed_control_effects import (
 
 
 class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "suspect.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "fixed-evasion-grants.json",
-            fixtures / "suspect-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Suspect designation",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='suspect.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'ability-source-counter-cards.json',
+            'fixed-evasion-grants.json',
+            'suspect-cards.json',
+        ),
+        deck_name='Suspect designation',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_suspect_uses_bound_present_permanent_and_copy_omits_the_designation(self):
         """CR 701.60a, 701.60b, 701.60c."""

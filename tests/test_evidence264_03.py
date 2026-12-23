@@ -1,5 +1,6 @@
 """Behavioral witnesses for starting seats, replacement draws and a chosen damage source."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -141,8 +142,7 @@ class CommanderBoundaryTests(unittest.TestCase):
         self.assertEqual(["A"], game.state.pending_decision.actors)
         self.assertTrue(game.act("pilot:A", {"action_id": "pass"}).ok)
         self.assertEqual(["B"], game.state.pending_decision.actors)
-        result = game.act("pilot:B", {"action_id": "concede", "confirm_concede": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "concede", "confirm_concede": True})
         game = self.reload_verified(game)
         self.assertEqual({"A", "C"}, set(game.engine.active_seats))
         self.assertEqual("commander_multiplayer", game.state.config.profile)
@@ -152,8 +152,7 @@ class CommanderBoundaryTests(unittest.TestCase):
                 break
             self.assertEqual("priority", game.state.pending_decision.kind)
             seat, = game.state.pending_decision.actors
-            result = game.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual(("A", 1, "draw"),
                          (game.state.active_player, game.state.turn_sequence, game.state.step))
         self.assertEqual(8, len(game.state.players["A"].zones["hand"]))
@@ -236,8 +235,7 @@ class CommanderBoundaryTests(unittest.TestCase):
         library = tuple(game.state.players["A"].zones["library"])
         offset = game.state.event_sequence
         for principal in ("pilot:A", "pilot:B"):
-            result = game.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "pass"})
         return game, library, offset
 
     def test_second_original_draw_waits_for_both_levels_of_children(self):
@@ -341,8 +339,7 @@ class DrawPermissionTests(InheritedNativeFixture, unittest.TestCase):
 
         # The limiter leaves between recorded segments. Keep the same turn and grant.
         game.engine.move_card(limiter.object_id, "graveyard", log=False)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
         self.cast(game, "A", game.state.cards[allowed.object_id])
         self.assertIsNone(self.resolve(game))
         self.assertNotIn(grant, game.state.continuous_effects)

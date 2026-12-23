@@ -1,5 +1,6 @@
 """Native evidence for one targeted upkeep hand-count life result."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,17 +25,11 @@ ORIGINAL = "Gerrard Capashen"
 
 
 class UpkeepTargetOpponentHandLifeGainTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "upkeep-target-opponent-hand-life-gain.sqlite3"
-        fixture = ROOT / "tests/fixtures/upkeep-target-opponent-hand-life-gain-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Targeted hand size on upkeep", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="upkeep-target-opponent-hand-life-gain.sqlite3",
+        sources=("upkeep-target-opponent-hand-life-gain-cards.json",),
+        deck_name="Targeted hand size on upkeep",
+    )
 
     def program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -148,9 +144,7 @@ class UpkeepTargetOpponentHandLifeGainTests(InheritedNativeFixture, unittest.Tes
         blocker = self.add(game.engine, "Grizzly Bears", seat="B")
         for index in range(4):
             self.add(game.engine, "Plains", ref=f"gerrard-native-funding-{index}")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         prefix = "activate:" + source.ref + ":"
         self.assertFalse(any(row["id"].startswith(prefix) for row in actions))

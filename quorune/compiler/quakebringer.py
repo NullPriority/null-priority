@@ -110,10 +110,7 @@ def compile_quakebringer_faces(
                 "cr-113-abilities",
             ),
             residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
         updated.append(
             OracleFaceIR(

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 603.6/603.10/700.9: sealed public permanent state qualifications."""
@@ -311,8 +312,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
                 bear.counters["+1/+1"] = 2
                 for card in (burial, flayer, kill):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={"B": 2, "C": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"B": 2, "C": 1})
                 self.assertEqual(4, engine._numeric_stat(bear.object_id, "toughness"))
 
                 self.cast(session, "A", kill, [bear.ref])
@@ -324,8 +324,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
                     self.assertEqual(2, len(offered))
                     command = {"action_id": "order", "triggers": [item["id"] for item in offered]}
                     self.reject(session, "B", command)
-                    ordered = session.act("pilot:A", command)
-                    self.assertTrue(ordered.ok, ordered.summary)
+                    ordered = scenario.accepted_action(self, session.act, "pilot:A", command)
                 expected_sources = {burial.object_id, flayer.object_id} if version == 2 else {burial.object_id}
                 self.assertEqual(expected_sources, {item.source_object_id for item in session.state.stack})
                 self.assertEqual({4 if version == 2 else 2}, {item.context["toughness"] for item in session.state.stack})
@@ -340,8 +339,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
         ballista = self.add(engine, "Walking Ballista", zone="hand")
         for card in (uprising, ballista):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 8})
         self.priority(session, "A")
         action = self.action(session, "A", ballista)
         result = session.act("pilot:A", {"action_id": action["id"], "x": 4, "pay": "auto"})
@@ -367,8 +365,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
             self.attach(s,equipment,attackers[i])
         attackers[1].counters['charge']=1
         private=self.add(s.engine,'Counterspell',seat='C',zone='hand')
-        self.assert_closed(s,modified);self.assert_closed(s,enchanted)
-        self.prepare(s,mana={});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, modified, enchanted, mana={})
         hand=len(s.state.players['A'].zones['hand'])
         self.attack(s,list(zip(attackers,'BCD')))
         self.until(s,lambda current:current.state.pending_decision is not None
@@ -393,8 +390,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
             self.attach(s,equipment,card)
         wipe=self.add(s.engine,'Wrath of God',zone='hand')
         private=self.add(s.engine,'Counterspell',seat='C',zone='hand')
-        self.assert_closed(s,source);self.assert_closed(s,wipe)
-        self.prepare(s,mana={'W':2,'C':2});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, wipe, mana={'W':2,'C':2})
         hand=len(s.state.players['A'].zones['hand']);self.cast(s,'A',wipe,[])
         self.assertEqual('trigger.order',self.resolve(s).kind)
         self.assertTrue(all(s.state.cards[c.object_id].zone=='graveyard' for c in (source,own,other)))
@@ -420,8 +416,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual(3, engine._numeric_stat(stolen.object_id, "toughness"))
         for card in (skirge, feast, magus, *kills):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"B": 4, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 4, "C": 2})
 
         self.cast(session, "A", kills[0], [own.ref])
         self.assertIsNone(self.resolve(session))
@@ -440,8 +435,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
         offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
         command = {"action_id": "order", "triggers": [row["id"] for row in offered]}
         self.reject(session, "B", command)
-        ordered = session.act("pilot:A", command)
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         self.assertIn(stolen.object_id, session.state.players["B"].zones["graveyard"])
         self.assertEqual(2, engine._numeric_stat(stolen.object_id, "toughness"))
@@ -465,8 +459,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
         kill = self.add(engine, "Murder", zone="hand")
         for card in (feast, skirge, magus, bridge, kill):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"B": 2, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 2, "C": 1})
 
         self.cast(session, "A", kill, [opponent.ref])
         self.resolve_top(session)
@@ -491,10 +484,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
                 if mode == "reentered":
                     reclaim = self.add(engine, "Reclaim", zone="hand")
                     mill = self.add(engine, "Thought Scour", zone="hand")
-                self.assert_closed(session, bridge)
-                self.assert_closed(session, wipe)
-                self.prepare(session, mana={"W": 2, "C": 2, "G": 1, "U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, bridge, wipe, mana={"W": 2, "C": 2, "G": 1, "U": 1})
 
                 self.cast_for(session, "A", wipe, reserve={"G": 1, "U": 1})
                 self.resolve_top(session)
@@ -515,8 +505,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
                 self.assertEqual(set(order), {row["id"] for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]})
                 command = {"action_id": "order", "triggers": order}
                 self.reject(session, "B", command)
-                ordered = session.act("pilot:A", command)
-                self.assertTrue(ordered.ok, ordered.summary)
+                ordered = scenario.accepted_action(self, session.act, "pilot:A", command)
 
                 if mode == "reentered":
                     original = bridge.logical_object_id
@@ -545,8 +534,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
         blink = self.add(engine, "Cloudshift", zone="hand")
         for card in (magus, copy, kill, blink):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"U": 2, "B": 2, "W": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2, "B": 2, "W": 1, "C": 2})
         self.cast_for(session, "A", copy, [magus.ref], reserve={"W": 1, "B": 2})
         self.assertIsNone(self.resolve(session))
         token, = (card for card in session.state.cards.values() if card.is_token)
@@ -605,8 +593,7 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
                 blink=self.add(s.engine,'Cloudshift',zone='hand') if blinked else None
                 white=self.add(s.engine,'Plains',ref='combat-white')
                 red=self.add(s.engine,'Mountain',seat='B',ref='combat-red')
-                self.assert_closed(s,observer);self.assert_closed(s,kill)
-                self.prepare(s,mana={});self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, observer, kill, mana={})
                 initial=creature.logical_object_id
                 self.attack(s,[(creature,'B')])
                 def mana(seat,land):

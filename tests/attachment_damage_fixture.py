@@ -1,4 +1,5 @@
 """Native attached-damage actions, without TestCase ancestry."""
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 from common import ROOT
@@ -11,16 +12,12 @@ from scripts.build_test_database import build_fixture_database
 
 
 class AttachmentDamageFixture(actions.OptionalResultFollowupFixture):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'attachment-damage.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-                               ROOT / 'tests/fixtures/attachment-damage-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Attached damage', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-                                 DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='attachment-damage.sqlite3',
+        sources=('bound-effect-program-cards.json', 'attachment-damage-cards.json'),
+        deck_name='Attached damage',
+        land='Generic Bound Plains',
+    )
 
     def attach_cast(self, s, aura, body):
         self.cast(s, aura.controller, aura, [body.ref])

@@ -1,5 +1,6 @@
 """Verify normal and paid-Kicker modal choices against the actual original spells."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -28,22 +30,15 @@ PROFILE = "commander_review"
 
 
 class KickedModalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "kicked-modal.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "nonartifact-nonblack-mass-destruction-cards.json",
-            fixtures / "independent-target-clause-cards.json",
-            fixtures / "kicked-modal-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Kicked modal choices", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="kicked-modal.sqlite3",
+        sources=(
+            "nonartifact-nonblack-mass-destruction-cards.json",
+            "independent-target-clause-cards.json",
+            "kicked-modal-cards.json",
+        ),
+        deck_name="Kicked modal choices",
+    )
 
     def test_both_original_modal_envelopes_require_exact_price_and_branch_authority(self):
         for name in (ABUNDANCE, RUIN):
@@ -95,9 +90,7 @@ class KickedModalTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(9455101)
         spell = self.add(game.engine, ABUNDANCE, zone="hand")
         creature = self.add(game.engine, "Grizzly Bears")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "G": 2})
         self.reject(game, "A", self.cast_command(game, spell, mode=["mode_1", "mode_2"],
                                                 targets=[creature.ref, "A"], kicked=False))
         self.reject(game, "A", self.cast_command(game, spell, mode=["mode_1", "mode_1"],
@@ -169,9 +162,7 @@ class KickedModalTests(InheritedNativeFixture, unittest.TestCase):
         poor = self.add(game.engine, "Ornithopter", seat="B", ref="abundance-negative-power")
         poor.counters["-1/-1"] = 1
         private = self.add(game.engine, "Grizzly Bears", seat="B", zone="hand", ref="abundance-hidden-creature")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "G": 1})
         self.assertEqual(-1, game.engine._numeric_stat(poor.object_id, "power"))
         self.accept(game, "A", self.cast_command(game, spell, mode=["mode_2"], targets=["B"], kicked=False))
         self.resolve_top(game)
@@ -187,9 +178,7 @@ class KickedModalTests(InheritedNativeFixture, unittest.TestCase):
         buried = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="ruin-original-graveyard-target")
         other = self.add(game.engine, "Grizzly Bears", seat="C", ref="ruin-original-battlefield-target")
         secrets = [game.state.cards[oid].ref for oid in game.state.players["B"].zones["hand"][:2]]
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 4, "B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "B": 3})
         modes = ["mode_1", "mode_2", "mode_3"]
         self.reject(game, "A", self.cast_command(game, spell, mode=modes, targets=["B", buried.ref, buried.ref]))
         self.accept(game, "A", self.cast_command(game, spell, mode=modes, targets=["B", buried.ref, other.ref]))

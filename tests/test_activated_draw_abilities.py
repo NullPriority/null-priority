@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
 
+from common import reset_rules_fixture_session
 from common import DB_PATH, keep_all, load_assets, make_session
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.oracle_ir import (
@@ -476,14 +478,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, seat: str, name: str):
@@ -559,8 +554,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("graveyard", source.zone)
         self.assertEqual(0, engine.state.players["A"].mana_pool["C"])
         self.assertTrue(engine.state.stack)
@@ -590,9 +584,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         }
         self.assertNotIn(action_id, offered)
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("battlefield", source.zone)
         self.assertFalse(source.tapped)
         self.assertFalse(engine.state.stack)
@@ -620,19 +612,17 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         session.decisions.clear()
         state_before = authoritative_state_hash(engine.state)
 
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": [source.ref]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(state_before, authoritative_state_hash(engine.state))
         source = engine.state.cards[source.object_id]
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": ["B"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", source.zone)
         self.pass_until(session, lambda: not engine.state.stack)
 
@@ -677,8 +667,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.pass_until(
             session,
             lambda: bool(
@@ -693,11 +682,10 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         opponent = session.packet("pilot:B", full=True)
         self.assertEqual("draw.replacement", affected["decision"]["kind"])
         self.assertIsNone(opponent["decision"])
-        choice = session.act(
+        choice = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "choice": dredge.ref},
         )
-        self.assertTrue(choice.ok, choice.summary)
         self.assertEqual("hand", dredge.zone)
         self.assertIn(top, engine.state.players["A"].zones["graveyard"])
         self.assertNotIn(top, engine.state.players["A"].zones["hand"])
@@ -728,8 +716,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.pass_until(session, lambda: not engine.state.stack)
 
         self.assertEqual("graveyard", source.zone)
@@ -761,8 +748,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.pass_until(session, lambda: not engine.state.stack)
 
         self.assertNotEqual("battlefield", source.zone)
@@ -786,8 +772,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         self.action(session, action_id)
         before = {s: len(p.zones["hand"]) for s, p in engine.state.players.items()}
         session.initial_checkpoint = checkpoint_envelope(engine.state)
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertTrue(source.tapped)
         self.assertEqual(0, sum(engine.state.players["A"].mana_pool.values()))
         self.pass_until(session, lambda: not engine.state.stack)
@@ -823,8 +808,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.pass_until(session, lambda: not engine.state.stack)
 
         self.assertEqual(

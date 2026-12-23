@@ -38,6 +38,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -76,62 +77,47 @@ class DragonscaleGeneralChoiceHandler:
         min_tough, least_refs = least_toughness_controlled_creature_refs(host_or_query, controller)
 
         if bolster_amount <= 0 or not least_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=(
-                        "dragonscale_general_no_creatures"
-                        if not least_refs
-                        else "dragonscale_general_zero_tapped_creatures"
-                    )
+            return automatic_preparation(
+                reason=(
+                    "dragonscale_general_no_creatures"
+                    if not least_refs
+                    else "dragonscale_general_zero_tapped_creatures"
                 ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    DragonscaleGeneralEndStepBolsterIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        chosen_creature_ref="",
-                    ),
+                intent=DragonscaleGeneralEndStepBolsterIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    chosen_creature_ref="",
                 ),
             )
 
         if len(least_refs) == 1:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="dragonscale_general_single_least_toughness"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    DragonscaleGeneralEndStepBolsterIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        chosen_creature_ref=least_refs[0],
-                    ),
+            return automatic_preparation(
+                reason="dragonscale_general_single_least_toughness",
+                intent=DragonscaleGeneralEndStepBolsterIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    chosen_creature_ref=least_refs[0],
                 ),
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{DRAGONSCALE_GENERAL_NAME}: Choose a creature you control with the least "
-                    f"toughness ({min_tough}) to bolster {bolster_amount}."
-                ),
-                choice=ObjectChoice(
-                    field_name="chosen_creature_ref",
-                    legal_refs=least_refs,
-                    zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "operation": self.operation,
-                        "bolster_amount": bolster_amount,
-                        "min_toughness": min_tough,
-                        "legal_refs": least_refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{DRAGONSCALE_GENERAL_NAME}: Choose a creature you control with the least "
+                f"toughness ({min_tough}) to bolster {bolster_amount}."
             ),
-            auto_continue=None,
+            choice=ObjectChoice(
+                field_name="chosen_creature_ref",
+                legal_refs=least_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "operation": self.operation,
+                    "bolster_amount": bolster_amount,
+                    "min_toughness": min_tough,
+                    "legal_refs": least_refs,
+                }
+            ),
             continuation_effect=FrozenMap(
                 {
                     "controller": controller,
@@ -139,7 +125,6 @@ class DragonscaleGeneralChoiceHandler:
                     "legal_refs": least_refs,
                 }
             ),
-            preparation_intents=(),
         )
 
     def complete(
@@ -157,13 +142,11 @@ class DragonscaleGeneralChoiceHandler:
             raise SemanticChoiceError(
                 f"{DRAGONSCALE_GENERAL_NAME}: illegal chosen_creature_ref {chosen!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                DragonscaleGeneralEndStepBolsterIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    chosen_creature_ref=chosen,
-                ),
+        return intent_completion(
+            intent=DragonscaleGeneralEndStepBolsterIntent(
+                controller=controller,
+                source_ref=source_ref,
+                chosen_creature_ref=chosen,
             ),
         )
 
@@ -228,33 +211,24 @@ class GrimContestChoiceHandler:
         if not ctrl_decided:
             legal_ctrl = controlled_creature_refs(host_or_query, controller)
             if not legal_ctrl:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="grim_contest_no_controlled_creature_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        GrimContestToughnessFightIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            controlled_creature_ref="",
-                            opponent_creature_ref=opp_ref,
-                            had_targets=bool(had_targets_override or opp_ref),
-                            fizzled=True,
-                        ),
+                return automatic_preparation(
+                    reason="grim_contest_no_controlled_creature_target",
+                    intent=GrimContestToughnessFightIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        controlled_creature_ref="",
+                        opponent_creature_ref=opp_ref,
+                        had_targets=bool(had_targets_override or opp_ref),
+                        fizzled=True,
                     ),
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{GRIM_CONTEST_NAME}: Choose target creature you control.",
-                    choice=ObjectChoice(
-                        field_name="controlled_creature_ref",
-                        legal_refs=legal_ctrl,
-                        zones=("battlefield",),
-                        minimum=1,
-                        maximum=1,
-                    ),
+            return requested_preparation(
+                prompt=f"{GRIM_CONTEST_NAME}: Choose target creature you control.",
+                choice=ObjectChoice(
+                    field_name="controlled_creature_ref",
+                    legal_refs=legal_ctrl,
+                    zones=("battlefield",),
                 ),
-                auto_continue=None,
                 continuation_effect=FrozenMap(
                     {
                         "phase": "select_controlled_creature",
@@ -265,39 +239,29 @@ class GrimContestChoiceHandler:
                         "opponent_creature_ref": opp_ref,
                     }
                 ),
-                preparation_intents=(),
             )
 
         if not opp_decided:
             legal_opp = opponent_creature_refs(host_or_query, controller)
             if not legal_opp:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="grim_contest_no_opponent_creature_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        GrimContestToughnessFightIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            controlled_creature_ref=ctrl_ref,
-                            opponent_creature_ref="",
-                            had_targets=bool(had_targets_override or ctrl_ref),
-                            fizzled=True,
-                        ),
+                return automatic_preparation(
+                    reason="grim_contest_no_opponent_creature_target",
+                    intent=GrimContestToughnessFightIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        controlled_creature_ref=ctrl_ref,
+                        opponent_creature_ref="",
+                        had_targets=bool(had_targets_override or ctrl_ref),
+                        fizzled=True,
                     ),
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{GRIM_CONTEST_NAME}: Choose target creature an opponent controls.",
-                    choice=ObjectChoice(
-                        field_name="opponent_creature_ref",
-                        legal_refs=legal_opp,
-                        zones=("battlefield",),
-                        minimum=1,
-                        maximum=1,
-                    ),
+            return requested_preparation(
+                prompt=f"{GRIM_CONTEST_NAME}: Choose target creature an opponent controls.",
+                choice=ObjectChoice(
+                    field_name="opponent_creature_ref",
+                    legal_refs=legal_opp,
+                    zones=("battlefield",),
                 ),
-                auto_continue=None,
                 continuation_effect=FrozenMap(
                     {
                         "phase": "select_opponent_creature",
@@ -307,7 +271,6 @@ class GrimContestChoiceHandler:
                         "legal_opponent_refs": legal_opp,
                     }
                 ),
-                preparation_intents=(),
             )
 
         had_targets = (
@@ -317,21 +280,15 @@ class GrimContestChoiceHandler:
         )
         ctrl_legal, opp_legal = self._still_legal_pair(host_or_query, controller, ctrl_ref, opp_ref)
         fizzled = bool(not ctrl_legal or not opp_legal)
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason="grim_contest_target_illegal" if fizzled else "grim_contest_targets_ready"
-            ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                GrimContestToughnessFightIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    controlled_creature_ref=ctrl_ref,
-                    opponent_creature_ref=opp_ref,
-                    had_targets=had_targets,
-                    fizzled=fizzled,
-                ),
+        return automatic_preparation(
+            reason="grim_contest_target_illegal" if fizzled else "grim_contest_targets_ready",
+            intent=GrimContestToughnessFightIntent(
+                controller=controller,
+                source_ref=source_ref,
+                controlled_creature_ref=ctrl_ref,
+                opponent_creature_ref=opp_ref,
+                had_targets=had_targets,
+                fizzled=fizzled,
             ),
         )
 
@@ -375,16 +332,14 @@ class GrimContestChoiceHandler:
                     f"{GRIM_CONTEST_NAME}: illegal opponent_creature_ref {chosen!r}"
                 )
             ctrl_ref = str(continuation_effect.get("controlled_creature_ref") or "")
-            return SemanticChoiceCompletion(
-                intents=(
-                    GrimContestToughnessFightIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        controlled_creature_ref=ctrl_ref,
-                        opponent_creature_ref=chosen,
-                        had_targets=True,
-                        fizzled=False,
-                    ),
+            return intent_completion(
+                intent=GrimContestToughnessFightIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    controlled_creature_ref=ctrl_ref,
+                    opponent_creature_ref=chosen,
+                    had_targets=True,
+                    fizzled=False,
                 ),
             )
 

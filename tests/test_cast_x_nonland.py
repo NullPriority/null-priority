@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,9 +41,7 @@ class CastXNonlandTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Generic Bound Plains", zone="library", ref="hydra-land")
         first = self.add(game.engine, "Generic Bound Body", zone="library", ref="hydra-first")
         other = self.add(game.engine, "Generic Bound Body", zone="library", ref="hydra-other")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "G": 2})
         self.priority(game, "A")
         result = game.act("pilot:A", {"action_id": "cast:" + source.ref, "x": 3, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)

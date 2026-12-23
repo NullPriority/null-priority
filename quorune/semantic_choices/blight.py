@@ -13,6 +13,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def blight_creature_can_receive(row, actor, amount, query):
@@ -179,23 +180,25 @@ class FixedBlightChoiceHandler:
             raise SemanticChoiceError("Blight requires an active instructed player")
         candidates = blight_candidates(context.query, actor, amount)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="The instructed player has no creature that can receive the counters."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The instructed player has no creature that can receive the counters.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Choose a creature you control to receive {amount} -1/-1 counters.",
-                choice=ObjectChoice(field_name="cards", legal_refs=tuple(candidates),
-                    zones=("battlefield",), minimum=1, maximum=1, controller_relation="actor"),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
+        return requested_preparation(
+            prompt=f"Choose a creature you control to receive {amount} -1/-1 counters.",
+            choice=ObjectChoice(
+                field_name="cards",
+                legal_refs=tuple(candidates),
+                zones=("battlefield",),
+                controller_relation="actor",
             ),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
             continuation_effect=FrozenMap({**effect, "_candidates": candidates, "_stack_label": context.stack_label}),
         )
 
     def complete(self, continuation, response, query):
         _, intent = self.selected_placement(continuation, response, query)
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
     def selected_placement(self, continuation, response, query):
         """Bind the ordered instruction to its original selection before replacement."""

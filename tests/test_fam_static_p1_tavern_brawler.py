@@ -9,8 +9,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
@@ -25,21 +27,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FamilyStaticP1TavernBrawlerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-static-p1-tavern-brawler.sqlite3"
-        build_fixture_database(
-            [ROOT / "tests/fixtures/fam-static-p1-tavern-brawler.json"], path
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Family D P1 Tavern Brawler fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="fam-static-p1-tavern-brawler.sqlite3",
+        sources=("fam-static-p1-tavern-brawler.json",),
+        deck_name="Family D P1 Tavern Brawler fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -48,22 +40,10 @@ class FamilyStaticP1TavernBrawlerTests(InheritedNativeFixture, unittest.TestCase
 
     def _assert_tavern_brawler_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=demoted,
-            capability_profile="commander_review",
+        assert_demoted_capability_blocks_card(
+            self, raw, record, capability_id,
+            lambda: CapabilityRegistry, lambda: compile_oracle_card,
         )
-        self.assertNotEqual(
-            "exact",
-            ir.status,
-            f"{record.name} should fail closed without {capability_id}",
-        )
-        self.assertTrue(ir.material_residuals)
 
     def test_fam_static_p1_tavern_brawler_exact_trusted_and_fail_closed(self):
         record = self.db.lookup("Tavern Brawler", fuzzy=False)

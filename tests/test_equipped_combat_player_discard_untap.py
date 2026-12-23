@@ -1,5 +1,6 @@
 """Equipment combat damage binds separate discard and untap controllers."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.affected_player_discard_templates import EQUIPPED_DAMAGE_DISCARD_UNTAP_MECHANIC
@@ -23,18 +25,11 @@ ORIGINAL = "Sword of Feast and Famine"
 
 
 class EquippedCombatPlayerDiscardUntapTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "equipped-combat-player-discard-untap.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/equipped-combat-player-discard-untap-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped combat discard and untap", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipped-combat-player-discard-untap.sqlite3",
+        sources=("equipped-combat-player-discard-untap-cards.json",),
+        deck_name="Equipped combat discard and untap",
+    )
 
     def test_complete_original_binds_the_exact_untargeted_discard_and_actor_land_set(self):
         bound, semantic = register_card(self.db, self.registry, ORIGINAL)
@@ -97,9 +92,7 @@ class EquippedCombatPlayerDiscardUntapTests(InheritedNativeFixture, unittest.Tes
             other = self.add(game.engine, "Jace Beleren", seat="B")
             other.counters["loyalty"] = 3
             defender = other.ref
-        self.assert_closed(game, sword)
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, sword, mana={"C": 5})
         self.cast(game, "A", sword)
         self.resolve_top(game)
         self.priority(game, "A")

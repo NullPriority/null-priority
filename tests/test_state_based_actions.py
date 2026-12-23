@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import change_permanent_counter, keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.aura import (
     SimpleEnchantSpec,
     simple_enchant_spec_from_oracle,
@@ -1762,14 +1764,12 @@ class StateBasedActionEngineTests(unittest.TestCase):
             )
         )
 
-        result = engine.try_submit(
+        result = scenario.accepted_action(self, engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"choice": "cast"},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", siege.zone)
         self.assertEqual("Consuming Sepulcher", siege.active_face)
         self.assertFalse(
@@ -1824,14 +1824,12 @@ class StateBasedActionEngineTests(unittest.TestCase):
             )
         )
 
-        result = engine.try_submit(
+        result = scenario.accepted_action(self, engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"choice": "decline"},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("exile", siege.zone)
         self.assertIsNone(siege.active_face)
         self.assertFalse(
@@ -2098,7 +2096,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "cast",
@@ -2106,8 +2104,6 @@ class StateBasedActionEngineTests(unittest.TestCase):
                 "plan": "RULES_CHOICE",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", siege.zone)
         self.assertEqual("Consuming Sepulcher", siege.active_face)
         with tempfile.TemporaryDirectory() as temporary:
@@ -2188,14 +2184,12 @@ class StateBasedActionEngineTests(unittest.TestCase):
             )
         )
 
-        result = engine.try_submit(
+        result = scenario.accepted_action(self, engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"protector": "C"},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("C", siege.battle_protector)
         projected = StateProjector(self.db, engine.state)._obj(
             siege,
@@ -2232,7 +2226,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -2241,8 +2235,6 @@ class StateBasedActionEngineTests(unittest.TestCase):
                 "plan": "RULES_CHOICE",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("C", siege.battle_protector)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "battle-protector-record"
@@ -2453,24 +2445,16 @@ class StateBasedActionEngineTests(unittest.TestCase):
         object_id = engine.state.players["A"].zones["hand"][0]
         card = engine.state.cards[object_id]
         original_card_record = engine.card_record
-        siege_record = CardRecord(
+        siege_record = minimal_card_record(
             oracle_id=card.oracle_id,
             name="Invasion of Test // Test Victor",
             mana_cost="{1}",
             mana_value=1,
             type_line="Battle — Siege // Creature — Soldier",
             oracle_text="",
-            power=None,
-            toughness=None,
-            loyalty=None,
             defense="3",
-            colors=(),
-            color_identity=(),
-            keywords=(),
-            produced_mana=(),
             layout="transform",
             released_at="2023-04-21",
-            legalities={"commander": "legal"},
             faces=(
                 {
                     "name": "Invasion of Test",
@@ -2495,7 +2479,6 @@ class StateBasedActionEngineTests(unittest.TestCase):
                     "colors": [],
                 },
             ),
-            raw={},
         )
 
         def staged_record(value):
@@ -2653,7 +2636,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
             "pilot:C",
             "pilot:D",
         ):
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 principal,
                 {
                     "action_id": "pass",
@@ -2661,7 +2644,6 @@ class StateBasedActionEngineTests(unittest.TestCase):
                     "plan": "HOLD",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
         self.assertEqual("outside", battle.zone)
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -2788,7 +2770,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
             "pilot:C",
             "pilot:D",
         ):
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 principal,
                 {
                     "action_id": "pass",
@@ -2796,7 +2778,6 @@ class StateBasedActionEngineTests(unittest.TestCase):
                     "plan": "HOLD",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
         self.assertEqual(7, rasputin.counters["dream"])
 
         with tempfile.TemporaryDirectory() as temporary:

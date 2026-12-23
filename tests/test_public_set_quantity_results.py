@@ -1,4 +1,5 @@
 """Existing resolution-locked recipients compose with independently owned amounts."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from quorune.oracle_ir import _reviewed_effect_template
@@ -317,8 +318,7 @@ class TappedArtifactCreatureUnionQuantityTests(InheritedNativeFixture, unittest.
             permanent.tapped = True
         for original in (source,effect):
             self.assert_closed(game,original)
-        self.prepare(game,mana={'W':2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'W':2})
         self.cast(game,'A',source)
         self.resolve_top(game)
         self.assertEqual(1,self.trigger_count(game,source))

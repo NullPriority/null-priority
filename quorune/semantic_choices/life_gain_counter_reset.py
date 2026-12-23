@@ -10,6 +10,7 @@ from ..rules.source_counter_token_release import (
     CAPABILITY as TOKEN_RELEASE_CAPABILITY, OPERATION as TOKEN_RELEASE_OPERATION, resolved_release_count,
 )
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,10 +42,10 @@ class LifeGainCounterResetHandler:
                            "card": "$source.zone_object", "counter": effect["counter"], "source": "$source"}),
                 FrozenMap({"op": "untap", "card": "$source.zone_object"}),
             )
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="Check the original creature after the counter placement.",
-                                       prepend_effects=children),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Check the original creature after the counter placement.",
+            prepend_effects=children,
         )
 
     def complete(self, continuation, response, query):
@@ -80,10 +81,10 @@ class SourceCounterTokenReleaseHandler:
                 children.append(FrozenMap({"op": "remove_all_counters", "schema_version": 2,
                     "card": "$source.zone_object", "counter": effect["counter"], "source": "$source"}))
             children.append(FrozenMap(effect["token"]))
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="Check the source counter threshold after placement.",
-                                       prepend_effects=tuple(children)),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Check the source counter threshold after placement.",
+            prepend_effects=tuple(children),
         )
 
     def complete(self, continuation, response, query):

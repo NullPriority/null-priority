@@ -1,5 +1,7 @@
 """Native command and replay witnesses for Equipment qualified by live block pairs."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -32,23 +34,16 @@ FIXTURES = ROOT / "tests/fixtures"
 
 
 class EquippedCombatStrikeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-combat-strike.sqlite3"
-        build_fixture_database([
-            FIXTURES / "equipped-combat-strike-cards.json",
-            FIXTURES / "live-combat-counterpart-lifelink-cards.json",
-            FIXTURES / "combat-defending-player-cards.json",
-            FIXTURES / "bound-effect-program-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Current Combat Counterparts",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='equipped-combat-strike.sqlite3',
+        sources=(
+            'equipped-combat-strike-cards.json',
+            'live-combat-counterpart-lifelink-cards.json',
+            'combat-defending-player-cards.json',
+            'bound-effect-program-cards.json',
+        ),
+        deck_name='Current Combat Counterparts',
+    )
 
     def test_strict_binding_preserves_typed_dependencies_and_rejects_neighbors(self):
         record = self.db.by_oracle_id("973c49a1-8425-40b9-8bdc-2c2434222314")
@@ -139,23 +134,20 @@ class EquippedCombatStrikeTests(InheritedNativeFixture, unittest.TestCase):
     def declare(self, game, attacker, blocker, *, active):
         defender = "B" if active == "A" else "A"
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
-        attacked = game.act(f"pilot:{active}", {
+        attacked = scenario.accepted_action(self, game.act, f"pilot:{active}", {
             "action_id": "attack", "attackers": {attacker.ref: defender},
         })
-        self.assertTrue(attacked.ok, attacked.summary)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
-        blocked = game.act(f"pilot:{defender}", {
+        blocked = scenario.accepted_action(self, game.act, f"pilot:{defender}", {
             "action_id": "block", "blocks": {blocker.ref: attacker.ref},
         })
-        self.assertTrue(blocked.ok, blocked.summary)
 
     def test_actual_cast_equip_and_both_players_combat_beginnings_untap_with_replay(self):
         game = self.session(5072101)
         source = self.add(game.engine, NAME, zone="hand")
         receiver = self.add(game.engine, "Grizzly Bears", ref="sting-receiver")
         receiver.tapped = True
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.priority(game, "A")

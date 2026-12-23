@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from collections import Counter
@@ -91,8 +92,7 @@ class AdditionalTokenDefinitionTests(unittest.TestCase):
             bound = self.binding(session, card)
             self.assertTrue(bound["strict_capability_ready"], (card.printed_name, bound["blockers"]))
 
-        self.prepare(session, mana={"C": 2, "U": 3, "W": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 3, "W": 1, "R": 1})
         self.cast(session, evidence, payment={"U": 1})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(1, len(self.tokens(session, "Crab Token")))

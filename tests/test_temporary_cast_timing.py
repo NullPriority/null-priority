@@ -1,5 +1,7 @@
 """Turn-bound flash timing uses the native cast and Suspend boundaries."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -41,18 +43,12 @@ class TemporaryCastTimingTests(unittest.TestCase):
     action = native.EventSpellCopyNativeTests.action
     finish = native.EventSpellCopyNativeTests.finish
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        path = Path(cls.temporary.name) / "temporary-cast-timing.sqlite3"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "event-spell-copy-cards.json", "temporary-cast-timing-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Temporary cast timing", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='temporary-cast-timing.sqlite3',
+        sources=('bound-effect-program-cards.json', 'event-spell-copy-cards.json', 'temporary-cast-timing-cards.json'),
+        deck_name='Temporary cast timing',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -109,8 +105,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.assert_closed(session, first)
         self.assert_closed(session, suspend)
         session.state.players["B"].mana_pool["R"] = 2
-        self.prepare(session, mana={"U": 5, "C": 10, "R": 3, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 5, "C": 10, "R": 3, "G": 1})
         self.cast_for(session, "A", first)
         self.assertIsNone(self.resolve(session))
         self.cast_for(session, "A", second)
@@ -119,8 +114,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.assertIsNone(self.offer(session, "A", creature, "cast"))
         action = self.offer(session, "A", suspend, "suspend")
         self.assertIsNotNone(action)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("exile", session.state.cards[suspend.object_id].zone)
         action = self.offer(session, "A", blaze, "cast")
         self.assertIsNotNone(action)
@@ -150,8 +144,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.assert_closed(session, circuit)
         session.state.players["B"].mana_pool["R"] = 1
         session.state.players["C"].mana_pool.update({"U": 1, "C": 4})
-        self.prepare(session, active="B", mana={"U": 5, "C": 14, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active="B", mana={"U": 5, "C": 14, "G": 1})
         self.assertIsNone(self.offer(session, "A", first, "cast"))
         self.cast_for(session, "B", bolt, ["D"])
         self.cast_for(session, "A", circuit, reserve={"U": 2, "G": 1})
@@ -177,9 +170,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         zone = self.add(engine, "Emergence Zone")
         first = self.add(engine, "Grizzly Bears", zone="hand", ref="first-bear")
         second = self.add(engine, "Grizzly Bears", zone="hand", ref="second-bear")
-        self.assert_closed(session, zone)
-        self.prepare(session, active="B", mana={"G": 2, "C": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, zone, active="B", mana={"G": 2, "C": 5})
         self.assertIsNone(self.offer(session, "A", first, "cast"))
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation = next(row for row in rows if row.get("source") == zone.ref and not row.get("mana_ability"))
@@ -204,8 +195,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         sorcery = self.add(engine, "Divination", zone="hand")
         shock = self.add(engine, "Sudden Shock", seat="B", zone="hand")
         session.state.players["B"].mana_pool.update({"R": 2, "C": 2})
-        self.prepare(session, active="B", mana={"U": 4, "R": 2, "C": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active="B", mana={"U": 4, "R": 2, "C": 6})
         self.cast_for(session, "A", source, reserve={"R": 1, "U": 1})
         self.assertIsNone(self.resolve(session))
         self.cast_for(session, "B", shock, ["D"])
@@ -256,8 +246,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.assert_closed(session, first)
         self.assert_closed(session, dryad)
         session.state.players["B"].mana_pool.update({"R": 1, "C": 2})
-        self.prepare(session, mana={"W": 2, "G": 1, "C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 2, "G": 1, "C": 4})
         self.cast_for(session, "A", first, reserve={"W": 1, "G": 1})
         self.assertIsNone(self.resolve(session))
         self.cast_for(session, "A", second, reserve={"G": 1})
@@ -270,8 +259,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:A", {"action_id": f"play-land:{ordinary.ref}"}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": offered["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"]})
         self.assertEqual("battlefield", engine.state.cards[dryad.object_id].zone)
         self.assertEqual([shock.object_id], [item.card_object_id for item in session.state.stack])
         self.assertEqual(0, session.state.players["A"].land_plays_remaining)
@@ -287,9 +275,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         baloth = self.add(engine, "Durkwood Baloth", zone="hand")
         first = self.add(engine, "Grizzly Bears", zone="hand", ref="warning-first-creature")
         later = self.add(engine, "Grizzly Bears", zone="hand", ref="warning-later-creature")
-        self.assert_closed(session, baloth)
-        self.prepare(session, active="B", mana={"W": 1, "G": 3, "C": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, baloth, active="B", mana={"W": 1, "G": 3, "C": 6})
         self.cast_for(session, "A", warning, reserve={"G": 3})
         self.assertIsNone(self.resolve(session))
         self.assertIsNone(self.offer(session, "A", dryad, "play_land"))
@@ -298,8 +284,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
         offered = self.offer(session, "A", baloth, "suspend")
         self.assertIsNotNone(offered)
-        result = session.act("pilot:A", {"action_id": offered["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"], "pay": "auto"})
         self.assertEqual("exile", engine.state.cards[baloth.object_id].zone)
         self.assertIn(TEMPORARY_CAST_TIMING_FIELD, session.state.players["A"].stats)
         self.cast_for(session, "A", first, reserve={"G": 1})
@@ -316,10 +301,8 @@ class TemporaryCastTimingTests(unittest.TestCase):
         mountain = self.add(engine, "Mountain", zone="hand")
         bolt = self.add(engine, "Lightning Bolt", seat="B", zone="hand")
         session.state.players["B"].mana_pool["R"] = 1
-        self.prepare(session, mana={"W": 1})
-        self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": f"play-land:{mountain.ref}"})
-        self.assertTrue(result.ok, result.summary)
+        scenario.prepare_checkpoint(self, session, mana={"W": 1})
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"play-land:{mountain.ref}"})
         self.cast_for(session, "A", warning)
         self.assertIsNone(self.resolve(session))
         self.cast_for(session, "B", bolt, ["D"])
@@ -345,11 +328,9 @@ class TemporaryCastTimingTests(unittest.TestCase):
         ]
         self.assertEqual(["grant_cast_permission", "draw"], [effect["op"] for effect in program.effects])
         self.assertEqual(1, program.effects[0][TURN_LAND_PLAY_ALLOWANCE_FIELD])
-        self.prepare(session, mana={"G": 2, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"G": 2, "C": 2})
 
-        first = session.act("pilot:A", {"action_id": f"play-land:{lands[0].ref}"})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"play-land:{lands[0].ref}"})
         self.assertEqual((1, 1), land_play_accounting(engine, "A"))
         self.assertEqual((), land_play_permission_options(engine, "A"))
 
@@ -370,8 +351,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         for land in lands[1:5]:
-            accepted = session.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         self.assertEqual((1, 5), land_play_accounting(engine, "A"))
         self.assertIsNone(self.offer(session, "A", lands[-1], "play_land"))
         self.replay(session)
@@ -379,9 +359,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
     def test_resolved_land_allowance_expires_at_cleanup(self):
         session = self.session(70208014)
         burst = self.add(session.engine, "Generic Turn Land Burst", zone="hand")
-        self.assert_closed(session, burst)
-        self.prepare(session, mana={"G": 1, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, burst, mana={"G": 1, "C": 1})
         self.cast_for(session, "A", burst)
         self.assertIsNone(self.resolve(session))
         turn = session.state.turn_sequence
@@ -428,10 +406,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         source = self.add(engine, "Borne Upon a Wind", zone="hand")
         flashback = self.add(engine, "Call of the Herd", zone="graveyard")
         ordinary = self.add(engine, "Divination", zone="graveyard")
-        self.assert_closed(session, source)
-        self.assert_closed(session, flashback)
-        self.prepare(session, active="B", mana={"U": 2, "G": 1, "C": 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, flashback, active="B", mana={"U": 2, "G": 1, "C": 8})
         self.assertIsNone(self.offer(session, "A", flashback, "cast"))
         self.cast_for(session, "A", source, reserve={"G": 1, "U": 1})
         self.assertIsNone(self.resolve(session))

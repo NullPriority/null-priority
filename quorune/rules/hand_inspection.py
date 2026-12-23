@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 """Typed predicates for bounded target-hand inspection effects."""
 
@@ -172,12 +173,10 @@ class HandCardPredicateSpec:
         object.__setattr__(self, "excluded_supertypes", excluded)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "query": self.query.to_dict(),
-            "excluded_supertypes": list(self.excluded_supertypes),
-            "mana_value_min": self.mana_value_min,
-            "mana_value_max": self.mana_value_max,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'query': 'record', 'excluded_supertypes': 'list'},
+        )
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "HandCardPredicateSpec":

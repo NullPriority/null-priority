@@ -1,5 +1,7 @@
 """Native loyalty return with simultaneous noncopiable color and subtype."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -28,12 +30,7 @@ class LoyaltyReanimationCharacteristicsTests(InheritedNativeFixture, unittest.Te
         cls.temporary = TemporaryDirectory()
         database = Path(cls.temporary.name) / "loyalty-reanimation.sqlite3"
         build_fixture_database(ROOT / "tests/fixtures/loyalty-reanimation-characteristics-cards.json", database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Loyalty return", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Loyalty return')
 
     def test_colored_return_requires_its_fixed_activating_controller_target_and_price(self):
         record = self.db.lookup(NAME, fuzzy=False)
@@ -74,10 +71,7 @@ class LoyaltyReanimationCharacteristicsTests(InheritedNativeFixture, unittest.Te
                     cage = self.add(game.engine, "Grafdigger's Cage", seat="C")
                     self.assert_closed(game, cage)
                 game.state.config.semantic_policy = "trusted_only"
-                self.assert_closed(game, walker)
-                self.assert_closed(game, witness)
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, walker, witness, mana={"W": 1})
                 old_life = {seat: player.life for seat, player in game.state.players.items()}
 
                 ability, = [candidate for candidate in game.engine._activated_abilities(walker)

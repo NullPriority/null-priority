@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -142,8 +143,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         animate = self.add(s.engine, 'Living Plane', zone='hand')
         ordinary = self.add(s.engine, 'Generic Bound Body')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 3, 'G': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 3, 'G': 3})
         self.cast(s, source, payment={'C': 1, 'G': 1})
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
@@ -164,8 +164,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         s.engine.move_card(lands[1].object_id, 'hand', reason='conditional count boundary')
         self.assertEqual((1, 1), self.stats(s, source))
         self.assertEqual((1, 1), self.stats(s, animated))
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.private_replay(s, private)
 
     def test_actual_field_marshal_cast_grants_current_creatures_vigilance_and_self_stats(self):
@@ -176,8 +175,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         body.acquired_control_turn_count = -1
         foreign = self.add(s.engine, 'Grizzly Bears', seat='B', ref='marshal-opponent')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2, 'W': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'W': 2})
         self.cast(s, source)
         self.assertIsNone(self.resolve(s))
         self.assertEqual((5, 5), self.stats(s, source))
@@ -199,8 +197,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         body = self.add(s.engine, 'Generic Bound Body')
         foreign = self.add(s.engine, 'Generic Bound Body', seat='B', ref='baloth-opponent')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 4, 'G': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 4, 'G': 2})
         self.cast(s, source)
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
@@ -213,8 +210,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         self.assertEqual((2, 6), self.stats(s, body))
         self.assertIn('trample', s.engine._combat_keywords(s.state.cards[source.object_id]))
         self.assertNotIn('trample', s.engine._combat_keywords(s.state.cards[body.object_id]))
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.private_replay(s, private)
 
     def sole_creature(self, name, seed, expected, keywords):
@@ -224,8 +220,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         body.acquired_control_turn_count = -1
         self.add(s.engine, 'Grizzly Bears', seat='B', ref='sole-legal-blocker')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 4, 'B': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 4, 'B': 2})
         self.cast(s, source)
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
@@ -253,8 +248,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         remove = self.add(s.engine, 'Unsummon', zone='hand')
         humble = self.add(s.engine, 'Humble', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2, 'G': 1, 'U': 1, 'W': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'G': 1, 'U': 1, 'W': 1})
         self.assertEqual((4, 6), self.stats(s, first))
         self.cast(s, second, payment={'C': 1, 'G': 1})
         self.assertIsNone(self.resolve(s))
@@ -300,8 +294,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         humble = self.add(s.engine, 'Humble', zone='hand')
         bounce = self.add(s.engine, 'Unsummon', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 1, 'W': 1, 'U': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 1, 'W': 1, 'U': 1})
         self.assertEqual((4, 8), self.stats(s, body))
         self.cast(s, humble, [source.ref], payment={'C': 1, 'W': 1})
         self.assertIsNone(self.resolve(s))

@@ -1,4 +1,5 @@
 """CR 121 and 504. The draw-step trigger settles exact private hand objects."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -217,8 +218,7 @@ class SylvanLibraryTests(InheritedNativeFixture, TestCase):
         seat, = decision.actors
         principal = "pilot:" + (current_turn_controller(game.state, seat) or seat)
         self.assertIn(principal, self.pilot_principals(game))
-        result = game.act(principal, {"action_id": "pass"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, principal, {"action_id": "pass"})
 
     def ready_draw_step(self, game):
         for _ in range(16):
@@ -250,13 +250,11 @@ class SylvanLibraryTests(InheritedNativeFixture, TestCase):
         self.assertEqual(("pilot:" + principal,), self.pilot_principals(game))
 
     def choose(self, game, principal, **fields):
-        result = game.act("pilot:" + principal, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + principal, {"action_id": "choose", **fields})
 
     def reject(self, game, principal, **fields):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + principal, {"action_id": "choose", **fields})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + principal, {"action_id": "choose", **fields})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def settlement(self, game, *, actor="A", principal="A"):
@@ -277,9 +275,7 @@ class SylvanLibraryTests(InheritedNativeFixture, TestCase):
         cast_game = self.session(121250001)
         cast_game.state.config.semantic_policy = "trusted_only"
         cast_source = self.add(cast_game.engine, SOURCE, zone="hand")
-        self.assert_closed(cast_game, cast_source)
-        self.prepare(cast_game, mana={"C": 1, "G": 1})
-        self.checkpoint(cast_game)
+        scenario.prepare_checkpoint(self, cast_game, cast_source, mana={"C": 1, "G": 1})
         self.cast(cast_game, "A", cast_source)
         self.assertIsNone(self.resolve(cast_game))
         self.assertEqual("battlefield", cast_game.state.cards[cast_source.object_id].zone)

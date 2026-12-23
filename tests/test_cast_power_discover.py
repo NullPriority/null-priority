@@ -1,4 +1,6 @@
 """Native evidence for power-qualified Discover from a committed spell."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -33,12 +35,7 @@ class CastPowerDiscoverTests(InheritedNativeFixture, unittest.TestCase):
         database = Path(cls.temporary.name) / "cast-power-discover.sqlite3"
         fixture = Path(os.environ.get("QUORUNE_CAST_POWER_DISCOVER_FIXTURE", ROOT / "tests/fixtures" / FIXTURE))
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Power and committed spell value", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Power and committed spell value')
 
     def add_top(self, game, names):
         cards = tuple(self.add(game.engine, name, zone="library", ref=f"cast-discover-top-{position}")
@@ -92,9 +89,7 @@ class CastPowerDiscoverTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, name, seat=seat, ref=f"cast-discover-{seat}-mana-{index}")
         secret = self.add(game.engine, "Lightning Bolt", seat="D", zone="hand", ref="cast-discover-private-hand")
         land, too_dear, candidate, hidden = self.add_top(game, ("Forest", "Vizzerdrix", "Craw Wurm", "Opt"))
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"G": 3, "C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"G": 3, "C": 7})
         self.cast_vortex(game, source)
         self.cast(game, "A", spell)
         original, = (item for item in game.state.stack if item.card_object_id == spell.object_id)
@@ -120,8 +115,7 @@ class CastPowerDiscoverTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", hand).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        answer = game.act("pilot:A", hand)
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:A", hand)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[candidate.object_id].zone)
         self.assertCountEqual((land.object_id, too_dear.object_id), game.state.players["A"].zones["library"][:2])
@@ -139,18 +133,14 @@ class CastPowerDiscoverTests(InheritedNativeFixture, unittest.TestCase):
         tapped = self.add(game.engine, "Forest")
         tapped.tapped = True
         skipped, bear = self.add_top(game, ("Island", "Grizzly Bears"))
-        self.assert_closed(game, source)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, spell, mana={"B": 1})
         option = self.action(game, "A", spell)
         cost = {"action_id": option["id"], "pay": "auto", "delve_cards": [card.ref for card in paid]}
         before = authoritative_state_hash(game.state)
         wrong = {**cost, "delve_cards": [foreign.ref, *cost["delve_cards"][1:]]}
         self.assertFalse(game.act("pilot:A", wrong).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        cast = game.act("pilot:A", cost)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", cost)
         self.assertEqual(1, self.trigger_count(game, source))
         self.assertTrue(all(game.state.cards[card.object_id].zone == "exile" for card in paid))
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
@@ -158,8 +148,7 @@ class CastPowerDiscoverTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         option, = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
         command = {"action_id": "choose", "choice": "cast", "cast": {"cost_option": option["id"]}}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("stack", game.state.cards[bear.object_id].zone)
         self.assertEqual("library", game.state.cards[skipped.object_id].zone)
         self.assertEqual(7, next(row for row in game.state.events if row.code == "library.discover").details["amount"])
@@ -179,9 +168,7 @@ class CastPowerDiscoverTests(InheritedNativeFixture, unittest.TestCase):
             land = self.add(game.engine, "Forest", seat="B", ref=f"cast-discover-B-creature-mana-{index}")
             land.acquired_control_turn_count = -1
         hidden, = self.add_top(game, ("Grizzly Bears",))
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 2, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 2, "C": 3})
         for spell in (small, noncreature):
             self.cast(game, "A", spell)
             self.assertEqual(0, self.trigger_count(game, source))

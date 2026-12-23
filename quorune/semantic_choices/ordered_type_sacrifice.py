@@ -10,6 +10,7 @@ from ..rules.ordered_type_sacrifice import (
 from .model import (
     ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,12 +34,10 @@ class OrderedTypeSacrificeHandler:
                 raise ValueError("The spell's resolving controller chooses the sacrifice order")
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose the sacrifice order for artifacts, creatures, and lands.",
-                choice=ScalarChoice("order", SACRIFICE_ORDER_CHOICES),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
-            ),
+        return requested_preparation(
+            prompt="Choose the sacrifice order for artifacts, creatures, and lands.",
+            choice=ScalarChoice("order", SACRIFICE_ORDER_CHOICES),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
             continuation_effect=FrozenMap({**effect, "_stack_ref": context.stack_ref}),
         )
 

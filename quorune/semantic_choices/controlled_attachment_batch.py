@@ -8,6 +8,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _bound_target(effect):
@@ -44,16 +45,16 @@ class ControlledAttachmentSetChoiceHandler:
             raise SemanticChoiceError("Only the ability's resolving controller chooses attachments")
         eligible = _eligible_refs(context.query, actor) if target is not None else ()
         if not eligible:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("No controlled Aura or Equipment can attach to the target"))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose Auras and Equipment to attach in timestamp order, or choose none.",
-                choice=ObjectChoice(field_name="cards", legal_refs=tuple(ref for ref, _ in eligible),
-                                    zones=("battlefield",), minimum=0, maximum=len(eligible), optional=True,
-                                    controller_relation="self"),
-                public_context=FrozenMap({"stack": context.stack_ref, "target": target, "operation": OPERATION}),
-            ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No controlled Aura or Equipment can attach to the target",
+            )
+        return requested_preparation(
+            prompt="Choose Auras and Equipment to attach in timestamp order, or choose none.",
+            choice=ObjectChoice(field_name="cards", legal_refs=tuple(ref for ref, _ in eligible),
+                                zones=("battlefield",), minimum=0, maximum=len(eligible), optional=True,
+                                controller_relation="self"),
+            public_context=FrozenMap({"stack": context.stack_ref, "target": target, "operation": OPERATION}),
             continuation_effect=FrozenMap({**effect, "eligible_attachments": eligible}),
         )
 

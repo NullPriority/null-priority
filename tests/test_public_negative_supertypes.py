@@ -1,6 +1,7 @@
 """Pinned CR 205.4/604.3/613: absent supertype differs from subtype or designation."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -93,8 +94,7 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         keyword=self.add(session.engine,'Generic Nonlegendary Vigilance',zone='hand')
         remove_keyword=self.add(session.engine,'Disenchant',zone='hand',ref='negative-remove-keyword')
         private=self.add(session.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(session,mana={'W':5,'U':5,'C':8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W':5,'U':5,'C':8})
         for card in (source,control,remove,keyword):
             self.assertTrue(self.binding(session,card)['strict_capability_ready'])
         before=authoritative_state_hash(session.state)
@@ -137,8 +137,7 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         self.add(session.engine,'Forest')
         orb=self.add(session.engine,'Zuran Orb')
         private=self.add(session.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(session,mana={'U':3,'C':5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':3,'C':5})
         self.assertTrue(self.binding(session,source)['strict_capability_ready'])
         libraries={seat:len(player.zones['library']) for seat,player in session.state.players.items()}
         self.cast(session,'A',first)
@@ -176,8 +175,7 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         last_destroy=self.add(session.engine,'Stone Rain',zone='hand',ref='negative-second-rain')
         bounce=self.add(session.engine,'Unsummon',zone='hand')
         private=self.add(session.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(session,mana={'R':5,'G':4,'U':3,'C':12})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R':5,'G':4,'U':3,'C':12})
         for card in (source,moon,destroy,bounce,taiga):
             self.assertTrue(self.binding(session,card)['strict_capability_ready'])
         self.assertEqual(2,session.engine._numeric_stat(source.object_id,'power'))

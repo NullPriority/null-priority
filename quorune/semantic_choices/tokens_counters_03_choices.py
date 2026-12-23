@@ -55,6 +55,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_claim_crossover_runtime import (
     CLAIM_THE_KINGDOM_FOURTH_PLAN_CAPABILITY,
     CLAIM_THE_KINGDOM_FOURTH_PLAN_HANDLER_ID,
@@ -163,30 +164,27 @@ class Vault112Chapter3ChoiceHandler:
         if stage == "pay":
             energy = context.query.player_counter(player, "energy")
             if energy <= 0:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap({**dict(effect), "stage": "pay", "_energy_available": 0}),
-                    auto_continue=AutoContinue(reason="You have 0 energy; no energy can be paid for Vault 112 chapter III."),
+                    reason="You have 0 energy; no energy can be paid for Vault 112 chapter III.",
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"Pay any amount of {{E}} (0 to {energy}). If you pay 1 or more, "
-                        f"shuffle your library and exile that many cards from the top, then you may "
-                        f"play one without paying its mana cost."
-                    ),
-                    choice=ScalarChoice(
-                        "amount",
-                        value_type="integer",
-                        minimum=0,
-                        maximum=energy,
-                    ),
-                    public_context=FrozenMap({
-                        "stack": context.stack_ref,
-                        "stage": "pay",
-                        "energy_available": energy,
-                    }),
+            return requested_preparation(
+                prompt=(
+                    f"Pay any amount of {{E}} (0 to {energy}). If you pay 1 or more, "
+                    f"shuffle your library and exile that many cards from the top, then you may "
+                    f"play one without paying its mana cost."
                 ),
+                choice=ScalarChoice(
+                    "amount",
+                    value_type="integer",
+                    minimum=0,
+                    maximum=energy,
+                ),
+                public_context=FrozenMap({
+                    "stack": context.stack_ref,
+                    "stage": "pay",
+                    "energy_available": energy,
+                }),
                 continuation_effect=FrozenMap({
                     **dict(effect),
                     "stage": "pay",
@@ -203,26 +201,23 @@ class Vault112Chapter3ChoiceHandler:
             raise SemanticChoiceError(str(exc)) from exc
         options = tuple(context.query.authorized_cast_options())
         if not exiled or not options:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No playable cards among those exiled by Vault 112 chapter III."),
+                reason="No playable cards among those exiled by Vault 112 chapter III.",
             )
         exiled_rows = []
         for _oid, ref, _logical in exiled:
             row = context.query.object(ref, zones=("exile",))
             exiled_rows.append({"id": ref, "name": row.printed_name if row is not None else ref})
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may play one of the cards exiled with Vault 112 without paying its mana cost.",
-                choice=CastOrDeclineChoice(options, allow_decline=True, selection="play"),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "stage": "play",
-                    "exiled_cards": exiled_rows,
-                    "cast_options": list(options),
-                }),
-            ),
+        return requested_preparation(
+            prompt="You may play one of the cards exiled with Vault 112 without paying its mana cost.",
+            choice=CastOrDeclineChoice(options, allow_decline=True, selection="play"),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "stage": "play",
+                "exiled_cards": exiled_rows,
+                "cast_options": list(options),
+            }),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "stage": "play",
@@ -263,14 +258,12 @@ class Vault112Chapter3ChoiceHandler:
                 raise SemanticChoiceError(f"Choose an integer energy amount between 0 and {max_energy}")
             if amount == 0:
                 return SemanticChoiceCompletion()
-            return SemanticChoiceCompletion(
-                intents=(
-                    Vault112PayShuffleExileIntent(
-                        actor=player,
-                        stack_ref=continuation.stack_ref,
-                        amount=amount,
-                        reason=reason,
-                    ),
+            return intent_completion(
+                intent=Vault112PayShuffleExileIntent(
+                    actor=player,
+                    stack_ref=continuation.stack_ref,
+                    amount=amount,
+                    reason=reason,
                 ),
             )
 
@@ -288,16 +281,14 @@ class Vault112Chapter3ChoiceHandler:
         submitted = _submitted_play(response)
         if submitted is None:
             return SemanticChoiceCompletion()
-        return SemanticChoiceCompletion(
-            intents=(
-                Vault112PlayExiledFreeIntent(
-                    actor=player,
-                    stack_ref=continuation.stack_ref,
-                    exiled_entries=exiled,
-                    options_fingerprint=fingerprint,
-                    response=submitted,
-                    reason=reason,
-                ),
+        return intent_completion(
+            intent=Vault112PlayExiledFreeIntent(
+                actor=player,
+                stack_ref=continuation.stack_ref,
+                exiled_entries=exiled,
+                options_fingerprint=fingerprint,
+                response=submitted,
+                reason=reason,
             ),
         )
 
@@ -357,8 +348,7 @@ class Vault11SecretVoteChoiceHandler:
             draw_effects = tuple(
                 FrozenMap({"op": "draw", "player": seat, "count": 1}) for seat in order
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     **dict(effect),
                     "controller": controller,
@@ -367,40 +357,34 @@ class Vault11SecretVoteChoiceHandler:
                     "_candidates": FrozenMap({}),
                     "_stack_ref": context.stack_ref,
                 }),
-                preparation_intents=(
-                    Vault11RevealVotesIntent(
-                        actor=controller,
-                        stack_ref=context.stack_ref,
-                        ballots=tuple((seat, None) for seat in order),
-                        winners=(),
-                        outcome="draw_all",
-                        reason=context.stack_label,
-                    ),
+                intent=Vault11RevealVotesIntent(
+                    actor=controller,
+                    stack_ref=context.stack_ref,
+                    ballots=tuple((seat, None) for seat in order),
+                    winners=(),
+                    outcome="draw_all",
+                    reason=context.stack_label,
                 ),
-                auto_continue=AutoContinue(
-                    reason="No creatures on the battlefield; no creature got votes, so each player draws a card.",
-                    prepend_effects=draw_effects,
-                ),
+                reason="No creatures on the battlefield; no creature got votes, so each player draws a card.",
+                prepend_effects=draw_effects,
             )
         legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Secretly vote for up to one creature on the battlefield.",
-                choice=ObjectChoice(
-                    "creature",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                ),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "secret_vote": True,
-                }),
-                simultaneous_actors=order,
+        return requested_preparation(
+            prompt="Secretly vote for up to one creature on the battlefield.",
+            choice=ObjectChoice(
+                "creature",
+                legal_refs,
+                ("battlefield",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="actor_private",
             ),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "secret_vote": True,
+            }),
+            simultaneous_actors=order,
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "controller": controller,
@@ -466,16 +450,14 @@ class Vault11SecretVoteChoiceHandler:
                 for seat in order
                 if seat in query.active_seats
             )
-            return SemanticChoiceCompletion(
-                intents=(
-                    Vault11RevealVotesIntent(
-                        actor=controller,
-                        stack_ref=continuation.stack_ref,
-                        ballots=ordered_ballots,
-                        winners=(),
-                        outcome="draw_all",
-                        reason=reason,
-                    ),
+            return intent_completion(
+                intent=Vault11RevealVotesIntent(
+                    actor=controller,
+                    stack_ref=continuation.stack_ref,
+                    ballots=ordered_ballots,
+                    winners=(),
+                    outcome="draw_all",
+                    reason=reason,
                 ),
                 prepend_effects=draw_effects,
             )
@@ -489,16 +471,14 @@ class Vault11SecretVoteChoiceHandler:
             and not row.phased_out
             and row.logical_object_id == candidates[ref]
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                Vault11RevealVotesIntent(
-                    actor=controller,
-                    stack_ref=continuation.stack_ref,
-                    ballots=ordered_ballots,
-                    winners=winners,
-                    outcome="destroy_winners",
-                    reason=reason,
-                ),
+        return intent_completion(
+            intent=Vault11RevealVotesIntent(
+                actor=controller,
+                stack_ref=continuation.stack_ref,
+                ballots=ordered_ballots,
+                winners=winners,
+                outcome="destroy_winners",
+                reason=reason,
             ),
             prepend_effects=destroy_effects,
         )
@@ -570,47 +550,37 @@ class CounterpointChoiceHandler:
                 "_target_stack_ref": target_ref,
                 "_target_stack_mv": target_mv,
             })
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    CounterStackIntent(
-                        actor=player,
-                        stack_ref=target_ref,
-                        reason=context.stack_label,
-                        countered_by=player,
-                    ),
+                intent=CounterStackIntent(
+                    actor=player,
+                    stack_ref=target_ref,
+                    reason=context.stack_label,
+                    countered_by=player,
                 ),
-                auto_continue=AutoContinue(
-                    reason="Countered target spell; checking graveyard for eligible spells to cast free.",
-                    prepend_effects=(cast_stage,),
-                ),
+                reason="Countered target spell; checking graveyard for eligible spells to cast free.",
+                prepend_effects=(cast_stage,),
             )
 
         # stage == "cast"
         options = tuple(context.query.authorized_cast_options())
         if not options:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason=f"No eligible creature, instant, sorcery, or planeswalker card with mana value {target_mv} or less in graveyard.",
-                ),
+                reason=f"No eligible creature, instant, sorcery, or planeswalker card with mana value {target_mv} or less in graveyard.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"You may cast a creature, instant, sorcery, or planeswalker spell from your "
-                    f"graveyard with mana value {target_mv} or less without paying its mana cost."
-                ),
-                choice=CastOrDeclineChoice(options, allow_decline=True),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "stage": "cast",
-                    "max_mana_value": target_mv,
-                    "cast_options": list(options),
-                }),
+        return requested_preparation(
+            prompt=(
+                f"You may cast a creature, instant, sorcery, or planeswalker spell from your "
+                f"graveyard with mana value {target_mv} or less without paying its mana cost."
             ),
+            choice=CastOrDeclineChoice(options, allow_decline=True),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "stage": "cast",
+                "max_mana_value": target_mv,
+                "cast_options": list(options),
+            }),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "stage": "cast",
@@ -652,16 +622,14 @@ class CounterpointChoiceHandler:
         submitted = _submitted_cast(response)
         if submitted is None:
             return SemanticChoiceCompletion()
-        return SemanticChoiceCompletion(
-            intents=(
-                CounterpointCastGraveyardFreeIntent(
-                    actor=player,
-                    stack_ref=continuation.stack_ref,
-                    max_mana_value=target_mv,
-                    options_fingerprint=fingerprint,
-                    response=submitted,
-                    reason=_frame_label(continuation, COUNTERPOINT_NAME),
-                ),
+        return intent_completion(
+            intent=CounterpointCastGraveyardFreeIntent(
+                actor=player,
+                stack_ref=continuation.stack_ref,
+                max_mana_value=target_mv,
+                options_fingerprint=fingerprint,
+                response=submitted,
+                reason=_frame_label(continuation, COUNTERPOINT_NAME),
             ),
         )
 
@@ -713,10 +681,9 @@ class WoodwurmAttackChoiceHandler:
         })
 
         if max_mv <= 0 or not looked_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"{EMERGENT_WOODWURM_NAME}: no cards to look at."),
+                reason=f"{EMERGENT_WOODWURM_NAME}: no cards to look at.",
             )
 
         if not eligible_refs:
@@ -729,32 +696,26 @@ class WoodwurmAttackChoiceHandler:
                 source_ref=source_ref,
                 reason=EMERGENT_WOODWURM_NAME,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(
-                    reason=f"{EMERGENT_WOODWURM_NAME}: no eligible permanent card with mana value {max_mv} or less; bottoming in random order.",
-                ),
-                preparation_intents=(intent,),
+                reason=f"{EMERGENT_WOODWURM_NAME}: no eligible permanent card with mana value {max_mv} or less; bottoming in random order.",
+                intent=intent,
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{EMERGENT_WOODWURM_NAME}: You may put a permanent card with mana value "
-                    f"{max_mv} or less from among the top {len(looked_refs)} card(s) of your "
-                    f"library onto the battlefield. The rest go on the bottom in a random order."
-                ),
-                choice=ObjectChoice(
-                    field_name="chosen_refs",
-                    legal_refs=eligible_refs,
-                    zones=("library",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="you",
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{EMERGENT_WOODWURM_NAME}: You may put a permanent card with mana value "
+                f"{max_mv} or less from among the top {len(looked_refs)} card(s) of your "
+                f"library onto the battlefield. The rest go on the bottom in a random order."
+            ),
+            choice=ObjectChoice(
+                field_name="chosen_refs",
+                legal_refs=eligible_refs,
+                zones=("library",),
+                minimum=0,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="you",
             ),
             continuation_effect=cont,
         )
@@ -797,7 +758,7 @@ class WoodwurmAttackChoiceHandler:
             source_ref=source_ref,
             reason=EMERGENT_WOODWURM_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B3_21_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -806,32 +767,7 @@ P2_B3_21_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_20_choices ===
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "card_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
 
 
 def _will_trigger_fourth_plan(
@@ -951,8 +887,7 @@ class ClaimTheKingdomLandfallChoiceHandler:
                 fourth_plan_target_ref=fourth_plan_target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CLAIM_THE_KINGDOM_LANDFALL_OP,
@@ -964,11 +899,9 @@ class ClaimTheKingdomLandfallChoiceHandler:
                         "fourth_plan_target_ref": fourth_plan_target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=prepend,
-                ),
+                intent=intent,
+                reason="presupplied_target",
+                prepend_effects=prepend,
             )
 
         if not legal:
@@ -980,8 +913,7 @@ class ClaimTheKingdomLandfallChoiceHandler:
                 fourth_plan_target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CLAIM_THE_KINGDOM_LANDFALL_OP,
@@ -993,11 +925,8 @@ class ClaimTheKingdomLandfallChoiceHandler:
                         "fourth_plan_target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1006,9 +935,6 @@ class ClaimTheKingdomLandfallChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1031,7 +957,6 @@ class ClaimTheKingdomLandfallChoiceHandler:
                     "fourth_plan_target_ref": fourth_plan_target_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1072,8 +997,8 @@ class ClaimTheKingdomLandfallChoiceHandler:
             fourth_plan_target_ref=fourth_plan_target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=prepend,
         )
 
@@ -1150,8 +1075,7 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CLAIM_THE_KINGDOM_FOURTH_PLAN_OP,
@@ -1162,11 +1086,8 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -1177,8 +1098,7 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CLAIM_THE_KINGDOM_FOURTH_PLAN_OP,
@@ -1189,11 +1109,8 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1205,9 +1122,6 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1229,7 +1143,6 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
                     "_source_object_id": source_oid,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1259,9 +1172,8 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1373,8 +1285,7 @@ class CrossoverCollaborationChoiceHandler:
             tapped_refs=tapped_refs,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": CROSSOVER_COLLABORATION_OP,
@@ -1387,11 +1298,8 @@ class CrossoverCollaborationChoiceHandler:
                     "tapped_refs": list(tapped_refs),
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="impulse_exile_two_teamwork_treasure",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="impulse_exile_two_teamwork_treasure",
         )
 
     def complete(
@@ -1420,9 +1328,8 @@ class CrossoverCollaborationChoiceHandler:
             tapped_refs=tapped_refs,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

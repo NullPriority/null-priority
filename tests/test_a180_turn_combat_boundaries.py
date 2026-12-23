@@ -1,5 +1,6 @@
 """Pinned November CR 509/510 and 500/502 boundary witnesses."""
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,8 +34,7 @@ class BoundaryTests(unittest.TestCase):
     def reject(self, session, seat, command):
         before = authoritative_state_hash(session.state)
         previous = len(session.commands)
-        rejected = session.act("pilot:" + seat, command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, session.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual(previous, len(session.commands))
 
@@ -89,8 +89,7 @@ class BoundaryTests(unittest.TestCase):
         self.assertFalse(session.state.combat.blockers)
         command = dict(command, blocks={first.ref: attacker.ref})
         self.reject(session, "C", command)
-        result = session.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", command)
         self.assertTrue(session.state.cards[lands[0].object_id].tapped)
         self.assertEqual({attacker.object_id: [first.object_id]}, session.state.combat.blockers)
         self.assertFalse(session.state.stack)
@@ -191,8 +190,7 @@ class BoundaryTests(unittest.TestCase):
         self.reject(session, "A", assign(3))
         self.assertEqual([0, 0, 0], marks())
         self.assertEqual(before, session.state.priority_epoch)
-        result = session.act("pilot:A", assign(2))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", assign(2))
         self.assertEqual([3, 2, 2], marks())
         self.assertEqual(before + 1, session.state.priority_epoch)
         self.assertEqual("A", session.state.priority_player)
@@ -319,8 +317,7 @@ class BoundaryTests(unittest.TestCase):
         }
         self.reject(session, "B", dict(block, mana=choices[:1], payment={"C": 1}))
         self.assertFalse(any(session.state.cards[land.object_id].tapped for land in lands))
-        result = session.act("pilot:B", block)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", block)
         self.assertEqual([False, True, True],
                          [session.state.cards[land.object_id].tapped for land in lands])
         event = next(e for e in reversed(session.state.events) if e.code == "combat.block")
@@ -341,10 +338,9 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual(1, constraints["maximum_requirements"])
         self.reject(session, "B", {"a": "block", "blk": {}})
         self.reject(session, "B", {"a": "block", "blk": {first.ref: attacker.ref}})
-        result = session.act("pilot:B", {"a": "block", "blk": {
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"a": "block", "blk": {
             first.ref: attacker.ref, second.ref: attacker.ref,
         }})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, current_attacker_blocker_count(session.state, attacker.object_id))
         self.replay(session)
         for removed, expected in ((first, 1), (second, 0)):
@@ -562,8 +558,7 @@ class BoundaryTests(unittest.TestCase):
                 self.assertEqual([blockers["B"].object_id],
                                  session.state.combat.blockers[attackers["B"].object_id])
             blocks = {blockers[seat].ref: attackers[seat].ref} if seat == "B" else {}
-            result = session.act("pilot:" + seat, {"a": "block", "blk": blocks})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:" + seat, {"a": "block", "blk": blocks})
         self.assertTrue(session.state.combat.blockers_declared)
         self.assertEqual("A", session.state.priority_player)
         self.assertEqual([attackers["C"].ref],

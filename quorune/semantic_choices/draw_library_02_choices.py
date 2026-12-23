@@ -82,6 +82,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b1_19_choices ===
@@ -148,28 +149,26 @@ def _next_bounce_step(
                 "_current_candidates": FrozenMap(eligible),
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose a nonland permanent you control with the greatest mana value "
-                    "among permanents you control to return to its owner's hand."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    visibility="public",
-                    controller_relation="actor",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "phase": "bounce",
-                        "chosen_by_prior_players": [entry[0] for entry in chosen_bounces],
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "Choose a nonland permanent you control with the greatest mana value "
+                "among permanents you control to return to its owner's hand."
+            ),
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="public",
+                controller_relation="actor",
+            ),
+            public_context=FrozenMap(
+                {
+                    "phase": "bounce",
+                    "chosen_by_prior_players": [entry[0] for entry in chosen_bounces],
+                }
             ),
             continuation_effect=cont,
         )
@@ -208,14 +207,11 @@ def _next_bounce_step(
         if active_discard_seats
         else ()
     )
-    return SemanticChoicePreparation(
-        request=None,
+    return automatic_preparation(
         continuation_effect=FrozenMap(dict(effect)),
-        preparation_intents=bounce_intents,
-        auto_continue=AutoContinue(
-            reason="Return chosen nonland permanents simultaneously, then each opponent discards a card.",
-            prepend_effects=prepend,
-        ),
+        intents=bounce_intents,
+        reason="Return chosen nonland permanents simultaneously, then each opponent discards a card.",
+        prepend_effects=prepend,
     )
 
 
@@ -255,21 +251,19 @@ def _next_discard_step(
             }
         )
         # Privacy (Scryfall 2018-10-05): never reveal prior opponents' chosen discard cards.
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose a card in your hand to discard without revealing it.",
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("hand",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                ),
-                public_context=FrozenMap({"phase": "discard"}),
+        return requested_preparation(
+            prompt="Choose a card in your hand to discard without revealing it.",
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("hand",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="actor_private",
+                owner_relation="actor",
             ),
+            public_context=FrozenMap({"phase": "discard"}),
             continuation_effect=cont,
         )
 
@@ -285,11 +279,10 @@ def _next_discard_step(
         if chosen_discards
         else ()
     )
-    return SemanticChoicePreparation(
-        request=None,
+    return automatic_preparation(
         continuation_effect=FrozenMap(dict(effect)),
-        preparation_intents=discard_intents,
-        auto_continue=AutoContinue(reason="Discard all chosen cards simultaneously."),
+        intents=discard_intents,
+        reason="Discard all chosen cards simultaneously.",
     )
 
 
@@ -431,7 +424,7 @@ class DispersalBounceAndDiscardChoiceHandler:
                 entries=tuple((e[0], e[1], e[2]) for e in chosen_discards),
                 reason=continuation.note or "Dispersal",
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         raise SemanticChoiceError(f"Unsupported Dispersal phase {phase!r}")
 
@@ -561,26 +554,24 @@ class DanseMacabreChoiceHandler:
                         "_eligible_refs": eligible,
                     }
                 )
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=f"{DANSE_MACABRE_NAME}: {player} chooses a nontoken creature to sacrifice.",
-                        choice=ObjectChoice(
-                            "sacrifice",
-                            eligible,
-                            ("battlefield",),
-                            minimum=1,
-                            maximum=1,
-                            optional=False,
-                            visibility="public",
-                        ),
-                        public_context=FrozenMap(
-                            {
-                                "card_name": DANSE_MACABRE_NAME,
-                                "phase": "sacrifice",
-                                "choosing_player": player,
-                                "controller": actor,
-                            }
-                        ),
+                return requested_preparation(
+                    prompt=f"{DANSE_MACABRE_NAME}: {player} chooses a nontoken creature to sacrifice.",
+                    choice=ObjectChoice(
+                        "sacrifice",
+                        eligible,
+                        ("battlefield",),
+                        minimum=1,
+                        maximum=1,
+                        optional=False,
+                        visibility="public",
+                    ),
+                    public_context=FrozenMap(
+                        {
+                            "card_name": DANSE_MACABRE_NAME,
+                            "phase": "sacrifice",
+                            "choosing_player": player,
+                            "controller": actor,
+                        }
                     ),
                     continuation_effect=continuation,
                 )
@@ -604,14 +595,11 @@ class DanseMacabreChoiceHandler:
                 "_stack_ref": stack_ref,
             }
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=next_effect,
-            preparation_intents=(sac_intent,),
-            auto_continue=AutoContinue(
-                reason=f"{DANSE_MACABRE_NAME}: sacrificing chosen nontoken creatures and rolling d20.",
-                prepend_effects=(dict(next_effect),),
-            ),
+            intent=sac_intent,
+            reason=f"{DANSE_MACABRE_NAME}: sacrificing chosen nontoken creatures and rolling d20.",
+            prepend_effects=(dict(next_effect),),
         )
 
     def _prepare_return(
@@ -628,7 +616,6 @@ class DanseMacabreChoiceHandler:
         if receipt is None:
             return AutoContinue(
                 reason=f"{DANSE_MACABRE_NAME}: no sacrifice/roll receipt found.",
-                prepend_effects=(),
             )
         sacrificed_refs = tuple(str(r) for r in receipt.get("sacrificed_refs", ()))
         eligible = tuple(
@@ -650,14 +637,10 @@ class DanseMacabreChoiceHandler:
                 stack_ref=stack_ref,
                 chosen_refs=(),
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{DANSE_MACABRE_NAME} ({outcome_band}, {total}): no creature cards in graveyards to return.",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason=f"{DANSE_MACABRE_NAME} ({outcome_band}, {total}): no creature cards in graveyards to return.",
             )
 
         if total >= 15:
@@ -689,30 +672,28 @@ class DanseMacabreChoiceHandler:
                 "_max_return": max_choices,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt,
-                choice=ObjectChoice(
-                    "return",
-                    eligible,
-                    ("graveyard",),
-                    minimum=min_choices,
-                    maximum=max_choices,
-                    optional=optional,
-                    visibility="public",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": DANSE_MACABRE_NAME,
-                        "phase": "return",
-                        "controller": actor,
-                        "d20_roll": d20_roll,
-                        "toughness_modifier": toughness_mod,
-                        "total": total,
-                        "outcome_band": outcome_band,
-                        "max_return": max_choices,
-                    }
-                ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=ObjectChoice(
+                "return",
+                eligible,
+                ("graveyard",),
+                minimum=min_choices,
+                maximum=max_choices,
+                optional=optional,
+                visibility="public",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": DANSE_MACABRE_NAME,
+                    "phase": "return",
+                    "controller": actor,
+                    "d20_roll": d20_roll,
+                    "toughness_modifier": toughness_mod,
+                    "total": total,
+                    "outcome_band": outcome_band,
+                    "max_return": max_choices,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -756,7 +737,6 @@ class DanseMacabreChoiceHandler:
                     "_d20_roll_override": override,
                 }
                 return SemanticChoiceCompletion(
-                    intents=(),
                     prepend_effects=(next_effect,),
                 )
 
@@ -775,8 +755,8 @@ class DanseMacabreChoiceHandler:
                 "_source_ref": source_ref,
                 "_stack_ref": stack_ref,
             }
-            return SemanticChoiceCompletion(
-                intents=(sac_intent,),
+            return intent_completion(
+                intent=sac_intent,
                 prepend_effects=(return_effect,),
             )
 
@@ -796,15 +776,13 @@ class DanseMacabreChoiceHandler:
                 raise SemanticChoiceError(
                     f"{DANSE_MACABRE_NAME}: must return a creature card put into a graveyard this way"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    DanseMacabreReturnIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        stack_ref=stack_ref,
-                        chosen_refs=selected,
-                    ),
-                )
+            return intent_completion(
+                intent=DanseMacabreReturnIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    stack_ref=stack_ref,
+                    chosen_refs=selected,
+                ),
             )
 
         raise SemanticChoiceError(f"Unknown Danse Macabre completion phase: {phase!r}")
@@ -875,14 +853,10 @@ class DivinersPortentChoiceHandler:
                 log_roll=False,
                 draw_x=x_value > 0,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{DIVINERS_PORTENT_NAME} ({outcome_band}, {total}): drawing {x_value} card(s).",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason=f"{DIVINERS_PORTENT_NAME} ({outcome_band}, {total}): drawing {x_value} card(s).",
             )
 
         if phase != "roll":
@@ -918,14 +892,11 @@ class DivinersPortentChoiceHandler:
                 "_hand_count": hand_count,
                 "_total": total,
             }
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(roll_intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{DIVINERS_PORTENT_NAME}: rolled {d20_roll} + {hand_count} = {total} (15+); scry {x_value}, then draw {x_value}.",
-                    prepend_effects=(scry_effect, draw_effect),
-                ),
+                intent=roll_intent,
+                reason=f"{DIVINERS_PORTENT_NAME}: rolled {d20_roll} + {hand_count} = {total} (15+); scry {x_value}, then draw {x_value}.",
+                prepend_effects=(scry_effect, draw_effect),
             )
 
         # 1-14 band OR X == 0: log die roll and draw X (if > 0) directly.
@@ -940,14 +911,10 @@ class DivinersPortentChoiceHandler:
             log_roll=True,
             draw_x=x_value > 0,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{DIVINERS_PORTENT_NAME}: rolled {d20_roll} + {hand_count} = {total} ({outcome_band}); draw {x_value}.",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason=f"{DIVINERS_PORTENT_NAME}: rolled {d20_roll} + {hand_count} = {total} ({outcome_band}); draw {x_value}.",
         )
 
     def complete(
@@ -1027,10 +994,8 @@ class CaparoctiTapCostChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "source_object_id", "") or getattr(item, "ref", "") or "")
         candidates = legal_caparocti_tap_targets(host_or_query, controller)
         if len(candidates) < 2:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="fewer_than_two_untapped_artifacts_or_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="fewer_than_two_untapped_artifacts_or_creatures",
             )
         request = SemanticChoiceRequest(
             prompt=f"{CAPAROCTI_NAME}: You may tap two untapped artifacts and/or creatures you control to discover {CAPAROCTI_DISCOVER_VALUE}.",
@@ -1053,7 +1018,6 @@ class CaparoctiTapCostChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -1076,7 +1040,7 @@ class CaparoctiTapCostChoiceHandler:
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
         refs = _extract_refs(response, "tap_refs")
         if len(refs) == 0:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
+            return SemanticChoiceCompletion()
         if len(refs) != 2 or len(set(refs)) != 2:
             raise SemanticChoiceError(f"{CAPAROCTI_NAME}: must tap either 0 (decline) or 2 distinct permanents.")
         legal = set(legal_caparocti_tap_targets(host_or_query, controller))
@@ -1092,14 +1056,12 @@ class CaparoctiTapCostChoiceHandler:
                 "turn_sequence": turn_seq,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                CaparoctiTapCostIntent(
-                    actor=controller,
-                    source_ref=source_ref,
-                    tap_refs=refs,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=CaparoctiTapCostIntent(
+                actor=controller,
+                source_ref=source_ref,
+                tap_refs=refs,
+                turn_sequence=turn_seq,
             ),
             prepend_effects=(discover_effect,),
         )
@@ -1126,9 +1088,8 @@ class CaparoctiDiscoverChoiceHandler:
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
         hit_ref, missed_refs = preview_discover_scan(host_or_query, controller, discover_value)
         if hit_ref is None:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_discover_hit"),
+            return automatic_preparation(
+                reason="no_discover_hit",
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -1161,7 +1122,6 @@ class CaparoctiDiscoverChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -1193,36 +1153,30 @@ class CaparoctiDiscoverChoiceHandler:
         else:
             missed_refs = ()
         if hit_ref is None:
-            return SemanticChoiceCompletion(
-                intents=(
-                    CaparoctiDiscoverIntent(
-                        actor=controller,
-                        source_ref=source_ref,
-                        hit_ref=None,
-                        missed_refs=missed_refs,
-                        action="none",
-                        discover_value=discover_value,
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=CaparoctiDiscoverIntent(
+                    actor=controller,
+                    source_ref=source_ref,
+                    hit_ref=None,
+                    missed_refs=missed_refs,
+                    action="none",
+                    discover_value=discover_value,
+                    turn_sequence=turn_seq,
                 ),
-                prepend_effects=(),
             )
         action = _extract_scalar(response, "discover_action")
         if action not in (CAPAROCTI_OPTION_CAST, CAPAROCTI_OPTION_HAND):
             raise SemanticChoiceError(f"{CAPAROCTI_NAME}: invalid discover action {action!r}.")
-        return SemanticChoiceCompletion(
-            intents=(
-                CaparoctiDiscoverIntent(
-                    actor=controller,
-                    source_ref=source_ref,
-                    hit_ref=hit_ref,
-                    missed_refs=missed_refs,
-                    action=action,
-                    discover_value=discover_value,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=CaparoctiDiscoverIntent(
+                actor=controller,
+                source_ref=source_ref,
+                hit_ref=hit_ref,
+                missed_refs=missed_refs,
+                action=action,
+                discover_value=discover_value,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1246,9 +1200,8 @@ class CaseCrimsonPulseEtbChoiceHandler:
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
         hand_refs = legal_hand_card_refs(host_or_query, controller)
         if not hand_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_hand_skip_discard"),
+            return automatic_preparation(
+                reason="empty_hand_skip_discard",
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -1264,8 +1217,6 @@ class CaseCrimsonPulseEtbChoiceHandler:
                 field_name="discard_ref",
                 legal_refs=hand_refs,
                 zones=("hand",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -1278,7 +1229,6 @@ class CaseCrimsonPulseEtbChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -1301,32 +1251,26 @@ class CaseCrimsonPulseEtbChoiceHandler:
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
         hand_refs = legal_hand_card_refs(host_or_query, controller)
         if not hand_refs:
-            return SemanticChoiceCompletion(
-                intents=(
-                    CaseCrimsonPulseEtbIntent(
-                        actor=controller,
-                        source_ref=source_ref,
-                        discard_ref=None,
-                        draw_count=2,
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=CaseCrimsonPulseEtbIntent(
+                    actor=controller,
+                    source_ref=source_ref,
+                    discard_ref=None,
+                    draw_count=2,
+                    turn_sequence=turn_seq,
                 ),
-                prepend_effects=(),
             )
         refs = _extract_refs(response, "discard_ref")
         if len(refs) != 1 or refs[0] not in hand_refs:
             raise SemanticChoiceError(f"{CASE_CRIMSON_PULSE_NAME}: must discard one legal card from hand.")
-        return SemanticChoiceCompletion(
-            intents=(
-                CaseCrimsonPulseEtbIntent(
-                    actor=controller,
-                    source_ref=source_ref,
-                    discard_ref=refs[0],
-                    draw_count=2,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=CaseCrimsonPulseEtbIntent(
+                actor=controller,
+                source_ref=source_ref,
+                discard_ref=refs[0],
+                draw_count=2,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1348,9 +1292,8 @@ class CaseCrimsonPulseSolveChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "source_object_id", "") or getattr(item, "ref", "") or "")
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="case_solve_no_choice"),
+        return automatic_preparation(
+            reason="case_solve_no_choice",
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -1371,15 +1314,12 @@ class CaseCrimsonPulseSolveChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "source_object_id", "") or getattr(item, "ref", "") or "")
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
-        return SemanticChoiceCompletion(
-            intents=(
-                CaseCrimsonPulseSolveIntent(
-                    actor=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=CaseCrimsonPulseSolveIntent(
+                actor=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1403,9 +1343,8 @@ class CaseCrimsonPulseUpkeepChoiceHandler:
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
         case_card = _card_by_object_id_or_ref(host_or_query, source_ref)
         reason = "case_upkeep_no_choice" if is_case_solved(host_or_query, case_card) else "case_not_solved"
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason=reason),
+        return automatic_preparation(
+            reason=reason,
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -1426,16 +1365,13 @@ class CaseCrimsonPulseUpkeepChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "source_object_id", "") or getattr(item, "ref", "") or "")
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
-        return SemanticChoiceCompletion(
-            intents=(
-                CaseCrimsonPulseUpkeepIntent(
-                    actor=controller,
-                    source_ref=source_ref,
-                    draw_count=2,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=CaseCrimsonPulseUpkeepIntent(
+                actor=controller,
+                source_ref=source_ref,
+                draw_count=2,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 

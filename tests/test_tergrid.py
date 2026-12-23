@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_event_card_return as prior_returns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -32,19 +33,15 @@ class TergridTests(InheritedNativeFixture, unittest.TestCase):
     submit = prior_returns.OpponentSacrificeReturnTests.submit
     rites = prior_returns.OpponentSacrificeReturnTests.rites
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixture = ROOT / "tests/fixtures"
-        database = Path(cls.temporary.name) / "opponent-graveyard-option.sqlite3"
-        build_fixture_database([fixture / "opponent-sacrifice-return-cards.json",
-                                fixture / "opponent-graveyard-option-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Tergrid different faces", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 32),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-graveyard-option.sqlite3",
+        sources=(
+            "opponent-sacrifice-return-cards.json",
+            "opponent-graveyard-option-cards.json",
+        ),
+        deck_name="Tergrid different faces",
+        land_count=32,
+    )
 
     def source(self, game, *, zone="battlefield"):
         source = self.add(game.engine, CARD, ref="tergrid-source", zone=zone)

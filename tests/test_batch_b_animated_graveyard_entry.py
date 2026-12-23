@@ -1,5 +1,6 @@
 """Original prospective animated-entry tests for functional-01 enrollment."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -68,8 +69,7 @@ class AnnouncedGraveyardAnimationWitnesses(InheritedNativeFixture, unittest.Test
         foreign = self.add(game.engine, "Ancient Escapement", seat="B", zone="graveyard", ref="FOREIGN")
         for card in (spell, observer, zero, other_zero, two, aura, high, foreign):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 1})
         offer = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                      if row["id"] == f"cast:{spell.ref}")
         return game, spell, observer, zero, other_zero, two, aura, high, foreign, offer
@@ -88,8 +88,7 @@ class AnnouncedGraveyardAnimationWitnesses(InheritedNativeFixture, unittest.Test
                 result = game.act("pilot:A", self._submission(offer, x, cards))
                 self.assertFalse(result.ok)
                 self.assertEqual(starting_state, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", self._submission(offer, 0, []))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self._submission(offer, 0, []))
         self.assertIsNone(self.resolve(game))
         self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in (zero, other_zero, two)))
         self.replay(game, load=True)
@@ -98,8 +97,7 @@ class AnnouncedGraveyardAnimationWitnesses(InheritedNativeFixture, unittest.Test
         game, _, observer, zero, _, two, _, _, _, offer = self._scene(seed)
         original = {card.object_id: card.logical_object_id for card in (zero, two)}
         life = game.state.players["A"].life
-        result = game.act("pilot:A", self._submission(offer, x, [zero, two]))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self._submission(offer, x, [zero, two]))
         game = self.replay(game, load=True)
         while game.state.stack and game.state.stack[-1].kind == "spell":
             actor = game.pending_principals()[0]
@@ -143,14 +141,12 @@ class AnnouncedGraveyardAnimationWitnesses(InheritedNativeFixture, unittest.Test
         game, spell = self._dance(907118)
         cards = [self.add(game.engine, "The Workshop Vow" if index % 2 else "Ancient Escapement",
                           zone="graveyard", ref=f"dance-target-{index}") for index in range(15)]
-        self.prepare(game, mana={"C": 14, "W": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 14, "W": 1, "U": 1})
         offer = self.action(game, "A", spell)
         self.assertEqual(14, offer["target_schema"]["groups"][0]["max"])
         self.assertEqual({card.ref for card in cards}, set(offer["target_schema"]["legal_refs"]))
         self.assertFalse(game.act("pilot:A", self._submission(offer, 14, cards)).ok)
-        receipt = game.act("pilot:A", self._submission(offer, 14, cards[:14]))
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, game.act, "pilot:A", self._submission(offer, 14, cards[:14]))
         self.assertIsNone(self.resolve(game))
         for card in cards[:14]:
             self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
@@ -164,12 +160,10 @@ class AnnouncedGraveyardAnimationWitnesses(InheritedNativeFixture, unittest.Test
                 existing = self.add(game.engine, "Dueling Grounds", ref="existing-copy-source")
                 invocation = self.add(game.engine, "Estrid's Invocation", zone="graveyard", ref="entering-copier")
                 other = self.add(game.engine, "The Workshop Vow", zone="graveyard", ref="simultaneous-enchantment")
-                self.prepare(game, mana={"C": 6, "W": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 6, "W": 1, "U": 1})
                 offer = self.action(game, "A", spell)
                 targets = [other, invocation] if reverse else [invocation, other]
-                receipt = game.act("pilot:A", self._submission(offer, 6, targets))
-                self.assertTrue(receipt.ok, receipt.summary)
+                receipt = scenario.accepted_action(self, game.act, "pilot:A", self._submission(offer, 6, targets))
                 self.assertEqual("replacement.order", self.resolve(game).kind)
                 options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
                 copies = [option for option in options if not option["id"].startswith("decline:")]

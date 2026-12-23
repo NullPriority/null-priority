@@ -50,6 +50,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
@@ -112,9 +113,8 @@ class NoWitnessesChoiceHandler:
         controller = str(effect.get("player") or actor)
         max_count, investigating = players_with_most_creatures(host)
         del max_count, investigating
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="no_witnesses_no_choice"),
+        return automatic_preparation(
+            reason="no_witnesses_no_choice",
             continuation_effect=FrozenMap(
                 {
                     "op": NO_WITNESSES_OP,
@@ -135,14 +135,11 @@ class NoWitnessesChoiceHandler:
         del host, response
         source_ref = str(effect.get("source_ref") or "")
         controller = str(effect.get("player") or actor)
-        return SemanticChoiceCompletion(
-            intents=(
-                NoWitnessesIntent(
-                    source_ref=source_ref,
-                    controller=controller,
-                ),
+        return intent_completion(
+            intent=NoWitnessesIntent(
+                source_ref=source_ref,
+                controller=controller,
             ),
-            prepend_effects=(),
         )
 
 
@@ -172,27 +169,24 @@ class ProjektorInspectorChoiceHandler:
             effect.get("draw_token")
             or f"t{_current_turn_sequence(host)}:{trigger_event}:{trigger_subject_ref}"
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{PROJEKTOR_INSPECTOR_NAME}: You may draw a card. "
-                    "If you do, discard a card."
-                ),
-                choice=ScalarChoice(
-                    field_name="draw_choice",
-                    legal_values=(PROJEKTOR_OPTION_YES, PROJEKTOR_OPTION_NO),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "source_ref": source_ref,
-                        "controller": controller,
-                        "trigger_event": trigger_event,
-                        "trigger_subject_ref": trigger_subject_ref,
-                        "draw_token": draw_token,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{PROJEKTOR_INSPECTOR_NAME}: You may draw a card. "
+                "If you do, discard a card."
             ),
-            auto_continue=None,
+            choice=ScalarChoice(
+                field_name="draw_choice",
+                legal_values=(PROJEKTOR_OPTION_YES, PROJEKTOR_OPTION_NO),
+            ),
+            public_context=FrozenMap(
+                {
+                    "source_ref": source_ref,
+                    "controller": controller,
+                    "trigger_event": trigger_event,
+                    "trigger_subject_ref": trigger_subject_ref,
+                    "draw_token": draw_token,
+                }
+            ),
             continuation_effect=FrozenMap(
                 {
                     "op": PROJEKTOR_INSPECTOR_OP,
@@ -227,26 +221,21 @@ class ProjektorInspectorChoiceHandler:
                 f"Invalid draw_choice for {PROJEKTOR_INSPECTOR_NAME}: {choice!r}"
             )
         if choice == PROJEKTOR_OPTION_NO:
-            return SemanticChoiceCompletion(
-                intents=(
-                    ProjektorInspectorDeclineIntent(
-                        source_ref=source_ref,
-                        controller=controller,
-                        trigger_event=trigger_event,
-                        trigger_subject_ref=trigger_subject_ref,
-                    ),
-                ),
-                prepend_effects=(),
-            )
-        return SemanticChoiceCompletion(
-            intents=(
-                ProjektorInspectorDrawIntent(
+            return intent_completion(
+                intent=ProjektorInspectorDeclineIntent(
                     source_ref=source_ref,
                     controller=controller,
-                    draw_token=draw_token,
                     trigger_event=trigger_event,
                     trigger_subject_ref=trigger_subject_ref,
                 ),
+            )
+        return intent_completion(
+            intent=ProjektorInspectorDrawIntent(
+                source_ref=source_ref,
+                controller=controller,
+                draw_token=draw_token,
+                trigger_event=trigger_event,
+                trigger_subject_ref=trigger_subject_ref,
             ),
             prepend_effects=(
                 FrozenMap(
@@ -289,10 +278,8 @@ class ProjektorInspectorDiscardChoiceHandler:
             host, controller, source_ref, draw_token
         )
         if not drew:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="projektor_inspector_did_not_draw"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="projektor_inspector_did_not_draw",
             )
 
         hand_refs = legal_hand_card_refs(host, controller)
@@ -300,33 +287,27 @@ class ProjektorInspectorDiscardChoiceHandler:
             consume_projektor_inspector_draw_result(
                 host, controller, source_ref, draw_token
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="projektor_inspector_empty_hand"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="projektor_inspector_empty_hand",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{PROJEKTOR_INSPECTOR_NAME}: Choose a card from your hand to discard.",
-                choice=ObjectChoice(
-                    field_name="discard_card_ref",
-                    zones=("hand",),
-                    minimum=1,
-                    maximum=min(1, len(hand_refs)),
-                    legal_refs=hand_refs,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "source_ref": source_ref,
-                        "controller": controller,
-                        "draw_token": draw_token,
-                        "trigger_event": trigger_event,
-                        "trigger_subject_ref": trigger_subject_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{PROJEKTOR_INSPECTOR_NAME}: Choose a card from your hand to discard.",
+            choice=ObjectChoice(
+                field_name="discard_card_ref",
+                zones=("hand",),
+                maximum=min(1, len(hand_refs)),
+                legal_refs=hand_refs,
             ),
-            auto_continue=None,
+            public_context=FrozenMap(
+                {
+                    "source_ref": source_ref,
+                    "controller": controller,
+                    "draw_token": draw_token,
+                    "trigger_event": trigger_event,
+                    "trigger_subject_ref": trigger_subject_ref,
+                }
+            ),
             continuation_effect=FrozenMap(
                 {
                     "op": PROJEKTOR_INSPECTOR_DISCARD_OP,
@@ -359,18 +340,15 @@ class ProjektorInspectorDiscardChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal discard_card_ref for {PROJEKTOR_INSPECTOR_NAME}: {selected_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                ProjektorInspectorDiscardIntent(
-                    source_ref=source_ref,
-                    controller=controller,
-                    discard_card_ref=selected_ref,
-                    draw_token=draw_token,
-                    trigger_event=trigger_event,
-                    trigger_subject_ref=trigger_subject_ref,
-                ),
+        return intent_completion(
+            intent=ProjektorInspectorDiscardIntent(
+                source_ref=source_ref,
+                controller=controller,
+                discard_card_ref=selected_ref,
+                draw_token=draw_token,
+                trigger_event=trigger_event,
+                trigger_subject_ref=trigger_subject_ref,
             ),
-            prepend_effects=(),
         )
 
 

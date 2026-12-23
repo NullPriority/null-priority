@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -101,22 +103,18 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
     resolve = helper.resolve
     replay = helper.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "land-play-mana.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "current-land-play-mana-cards.json",
-            fixtures / "incubation-druid-mana-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Land-play mana witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 24),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='land-play-mana.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'current-land-play-mana-cards.json',
+            'incubation-druid-mana-cards.json',
+        ),
+        deck_name='Land-play mana witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=24,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -144,15 +142,13 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
         offer = self.find(game, land, actor)
         self.assertIsNotNone(offer)
         self.assertEqual("play_land", offer["action"])
-        result = game.act("pilot:" + actor, {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": offer["id"]})
         self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
 
     def cast(self, game, card):
         offer = self.find(game, card)
         self.assertIsNotNone(offer)
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay":"auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay":"auto"})
 
     def activate(self, game, river, color):
         offer = self.find(game, river)
@@ -164,8 +160,7 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
             denied = game.act(principal, {"action_id":offer["id"], "mana_output":output})
             self.assertFalse(denied.ok, denied.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id":offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":offer["id"]})
         self.assertFalse(game.state.stack)
         self.assertTrue(game.state.cards[river.object_id].tapped)
         self.assertEqual({color:1}, {key:value for key,value in game.state.players["A"].mana_pool.items() if value})
@@ -178,8 +173,7 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
                 river = self.river(game)
                 land = self.add(game.engine, "Plains", zone="hand", ref="river-plains")
                 private = self.add(game.engine, "Land Play Mana Witness", seat="C", zone="hand", ref="river-private-c")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 if played:
                     self.play(game, land)
                 self.assertIs(played, land_played_this_turn(game.state, "A"))
@@ -196,8 +190,7 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
         placed = self.add(game.engine, "Swamp", zone="library", ref="river-effect-swamp")
         played = self.add(game.engine, "Plains", zone="hand", ref="river-native-plains")
         spell = self.add(game.engine, "Land Play Mana Witness", zone="hand", ref="river-black-output")
-        self.prepare(game, mana={"C":1,"G":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":1,"G":1})
         self.cast(game, ramp)
         self.assertEqual("semantic.search", self.resolve(game).kind)
         accepted = game.act("pilot:A", {"action_id":"choose", "search_cards":[placed.ref]})
@@ -222,8 +215,7 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
         game = self.session(305413)
         first = self.add(game.engine, "Plains", zone="hand", ref="projection-first-land")
         second = self.add(game.engine, "Swamp", zone="hand", ref="projection-second-land")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         epoch = object()
         before = game.packet("pilot:A", cursor_key="turn-stream", observation_epoch=epoch)
         self.assertEqual(1, before["state"]["players"]["A"]["lands"])
@@ -247,16 +239,14 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
         river = self.river(game)
         our_land = self.add(game.engine, "Plains", zone="hand", ref="river-first-turn-land")
         their_land = self.add(game.engine, "Plains", seat="B", zone="hand", ref="river-second-turn-land")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.play(game, our_land)
         self.assertTrue(land_played_this_turn(game.state, "A"))
         for _ in range(128):
             if (game.state.active_player, game.state.phase, game.state.priority_player) == ("B", "precombat_main", "B"):
                 break
             principal, = game.pending_principals()
-            result = game.act(principal, {"action_id":"pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id":"pass"})
         else:
             self.fail("The next player's main phase never received priority")
         self.play(game, their_land, actor="B")
@@ -277,8 +267,7 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
         druid = self.add(game.engine, "Incubation Druid")
         land = self.add(game.engine, "Plains", zone="hand", ref="river-legacy-land")
         game.state.turn_history.land_play_history_version = None
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.assertIsNone(self.find(game, river))
         self.play(game, land)
         self.assertIsNone(land_played_this_turn(game.state, "A"))
@@ -291,8 +280,7 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
         for color in ("U", "B"):
             self.assertFalse(game.act("pilot:A", {"action_id": action, "mana_output": {color: 1}}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {"action_id": action, "mana_output": {"W": 1}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "mana_output": {"W": 1}})
         self.assertEqual({"W": 1}, {
             color: quantity for color, quantity in game.state.players["A"].mana_pool.items() if quantity
         })
@@ -308,8 +296,7 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
         played = self.add(game.engine, "River of Tears", zone="hand", ref="druid-played-river")
         druid = self.add(game.engine, "Incubation Druid")
         untap = self.add(game.engine, "Vitalize", zone="hand")
-        self.prepare(game, mana={"C": 3, "G": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 3})
 
         action = f"activate:{druid.ref}:ab1"
         self.assertIn(action, [row["id"] for row in self.actions(game, "A")])
@@ -317,8 +304,7 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": action, "mana_output": {"B": 1}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        first = game.act("pilot:A", {"action_id": action, "mana_output": {"U": 1}})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "mana_output": {"U": 1}})
         self.assertEqual(1, game.state.players["A"].mana_pool["U"])
         self.assertFalse(game.state.stack)
 
@@ -337,8 +323,7 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
         for illegal in ({"U": 3}, {"B": 1}):
             self.assertFalse(game.act("pilot:A", {"action_id": action, "mana_output": illegal}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        last = game.act("pilot:A", {"action_id": action, "mana_output": {"B": 3}})
-        self.assertTrue(last.ok, last.summary)
+        last = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "mana_output": {"B": 3}})
         self.assertEqual({"U": 1, "B": 3}, {
             color: quantity for color, quantity in game.state.players["A"].mana_pool.items() if quantity
         })
@@ -368,11 +353,9 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
             game = self.session(seed)
             river = self.river(game)
             land = self.add(game.engine, "Plains", zone="hand", ref="river-mutation-land")
-            self.prepare(game)
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game)
             self.play(game, land)
-            result = game.act("pilot:A", {"action_id":self.find(game, river)["id"]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":self.find(game, river)["id"]})
             self.assertEqual(1, game.state.players["A"].mana_pool["B"])
 
         witness(305420)

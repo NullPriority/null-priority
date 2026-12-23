@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -139,8 +140,7 @@ class PredefinedTokenViewEquivalenceTests(unittest.TestCase):
         artifact = self.add(s.engine,'Sol Ring')
         alarm = self.add(s.engine,'Raise the Alarm',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s,mana={'C':3,'B':1,'W':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':3,'B':1,'W':1})
         self.cast(s,source,payment={'C':2,'B':1}); self.assertIsNone(self.resolve(s))
         self.cast(s,alarm,payment={'C':1,'W':1}); self.assertIsNone(self.resolve(s))
         soldiers = [c for c in s.state.cards.values() if c.zone == 'battlefield' and c.is_token and c.controller == 'A']
@@ -191,8 +191,7 @@ class PredefinedTokenViewEquivalenceTests(unittest.TestCase):
         bounce = self.add(s.engine,'Unsummon',seat='B',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
         s.state.players['B'].mana_pool['U'] = 2
-        self.prepare(s,mana={'C':2,'B':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':2,'B':1})
         self.cast(s,source,payment={'C':2,'B':1}); self.assertIsNone(self.resolve(s))
         self.activate(s,source,costs=[prices[0]])
         self.assertEqual(39,s.state.players['A'].life)
@@ -218,8 +217,7 @@ class PredefinedTokenViewEquivalenceTests(unittest.TestCase):
         steal = self.add(s.engine,'Control Magic',seat='B',zone='hand')
         bounce = self.add(s.engine,'Unsummon',seat='B',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s,actor='B',active='B',mana={'C':2,'U':3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B', mana={'C':2,'U':3})
         self.cast(s,steal,[source.ref],seat='B',payment={'C':2,'U':2}); self.assertIsNone(self.resolve(s))
         self.assertEqual(('A','B'),(s.state.cards[source.object_id].owner,s.state.cards[source.object_id].controller))
         self.reject(s,self.activation_command(s,source,costs=[foreign],seat='B'),seat='B')

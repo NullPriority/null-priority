@@ -1,5 +1,7 @@
 """Legion's Landing transforms from one qualifying committed attack declaration."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -42,11 +44,7 @@ class LegionsLandingTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "legions-landing.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(LANDING, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name="Legion's Landing", land='Generic Bound Plains')
 
     def test_legions_landing_transforms_once_for_three_attackers_across_opponents(self):
         for size in (2, 3):
@@ -57,9 +55,7 @@ class LegionsLandingTests(InheritedNativeFixture, unittest.TestCase):
                              for index in range(3)]
                 for attacker in attackers:
                     attacker.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"W": 1})
                 self.cast_for(game, "A", source)
                 self.settle(game)
                 original = game.state.cards[source.object_id]

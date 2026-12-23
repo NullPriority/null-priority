@@ -9,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_resolution_ordinal import (
     ABILITY_RESOLVED_HISTORY, SECOND_LAND_ENTRY_REVEAL_CAPABILITY, validate_second_ability_reveal,
 )
@@ -30,17 +31,11 @@ PROFILE = "commander_review"
 
 
 class SecondLandfallRevealUntilSubtypeMatchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "second-landfall-reveal.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/second-landfall-reveal-until-subtype-match-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Second landfall reveal", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="second-landfall-reveal.sqlite3",
+        sources=("second-landfall-reveal-until-subtype-match-cards.json",),
+        deck_name="Second landfall reveal",
+    )
 
     def setup_library(self, game, names):
         for object_id in tuple(game.state.players["A"].zones["library"]):

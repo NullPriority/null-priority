@@ -1,4 +1,5 @@
 """The source's retained creature type qualifies two ordinary target slots."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -114,19 +115,16 @@ class LinkedCreatureTypeTargetTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:" + actor, command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _choose(self, game, command):
         self._reject(game, "D", command)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _start(self, game, mana):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _cast_source(self, game, source, subtype="goblin"):
         self.cast(game, "A", source)

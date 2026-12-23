@@ -1,4 +1,5 @@
 """CR613.7a's original Rune example and current recipient-owned static abilities."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -435,8 +436,7 @@ class GrantedStaticCharacteristicNativeTests(unittest.TestCase):
         remove = self.add(session.engine, "Naturalize", zone="hand")
         for card in (source, donate, remove):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 5, "U": 2, "G": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5, "U": 2, "G": 2})
 
         def subtypes(card):
             current = session.state.cards[card.object_id]
@@ -529,10 +529,7 @@ class GrantedStaticCharacteristicNativeTests(unittest.TestCase):
         foreign = self.add(session.engine, "Grizzly Bears", seat="B", zone="hand", ref="mycosynth-foreign")
         land = self.add(session.engine, "Island", zone="hand")
         sorcery = self.add(session.engine, "Stone Rain", zone="hand")
-        self.assert_closed(session, source)
-        self.assert_closed(session, reducer)
-        self.prepare(session, mana={"C": 2, "U": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, reducer, mana={"C": 2, "U": 1, "G": 1})
         self.cast_for(session, "A", source, reserve={"G": 1})
         self.assertIsNone(self.resolve(session))
         self.assertEqual({"artifact", "creature"}, self.card_types(session, creature))
@@ -557,9 +554,7 @@ class GrantedStaticCharacteristicNativeTests(unittest.TestCase):
         hexmage = self.add(session.engine, "Vampire Hexmage", ref="flesh-marked-hexmage")
         hexmage.counters["+1/+1"] = 1
         unmarked = self.add(session.engine, "Vampire Hexmage", ref="flesh-unmarked-hexmage")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "W": 1, "U": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "W": 1, "U": 1, "B": 1})
         self.cast_for(session, "A", source)
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[unmarked.object_id].zone)
@@ -588,9 +583,7 @@ class GrantedStaticCharacteristicNativeTests(unittest.TestCase):
         token_ref, = session.engine.create_token("A", name="Public Artifact Control",
             characteristics={"type_line": "Token Artifact"})
         token = session.engine._resolve_object("A", token_ref, zones={"battlefield"})
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 3, "R": 2, "G": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 3, "R": 2, "G": 1, "W": 1})
         abilities = session.engine._activated_abilities(own)
         self.cast_for(session, "A", source)
         self.assertIsNone(self.resolve(session))
@@ -806,8 +799,7 @@ class GrantedStaticCharacteristicNativeTests(unittest.TestCase):
         source=self.add(session.engine,'Inspiring Leader',zone='hand')
         army=self.add(session.engine,'Raise the Alarm',zone='hand')
         for index in range(2):self.add(session.engine,'Plains',ref='morph-grant-white-'+str(index))
-        self.assert_closed(session,source);self.assert_closed(session,commander)
-        self.prepare(session,mana={'C':6});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, commander, mana={'C':6})
         offered=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
             if row['id']=='cast-morph:'+commander.ref)
         accepted=session.act('pilot:A',{'action_id':offered['id'],'pay':'auto'})

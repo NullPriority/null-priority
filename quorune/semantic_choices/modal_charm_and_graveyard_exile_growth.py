@@ -42,6 +42,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -120,9 +121,7 @@ class MarduCharmChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         if mode not in MARDU_CHARM_MODES:
@@ -132,17 +131,13 @@ class MarduCharmChoiceHandler:
 
         # Mode 2: create two 1/1 white Warrior tokens with first strike until EOT.
         if mode == MARDU_CHARM_MODE_TOKENS:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="mardu_charm_warrior_tokens_no_choice"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MarduCharmIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=MARDU_CHARM_MODE_TOKENS,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="mardu_charm_warrior_tokens_no_choice",
+                intent=MarduCharmIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=MARDU_CHARM_MODE_TOKENS,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -152,22 +147,16 @@ class MarduCharmChoiceHandler:
             if not target_ref:
                 legal_creatures = legal_target_creature_refs(host_or_query, controller)
                 if not legal_creatures:
-                    return SemanticChoicePreparation(
-                        request=None,
-                        auto_continue=AutoContinue(
-                            reason="mardu_charm_no_legal_creature"
-                        ),
-                        continuation_effect=FrozenMap({}),
-                        preparation_intents=(
-                            MarduCharmIntent(
-                                controller=controller,
-                                source_ref=source_ref,
-                                mode=MARDU_CHARM_MODE_DAMAGE,
-                                target_ref="",
-                                had_target=False,
-                                target_illegal=True,
-                                turn_sequence=turn_seq,
-                            ),
+                    return automatic_preparation(
+                        reason="mardu_charm_no_legal_creature",
+                        intent=MarduCharmIntent(
+                            controller=controller,
+                            source_ref=source_ref,
+                            mode=MARDU_CHARM_MODE_DAMAGE,
+                            target_ref="",
+                            had_target=False,
+                            target_illegal=True,
+                            turn_sequence=turn_seq,
                         ),
                     )
                 continuation = {
@@ -187,8 +176,6 @@ class MarduCharmChoiceHandler:
                         field_name="target_ref",
                         legal_refs=legal_creatures,
                         zones=("battlefield",),
-                        minimum=1,
-                        maximum=1,
                     ),
                     public_context=FrozenMap(
                         {
@@ -200,9 +187,7 @@ class MarduCharmChoiceHandler:
                 )
                 return SemanticChoicePreparation(
                     request=request,
-                    auto_continue=None,
                     continuation_effect=FrozenMap(continuation),
-                    preparation_intents=(),
                 )
 
             card = _card_by_ref(host_or_query, target_ref)
@@ -213,26 +198,20 @@ class MarduCharmChoiceHandler:
                 and is_creature_on_battlefield(host_or_query, card)
                 and is_targetable_permanent(host_or_query, controller, card)
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=(
-                        "mardu_charm_damage_target_bound"
-                        if legal
-                        else "mardu_charm_damage_target_illegal"
-                    )
+            return automatic_preparation(
+                reason=(
+                    "mardu_charm_damage_target_bound"
+                    if legal
+                    else "mardu_charm_damage_target_illegal"
                 ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MarduCharmIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=MARDU_CHARM_MODE_DAMAGE,
-                        target_ref=target_ref,
-                        had_target=had_target,
-                        target_illegal=not legal,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=MarduCharmIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=MARDU_CHARM_MODE_DAMAGE,
+                    target_ref=target_ref,
+                    had_target=had_target,
+                    target_illegal=not legal,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -242,21 +221,17 @@ class MarduCharmChoiceHandler:
         if not target_player:
             opponents = legal_opponent_seats(host_or_query, controller)
             if not opponents:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="mardu_charm_no_legal_opponent"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        MarduCharmIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            mode=MARDU_CHARM_MODE_DISCARD,
-                            target_player="",
-                            chosen_card_ref="",
-                            had_target=False,
-                            target_illegal=True,
-                            turn_sequence=turn_seq,
-                        ),
+                return automatic_preparation(
+                    reason="mardu_charm_no_legal_opponent",
+                    intent=MarduCharmIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        mode=MARDU_CHARM_MODE_DISCARD,
+                        target_player="",
+                        chosen_card_ref="",
+                        had_target=False,
+                        target_illegal=True,
+                        turn_sequence=turn_seq,
                     ),
                 )
             continuation = {
@@ -287,31 +262,23 @@ class MarduCharmChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         if target_illegal or not is_legal_target_opponent(
             host_or_query, controller, target_player
         ):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="mardu_charm_discard_target_illegal"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MarduCharmIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=MARDU_CHARM_MODE_DISCARD,
-                        target_player=target_player,
-                        chosen_card_ref="",
-                        had_target=had_target,
-                        target_illegal=True,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="mardu_charm_discard_target_illegal",
+                intent=MarduCharmIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=MARDU_CHARM_MODE_DISCARD,
+                    target_player=target_player,
+                    chosen_card_ref="",
+                    had_target=had_target,
+                    target_illegal=True,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -327,44 +294,32 @@ class MarduCharmChoiceHandler:
                     f"{MARDU_CHARM_NAME}: illegal discard ref {chosen_ref!r} "
                     f"(must be a noncreature, nonland card in {target_player!r}'s hand)"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="mardu_charm_discard_explicit_choice"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MarduCharmIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=MARDU_CHARM_MODE_DISCARD,
-                        target_player=target_player,
-                        chosen_card_ref=chosen_ref,
-                        had_target=had_target,
-                        target_illegal=False,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="mardu_charm_discard_explicit_choice",
+                intent=MarduCharmIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=MARDU_CHARM_MODE_DISCARD,
+                    target_player=target_player,
+                    chosen_card_ref=chosen_ref,
+                    had_target=had_target,
+                    target_illegal=False,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         if not legal_discard_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="mardu_charm_no_noncreature_nonland_card"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MarduCharmIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=MARDU_CHARM_MODE_DISCARD,
-                        target_player=target_player,
-                        chosen_card_ref="",
-                        had_target=had_target,
-                        target_illegal=False,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="mardu_charm_no_noncreature_nonland_card",
+                intent=MarduCharmIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=MARDU_CHARM_MODE_DISCARD,
+                    target_player=target_player,
+                    chosen_card_ref="",
+                    had_target=had_target,
+                    target_illegal=False,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -389,9 +344,6 @@ class MarduCharmChoiceHandler:
                 field_name="chosen_card_ref",
                 legal_refs=legal_discard_refs,
                 zones=("hand",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
                 owner_relation="opponent",
             ),
             public_context=FrozenMap(
@@ -406,9 +358,7 @@ class MarduCharmChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -430,14 +380,12 @@ class MarduCharmChoiceHandler:
                     f"{MARDU_CHARM_NAME}: illegal mode {chosen_mode!r}"
                 )
             if chosen_mode == MARDU_CHARM_MODE_TOKENS:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        MarduCharmIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            mode=MARDU_CHARM_MODE_TOKENS,
-                            turn_sequence=turn_seq,
-                        ),
+                return intent_completion(
+                    intent=MarduCharmIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        mode=MARDU_CHARM_MODE_TOKENS,
+                        turn_sequence=turn_seq,
                     ),
                 )
             return SemanticChoiceCompletion(
@@ -463,17 +411,15 @@ class MarduCharmChoiceHandler:
                 raise SemanticChoiceError(
                     f"{MARDU_CHARM_NAME}: illegal creature target {chosen_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    MarduCharmIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=MARDU_CHARM_MODE_DAMAGE,
-                        target_ref=chosen_ref,
-                        had_target=True,
-                        target_illegal=False,
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=MarduCharmIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=MARDU_CHARM_MODE_DAMAGE,
+                    target_ref=chosen_ref,
+                    had_target=True,
+                    target_illegal=False,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -494,18 +440,16 @@ class MarduCharmChoiceHandler:
                 host_or_query, chosen_seat
             )
             if not legal_discard_refs:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        MarduCharmIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            mode=MARDU_CHARM_MODE_DISCARD,
-                            target_player=chosen_seat,
-                            chosen_card_ref="",
-                            had_target=True,
-                            target_illegal=False,
-                            turn_sequence=turn_seq,
-                        ),
+                return intent_completion(
+                    intent=MarduCharmIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        mode=MARDU_CHARM_MODE_DISCARD,
+                        target_player=chosen_seat,
+                        chosen_card_ref="",
+                        had_target=True,
+                        target_illegal=False,
+                        turn_sequence=turn_seq,
                     ),
                 )
             return SemanticChoiceCompletion(
@@ -535,18 +479,16 @@ class MarduCharmChoiceHandler:
                 f"{MARDU_CHARM_NAME}: illegal discard ref {chosen_ref!r} "
                 f"(must be a noncreature, nonland card in {target_player!r}'s hand)"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                MarduCharmIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    mode=MARDU_CHARM_MODE_DISCARD,
-                    target_player=target_player,
-                    chosen_card_ref=chosen_ref,
-                    had_target=had_target,
-                    target_illegal=False,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=MarduCharmIntent(
+                controller=controller,
+                source_ref=source_ref,
+                mode=MARDU_CHARM_MODE_DISCARD,
+                target_player=target_player,
+                chosen_card_ref=chosen_ref,
+                had_target=had_target,
+                target_illegal=False,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -587,21 +529,17 @@ class RakshasaVizierChoiceHandler:
         is_replacement = bool(effect.get("is_replacement", False))
         cause = str(effect.get("cause") or "")
         turn_seq = _optional_turn_seq(effect.get("turn_sequence"))
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="rakshasa_vizier_no_choice_required"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                RakshasaVizierIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    graveyard_owner=graveyard_owner,
-                    exiled_refs=exiled_refs,
-                    origin_zone=origin_zone,
-                    is_replacement=is_replacement,
-                    cause=cause,
-                    turn_sequence=turn_seq,
-                ),
+        return automatic_preparation(
+            reason="rakshasa_vizier_no_choice_required",
+            intent=RakshasaVizierIntent(
+                controller=controller,
+                source_ref=source_ref,
+                graveyard_owner=graveyard_owner,
+                exiled_refs=exiled_refs,
+                origin_zone=origin_zone,
+                is_replacement=is_replacement,
+                cause=cause,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -618,19 +556,17 @@ class RakshasaVizierChoiceHandler:
         exiled_refs = tuple(
             str(r) for r in (continuation_effect.get("exiled_refs") or ()) if str(r)
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                RakshasaVizierIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    graveyard_owner=graveyard_owner,
-                    exiled_refs=exiled_refs,
-                    origin_zone=str(continuation_effect.get("origin_zone") or "graveyard"),
-                    is_replacement=bool(continuation_effect.get("is_replacement", False)),
-                    cause=str(continuation_effect.get("cause") or ""),
-                    turn_sequence=_optional_turn_seq(
-                        continuation_effect.get("turn_sequence")
-                    ),
+        return intent_completion(
+            intent=RakshasaVizierIntent(
+                controller=controller,
+                source_ref=source_ref,
+                graveyard_owner=graveyard_owner,
+                exiled_refs=exiled_refs,
+                origin_zone=str(continuation_effect.get("origin_zone") or "graveyard"),
+                is_replacement=bool(continuation_effect.get("is_replacement", False)),
+                cause=str(continuation_effect.get("cause") or ""),
+                turn_sequence=_optional_turn_seq(
+                    continuation_effect.get("turn_sequence")
                 ),
             ),
         )

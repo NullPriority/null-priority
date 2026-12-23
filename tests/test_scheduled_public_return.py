@@ -1,4 +1,5 @@
 """Capability-bound activated public permanent return and its suspended draw."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -49,8 +50,7 @@ class ScheduledPublicReturnTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.change_control(stolen.object_id, 'A', reason='Prepared current controller for ownership test')
         own = {seat: self.add(game.engine, 'Grizzly Bears', seat=seat, ref=f'public-return-{seat}') for seat in ('B', 'D')}
         objects = {'A': stolen, **own}
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         act = game.act('pilot:A', {'action_id': f'activate:{enchantment.ref}:ab1', 'pay': 'auto'})
         self.assertTrue(act.ok, act.summary)
         self.assertIsNone(self.resolve(game))

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.native_rules import native
@@ -17,20 +19,15 @@ CARD = "Traxos, Scourge of Kroog"
 
 
 class TappedHistoricUntapTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "tapped-historic-untap.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/tapped-historic-untap-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Historic untap and ordinary untap prohibition", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="tapped-historic-untap.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "tapped-historic-untap-cards.json",
+        ),
+        deck_name="Historic untap and ordinary untap prohibition",
+        land="Generic Bound Plains",
+    )
 
     def test_compound_static_and_historic_result_have_independent_native_bindings(self):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -51,9 +48,7 @@ class TappedHistoricUntapTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, CARD, zone="hand")
         plain = self.add(game.engine, "Grizzly Bears", zone="hand")
         historic = self.add(game.engine, "Darksteel Myr", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 8, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 8, "G": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[source.object_id].tapped)

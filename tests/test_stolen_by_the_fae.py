@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_granted_skulk import record
 
 from quorune.carddb import CardDatabase
@@ -66,23 +67,17 @@ class StolenByTheFaeCompilerTests(unittest.TestCase):
 
 
 class StolenByTheFaeNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "stolen-by-the-fae.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "announced-mana-value-target-cards.json",
-            fixtures / "stolen-by-the-fae-cards.json",
-        ], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Creature return witness", [
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="stolen-by-the-fae.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "announced-mana-value-target-cards.json",
+            "stolen-by-the-fae-cards.json",
+        ),
+        deck_name="Creature return witness",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def start(self, seed):
         session = self.session(seed)

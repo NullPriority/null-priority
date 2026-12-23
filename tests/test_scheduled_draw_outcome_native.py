@@ -1,5 +1,6 @@
 """Native outcomes of a consumed controller next-draw grant."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -81,8 +82,7 @@ class ScheduledDrawOutcomeNativeTests(InheritedNativeFixture, unittest.TestCase)
         game = self.replay(game, load=True)
         decision = game.packet("pilot:A", full=True)["decision"]
         option = next(row["id"] for row in decision["ctx"]["options"] if "retired-ability-0" in row["label"])
-        result = game.act("pilot:A", {"action_id": "choose", "choice": option})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": option})
         self.assertEqual(prior + 5, game.state.players["A"].life)
         tokens = [game.state.cards[oid] for oid in game.state.players["A"].zones["battlefield"]
                   if game.state.cards[oid].is_token]
@@ -126,8 +126,7 @@ class ScheduledDrawOutcomeNativeTests(InheritedNativeFixture, unittest.TestCase)
             payload = {"action_id": "choose", "replacement": option}
             if view["ctx"].get("events"):
                 payload["replacement_event"] = view["ctx"]["events"][0]["id"]
-            result = game.act(f"pilot:{chooser}", payload)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, f"pilot:{chooser}", payload)
         self.assertTrue(all(game.state.cards[card.object_id].zone == "exile" for card in cards.values()))
         self.assertEqual("hand", game.state.cards[top].zone)
         decision = game.state.pending_decision
@@ -150,8 +149,7 @@ class ScheduledDrawOutcomeNativeTests(InheritedNativeFixture, unittest.TestCase)
                 source = self.add(game.engine, name)
                 self.assert_closed(game, source)
                 self.add(game.engine, "Island", ref="grant-payment-mana")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 original_life = game.state.players["A"].life
                 activate = game.act("pilot:A", {"action_id": f"activate:{source.ref}:ab1"})
                 self.assertTrue(activate.ok, activate.summary)
@@ -223,8 +221,7 @@ class ScheduledDrawOutcomeNativeTests(InheritedNativeFixture, unittest.TestCase)
         self.checkpoint(game)
         original_life = game.state.players["A"].life
         library = tuple(game.state.players["A"].zones["library"])
-        result = game.act("pilot:A", {"action_id": f"activate:{candidate.ref}:ab1"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"activate:{candidate.ref}:ab1"})
         self.assertIsNone(self.resolve(game))
         self.until(game, lambda session: session.state.phase == "beginning" and session.state.step == "draw"
                    and session.state.pending_decision is not None

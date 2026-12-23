@@ -41,6 +41,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_optional_ref(response: Any, field_name: str = "target_ref") -> str:
@@ -137,8 +138,7 @@ class DominionSaboteurChoiceHandler:
                 copy_ref=preset,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DOMINION_SABOTEUR_OP,
@@ -148,11 +148,8 @@ class DominionSaboteurChoiceHandler:
                         "copy_ref": preset,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="preset_copy_choice_bound",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="preset_copy_choice_bound",
             )
 
         if not legal_refs:
@@ -162,8 +159,7 @@ class DominionSaboteurChoiceHandler:
                 copy_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DOMINION_SABOTEUR_OP,
@@ -173,11 +169,8 @@ class DominionSaboteurChoiceHandler:
                         "copy_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_artifact_or_creature_to_copy",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_artifact_or_creature_to_copy",
             )
 
         choice = ObjectChoice(
@@ -185,8 +178,6 @@ class DominionSaboteurChoiceHandler:
             legal_refs=legal_refs,
             zones=("battlefield",),
             minimum=0,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -213,7 +204,6 @@ class DominionSaboteurChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -248,9 +238,8 @@ class DominionSaboteurChoiceHandler:
             copy_ref=copy_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -336,8 +325,7 @@ class FirstContactChoiceHandler:
                 is_first_spell_this_game=first_spell_override,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FIRST_CONTACT_OP,
@@ -349,11 +337,8 @@ class FirstContactChoiceHandler:
                         "is_first_spell_this_game": first_spell_override,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="preset_return_choice_bound",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="preset_return_choice_bound",
             )
 
         if not legal_refs:
@@ -365,8 +350,7 @@ class FirstContactChoiceHandler:
                 is_first_spell_this_game=first_spell_override,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FIRST_CONTACT_OP,
@@ -378,11 +362,8 @@ class FirstContactChoiceHandler:
                         "is_first_spell_this_game": first_spell_override,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_permanent_card_milled",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_permanent_card_milled",
             )
 
         choice = ObjectChoice(
@@ -390,8 +371,6 @@ class FirstContactChoiceHandler:
             legal_refs=legal_refs,
             zones=("graveyard",),
             minimum=0,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -421,7 +400,6 @@ class FirstContactChoiceHandler:
                     "is_first_spell_this_game": first_spell_override,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -464,9 +442,8 @@ class FirstContactChoiceHandler:
             is_first_spell_this_game=first_spell_override,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

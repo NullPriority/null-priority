@@ -34,6 +34,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -140,35 +141,27 @@ class WarriorsLessonChoiceHandler:
                     f"{WARRIORS_LESSON_NAME}: duplicate targets are not allowed"
                 )
             had_targets = bool(effect.get("had_targets", bool(target_refs)))
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="warriors_lesson_explicit_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    WarriorsLessonIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=target_refs,
-                        had_targets=had_targets,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="warriors_lesson_explicit_targets",
+                intent=WarriorsLessonIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=target_refs,
+                    had_targets=had_targets,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         # No legal creatures you control: auto-continue with 0 targets.
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="warriors_lesson_no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    WarriorsLessonIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=(),
-                        had_targets=False,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="warriors_lesson_no_legal_creatures",
+                intent=WarriorsLessonIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=(),
+                    had_targets=False,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -193,7 +186,6 @@ class WarriorsLessonChoiceHandler:
                 zones=("battlefield",),
                 minimum=0,
                 maximum=maximum,
-                visibility="public",
                 owner_relation="self",
             ),
             public_context=FrozenMap(
@@ -206,9 +198,7 @@ class WarriorsLessonChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -244,15 +234,13 @@ class WarriorsLessonChoiceHandler:
                 raise SemanticChoiceError(
                     f"{WARRIORS_LESSON_NAME}: illegal target creature {ref!r}"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                WarriorsLessonIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_refs=chosen,
-                    had_targets=bool(chosen),
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=WarriorsLessonIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_refs=chosen,
+                had_targets=bool(chosen),
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -295,74 +283,58 @@ class IntoTheWildsChoiceHandler:
 
         # Only triggers at the beginning of your upkeep.
         if active_player and active_player != controller:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="into_the_wilds_not_your_upkeep"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    IntoTheWildsIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        top_card_ref="",
-                        put_onto_battlefield=False,
-                        active_player=active_player,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="into_the_wilds_not_your_upkeep",
+                intent=IntoTheWildsIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    top_card_ref="",
+                    put_onto_battlefield=False,
+                    active_player=active_player,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         top_card = top_library_card_for(host_or_query, controller)
         if top_card is None:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="into_the_wilds_empty_library"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    IntoTheWildsIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        top_card_ref="",
-                        put_onto_battlefield=False,
-                        active_player=active_player,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="into_the_wilds_empty_library",
+                intent=IntoTheWildsIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    top_card_ref="",
+                    put_onto_battlefield=False,
+                    active_player=active_player,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         top_ref = str(getattr(top_card, "ref", "") or "")
         if not is_land_card(host_or_query, top_card):
             # Ruling 2 (2013-07-01): non-land stays on top of library.
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="into_the_wilds_top_not_land"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    IntoTheWildsIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        top_card_ref=top_ref,
-                        put_onto_battlefield=False,
-                        active_player=active_player,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="into_the_wilds_top_not_land",
+                intent=IntoTheWildsIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    top_card_ref=top_ref,
+                    put_onto_battlefield=False,
+                    active_player=active_player,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         # Explicit choice supplied (for deterministic/direct resolution).
         if "put_onto_battlefield" in effect:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="into_the_wilds_explicit_choice"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    IntoTheWildsIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        top_card_ref=str(effect.get("top_card_ref") or top_ref),
-                        put_onto_battlefield=bool(effect.get("put_onto_battlefield")),
-                        active_player=active_player,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="into_the_wilds_explicit_choice",
+                intent=IntoTheWildsIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    top_card_ref=str(effect.get("top_card_ref") or top_ref),
+                    put_onto_battlefield=bool(effect.get("put_onto_battlefield")),
+                    active_player=active_player,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -397,9 +369,7 @@ class IntoTheWildsChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -420,16 +390,14 @@ class IntoTheWildsChoiceHandler:
             else None
         )
         put_land = _parse_yes_no(response, "put_onto_battlefield")
-        return SemanticChoiceCompletion(
-            intents=(
-                IntoTheWildsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    top_card_ref=top_card_ref,
-                    put_onto_battlefield=put_land,
-                    active_player=active_player,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=IntoTheWildsIntent(
+                controller=controller,
+                source_ref=source_ref,
+                top_card_ref=top_card_ref,
+                put_onto_battlefield=put_land,
+                active_player=active_player,
+                turn_sequence=turn_seq,
             ),
         )
 

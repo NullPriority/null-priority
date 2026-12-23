@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 601.2c/608.2b: a replacement retains one selected target incarnation."""
@@ -226,8 +227,7 @@ class SameTargetKickedRuntimeTests(unittest.TestCase):
         denied=session.act('pilot:B',{'action_id':'choose','targets':[first.ref,second.ref]})
         self.assertFalse(denied.ok);self.assertEqual(before,authoritative_state_hash(session.state))
         session=self.replay(session,load=True)
-        accepted=session.act('pilot:B',{'action_id':'choose','targets':[second.ref]})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B',{'action_id':'choose','targets':[second.ref]})
         copied=next(item for item in session.state.stack if item.kind=='spell_copy')
         self.assertIs(True,copied.context['kicked']);self.assertEqual('B',copied.controller)
         self.assertEqual([second.ref],copied.targets)
@@ -309,16 +309,14 @@ class SameTargetKickedRuntimeTests(unittest.TestCase):
                 target.counters["+1/+1"] = 2
                 target.tapped = True
                 session.state.config.semantic_policy = "trusted_only"
-                self.prepare(session, mana={"U": 2, "C": 7})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"U": 2, "C": 7})
                 binding = self.binding(session, spell)
                 self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
                 action = self.action(session, spell)
-                result = session.act("pilot:A", {
+                result = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": action["id"], "targets": [target.ref],
                     "cost_option": "kicked" if kicked else "normal", "pay": "auto",
                 })
-                self.assertTrue(result.ok, result.summary)
                 self.assertIs(kicked, session.state.stack[-1].context["kicked"])
                 self.assertEqual(remaining, sum(session.state.players["A"].mana_pool.values()))
                 session = self.replay(session, load=True)
@@ -345,16 +343,14 @@ class SameTargetKickedRuntimeTests(unittest.TestCase):
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand", ref="ritual-private")
         session.state.config.semantic_policy = "trusted_only"
         session.state.players["B"].mana_pool.update({"R": 2})
-        self.prepare(session, mana={"U": 2, "C": 7})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2, "C": 7})
         for source in (spell, copier):
             binding = self.binding(session, source)
             self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
-        accepted = session.act("pilot:A", {
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": self.action(session, spell)["id"], "targets": [first.ref],
             "cost_option": "kicked", "pay": "auto",
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         original_ref = session.state.stack[-1].ref
         self.cast(session, "B", copier, [original_ref])
         pending = self.resolve(session)
@@ -386,8 +382,7 @@ class SameTargetKickedRuntimeTests(unittest.TestCase):
         bounce = self.add(session.engine, "Unsummon", seat="B", zone="hand")
         session.state.config.semantic_policy = "trusted_only"
         session.state.players["B"].mana_pool.update({"U": 1})
-        self.prepare(session, mana={"U": 2, "C": 7})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2, "C": 7})
         binding = self.binding(session, spell)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
         command = {"action_id": self.action(session, spell)["id"], "cost_option": "kicked", "pay": "auto"}
@@ -395,8 +390,7 @@ class SameTargetKickedRuntimeTests(unittest.TestCase):
         denied = session.act("pilot:A", {**command, "targets": [model.ref, model.ref]})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {**command, "targets": [model.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": [model.ref]})
         self.cast(session, "B", bounce, [model.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual("hand", session.state.cards[model.object_id].zone)
@@ -482,8 +476,7 @@ class SameTargetKickedRuntimeTests(unittest.TestCase):
                         s = self.session(729910 + int(kicked))
                         spell = self.add(s.engine, "Hypnotic Cloud", zone="hand")
                         b_hand = [self.add(s.engine, "Generic Bound Growth", seat="B", zone="hand", ref=f"hc-b-{i}") for i in range(3)]
-                        self.prepare(s, mana=mana)
-                        self.checkpoint(s)
+                        scenario.prepare_checkpoint(self, s, mana=mana)
                         res = s.act("pilot:A", {
                             "action_id": self.action(s, spell)["id"], "targets": ["B"],
                             "cost_option": "kicked" if kicked else "normal", "pay": "auto",
@@ -509,8 +502,7 @@ class SameTargetKickedRuntimeTests(unittest.TestCase):
                         own = self.add(s.engine, "Generic Bound Body", seat="A", ref="mc-a")
                         base_p = s.engine._numeric_stat(victim.object_id, "power")
                         base_t = s.engine._numeric_stat(victim.object_id, "toughness")
-                        self.prepare(s, mana=mana)
-                        self.checkpoint(s)
+                        scenario.prepare_checkpoint(self, s, mana=mana)
                         res = s.act("pilot:A", {
                             "action_id": self.action(s, spell)["id"], "targets": ["B"],
                             "cost_option": "kicked" if kicked else "normal", "pay": "auto",

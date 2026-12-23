@@ -1,4 +1,5 @@
 """CR 120.2b/608.2b: optional recipients do not make their source optional."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -314,8 +315,7 @@ class UntapTapDamageGrantTests(InheritedNativeFixture, unittest.TestCase):
         return game, spell, source, target
 
     def prepare_spell(self, game, spell, source):
-        self.prepare(game, mana={"G": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "R": 1})
         self.cast_for(game, "A", spell, [source.ref])
 
     def tap_mana(self, game, source):

@@ -30,6 +30,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -144,33 +145,25 @@ class PullFromTheDeepChoiceHandler:
                 raise SemanticChoiceError(
                     f"{PULL_FROM_THE_DEEP_NAME}: illegal sorcery target {explicit_sorcery!r}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="pull_from_the_deep_explicit_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    PullFromTheDeepIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        instant_ref=explicit_instant,
-                        sorcery_ref=explicit_sorcery,
-                    ),
+            return automatic_preparation(
+                reason="pull_from_the_deep_explicit_targets",
+                intent=PullFromTheDeepIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    instant_ref=explicit_instant,
+                    sorcery_ref=explicit_sorcery,
                 ),
             )
 
         legal_refs = tuple(sorted(dict.fromkeys((*instant_refs, *sorcery_refs))))
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="pull_from_the_deep_no_legal_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    PullFromTheDeepIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        instant_ref="",
-                        sorcery_ref="",
-                    ),
+            return automatic_preparation(
+                reason="pull_from_the_deep_no_legal_targets",
+                intent=PullFromTheDeepIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    instant_ref="",
+                    sorcery_ref="",
                 ),
             )
 
@@ -206,9 +199,7 @@ class PullFromTheDeepChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -234,17 +225,13 @@ class PullFromTheDeepChoiceHandler:
         instant_ref, sorcery_ref = _assign_instant_and_sorcery_slots(
             selected_refs, instant_set, sorcery_set
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                PullFromTheDeepIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    instant_ref=instant_ref,
-                    sorcery_ref=sorcery_ref,
-                ),
+        return intent_completion(
+            intent=PullFromTheDeepIntent(
+                controller=controller,
+                source_ref=source_ref,
+                instant_ref=instant_ref,
+                sorcery_ref=sorcery_ref,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 
@@ -282,30 +269,22 @@ class StarfallChoiceHandler:
                 raise SemanticChoiceError(
                     f"{STARFALL_NAME}: illegal creature target {target_ref!r}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="starfall_explicit_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    StarfallIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                    ),
+            return automatic_preparation(
+                reason="starfall_explicit_target",
+                intent=StarfallIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
                 ),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="starfall_no_legal_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    StarfallIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                    ),
+            return automatic_preparation(
+                reason="starfall_no_legal_targets",
+                intent=StarfallIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
                 ),
             )
 
@@ -324,8 +303,6 @@ class StarfallChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -336,9 +313,7 @@ class StarfallChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -357,16 +332,12 @@ class StarfallChoiceHandler:
             raise SemanticChoiceError(
                 f"{STARFALL_NAME}: illegal creature target {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                StarfallIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                ),
+        return intent_completion(
+            intent=StarfallIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 

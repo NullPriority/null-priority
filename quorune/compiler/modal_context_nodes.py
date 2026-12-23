@@ -245,10 +245,7 @@ def _reflexive_modal_attack_node(
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"),
         mechanics=outer_mechanics,
         residual_ids=tuple(r.residual_id for r in residuals),
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
     return (node,), residuals
 
@@ -283,10 +280,7 @@ def _tapped_land_entry_modal_node(*, node_id, rows, oracle_text, capability_regi
         mechanics=("fixed-nonrepeating-modal", "fixed-entry-permanent-result",
                    "tap-and-untap", "cr-115-targets", "cr-603-handling-triggered-abilities"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not residuals,
-        residual_ids=tuple(row.residual_id for row in residuals), capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=tuple(row.residual_id for row in residuals), **gate.node_capabilities(),
     )
     return (node,), tuple(residuals)
 
@@ -324,9 +318,7 @@ def _attack_or_opponent_spell_target_modal_node(*, node_id, rows, oracle_text, c
                    "cr-603-handling-triggered-abilities"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription"),
         lowerable=True, exact=not residuals, residual_ids=tuple(row.residual_id for row in residuals),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
     return (node,), tuple(residuals)
 

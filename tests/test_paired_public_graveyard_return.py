@@ -1,5 +1,6 @@
 """One public creature choice per owner precedes the optional simultaneous return."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -22,16 +24,11 @@ from test_controller_creature_keyword_absence import register_card
 class PairedPublicGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase):
     playing = untap_fixture.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "paired-public-graveyard-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/paired-public-graveyard-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public paired owner return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="paired-public-graveyard-return.sqlite3",
+        sources=("paired-public-graveyard-return-cards.json",),
+        deck_name="Public paired owner return",
+    )
 
     def test_complete_original_retains_flying_and_the_controller_end_step_choice(self):
         admitted, semantics = register_card(self.db, self.registry, "Dawnbreak Reclaimer")
@@ -79,9 +76,7 @@ class PairedPublicGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase
         other = self.add(game.engine, "Grizzly Bears", seat="C", zone="graveyard", ref="dawn-opponent-c")
         own = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="dawn-own-return")
         untouched = self.add(game.engine, "Savannah Lions", zone="graveyard", ref="dawn-own-unselected")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "W": 2})
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertIn("flying", game.engine._combat_keywords(self.current(game, source)))
@@ -127,9 +122,7 @@ class PairedPublicGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase
         source = self.add(game.engine, "Dawnbreak Reclaimer")
         own = self.add(game.engine, "Grizzly Bears", zone="graveyard")
         noncreature = self.add(game.engine, "Sol Ring", seat="B", zone="graveyard")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.end_step_trigger(game, source)
         self.assertEqual({"B", "C", "D"}, self.option_ids(game, "A"))
         self.choose(game, "A", noncreature.ref, allowed=False)
@@ -150,10 +143,7 @@ class PairedPublicGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase
         removal = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
         their = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard")
-        self.assert_closed(game, source)
-        self.assert_closed(game, removal)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, removal)
         self.end_step_trigger(game, source)
         self.cast_for(game, "B", removal, [source.ref])
         self.resolve_top(game)

@@ -18,6 +18,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,10 +56,9 @@ class UnboundFlourishingRetargetChoiceHandler:
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("Unbound Flourishing requires a resolved controller seat")
         if type(copied_item_id) is not str or not copied_item_id:
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(effect),
-                auto_continue=AutoContinue("There is no copied spell or ability to retarget."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="There is no copied spell or ability to retarget.",
             )
         continuation = FrozenMap({
             "op": COPY_X_OPERATION,

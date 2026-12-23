@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -109,16 +111,13 @@ class HybridResolutionPaymentNativeTests(unittest.TestCase):
     declare_attackers = attacking.AttackingCardEntryNativeTests.declare_attackers
     cast = actions.SelfPublicZoneRuntimeTests.cast
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "hybrid-resolution-payment.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/hybrid-resolution-payment-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Hybrid payment witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='hybrid-resolution-payment.sqlite3',
+        sources=('bound-effect-program-cards.json', 'hybrid-resolution-payment-cards.json'),
+        deck_name='Hybrid payment witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -145,9 +144,7 @@ class HybridResolutionPaymentNativeTests(unittest.TestCase):
         target = self.add(engine, "Generic Bound Body", zone="graveyard")
         plains = self.add(engine, "Plains")
         swamp = self.add(engine, "Swamp")
-        self.assert_closed(session, alesha)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, alesha)
         self.attack_player(session, alesha, "B")
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
         result = session.act("pilot:A", {"action_id": "choose", "targets": [target.ref]})
@@ -176,9 +173,7 @@ class HybridResolutionPaymentNativeTests(unittest.TestCase):
         engine = session.engine
         kels = self.add(engine, "Kels, Fight Fixer")
         body = self.add(engine, "Generic Bound Body")
-        self.assert_closed(session, kels)
-        self.prepare(session, mana={"U": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, kels, mana={"U": 3})
         hand_count = len(session.state.players["A"].zones["hand"])
         for sacrificed, pay, expected_pool in ((body, False, 2), (kels, True, 0)):
             actions_now = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -204,9 +199,7 @@ class HybridResolutionPaymentNativeTests(unittest.TestCase):
                 target = self.add(engine, "Generic Bound Body", seat="B")
                 bounce = self.add(engine, "Unsummon", seat="B", zone="hand")
                 self.add(engine, "Island", seat="B")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"U": 1, "R": 1, "W": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"U": 1, "R": 1, "W": 1})
                 self.cast(session, "A", spell)
                 self.until(session, lambda game: game.state.pending_decision.kind == "semantic.target")
                 result = session.act("pilot:A", {"action_id": "choose", "targets": [target.ref]})

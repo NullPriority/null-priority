@@ -1,5 +1,6 @@
 """Independent CR 107.3a/k and 602.2b: each activation chooses and pays its own X."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -217,8 +218,7 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         hand=set(session.state.players['A'].zones['hand'])
         self.assertTrue(self.binding(session,source)['strict_capability_ready'])
         action=self.action(session,source)
-        accepted=session.act('pilot:A',{'action_id':action['id'],'x':2,'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'x':2,'pay':'auto'})
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
         current=set(session.state.players['A'].zones['hand'])
         self.assertEqual(len(hand)+2,len(current))
@@ -315,15 +315,13 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
                 other = self.add(game.engine, "Grizzly Bears", seat="B", ref="OTHER")
                 attach_objects(game.state.cards, source, bearer, source_timestamp=source.zone_timestamp,
                                players=game.state.players)
-                self.prepare(game, mana={"C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 3})
                 self.assertTrue(self.binding(game, source)["strict_capability_ready"])
                 command = {"action_id": self.action(game, source)["id"], "pay": "auto", "x": x}
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:A", {**command, "x": 4}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(2 + x, game.engine._numeric_stat(bearer.object_id, "power"))
@@ -418,8 +416,7 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         engine = session.engine
         source = self.add(engine, 'Drana, Kalastria Bloodchief')
         target = self.add(engine, 'Grizzly Bears', seat='B')
-        self.prepare(session, mana={'C': 2, 'B': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'B': 2})
         ability = next(row for row in engine._activated_abilities(source) if row.chooses_activation_x)
         payload = {'source': source.ref, 'ability': ability.ability_id, 'x': 2, 'pay': 'auto'}
         request = ActivationProposalRequest.from_submission('A', payload)
@@ -442,8 +439,7 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         session = self.session(71201234)
         source = self.add(session.engine, 'Generic Double X Life')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 6})
         action = self.action(session, source)
         accepted = session.act('pilot:A', {'action_id': action['id'], 'x': 3, 'pay': 'auto'})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -591,8 +587,7 @@ class HybridAnnouncedSacrificeRuntimeTests(unittest.TestCase):
 
     def reject(self, session, principal, response):
         before = authoritative_state_hash(session.state)
-        result = session.act("pilot:" + principal, response)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, "pilot:" + principal, response)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_original_hybrid_announced_sacrifice_executes_both_arms_and_replays(self):
@@ -617,8 +612,7 @@ class HybridAnnouncedSacrificeRuntimeTests(unittest.TestCase):
                     {"cost_cards": [source.ref]}, {"cost_cards": [enemy.ref]}, {"cost_cards": [artifact.ref]},
                 ):
                     self.reject(session, "A", {**command, **invalid})
-                accepted = session.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertTrue(session.state.cards[source.object_id].tapped)
                 self.assertEqual("graveyard", session.state.cards[fodder.object_id].zone)
                 self.assertEqual(2, session.engine._numeric_stat(source.object_id, "power"))

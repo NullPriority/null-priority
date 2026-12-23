@@ -7,6 +7,7 @@ from ..target_land_type_model import (
 from ..replacement.immutable import FrozenMap
 from .model import (AutoContinue,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,
     SemanticChoicePreparation,SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _FIELDS={'op','schema_version','card','player'}
 _LOCAL={'_target_identity','_source_context'}
@@ -45,11 +46,16 @@ class TargetLandTypeChoiceHandler:
         local={**dict(effect),'_target_identity':{'object_id':target.object_id,'logical_object_id':target.logical_object_id} if target else None,
             '_source_context':source}
         if target is None and effect['schema_version'] != CONTROLLED_LAND_TYPE_CHOICE_VERSION:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(local),
-                                             auto_continue=AutoContinue(reason='The original land is unavailable'))
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt='Choose a basic land type.',
+            return automatic_preparation(
+                continuation_effect=FrozenMap(local),
+                reason='The original land is unavailable',
+            )
+        return requested_preparation(
+            prompt='Choose a basic land type.',
             choice=ScalarChoice(field_name='land_type',legal_values=target_land_type_options(effect)),
-            public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation})),continuation_effect=FrozenMap(local))
+            public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation}),
+            continuation_effect=FrozenMap(local),
+        )
 
     def complete(self,continuation,response,query):
         effect=continuation.effect
@@ -79,7 +85,7 @@ class TargetLandTypeChoiceHandler:
             'Resolve basic land type choice',source['source_object_id'],source['source_logical_object_id'],source['source_card_ref'],
             actor if effect['schema_version']==2 else None)
         except (TypeError,ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 def _complete_controlled_land_type(continuation, effect, actor, chosen):
@@ -97,4 +103,4 @@ def _complete_controlled_land_type(continuation, effect, actor, chosen):
         )
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoiceCompletion(intents=(intent,))
+    return intent_completion(intent=intent)

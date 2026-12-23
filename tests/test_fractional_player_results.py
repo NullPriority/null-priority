@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.1/608/701: rounded player quantities use current affected domains."""
@@ -136,8 +137,7 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
         cls.temp.cleanup()
 
     def choose(self, session, actor, refs):
-        result = session.act('pilot:' + actor, {'action_id': 'choose', 'cards': refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:' + actor, {'action_id': 'choose', 'cards': refs})
 
     def reject(self, session, actor, refs):
         before = authoritative_state_hash(session.state)
@@ -152,8 +152,7 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
                 source = self.add(session.engine, name, zone="hand", ref="draw-half-life")
                 self.assert_closed(session, source)
                 session.state.players["A"].life = life
-                self.prepare(session, mana={"B": 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"B": 3})
                 before = authoritative_state_hash(session.state)
                 denied = session.act("pilot:B", {"action_id": "cast:" + source.ref, "pay": "auto"})
                 self.assertFalse(denied.ok)
@@ -184,12 +183,9 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
             self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='fraction-C-private-' + str(index))
         hand = [session.state.cards[oid].ref for oid in session.state.players['C'].zones['hand']]
         self.assertEqual(9, len(hand))
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 6, 'B': 2})
-        self.checkpoint(session)
-        result = session.act('pilot:A', {'action_id': 'cast:' + source.ref,
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 6, 'B': 2})
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'cast:' + source.ref,
             'modes': ['mode_3', 'mode_1', 'mode_2'], 'targets': ['D', 'C', 'B'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         self.cast(session, 'A', gain, ['B'])
         self.resolve(session)
@@ -225,9 +221,7 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
                 source = self.add(session.engine, "Vona's Hunger", zone='hand', ref='fraction-original-vona')
                 bodies = {seat: [self.add(session.engine, 'Generic Conditional Detective', seat=seat,
                     ref='fraction-vona-' + seat + '-' + str(index)) for index in range(count)] for seat, count in (('B', 3), ('C', 2))}
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 2, 'B': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'B': 1})
                 self.cast(session, 'A', source)
                 self.resolve(session)
                 self.assertEqual(city, session.state.players['A'].stats.get('citys_blessing', False))
@@ -252,9 +246,7 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
                 self.add(session.engine, 'Generic Bound Growth', seat=seat, zone='hand', ref='fraction-private-' + seat + '-' + str(index))
         hands = {seat: [session.state.cards[oid].ref for oid in session.state.players[seat].zones['hand']] for seat in 'BCD'}
         self.assertEqual([7, 9, 8], [len(hands[seat]) for seat in 'BCD'])
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.cast(session, 'A', source)
         self.resolve(session)
         for seat, count in (('B', 4), ('C', 5), ('D', 4)):
@@ -379,14 +371,11 @@ class HalfSacrificeSequenceRuntimeTests(unittest.TestCase):
         self._bodies(session, "B", 2, "xander-local")
         borrowed = self._bodies(session, "D", 1, "xander-borrowed")[0]
         engine.change_control(borrowed.object_id, "B")
-        self.assert_closed(session, xander)
-        self.prepare(session, mana={"C": 1, "B": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, xander, mana={"C": 1, "B": 2})
         self.cast(session, "A", kill, targets=[xander.ref])
         pending = self.resolve(session)
         self.assertEqual("semantic.target", pending.kind)
-        chosen = session.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
         self.resolve(session)
         self.assertEqual(["pilot:B"], session.pending_principals())
         self.assertEqual(1, session.state.pending_decision.payload_by_actor["B"]["count"])
@@ -405,9 +394,7 @@ class HalfSacrificeSequenceRuntimeTests(unittest.TestCase):
         a_body = self._bodies(session, "A", 1, "zodiark-friendly")[0]
         victims = self._bodies(session, "B", 3, "zodiark-victim")
         self._bodies(session, "C", 1, "zodiark-short")
-        self.assert_closed(session, zodiark)
-        self.prepare(session, mana={"B": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, zodiark, mana={"B": 5})
         self.cast(session, "A", zodiark)
         self.resolve(session)
         self.assertEqual(["pilot:B"], session.pending_principals())
@@ -429,9 +416,7 @@ class HalfSacrificeSequenceRuntimeTests(unittest.TestCase):
                   "C": self._bodies(session, "C", 2, "fraying")}
         for seat, life in zip("ABCD", (39, 1, 38, 37), strict=True):
             session.state.players[seat].life = life
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 3, "B": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"C": 3, "B": 2})
         self.cast(session, "A", spell)
         hand_ids = {seat: list(session.state.players[seat].zones["hand"]) for seat in "ABCD"}
         self.resolve(session)

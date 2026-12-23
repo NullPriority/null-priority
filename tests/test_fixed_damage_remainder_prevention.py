@@ -1,4 +1,5 @@
 """Native event-local prevention, command emblems and paired loyalty placements."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousOperation, Layer
@@ -26,22 +28,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        database = Path(cls.temporary.name) / "fixed-damage-remainder.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "fixed-damage-remainder-prevention-cards.json",
-            fixtures / "half-damage-prevention-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        name = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Fixed damage remainder", [
-            DeckEntry(name, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [name])
+    setUpClass = native_database_setup(
+        filename="fixed-damage-remainder.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "fixed-damage-remainder-prevention-cards.json",
+            "half-damage-prevention-cards.json",
+        ),
+        deck_name="Fixed damage remainder",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def _ready(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
@@ -49,8 +46,7 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"R": 8, "C": 4, "W": 1})
         game.state.players["C"].mana_pool.update({"R": 4, "U": 2})
-        self.prepare(game, mana={"W": 3, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 3, "C": 5})
 
     def _activate(self, game, source, ability):
         self.priority(game, "A")
@@ -61,8 +57,7 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _bolt(self, game, source, target, *, seat="B"):
         self.cast(game, seat, source, [target])
@@ -78,8 +73,7 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:B", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_altisaur_caps_only_other_current_controlled_dinosaurs_and_respects_unpreventable_damage(self):
         game = self.session(615_010_01)
@@ -274,8 +268,7 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
         game.state.config.semantic_policy = "trusted_only"
         for card in (source, furnace, bolt):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B", mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"R": 1})
         decision = self._bolt(game, bolt, recipient.ref)
         self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
         self.assertEqual(0, game.state.cards[recipient.object_id].marked_damage)
@@ -397,18 +390,11 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
 class OtherCreaturePreventionCountersTests(InheritedNativeFixture, unittest.TestCase):
     _choose_replacement = FixedDamageRemainderPreventionTests._choose_replacement
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "recipient-prevention-counters.sqlite3"
-        fixture = ROOT / "tests/fixtures/other-creature-prevention-counters-cards.json"
-        build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Prevention counters", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="recipient-prevention-counters.sqlite3",
+        sources=("other-creature-prevention-counters-cards.json",),
+        deck_name="Prevention counters",
+    )
 
     def position(self, seed):
         game = self.session(seed)
@@ -436,8 +422,7 @@ class OtherCreaturePreventionCountersTests(InheritedNativeFixture, unittest.Test
         spell = self.add(game.engine, "Pyroclasm", seat="B", zone="hand")
         for card in (scales, spell):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B", mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1, "R": 1})
         self.cast_for(game, "B", spell)
         self.assertIsNone(self.resolve(game))
         for card in (first, second):
@@ -461,8 +446,7 @@ class OtherCreaturePreventionCountersTests(InheritedNativeFixture, unittest.Test
         self.assert_closed(game, spell)
         self.assert_closed(game, theft)
         game.state.players["B"].mana_pool.update({"C": 3, "R": 2})
-        self.prepare(game, actor="C", active="C", mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C", mana={"C": 1, "R": 1})
         self.cast_for(game, "C", spell)
         self.cast_for(game, "B", theft, [source.ref])
         self.resolve_top(game)
@@ -488,9 +472,7 @@ class OtherCreaturePreventionCountersTests(InheritedNativeFixture, unittest.Test
                     salve = self.add(game.engine, "Mending Hands", zone="hand", ref=preferred)
                     self.assert_closed(game, salve)
                     game.state.players["A"].mana_pool["W"] = 1
-                self.assert_closed(game, bolt)
-                self.prepare(game, actor="B", active="B", mana={"R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, bolt, actor="B", active="B", mana={"R": 1})
                 self.cast_for(game, "B", bolt, [creature.ref])
                 if index == 1:
                     self.cast_for(game, "A", salve, [creature.ref])
@@ -517,8 +499,7 @@ class OtherCreaturePreventionCountersTests(InheritedNativeFixture, unittest.Test
         removal = self.add(game.engine, "Murder", seat="B", zone="hand")
         for card in (pain, bolt, removal):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B", mana={"C": 2, "R": 2, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 2, "R": 2, "B": 2})
         self.cast_for(game, "B", pain)
         self.resolve_top(game)
         self.cast_for(game, "B", bolt, [creature.ref])

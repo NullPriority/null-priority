@@ -64,16 +64,12 @@ def compile_unbound_flourishing_faces(
 
         span0 = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
         text0 = face.oracle_text[span0.start:span0.end]
-        blocked0 = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text0,
-                span=span0,
-                reason="Unbound Flourishing requires X-value doubling for permanent spells with {X} in mana cost.",
-                blockers=double_gate.blockers,
-            ),
-        ) if double_gate.blockers else ()
+        blocked0 = double_gate.blocked_residuals(
+            residuals,
+            text=text0,
+            span=span0,
+            reason="Unbound Flourishing requires X-value doubling for permanent spells with {X} in mana cost.",
+        )
         closure0 = double_gate.closure
         double_node = OracleNode(
             node_id=f"{face.face_id}:n1",
@@ -93,24 +89,17 @@ def compile_unbound_flourishing_faces(
                 "cr-603-handling-triggered-abilities",
             ),
             residual_ids=blocked0,
-            capability_dependencies=double_gate.capabilities,
-            capability_closure=closure0.reachable if closure0 else (),
-            capability_profile=closure0.profile if closure0 else None,
-            capability_fingerprint=closure0.fingerprint if closure0 else None,
+            **double_gate.node_capabilities(),
         )
 
         span1 = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
         text1 = face.oracle_text[span1.start:span1.end]
-        blocked1 = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text1,
-                span=span1,
-                reason="Unbound Flourishing requires copying instant/sorcery spells or activated abilities with {X} in cost, with optional retargeting.",
-                blockers=copy_gate.blockers,
-            ),
-        ) if copy_gate.blockers else ()
+        blocked1 = copy_gate.blocked_residuals(
+            residuals,
+            text=text1,
+            span=span1,
+            reason="Unbound Flourishing requires copying instant/sorcery spells or activated abilities with {X} in cost, with optional retargeting.",
+        )
         closure1 = copy_gate.closure
         copy_node = OracleNode(
             node_id=f"{face.face_id}:n2",
@@ -130,10 +119,7 @@ def compile_unbound_flourishing_faces(
                 "cr-707-10-copying-spells-and-abilities",
             ),
             residual_ids=blocked1,
-            capability_dependencies=copy_gate.capabilities,
-            capability_closure=closure1.reachable if closure1 else (),
-            capability_profile=closure1.profile if closure1 else None,
-            capability_fingerprint=closure1.fingerprint if closure1 else None,
+            **copy_gate.node_capabilities(),
         )
 
         updated.append(

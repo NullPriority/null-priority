@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR205.1b and302.6: static land creatures retain land and control history."""
@@ -83,8 +84,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand")
         artifact.acquired_control_turn_count = -1
         artifact.counters["+1/+1"] = 1
-        self.prepare(session, mana={"U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2})
         action, = (entry for entry in self.offered(session, "A") if entry["id"] == "cast:" + spell.ref)
         self.assertIn(artifact.ref, action["target_schema"]["legal_refs"])
         self.assertNotIn(creature.ref, action["target_schema"]["legal_refs"])
@@ -93,8 +93,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:C", command).ok)
         self.assertFalse(session.act("pilot:A", {**command, "targets": [creature.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[artifact.object_id]
         data = session.engine._effective_card_data(current)
@@ -106,8 +105,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         self.assertEqual([(1, 1)], setters)
         self.priority(session, "B")
         mana, = (entry for entry in self.offered(session, "B") if artifact.ref in entry["id"])
-        result = session.act("pilot:B", {"action_id": mana["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": mana["id"]})
         self.assertEqual(2, session.state.players["B"].mana_pool["C"])
         self.private_replay(session, private)
         expire_end_of_turn_continuous_effects(session.state)
@@ -118,8 +116,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         session = self.session(844003)
         spell = self.add(session.engine, "Karn's Touch", zone="hand")
         land = self.add(session.engine, "Darksteel Citadel", seat="B")
-        self.prepare(session, mana={"U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2})
         self.offered_cast(session, spell, {"U": 2}, [land.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[land.object_id].zone)
@@ -131,8 +128,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         steel = self.add(session.engine, "Sculpting Steel", zone="hand")
         original = self.add(session.engine, "Sol Ring", seat="B")
         self.assertTrue(self.binding(session, steel)["strict_capability_ready"])
-        self.prepare(session, mana={"C": 3, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "U": 2})
         self.offered_cast(session, steel, {"C": 3})
         self.assertEqual("replacement.order", self.resolve(session).kind)
         options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
@@ -159,8 +155,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand", ref="toymaker-private")
         artifact = self.add(session.engine, "Sol Ring", seat="D")
         creature = self.add(session.engine, "Memnite", seat="D")
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         offer, = (entry for entry in self.offered(session, "A") if entry["id"].startswith(f"activate:{source.ref}:"))
         self.assertNotIn(discard.ref, str(session.packet("pilot:D", full=True)))
         command = {"action_id": offer["id"], "targets": [artifact.ref], "cost_cards": [discard.ref], "pay": "auto"}
@@ -168,8 +163,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:A", {**command, "targets": [creature.ref]}).ok)
         self.assertFalse(session.act("pilot:A", {**command, "cost_cards": [private.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertEqual("graveyard", session.state.cards[discard.object_id].zone)
         self.assertEqual("D", session.state.cards[artifact.object_id].controller)
@@ -181,8 +175,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         session = self.session(844008)
         sydri = self.add(session.engine, "Sydri, Galvanic Genius")
         artifact = self.add(session.engine, "Sol Ring", seat="B")
-        self.prepare(session, mana={"U": 1, "W": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 1, "W": 1, "B": 1})
         animation, = (entry for entry in self.offered(session, "A") if entry["id"].startswith(f"activate:{sydri.ref}:"))
         accepted = session.act("pilot:A", {"action_id": animation["id"], "targets": [artifact.ref], "pay": "auto"})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -205,19 +198,16 @@ class StaticLandAnimationTests(unittest.TestCase):
         creature = self.add(session.engine, "Memnite", seat="B")
         creature.counters["+1/+1"] = 1
         artifact = self.add(session.engine, "Sol Ring", seat="D")
-        self.prepare(session, mana={"U": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 1, "C": 2})
         action, = (entry for entry in self.offered(session, "A") if entry["id"] == "cast:" + spell.ref)
         command = {"action_id": action["id"], "targets": [creature.ref], "x": 2, "pay": "auto"}
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:A", {**command, "targets": [artifact.ref]}).ok)
         self.assertFalse(session.act("pilot:A", {**command, "x": 3}).ok)
         for malformed in (True, 1.5, "1"):
-            rejected = session.act("pilot:A", {**command, "x": malformed})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, session.act, "pilot:A", {**command, "x": malformed})
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(2, session.state.stack[-1].x_value)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -235,8 +225,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         response = self.add(session.engine, "Karn's Touch", seat="B", zone="hand", ref="response-animation")
         artifact = self.add(session.engine, "Sol Ring", seat="D")
         session.state.players["B"].mana_pool["U"] = 2
-        self.prepare(session, mana={"U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2})
         self.offered_cast(session, first, {"U": 2}, [artifact.ref])
         self.priority(session, "B")
         action, = (entry for entry in self.offered(session, "B") if entry["id"] == "cast:" + response.ref)

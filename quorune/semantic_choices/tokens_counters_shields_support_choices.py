@@ -40,32 +40,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
-def _extract_single_ref(response: Any, field_name: str = "target_ref") -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            val = _extract_single_ref(item, field_name)
-            if val:
-                return val
-        return ""
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_ref", "selected_ref", "chosen_ref", "ref"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return ""
-        return ""
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------
@@ -139,8 +117,7 @@ class ShieldsUpChoiceHandler:
                 target_ref=preset,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SHIELDS_UP_OP,
@@ -150,11 +127,8 @@ class ShieldsUpChoiceHandler:
                         "target_ref": preset,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="preset_target_bound",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="preset_target_bound",
             )
 
         if not legal_refs:
@@ -164,8 +138,7 @@ class ShieldsUpChoiceHandler:
                 target_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SHIELDS_UP_OP,
@@ -175,20 +148,14 @@ class ShieldsUpChoiceHandler:
                         "target_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         choice = ObjectChoice(
             field_name="target_ref",
             legal_refs=legal_refs,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose target artifact or creature you control for {SHIELDS_UP_NAME}.",
@@ -212,7 +179,6 @@ class ShieldsUpChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -247,9 +213,8 @@ class ShieldsUpChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -320,14 +285,10 @@ class SupportMissionChoiceHandler:
         }
         if last_known_int is not None:
             cont["last_known_quest_counters"] = last_known_int
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(cont),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="triggered_ability_auto_resolve",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="triggered_ability_auto_resolve",
         )
 
     def complete(
@@ -356,9 +317,8 @@ class SupportMissionChoiceHandler:
             last_known_quest_counters=last_known_int,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

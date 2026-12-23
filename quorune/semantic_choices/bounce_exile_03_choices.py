@@ -73,6 +73,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b2_09_choices ===
@@ -173,10 +174,9 @@ class HakbalCombatExploreChoiceHandler:
             raise SemanticChoiceError("Hakbal combat explore effect is malformed")
         remaining = [dict(row) for row in remaining_raw if isinstance(row, Mapping)]
         if not remaining:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No Merfolk creatures to explore."),
+                reason="No Merfolk creatures to explore.",
             )
         if len(remaining) == 1:
             subject = remaining[0]
@@ -204,19 +204,17 @@ class HakbalCombatExploreChoiceHandler:
             for row in remaining
         ]
         legal_refs = tuple(sorted(str(row["ref"]) for row in refreshed))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose which Merfolk creature you control explores next.",
-                choice=ObjectChoice(
-                    "card",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({"remaining_count": len(refreshed)}),
+        return requested_preparation(
+            prompt="Choose which Merfolk creature you control explores next.",
+            choice=ObjectChoice(
+                "card",
+                legal_refs,
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
             ),
+            public_context=FrozenMap({"remaining_count": len(refreshed)}),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "_remaining_subjects": tuple(refreshed),
@@ -293,33 +291,28 @@ class HakbalAttackLandOrDrawChoiceHandler:
             raise SemanticChoiceError("Hakbal attack trigger effect is malformed")
         candidates = _hand_land_candidates(context.query, player)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    HakbalDrawFallbackIntent(
-                        actor=player,
-                        count=1,
-                        reason=str(context.stack_label or "Hakbal of the Surging Soul"),
-                    ),
+                intent=HakbalDrawFallbackIntent(
+                    actor=player,
+                    count=1,
+                    reason=str(context.stack_label or "Hakbal of the Surging Soul"),
                 ),
-                auto_continue=AutoContinue(reason="No land card in hand; drawing a card."),
+                reason="No land card in hand; drawing a card.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may put a land card from your hand onto the battlefield. If you don't, draw a card.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                ),
-                public_context=FrozenMap({}),
+        return requested_preparation(
+            prompt="You may put a land card from your hand onto the battlefield. If you don't, draw a card.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("hand",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="actor",
             ),
+            public_context=FrozenMap({}),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "_candidates": FrozenMap(candidates),
@@ -343,8 +336,8 @@ class HakbalAttackLandOrDrawChoiceHandler:
         if not isinstance(selected, (list, tuple)) or len(selected) > 1:
             raise SemanticChoiceError("Choose at most one land card from your hand")
         if not selected:
-            return SemanticChoiceCompletion(
-                intents=(HakbalDrawFallbackIntent(actor=player, count=1, reason=reason),),
+            return intent_completion(
+                intent=HakbalDrawFallbackIntent(actor=player, count=1, reason=reason),
             )
         ref = selected[0]
         if type(ref) is not str or ref not in candidates:
@@ -357,8 +350,8 @@ class HakbalAttackLandOrDrawChoiceHandler:
             or row.logical_object_id != expected_logical
             or "land" not in {str(t).casefold() for t in row.types}
         ):
-            return SemanticChoiceCompletion(
-                intents=(HakbalDrawFallbackIntent(actor=player, count=1, reason=reason),),
+            return intent_completion(
+                intent=HakbalDrawFallbackIntent(actor=player, count=1, reason=reason),
             )
         move_intent = ZoneMoveIntent(
             actor=player,
@@ -372,7 +365,7 @@ class HakbalAttackLandOrDrawChoiceHandler:
             tapped_policy="untapped",
             optional_if_missing=False,
         )
-        return SemanticChoiceCompletion(intents=(move_intent,))
+        return intent_completion(intent=move_intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -403,26 +396,23 @@ class NicanzilExploreLandChoiceHandler:
             raise SemanticChoiceError("Nicanzil land trigger effect is malformed")
         candidates = _hand_land_candidates(context.query, player)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No land card in hand."),
+                reason="No land card in hand.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may put a land card from your hand onto the battlefield tapped.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                ),
-                public_context=FrozenMap({}),
+        return requested_preparation(
+            prompt="You may put a land card from your hand onto the battlefield tapped.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("hand",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="actor",
             ),
+            public_context=FrozenMap({}),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "_candidates": FrozenMap(candidates),
@@ -471,7 +461,7 @@ class NicanzilExploreLandChoiceHandler:
             tapped_policy="tapped",
             optional_if_missing=False,
         )
-        return SemanticChoiceCompletion(intents=(move_intent,))
+        return intent_completion(intent=move_intent)
 
 
 def _narfi_exile_next_step(
@@ -495,19 +485,17 @@ def _narfi_exile_next_step(
         if not candidates:
             remaining_owners = remaining_owners[1:]
             continue
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"You may exile a creature or planeswalker card from {owner}'s graveyard.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("graveyard",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                ),
-                public_context=FrozenMap({"graveyard_owner": owner}),
+        return requested_preparation(
+            prompt=f"You may exile a creature or planeswalker card from {owner}'s graveyard.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("graveyard",),
+                minimum=0,
+                maximum=1,
+                optional=True,
             ),
+            public_context=FrozenMap({"graveyard_owner": owner}),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "player": player,
@@ -523,10 +511,9 @@ def _narfi_exile_next_step(
 
     entries = tuple((str(ref), str(logical)) for ref, logical in chosen_so_far)
     if not entries:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            auto_continue=AutoContinue(reason="No creature or planeswalker cards chosen to exile."),
+            reason="No creature or planeswalker cards chosen to exile.",
         )
     intent = NarfiExileLinkedIntent(
         actor=player,
@@ -536,11 +523,10 @@ def _narfi_exile_next_step(
         chosen_entries=entries,
         reason=reason,
     )
-    return SemanticChoicePreparation(
-        request=None,
+    return automatic_preparation(
         continuation_effect=FrozenMap(dict(effect)),
-        preparation_intents=(intent,),
-        auto_continue=AutoContinue(reason=f"Exiling {len(entries)} card(s) with King Narfi's Betrayal."),
+        intent=intent,
+        reason=f"Exiling {len(entries)} card(s) with King Narfi's Betrayal.",
     )
 
 
@@ -678,7 +664,7 @@ class NarfiChapterOneExileChoiceHandler:
             chosen_entries=entries,
             reason=reason,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B2_09_CHOICE_HANDLERS = (
@@ -734,30 +720,25 @@ class MuzzioLookXChoiceHandler:
         })
 
         if x_value <= 0 or not looked_at_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(
-                    reason=f"{MUZZIO_NAME}: X={x_value}, no cards to look at."
-                ),
+                reason=f"{MUZZIO_NAME}: X={x_value}, no cards to look at.",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{MUZZIO_NAME}: Look at the top {len(looked_at_refs)} card(s) of your library. "
-                    "You may put an artifact card from among them onto the battlefield, "
-                    "then put the rest on the bottom of your library in any order."
-                ),
-                choice=ObjectChoice(
-                    field_name="selected_artifact",
-                    legal_refs=artifact_refs,
-                    zones=("library",),
-                    minimum=0,
-                    maximum=1 if artifact_refs else 0,
-                    optional=True,
-                    visibility="actor_private",
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{MUZZIO_NAME}: Look at the top {len(looked_at_refs)} card(s) of your library. "
+                "You may put an artifact card from among them onto the battlefield, "
+                "then put the rest on the bottom of your library in any order."
+            ),
+            choice=ObjectChoice(
+                field_name="selected_artifact",
+                legal_refs=artifact_refs,
+                zones=("library",),
+                minimum=0,
+                maximum=1 if artifact_refs else 0,
+                optional=True,
+                visibility="actor_private",
             ),
             continuation_effect=cont,
         )
@@ -814,18 +795,16 @@ class MuzzioLookXChoiceHandler:
                     f"{MUZZIO_NAME}: bottom_order must be an exact permutation of remaining looked-at cards"
                 )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                MuzzioLookXIntent(
-                    actor=controller,
-                    stack_ref=str(effect["stack_ref"]),
-                    x_value=x_value,
-                    looked_at_refs=looked_at_refs,
-                    selected_artifact_ref=selected,
-                    bottom_order=bottom_order,
-                    reason=MUZZIO_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=MuzzioLookXIntent(
+                actor=controller,
+                stack_ref=str(effect["stack_ref"]),
+                x_value=x_value,
+                looked_at_refs=looked_at_refs,
+                selected_artifact_ref=selected,
+                bottom_order=bottom_order,
+                reason=MUZZIO_NAME,
+            ),
         )
 
 
@@ -833,32 +812,7 @@ P2_B3_30_CHOICE_HANDLERS: tuple[Any, ...] = (MuzzioLookXChoiceHandler(),)
 
 
 # === p2_b5_02_choices ===
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "card_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
 
 
 def _extract_bool(response: Any, field_name: str) -> bool:
@@ -968,8 +922,7 @@ class WhirlpoolWhelmChoiceHandler:
                 put_on_top=put_on_top,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": WHIRLPOOL_WHELM_OP,
@@ -983,11 +936,8 @@ class WhirlpoolWhelmChoiceHandler:
                         "put_on_top": put_on_top,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -1001,8 +951,7 @@ class WhirlpoolWhelmChoiceHandler:
                 put_on_top=put_on_top,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": WHIRLPOOL_WHELM_OP,
@@ -1016,11 +965,8 @@ class WhirlpoolWhelmChoiceHandler:
                         "put_on_top": put_on_top,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1029,9 +975,6 @@ class WhirlpoolWhelmChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1057,7 +1000,6 @@ class WhirlpoolWhelmChoiceHandler:
                     "put_on_top": put_on_top,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1114,9 +1056,8 @@ class WhirlpoolWhelmChoiceHandler:
             put_on_top=put_on_top,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1177,8 +1118,7 @@ class WhirlpoolWhelmDestinationChoiceHandler:
                 put_on_top=put_on_top,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": WHIRLPOOL_WHELM_DEST_OP,
@@ -1189,11 +1129,8 @@ class WhirlpoolWhelmDestinationChoiceHandler:
                         "put_on_top": put_on_top,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_destination",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_destination",
             )
 
         request = SemanticChoiceRequest(
@@ -1225,7 +1162,6 @@ class WhirlpoolWhelmDestinationChoiceHandler:
                     "target_ref": target_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1250,9 +1186,8 @@ class WhirlpoolWhelmDestinationChoiceHandler:
             put_on_top=put_on_top,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1307,8 +1242,7 @@ class AllHallowsEveExileChoiceHandler:
             source_object_id=source_oid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": ALL_HALLOWS_EVE_EXILE_OP,
@@ -1318,11 +1252,8 @@ class AllHallowsEveExileChoiceHandler:
                     "_source_object_id": source_oid,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="exile_with_two_scream_counters",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="exile_with_two_scream_counters",
         )
 
     def complete(
@@ -1341,7 +1272,7 @@ class AllHallowsEveExileChoiceHandler:
             source_object_id=source_oid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1396,8 +1327,7 @@ class AllHallowsEveUpkeepChoiceHandler:
             source_object_id=source_oid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": ALL_HALLOWS_EVE_UPKEEP_OP,
@@ -1407,11 +1337,8 @@ class AllHallowsEveUpkeepChoiceHandler:
                     "_source_object_id": source_oid,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="upkeep_scream_counter_check",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="upkeep_scream_counter_check",
         )
 
     def complete(
@@ -1430,7 +1357,7 @@ class AllHallowsEveUpkeepChoiceHandler:
             source_object_id=source_oid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_02_CHOICE_HANDLERS = (

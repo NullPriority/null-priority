@@ -16,6 +16,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _OPERATION = "offer_optional_counter_placement"
@@ -136,21 +137,21 @@ class OptionalCounterPlacementHandler:
         from .counter_permission_choices import optional_counter_placement_possible
         continuation = FrozenMap({'op': self.operation, 'player': player, 'effect': counter_effect})
         if not optional_counter_placement_possible(plan, context.query):
-            return SemanticChoicePreparation(request=None, continuation_effect=continuation,
-                auto_continue=AutoContinue('The optional counter placement is impossible'))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Put the counters?",
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=("put", "decline"),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                    }
-                ),
+            return automatic_preparation(
+                continuation_effect=continuation,
+                reason='The optional counter placement is impossible',
+            )
+        return requested_preparation(
+            prompt="Put the counters?",
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=("put", "decline"),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                }
             ),
             continuation_effect=FrozenMap(
                 {

@@ -1,5 +1,6 @@
 """The intrinsic spell gate reads committed life loss before offer or payment."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -182,10 +183,7 @@ class IntrinsicOpponentLifeLossCastRestrictionTests(InheritedNativeFixture, unit
         game = self.session(113060501)
         source = self.add(game.engine, NAME, zone="graveyard")
         reanimation = self.add(game.engine, "Zombify", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, reanimation)
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, reanimation, mana={"C": 3, "B": 1})
         self.cast_for(game, "A", reanimation, [source.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)

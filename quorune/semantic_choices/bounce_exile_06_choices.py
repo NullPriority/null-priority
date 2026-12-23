@@ -89,6 +89,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b1_14_choices ===
@@ -146,41 +147,7 @@ def _steamboat_etb_next_step(
                 "_chosen_so_far": chosen_so_far,
                 "_current_candidates": FrozenMap(eligible),
             })
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"Choose {max_per_player} nontoken, non-Vehicle creatures you control "
-                        f"to exile until Foreboding Steamboat leaves the battlefield."
-                    ),
-                    choice=ObjectChoice(
-                        "cards",
-                        legal_refs,
-                        ("battlefield",),
-                        minimum=max_per_player,
-                        maximum=max_per_player,
-                        optional=False,
-                        visibility="public",
-                        controller_relation="actor",
-                    ),
-                    public_context=FrozenMap({
-                        "chosen_by_prior_players": [entry[0] for entry in chosen_so_far],
-                        "max_per_player": max_per_player,
-                    }),
-                ),
-                continuation_effect=cont,
-            )
-        legal_refs = tuple(sorted(eligible))
-        cont = FrozenMap({
-            **dict(effect),
-            "player": seat,
-            "_controller": controller,
-            "_current_seat": seat,
-            "_remaining_seats": remaining_seats[1:],
-            "_chosen_so_far": chosen_so_far,
-            "_current_candidates": FrozenMap(eligible),
-        })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
+            return requested_preparation(
                 prompt=(
                     f"Choose {max_per_player} nontoken, non-Vehicle creatures you control "
                     f"to exile until Foreboding Steamboat leaves the battlefield."
@@ -199,7 +166,37 @@ def _steamboat_etb_next_step(
                     "chosen_by_prior_players": [entry[0] for entry in chosen_so_far],
                     "max_per_player": max_per_player,
                 }),
+                continuation_effect=cont,
+            )
+        legal_refs = tuple(sorted(eligible))
+        cont = FrozenMap({
+            **dict(effect),
+            "player": seat,
+            "_controller": controller,
+            "_current_seat": seat,
+            "_remaining_seats": remaining_seats[1:],
+            "_chosen_so_far": chosen_so_far,
+            "_current_candidates": FrozenMap(eligible),
+        })
+        return requested_preparation(
+            prompt=(
+                f"Choose {max_per_player} nontoken, non-Vehicle creatures you control "
+                f"to exile until Foreboding Steamboat leaves the battlefield."
             ),
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("battlefield",),
+                minimum=max_per_player,
+                maximum=max_per_player,
+                optional=False,
+                visibility="public",
+                controller_relation="actor",
+            ),
+            public_context=FrozenMap({
+                "chosen_by_prior_players": [entry[0] for entry in chosen_so_far],
+                "max_per_player": max_per_player,
+            }),
             continuation_effect=cont,
         )
 
@@ -212,13 +209,10 @@ def _steamboat_etb_next_step(
         chosen_entries=entries,
         reason=reason,
     )
-    return SemanticChoicePreparation(
-        request=None,
+    return automatic_preparation(
         continuation_effect=FrozenMap(dict(effect)),
-        preparation_intents=(intent,),
-        auto_continue=AutoContinue(
-            reason="Exile all chosen nontoken, non-Vehicle creatures simultaneously.",
-        ),
+        intent=intent,
+        reason="Exile all chosen nontoken, non-Vehicle creatures simultaneously.",
     )
 
 
@@ -353,7 +347,7 @@ class SteamboatEtbExileChoiceHandler:
             chosen_entries=tuple((entry[0], entry[1]) for entry in chosen_so_far),
             reason=continuation.note or "Foreboding Steamboat",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,12 +396,9 @@ class SteamboatAttackExileChoiceHandler:
                     candidates.append((ref, logical_id, owner))
 
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No cards remain exiled with Foreboding Steamboat.",
-                ),
+                reason="No cards remain exiled with Foreboding Steamboat.",
             )
         if len(candidates) == 1:
             ref, logical_id, owner = candidates[0]
@@ -419,29 +410,24 @@ class SteamboatAttackExileChoiceHandler:
                 expected_owner=owner,
                 reason=context.stack_label,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="Put the only card exiled with Foreboding Steamboat into its owner's graveyard and investigate.",
-                ),
+                intent=intent,
+                reason="Put the only card exiled with Foreboding Steamboat into its owner's graveyard and investigate.",
             )
 
         legal_refs = tuple(entry[0] for entry in candidates)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose a card exiled with Foreboding Steamboat to put into its owner's graveyard.",
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("exile",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({"source_ref": effect.get("source_ref")}),
+        return requested_preparation(
+            prompt="Choose a card exiled with Foreboding Steamboat to put into its owner's graveyard.",
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("exile",),
+                minimum=1,
+                maximum=1,
+                optional=False,
             ),
+            public_context=FrozenMap({"source_ref": effect.get("source_ref")}),
             continuation_effect=FrozenMap({**dict(effect), "candidates": [list(c) for c in candidates]}),
         )
 
@@ -473,7 +459,7 @@ class SteamboatAttackExileChoiceHandler:
             expected_owner=owner,
             reason=continuation.note or "Foreboding Steamboat",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # === p2_b2_33_choices ===
@@ -548,43 +534,35 @@ class IdrisImprintChoiceHandler:
             or src_row.logical_object_id != source_logical
             or getattr(src_row, "phased_out", False)
         ):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason=f"{IDRIS_NAME} left the battlefield before Imprint resolved.",
-                ),
+                reason=f"{IDRIS_NAME} left the battlefield before Imprint resolved.",
             )
 
         candidates = _eligible_idris_artifacts(context.query, player, source_oid)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No other artifact you control to exile.",
-                ),
+                reason="No other artifact you control to exile.",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{IDRIS_NAME}: Exile another artifact you control until "
-                    f"{IDRIS_NAME} leaves the battlefield."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({
-                    "source_ref": source_ref,
-                    "controller": player,
-                }),
+        return requested_preparation(
+            prompt=(
+                f"{IDRIS_NAME}: Exile another artifact you control until "
+                f"{IDRIS_NAME} leaves the battlefield."
             ),
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+            ),
+            public_context=FrozenMap({
+                "source_ref": source_ref,
+                "controller": player,
+            }),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
 
@@ -644,7 +622,7 @@ class IdrisImprintChoiceHandler:
             expected_logical_object_id=expected_logical,
             reason=f"{IDRIS_NAME} — Imprint",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B2_33_CHOICE_HANDLERS = (IdrisImprintChoiceHandler(),)
@@ -712,28 +690,26 @@ class JourneyToTheLostCityChoiceHandler:
                     "_preview_land_refs": land_refs,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{JOURNEY_NAME} (rolled {roll}): You may put a land card "
-                        "from among the exiled cards onto the battlefield."
-                    ),
-                    choice=ObjectChoice(
-                        "land",
-                        land_refs,
-                        ("library",),
-                        minimum=0,
-                        maximum=1,
-                        optional=True,
-                        visibility="actor_private",
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": JOURNEY_NAME,
-                            "d20_roll": roll,
-                            "outcome_band": "1-9",
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{JOURNEY_NAME} (rolled {roll}): You may put a land card "
+                    "from among the exiled cards onto the battlefield."
+                ),
+                choice=ObjectChoice(
+                    "land",
+                    land_refs,
+                    ("library",),
+                    minimum=0,
+                    maximum=1,
+                    optional=True,
+                    visibility="actor_private",
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": JOURNEY_NAME,
+                        "d20_roll": roll,
+                        "outcome_band": "1-9",
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -747,13 +723,10 @@ class JourneyToTheLostCityChoiceHandler:
             chosen_land_ref=None,
             reason=JOURNEY_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{JOURNEY_NAME}: rolled {roll} ({outcome_band}).",
-            ),
+            intent=intent,
+            reason=f"{JOURNEY_NAME}: rolled {roll} ({outcome_band}).",
         )
 
     def complete(
@@ -786,7 +759,7 @@ class JourneyToTheLostCityChoiceHandler:
             chosen_land_ref=chosen_land_ref,
             reason=JOURNEY_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -852,13 +825,10 @@ class PsionicRitualReplicateTriggerHandler:
             chosen_targets=chosen_targets,
             reason=PSIONIC_RITUAL_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{PSIONIC_RITUAL_NAME}: create {copy_count} replicate copy(ies).",
-            ),
+            intent=intent,
+            reason=f"{PSIONIC_RITUAL_NAME}: create {copy_count} replicate copy(ies).",
         )
 
     def complete(
@@ -868,7 +838,7 @@ class PsionicRitualReplicateTriggerHandler:
         query: Any,
     ) -> SemanticChoiceCompletion:
         del continuation, response, query
-        return SemanticChoiceCompletion(intents=())
+        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -925,13 +895,10 @@ class PsionicRitualResolveChoiceHandler:
                 cast_copy=False,
                 reason=PSIONIC_RITUAL_NAME,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{PSIONIC_RITUAL_NAME}: target is no longer legal; spell fizzles.",
-                ),
+                intent=intent,
+                reason=f"{PSIONIC_RITUAL_NAME}: target is no longer legal; spell fizzles.",
             )
 
         continuation = FrozenMap(
@@ -944,19 +911,17 @@ class PsionicRitualResolveChoiceHandler:
             }
         )
         target_name = getattr(target_row, "printed_name", None) or getattr(target_row, "name", None) or str(target_ref)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{PSIONIC_RITUAL_NAME}: You may cast the copy of {target_name} "
-                    "without paying its mana cost."
-                ),
-                choice=ScalarChoice("cast_copy", ("cast", "decline")),
-                public_context=FrozenMap(
-                    {
-                        "card_name": PSIONIC_RITUAL_NAME,
-                        "target_ref": str(target_ref),
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{PSIONIC_RITUAL_NAME}: You may cast the copy of {target_name} "
+                "without paying its mana cost."
+            ),
+            choice=ScalarChoice("cast_copy", ("cast", "decline")),
+            public_context=FrozenMap(
+                {
+                    "card_name": PSIONIC_RITUAL_NAME,
+                    "target_ref": str(target_ref),
+                }
             ),
             continuation_effect=continuation,
         )
@@ -983,7 +948,7 @@ class PsionicRitualResolveChoiceHandler:
             cast_copy=(choice == "cast"),
             reason=PSIONIC_RITUAL_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1024,13 +989,10 @@ class PsionicRitualExileSelfChoiceHandler:
             stack_ref=stack_ref,
             reason=PSIONIC_RITUAL_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"Exile {PSIONIC_RITUAL_NAME}.",
-            ),
+            intent=intent,
+            reason=f"Exile {PSIONIC_RITUAL_NAME}.",
         )
 
     def complete(
@@ -1040,7 +1002,7 @@ class PsionicRitualExileSelfChoiceHandler:
         query: Any,
     ) -> SemanticChoiceCompletion:
         del continuation, response, query
-        return SemanticChoiceCompletion(intents=())
+        return SemanticChoiceCompletion()
 
 
 P2_B3_41_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -1123,8 +1085,7 @@ class BountyOfTheLuxaTriggerChoiceHandler:
             )
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": BOUNTY_OF_THE_LUXA_OP,
@@ -1133,16 +1094,11 @@ class BountyOfTheLuxaTriggerChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(
-                BountyOfTheLuxaTriggerIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                ),
+            intent=BountyOfTheLuxaTriggerIntent(
+                actor=actor,
+                source_ref=source_ref,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{BOUNTY_OF_THE_LUXA_NAME}: resolve first main phase flood toggle",
-                prepend_effects=(),
-            ),
+            reason=f"{BOUNTY_OF_THE_LUXA_NAME}: resolve first main phase flood toggle",
         )
 
     def complete(
@@ -1157,14 +1113,11 @@ class BountyOfTheLuxaTriggerChoiceHandler:
             )
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                BountyOfTheLuxaTriggerIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                ),
+        return intent_completion(
+            intent=BountyOfTheLuxaTriggerIntent(
+                actor=actor,
+                source_ref=source_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1218,8 +1171,7 @@ class FromUnderTheFloorboardsMadnessChoiceHandler:
         preset_decision = effect.get("decision")
         if preset_decision in {"cast_madness", "decline"}:
             x_val = max(0, int(effect.get("x_value", 0) or 0))
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FLOORBOARDS_MADNESS_OP,
@@ -1230,19 +1182,14 @@ class FromUnderTheFloorboardsMadnessChoiceHandler:
                         "x_value": x_val,
                     }
                 ),
-                preparation_intents=(
-                    FromUnderTheFloorboardsMadnessIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        decision=str(preset_decision),
-                        x_value=x_val,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=FromUnderTheFloorboardsMadnessIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    decision=str(preset_decision),
+                    x_value=x_val,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{FLOORBOARDS_NAME}: preset madness decision {preset_decision}",
-                    prepend_effects=(),
-                ),
+                reason=f"{FLOORBOARDS_NAME}: preset madness decision {preset_decision}",
             )
 
         choice = ScalarChoice(
@@ -1270,7 +1217,6 @@ class FromUnderTheFloorboardsMadnessChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1287,17 +1233,14 @@ class FromUnderTheFloorboardsMadnessChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         decision, x_value = _extract_decision(response)
         turn_seq = _current_turn_sequence(context)
-        return SemanticChoiceCompletion(
-            intents=(
-                FromUnderTheFloorboardsMadnessIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    decision=decision,
-                    x_value=x_value,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=FromUnderTheFloorboardsMadnessIntent(
+                actor=actor,
+                source_ref=source_ref,
+                decision=decision,
+                x_value=x_value,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1351,8 +1294,7 @@ class FromUnderTheFloorboardsResolveChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         madness_paid = bool(effect.get("madness_paid", False))
         x_value = max(0, int(effect.get("x_value", 0) or 0))
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": FLOORBOARDS_RESOLVE_OP,
@@ -1363,18 +1305,13 @@ class FromUnderTheFloorboardsResolveChoiceHandler:
                     "x_value": x_value,
                 }
             ),
-            preparation_intents=(
-                FromUnderTheFloorboardsResolveIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    madness_paid=madness_paid,
-                    x_value=x_value,
-                ),
+            intent=FromUnderTheFloorboardsResolveIntent(
+                actor=actor,
+                source_ref=source_ref,
+                madness_paid=madness_paid,
+                x_value=x_value,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{FLOORBOARDS_NAME}: create tapped 2/2 Zombie tokens and gain life",
-                prepend_effects=(),
-            ),
+            reason=f"{FLOORBOARDS_NAME}: create tapped 2/2 Zombie tokens and gain life",
         )
 
     def complete(
@@ -1391,16 +1328,13 @@ class FromUnderTheFloorboardsResolveChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         madness_paid = bool(effect.get("madness_paid", False))
         x_value = max(0, int(effect.get("x_value", 0) or 0))
-        return SemanticChoiceCompletion(
-            intents=(
-                FromUnderTheFloorboardsResolveIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    madness_paid=madness_paid,
-                    x_value=x_value,
-                ),
+        return intent_completion(
+            intent=FromUnderTheFloorboardsResolveIntent(
+                actor=actor,
+                source_ref=source_ref,
+                madness_paid=madness_paid,
+                x_value=x_value,
             ),
-            prepend_effects=(),
         )
 
 

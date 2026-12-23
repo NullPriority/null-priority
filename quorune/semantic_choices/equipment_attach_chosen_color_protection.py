@@ -25,6 +25,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _optional_int(raw: Any) -> int | None:
@@ -130,8 +131,7 @@ class SanctuaryBladeColorChoiceHandler:
             host_or_query, source_ref, target_ref
         )
         if already_same:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SANCTUARY_BLADE_ATTACH_OP,
@@ -142,24 +142,19 @@ class SanctuaryBladeColorChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(
-                    SanctuaryBladeAttachColorIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_creature_ref=target_ref,
-                        chosen_color="",
-                        already_attached_same_target=True,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=SanctuaryBladeAttachColorIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_creature_ref=target_ref,
+                    chosen_color="",
+                    already_attached_same_target=True,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="equipment_already_attached_same_creature",
-                ),
+                reason="equipment_already_attached_same_creature",
             )
 
         if not is_valid_creature_target(host_or_query, target_ref):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SANCTUARY_BLADE_ATTACH_OP,
@@ -170,19 +165,15 @@ class SanctuaryBladeColorChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(
-                    SanctuaryBladeAttachColorIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_creature_ref=target_ref,
-                        chosen_color="",
-                        already_attached_same_target=False,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=SanctuaryBladeAttachColorIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_creature_ref=target_ref,
+                    chosen_color="",
+                    already_attached_same_target=False,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="equipment_attach_target_invalid",
-                ),
+                reason="equipment_attach_target_invalid",
             )
 
         request = SemanticChoiceRequest(
@@ -217,8 +208,6 @@ class SanctuaryBladeColorChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -247,19 +236,15 @@ class SanctuaryBladeColorChoiceHandler:
         except Exception as exc:
             raise SemanticChoiceError(str(exc)) from exc
 
-        return SemanticChoiceCompletion(
-            intents=(
-                SanctuaryBladeAttachColorIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_creature_ref=target_ref,
-                    chosen_color=color_code,
-                    already_attached_same_target=False,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=SanctuaryBladeAttachColorIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_creature_ref=target_ref,
+                chosen_color=color_code,
+                already_attached_same_target=False,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 

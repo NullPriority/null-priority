@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -27,22 +29,17 @@ class GrantingEquipmentReflexiveTests(InheritedNativeFixture, unittest.TestCase)
     equipment_name = "Ember Rig"
     amount = 3
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "granting-equipment-reflexive.sqlite"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "activation-restriction-material-cards.json",
-            fixtures / "granting-equipment-reflexive-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Granting Equipment witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="granting-equipment-reflexive.sqlite",
+        sources=(
+            "bound-effect-program-cards.json",
+            "activation-restriction-material-cards.json",
+            "granting-equipment-reflexive-cards.json",
+        ),
+        deck_name="Granting Equipment witness",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def attack_with_grant(self, *, owner="A", response=None):
         game = self.session(60312901)
@@ -62,8 +59,7 @@ class GrantingEquipmentReflexiveTests(InheritedNativeFixture, unittest.TestCase)
         if answer is not None:
             self.assert_closed(game, answer)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, "B"), (other, "B")])
         parent, = game.state.stack
         self.assertEqual(("A", attacker.object_id, []),

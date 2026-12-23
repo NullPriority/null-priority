@@ -1,5 +1,7 @@
 """Private, resolution-bound draw and discard transactions."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,20 +18,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class VariableDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "variable.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "inherited-rule-composition-cards.json",
-            "precons-finish-cards.json", "draw-rules-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Variable", [DeckEntry(commander, 1, "commander"),
-                                               DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='variable.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'inherited-rule-composition-cards.json',
+            'precons-finish-cards.json',
+            'draw-rules-cards.json',
+        ),
+        deck_name='Variable',
+        land='Generic Bound Plains',
+    )
 
     def choose(self, game, **payload):
         command = {"action_id": "choose", **payload}
@@ -52,8 +51,7 @@ class VariableDrawTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Spirit of the Labyrinth")
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 3, "U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1, "B": 1})
         self.cast(game, "A", source)
         hand = set(game.state.players["A"].zones["hand"])
         self.assertGreater(len(hand), 1)

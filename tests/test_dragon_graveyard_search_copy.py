@@ -1,5 +1,7 @@
 """Native search, tracked public Dragon model, same-source copy and ordered shuffle."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -57,11 +59,7 @@ class DragonGraveyardSearchCopyTests(InheritedNativeFixture, unittest.TestCase):
             paths.append(path)
         database = root / "dragon-graveyard-copy.sqlite3"
         build_fixture_database([*paths, fixtures / "dragon-graveyard-search-self-copy-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Dragon search", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Dragon search', land='Generic Bound Plains')
 
     def test_exact_activation_requires_its_original_search_copy_and_shuffle(self):
         record = self.db.lookup(SCION, fuzzy=False)
@@ -130,8 +128,7 @@ class DragonGraveyardSearchCopyTests(InheritedNativeFixture, unittest.TestCase):
         instant = self.put_on_top(game, "Nameless Inversion", "scion-kindred-instant")
         changeling = self.put_on_top(game, "Universal Automaton", "scion-permanent-changeling")
         grave_exile = self.add(game.engine, "Tormod's Crypt", seat="B")
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         context = self.search(game, source)
         self.assertEqual({model.ref, changeling.ref}, {row["id"] for row in context["search_cards"]})
         for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
@@ -171,8 +168,7 @@ class DragonGraveyardSearchCopyTests(InheritedNativeFixture, unittest.TestCase):
         model = self.put_on_top(game, "Universal Automaton", "scion-interrupted-model")
         self.add(game.engine, "Rest in Peace", seat="B")
         self.add(game.engine, "Leyline of the Void", seat="C")
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         self.search(game, source)
         with patch.object(game.engine, "shuffle_library", wraps=game.engine.shuffle_library) as shuffle:
             self.choose(game, model.ref)

@@ -82,36 +82,11 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_46_choices ===
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "chosen_ref",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return None
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
 
 
 def _resolve_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, str]:
@@ -197,14 +172,10 @@ class GigantoplasmCloneChoiceHandler:
                 chosen_ref=chosen_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_choice",
             )
 
         legal = legal_copy_targets_for_gigantoplasm(context, source_ref)
@@ -216,14 +187,10 @@ class GigantoplasmCloneChoiceHandler:
                 chosen_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creatures_on_battlefield",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creatures_on_battlefield",
             )
 
         choice = ObjectChoice(
@@ -231,8 +198,6 @@ class GigantoplasmCloneChoiceHandler:
             legal_refs=legal,
             zones=("battlefield",),
             minimum=0,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -261,8 +226,6 @@ class GigantoplasmCloneChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -288,9 +251,8 @@ class GigantoplasmCloneChoiceHandler:
             chosen_ref=chosen_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -343,14 +305,10 @@ class GigantoplasmSetPtChoiceHandler:
             x_value=x_value,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="gigantoplasm_set_base_pt",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="gigantoplasm_set_base_pt",
         )
 
     def complete(
@@ -370,9 +328,8 @@ class GigantoplasmSetPtChoiceHandler:
             x_value=x_value,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -442,14 +399,10 @@ class GravePerilEtbChoiceHandler:
             entering_object_id=entering_oid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="grave_peril_mandatory_trigger",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="grave_peril_mandatory_trigger",
         )
 
     def complete(
@@ -471,9 +424,8 @@ class GravePerilEtbChoiceHandler:
             entering_object_id=entering_oid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -485,18 +437,7 @@ P2_B4_46_CHOICE_HANDLERS = (
 
 
 # === p2_b7_03_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 def _context_controller(effect: Mapping[str, Any], context: Any) -> str:
@@ -596,7 +537,6 @@ class ConsumingTideChoiceHandler:
                         field_name="chosen_ref",
                         zones=("battlefield",),
                         legal_refs=legal_refs,
-                        minimum=1,
                         maximum=min(1, len(legal_refs)),
                     ),
                     public_context=FrozenMap(
@@ -632,11 +572,9 @@ class ConsumingTideChoiceHandler:
             chosen_refs=tuple(chosen_by_seat.values()),
             chosen_by_seat=tuple(sorted(chosen_by_seat.items())),
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="consuming_tide_all_choices_ready"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason="consuming_tide_all_choices_ready",
+            intent=intent,
         )
 
     def complete(
@@ -679,20 +617,16 @@ class ConsumingTideChoiceHandler:
                 "chosen_by_seat": dict(chosen_by_seat),
             }
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(next_effect),),
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ConsumingTideIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    chosen_refs=tuple(chosen_by_seat.values()),
-                    chosen_by_seat=tuple(sorted(chosen_by_seat.items())),
-                ),
+        return intent_completion(
+            intent=ConsumingTideIntent(
+                controller=controller,
+                source_ref=source_ref,
+                chosen_refs=tuple(chosen_by_seat.values()),
+                chosen_by_seat=tuple(sorted(chosen_by_seat.items())),
             ),
-            prepend_effects=(),
         )
 
 
@@ -719,12 +653,8 @@ class BurningHandsChoiceHandler:
         source_ref = _context_source_ref(effect, context)
         legal_refs = legal_burning_hands_targets(context)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_or_planeswalker_target"
-                ),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creature_or_planeswalker_target",
             )
         request = SemanticChoiceRequest(
             prompt=f"{BURNING_HANDS_NAME}: Choose target creature or planeswalker.",
@@ -732,7 +662,6 @@ class BurningHandsChoiceHandler:
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -770,15 +699,12 @@ class BurningHandsChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target for {BURNING_HANDS_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                BurningHandsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                ),
+        return intent_completion(
+            intent=BurningHandsIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -816,11 +742,8 @@ class FaridehsFireballChoiceHandler:
         )
         legal_refs = legal_faridehs_fireball_target_refs(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_or_planeswalker_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="no_legal_creature_or_planeswalker_target",
             )
         request = SemanticChoiceRequest(
             prompt="Farideh's Fireball: Choose target creature or planeswalker.",
@@ -828,7 +751,6 @@ class FaridehsFireballChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -842,7 +764,6 @@ class FaridehsFireballChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": FARIDEHS_FIREBALL_OP,
@@ -851,7 +772,6 @@ class FaridehsFireballChoiceHandler:
                     "source_object_id": source_object_id,
                 }
             ),
-            preparation_intents=(),
         )
 
     def complete(
@@ -880,9 +800,8 @@ class FaridehsFireballChoiceHandler:
             source_object_id=source_object_id,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -913,11 +832,8 @@ class FlunkChoiceHandler:
         )
         legal_refs = legal_flunk_target_refs(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="no_legal_creature_target",
             )
         request = SemanticChoiceRequest(
             prompt="Flunk: Choose target creature.",
@@ -925,7 +841,6 @@ class FlunkChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -939,7 +854,6 @@ class FlunkChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": FLUNK_OP,
@@ -948,7 +862,6 @@ class FlunkChoiceHandler:
                     "source_object_id": source_object_id,
                 }
             ),
-            preparation_intents=(),
         )
 
     def complete(
@@ -977,9 +890,8 @@ class FlunkChoiceHandler:
             source_object_id=source_object_id,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1026,9 +938,8 @@ class BrightflameChoiceHandler:
         cont["target_ref"] = target_ref
         cont["x_value"] = x_value
 
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="resolve_brightflame_radiance"),
+        return automatic_preparation(
+            reason="resolve_brightflame_radiance",
             continuation_effect=FrozenMap(cont),
         )
 
@@ -1054,7 +965,7 @@ class BrightflameChoiceHandler:
             target_ref=target_ref,
             x_value=x_value,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 class CerebralVortexChoiceHandler:
@@ -1085,9 +996,8 @@ class CerebralVortexChoiceHandler:
             cont["source_object_id"] = source_object_id
         cont["target_player"] = target_player
 
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="resolve_cerebral_vortex"),
+        return automatic_preparation(
+            reason="resolve_cerebral_vortex",
             continuation_effect=FrozenMap(cont),
         )
 
@@ -1113,7 +1023,7 @@ class CerebralVortexChoiceHandler:
             source_object_id=source_object_id,
             target_player=target_player,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B7_41_CHOICE_HANDLERS: tuple[Any, ...] = (

@@ -56,6 +56,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.modal_spells_splinter_study_runtime import (
     SPLINTER_ALL_MODES,
     SPLINTER_LEO_CAPABILITY,
@@ -124,22 +125,20 @@ class DayOfTheMoonChoiceHandler:
             or not source_logical
         ):
             raise SemanticChoiceError("Day of the Moon chapter effect is malformed")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose a creature card name, then goad all creatures "
-                    "with a name chosen for Day of the Moon."
-                ),
-                choice=ScalarChoice(
-                    field_name="card_name",
-                    value_type="card_name",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "operation": self.operation,
-                }),
+        return requested_preparation(
+            prompt=(
+                "Choose a creature card name, then goad all creatures "
+                "with a name chosen for Day of the Moon."
             ),
+            choice=ScalarChoice(
+                field_name="card_name",
+                value_type="card_name",
+                nonempty=True,
+            ),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "operation": self.operation,
+            }),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -180,7 +179,7 @@ class DayOfTheMoonChoiceHandler:
                 else "Day of the Moon"
             ),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # === p2_b3_49_choices ===
@@ -249,22 +248,20 @@ class ObscuraCharmChoiceHandler:
                     "_legal_modes": legal_modes,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{OBSCURA_CHARM_NAME}: Choose one mode.",
-                    choice=ScalarChoice(
-                        field_name="mode",
-                        legal_values=legal_modes,
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": OBSCURA_CHARM_NAME,
-                            "step": "choose_mode",
-                            "legal_modes": legal_modes,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{OBSCURA_CHARM_NAME}: Choose one mode.",
+                choice=ScalarChoice(
+                    field_name="mode",
+                    legal_values=legal_modes,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": OBSCURA_CHARM_NAME,
+                        "step": "choose_mode",
+                        "legal_modes": legal_modes,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -283,9 +280,8 @@ class ObscuraCharmChoiceHandler:
             zones = ("battlefield",)
 
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="obscura_charm_no_legal_targets"),
+            return automatic_preparation(
+                reason="obscura_charm_no_legal_targets",
                 continuation_effect=FrozenMap(
                     {
                         **dict(effect),
@@ -308,25 +304,20 @@ class ObscuraCharmChoiceHandler:
                 "_legal_targets": legal_targets,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{OBSCURA_CHARM_NAME}: Choose a target for {chosen_mode}.",
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_targets,
-                    zones=zones,
-                    visibility="public",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": OBSCURA_CHARM_NAME,
-                        "step": "choose_target",
-                        "chosen_mode": chosen_mode,
-                        "legal_targets": legal_targets,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{OBSCURA_CHARM_NAME}: Choose a target for {chosen_mode}.",
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_targets,
+                zones=zones,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": OBSCURA_CHARM_NAME,
+                    "step": "choose_target",
+                    "chosen_mode": chosen_mode,
+                    "legal_targets": legal_targets,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -360,24 +351,20 @@ class ObscuraCharmChoiceHandler:
                 }
             )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(dict(next_effect),),
             )
 
         if step == "fizzle":
             chosen_mode = str(effect.get("_chosen_mode") or OBSCURA_MODE_DESTROY)
-            return SemanticChoiceCompletion(
-                intents=(
-                    ObscuraCharmIntent(
-                        actor=actor,
-                        controller=actor,
-                        mode=chosen_mode,
-                        target_ref=None,
-                        source_ref=source_ref,
-                        reason=OBSCURA_CHARM_NAME,
-                    ),
+            return intent_completion(
+                intent=ObscuraCharmIntent(
+                    actor=actor,
+                    controller=actor,
+                    mode=chosen_mode,
+                    target_ref=None,
+                    source_ref=source_ref,
+                    reason=OBSCURA_CHARM_NAME,
                 ),
-                prepend_effects=(),
             )
 
         if step == "choose_target":
@@ -396,18 +383,15 @@ class ObscuraCharmChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal target {target_ref!r}; must be one of {legal_targets}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    ObscuraCharmIntent(
-                        actor=actor,
-                        controller=actor,
-                        mode=chosen_mode,
-                        target_ref=target_ref,
-                        source_ref=source_ref,
-                        reason=OBSCURA_CHARM_NAME,
-                    ),
+            return intent_completion(
+                intent=ObscuraCharmIntent(
+                    actor=actor,
+                    controller=actor,
+                    mode=chosen_mode,
+                    target_ref=target_ref,
+                    source_ref=source_ref,
+                    reason=OBSCURA_CHARM_NAME,
                 ),
-                prepend_effects=(),
             )
 
         raise SemanticChoiceError(f"Unknown Obscura Charm step: {step!r}")
@@ -477,27 +461,25 @@ class ParnesseTaxTriggerChoiceHandler:
                 "_legal_decisions": legal_decisions,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{PARNESSE_NAME}: {opponent_id}, pay {PARNESSE_LIFE_TAX} life "
-                    f"or {spell_ref} is countered."
-                ),
-                choice=ScalarChoice(
-                    field_name="decision",
-                    legal_values=legal_decisions,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": PARNESSE_NAME,
-                        "opponent_id": opponent_id,
-                        "spell_or_ability_ref": spell_ref,
-                        "life_cost": PARNESSE_LIFE_TAX,
-                        "legal_decisions": legal_decisions,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{PARNESSE_NAME}: {opponent_id}, pay {PARNESSE_LIFE_TAX} life "
+                f"or {spell_ref} is countered."
+            ),
+            choice=ScalarChoice(
+                field_name="decision",
+                legal_values=legal_decisions,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": PARNESSE_NAME,
+                    "opponent_id": opponent_id,
+                    "spell_or_ability_ref": spell_ref,
+                    "life_cost": PARNESSE_LIFE_TAX,
+                    "legal_decisions": legal_decisions,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -532,19 +514,16 @@ class ParnesseTaxTriggerChoiceHandler:
             raise SemanticChoiceError(
                 f"Invalid decision {decision!r}; must be one of {legal_decisions}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                ParnesseTaxIntent(
-                    actor=opponent_id,
-                    controller=actor,
-                    opponent_id=opponent_id,
-                    spell_or_ability_ref=spell_ref,
-                    paid=(decision == "pay_life"),
-                    source_ref=source_ref,
-                    reason=PARNESSE_NAME,
-                ),
+        return intent_completion(
+            intent=ParnesseTaxIntent(
+                actor=opponent_id,
+                controller=actor,
+                opponent_id=opponent_id,
+                spell_or_ability_ref=spell_ref,
+                paid=(decision == "pay_life"),
+                source_ref=source_ref,
+                reason=PARNESSE_NAME,
             ),
-            prepend_effects=(),
         )
 
 
@@ -608,26 +587,24 @@ class ParnesseCopyTriggerChoiceHandler:
                     "_legal_opponents": legal_values,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{PARNESSE_NAME}: Choose up to one opponent to offer a copy "
-                        f"of {copied_ref} (or 'none')."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="opponent_id",
-                        legal_values=legal_values,
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": PARNESSE_NAME,
-                            "step": "choose_opponent",
-                            "copied_spell_ref": copied_ref,
-                            "legal_opponents": legal_values,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{PARNESSE_NAME}: Choose up to one opponent to offer a copy "
+                    f"of {copied_ref} (or 'none')."
+                ),
+                choice=ScalarChoice(
+                    field_name="opponent_id",
+                    legal_values=legal_values,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": PARNESSE_NAME,
+                        "step": "choose_opponent",
+                        "copied_spell_ref": copied_ref,
+                        "legal_opponents": legal_values,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -642,25 +619,23 @@ class ParnesseCopyTriggerChoiceHandler:
                 "_opponent_id": opponent_id,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{PARNESSE_NAME}: {opponent_id}, would you like to copy {copied_ref}?"
-                ),
-                choice=ScalarChoice(
-                    field_name="decision",
-                    legal_values=("copy", "decline"),
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": PARNESSE_NAME,
-                        "step": "opponent_decide",
-                        "copied_spell_ref": copied_ref,
-                        "opponent_id": opponent_id,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{PARNESSE_NAME}: {opponent_id}, would you like to copy {copied_ref}?"
+            ),
+            choice=ScalarChoice(
+                field_name="decision",
+                legal_values=("copy", "decline"),
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": PARNESSE_NAME,
+                    "step": "opponent_decide",
+                    "copied_spell_ref": copied_ref,
+                    "opponent_id": opponent_id,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -695,19 +670,16 @@ class ParnesseCopyTriggerChoiceHandler:
                     f"Invalid opponent choice {chosen!r}; must be one of {legal_opponents}"
                 )
             if chosen == "none":
-                return SemanticChoiceCompletion(
-                    intents=(
-                        ParnesseCopyIntent(
-                            actor=actor,
-                            controller=actor,
-                            opponent_id=None,
-                            copied_spell_ref=copied_ref,
-                            accepted=False,
-                            source_ref=source_ref,
-                            reason=PARNESSE_NAME,
-                        ),
+                return intent_completion(
+                    intent=ParnesseCopyIntent(
+                        actor=actor,
+                        controller=actor,
+                        opponent_id=None,
+                        copied_spell_ref=copied_ref,
+                        accepted=False,
+                        source_ref=source_ref,
+                        reason=PARNESSE_NAME,
                     ),
-                    prepend_effects=(),
                 )
             next_effect = FrozenMap(
                 {
@@ -717,7 +689,6 @@ class ParnesseCopyTriggerChoiceHandler:
                 }
             )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(dict(next_effect),),
             )
 
@@ -733,20 +704,17 @@ class ParnesseCopyTriggerChoiceHandler:
                 new_targets = tuple(str(t) for t in raw_targets)
             else:
                 new_targets = ()
-            return SemanticChoiceCompletion(
-                intents=(
-                    ParnesseCopyIntent(
-                        actor=opponent_id,
-                        controller=actor,
-                        opponent_id=opponent_id,
-                        copied_spell_ref=copied_ref,
-                        accepted=(decision == "copy"),
-                        new_targets=new_targets,
-                        source_ref=source_ref,
-                        reason=PARNESSE_NAME,
-                    ),
+            return intent_completion(
+                intent=ParnesseCopyIntent(
+                    actor=opponent_id,
+                    controller=actor,
+                    opponent_id=opponent_id,
+                    copied_spell_ref=copied_ref,
+                    accepted=(decision == "copy"),
+                    new_targets=new_targets,
+                    source_ref=source_ref,
+                    reason=PARNESSE_NAME,
                 ),
-                prepend_effects=(),
             )
 
         raise SemanticChoiceError(f"Unknown Parnesse copy step: {step!r}")
@@ -866,13 +834,9 @@ class SplinterLeoChoiceHandler:
             else legal_players_in_game(context)
         )
         if not players:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="no_legal_players",
-                    prepend_effects=(),
-                ),
+                reason="no_legal_players",
             )
         legal_modes = SPLINTER_ALL_MODES if len(players) >= 2 else SPLINTER_SINGLE_MODES
         continuation = FrozenMap(
@@ -903,7 +867,6 @@ class SplinterLeoChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -932,7 +895,6 @@ class SplinterLeoChoiceHandler:
 
         if mode == SPLINTER_MODE_TOKEN_ONLY:
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     _token_followup(
                         actor=actor,
@@ -944,7 +906,6 @@ class SplinterLeoChoiceHandler:
             )
         if mode == SPLINTER_MODE_COUNTERS_ONLY:
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     _counters_followup(
                         actor=actor,
@@ -956,7 +917,6 @@ class SplinterLeoChoiceHandler:
             )
         # both: pick token target first, then chain counters target excluding it
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 _token_followup(
                     actor=actor,
@@ -1006,13 +966,9 @@ class SplinterLeoTokenChoiceHandler:
             else legal_players_in_game(context)
         )
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="no_legal_players_for_token",
-                    prepend_effects=(),
-                ),
+                reason="no_legal_players_for_token",
             )
         continuation = _token_followup(
             actor=actor,
@@ -1040,7 +996,6 @@ class SplinterLeoTokenChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1083,7 +1038,7 @@ class SplinterLeoTokenChoiceHandler:
                     turn_sequence=turn_seq,
                 ),
             )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=prepend)
+        return intent_completion(intent=intent, prepend_effects=prepend)
 
 
 # ---------------------------------------------------------------------------
@@ -1125,13 +1080,9 @@ class SplinterLeoCountersChoiceHandler:
         )
         legal = tuple(s for s in raw_legal if s not in excluded)
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="no_distinct_legal_players_for_counters",
-                    prepend_effects=(),
-                ),
+                reason="no_distinct_legal_players_for_counters",
             )
         continuation = _counters_followup(
             actor=actor,
@@ -1159,7 +1110,6 @@ class SplinterLeoCountersChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1198,7 +1148,7 @@ class SplinterLeoCountersChoiceHandler:
             excluded_players=excluded,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1246,13 +1196,9 @@ class StudyTheClassicsChoiceHandler:
             }
         )
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                reason="no_legal_creature_targets",
             )
         request = SemanticChoiceRequest(
             prompt=f"Choose target creature for {STUDY_CLASSICS_NAME}.",
@@ -1260,9 +1206,6 @@ class StudyTheClassicsChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1276,7 +1219,6 @@ class StudyTheClassicsChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1308,7 +1250,7 @@ class StudyTheClassicsChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_41_CHOICE_HANDLERS = (

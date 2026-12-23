@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 """CR 700.2e delegated modal choices for spells and abilities."""
 
@@ -151,17 +152,10 @@ class DelegatedModeChoicePlan:
         return None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "controller": self.controller,
-            "chooser_kind": self.chooser_kind,
-            "mode_ids": list(self.mode_ids),
-            "min_modes": self.min_modes,
-            "max_modes": self.max_modes,
-            "eligible_choosers": list(self.eligible_choosers),
-            "stage": self.stage,
-            "delegated_chooser": self.delegated_chooser,
-            "chosen_modes": list(self.chosen_modes),
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'mode_ids': 'list', 'eligible_choosers': 'list', 'chosen_modes': 'list'},
+        )
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> DelegatedModeChoicePlan:

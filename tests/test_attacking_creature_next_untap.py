@@ -1,5 +1,6 @@
 """Resolve Tangle's full original combat prevention and attacking-object restrictions."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,16 +26,11 @@ VERSION_FIELD = "attacking_creatures_next_untap_version"
 
 
 class AttackingCreatureNextUntapTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attacking-next-untap.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/attacking-creature-next-untap-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Tangle witness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="attacking-next-untap.sqlite3",
+        sources=("attacking-creature-next-untap-cards.json",),
+        deck_name="Tangle witness",
+    )
 
     def original_program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -101,8 +98,7 @@ class AttackingCreatureNextUntapTests(InheritedNativeFixture, unittest.TestCase)
             self.add(engine, "Plains", ref="tangle-blink-plains")
         for card in (spell, recon, warp, *controls, *(card for card in (cloudshift, burn) if card)):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 2})
         self.cast_for(game, "A", warp, ["A"])
         self.resolve_top(game)
         turn, = game.state.extra_turns

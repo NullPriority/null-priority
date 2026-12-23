@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -121,8 +122,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
         untapped=self.add(engine,'Generic Bound Body',seat='C',ref='entwine-untap-target')
         untapped.tapped=True
         private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='entwine-private')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':1,'U':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':1,'U':1})
         offered=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row['id']=='cast:'+source.ref)
         both=['mode_1','mode_2'];targets=[tapped.ref,untapped.ref]
         cheap=next(row['id'] for row in offered['cost_options'] if row['target_schema']['legal_modes']==['mode_1'])
@@ -193,8 +193,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
                 source=self.add(engine,'Rain of Rust',zone='hand')
                 artifact=self.add(engine,'Great Furnace',seat='B')
                 land=self.add(engine,'Generic Bound Plains',seat='C',ref='entwine-other-land')
-                self.assert_closed(session,source)
-                self.prepare(session,mana={'C':6,'R':3});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C':6,'R':3})
                 offered=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row['id']=='cast:'+source.ref)
                 result=session.act('pilot:A',{'action_id':offered['id'],'modes':['mode_1','mode_2'],
                     'targets':[artifact.ref,artifact.ref if same else land.ref],'pay':'auto'})
@@ -261,9 +260,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
                  for i in range(2)]
         held = [self.add(engine, "Generic Bound Plains", zone="hand", ref=f"journey-held-{i}")
                 for i in range(2)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 4, "G": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 4, "G": 2})
 
         action = "cast:" + source.ref
         modes = ["mode_1", "mode_2"]
@@ -276,8 +273,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
         self.reject(session, "choose", "B", search_cards=query["search_cards"])
         session = self.replay(session, load=True)
         shuffles = session.state.players["A"].stats.get("shuffle_count", 0)
-        result = session.act("pilot:A", query)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", query)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(shuffles + 1, session.state.players["A"].stats["shuffle_count"])
         self.assertTrue(all(session.state.cards[card.object_id].zone == "hand" for card in found))
@@ -285,8 +281,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
             ref = session.state.cards[card.object_id].ref
             offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             play, = (row for row in offered if row.get("card") == ref and row.get("kind") != "cast")
-            result = session.act("pilot:A", {"action_id": play["id"]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": play["id"]})
             self.assertEqual("battlefield", session.state.cards[card.object_id].zone)
         ref = session.state.cards[held[1].object_id].ref
         offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -301,8 +296,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
         found=[self.add(engine,'Generic Bound Body',zone='library',ref='entwine-found-'+str(i)) for i in range(2)]
         held=self.add(engine,'Generic Bound Body',zone='hand',ref='entwine-held')
         private=self.add(engine,'Generic Bound Body',seat='B',zone='hand',ref='entwine-other-hand')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':7,'G':2});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':7,'G':2})
         offered=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
                      if row['id']=='cast:'+source.ref)
         modes=['mode_1','mode_2']

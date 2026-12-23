@@ -1,5 +1,6 @@
 """Native ordered rewards from a retained combat-damaged player."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -38,12 +39,7 @@ class CombatDamagedPlayerMetricsTests(InheritedNativeFixture, unittest.TestCase)
                            "on it for each land that player controls.",
         }]}), encoding="utf8")
         build_fixture_database([ROOT / "tests/fixtures/combat-damaged-player-metric-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Actual damaged-player comparisons", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 35),
-        ], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Actual damaged-player comparisons', land_count=35)
 
     def source(self, game, *, zone="battlefield"):
         source = self.add(game.engine, ANGELS, zone=zone)

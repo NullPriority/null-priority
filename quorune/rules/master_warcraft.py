@@ -10,6 +10,7 @@ defender assignments and payment decisions under the normal combat rules.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -111,14 +112,7 @@ class CombatControllerOverride:
             raise ValueError("CombatControllerOverride source_object_id must be non-empty")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "scope": self.scope,
-            "turn_sequence": self.turn_sequence,
-            "chooser": self.chooser,
-            "timestamp": self.timestamp,
-            "source_object_id": self.source_object_id,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> CombatControllerOverride:

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -9,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
@@ -269,16 +272,7 @@ class CascadeRuntimeTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(self, engine, *, seat: str, name: str, ref: str, zone: str):
         record = self.db.lookup(name)
@@ -517,8 +511,7 @@ class CascadeRuntimeTests(unittest.TestCase):
                     session.initial_checkpoint = checkpoint_envelope(engine.state)
                     session.commands.clear()
                     session.decisions.clear()
-                    result = session.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A", command)
                     entered = engine.state.cards[island.object_id]
                     self.assertEqual(("battlefield", True, "A"), (entered.zone, entered.tapped, entered.controller))
                     if hit:
@@ -556,8 +549,7 @@ class CascadeRuntimeTests(unittest.TestCase):
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         mana = dict(engine.state.players["A"].mana_pool)
-        result = session.act("pilot:A", {"action_id": "cast", "face": "Cascade Three"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast", "face": "Cascade Three"})
         self.assertEqual(mana, dict(engine.state.players["A"].mana_pool))
         spell = engine.state.stack[-1]
         self.assertEqual(hit.object_id, spell.card_object_id)
@@ -605,13 +597,11 @@ class CascadeRuntimeTests(unittest.TestCase):
             session.initial_checkpoint = checkpoint_envelope(engine.state)
             session.commands.clear()
             session.decisions.clear()
-            result = session.act("pilot:A", {"action_id": "cascade:0"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cascade:0"})
             self.assertEqual("hand", engine.state.cards[island.object_id].zone)
             self.assertEqual("selection.exile_cast", engine.state.pending_decision.kind)
             self.assertEqual(hit.ref, engine.state.pending_decision.payload_by_actor["A"]["card"])
-            result = session.act("pilot:A", {"action_id": "decline"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
             self.assertEqual("hand", engine.state.cards[island.object_id].zone)
             self.assertEqual({equal.object_id, hit.object_id}, set(engine.state.players["A"].zones["library"][:2]))
             self.assertEqual(1, sum(event.code == "cascade.resolve" for event in engine.state.events))
@@ -638,8 +628,7 @@ class CascadeRuntimeTests(unittest.TestCase):
                     self.assertEqual(("exile", "exile"), (island.zone, equal.zone))
                     self.assertFalse(any(event.code == "cascade.resolve" for event in engine.state.events))
                     command = {"action_id": "cascade:0" if take_action else "decline"}
-                    result = session.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A", command)
                     resolved, = [event for event in engine.state.events if event.code == "cascade.resolve"]
                     self.assertEqual("no_candidate", resolved.details["outcome"])
                     self.assertEqual(1 if take_action else 2, resolved.details["bottom_count"])
@@ -654,8 +643,7 @@ class CascadeRuntimeTests(unittest.TestCase):
             _, (island, equal, hit) = self.prepare_bounded_cascade(session)
             old_identity = hit.logical_object_id
             next_card = engine.state.players["A"].zones["library"][-1]
-            result = session.act("pilot:A", {"action_id": "cascade:0"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cascade:0"})
             current = engine.state.cards[hit.object_id]
             self.assertNotEqual(old_identity, current.logical_object_id)
             self.assertEqual("exile", current.zone)
@@ -684,22 +672,19 @@ class CascadeRuntimeTests(unittest.TestCase):
                 self.assertFalse(result.ok)
                 self.assertEqual(before, authoritative_state_hash(engine.state))
             with self.cascade_grant(engine, index=-1):
-                result = session.act("pilot:A", command)
-                self.assertFalse(result.ok)
+                result = scenario.rejected_action_without_message(self, session.act, "pilot:A", command)
                 self.assertEqual(before, authoritative_state_hash(engine.state))
             # A valid receipt for the wrong instance or ceiling is also stale.
             for field, changed in (("cascade_instance", 2), ("source_spell_mana_value", 6)):
                 saved = engine.state.stack[-1].context[field]
                 engine.state.stack[-1].context[field] = changed
                 altered = authoritative_state_hash(engine.state)
-                rejected = session.act("pilot:A", command)
-                self.assertFalse(rejected.ok)
+                rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", command)
                 self.assertEqual(altered, authoritative_state_hash(engine.state))
                 engine.state.stack[-1].context[field] = saved
             original = deepcopy(engine.state.pending_decision)
             original.responses["A"] = {"action": "choose", "choice": "cascade:0"}
-            result = session.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", command)
             self.assertEqual("selection.exile_cast", engine.state.pending_decision.kind)
             self.assertEqual("hand", engine.state.cards[island.object_id].zone)
             before = authoritative_state_hash(engine.state)
@@ -719,15 +704,13 @@ class CascadeRuntimeTests(unittest.TestCase):
             original = decision.continuation
             decision.continuation = raw
             before = authoritative_state_hash(engine.state)
-            result = session.act("pilot:A", {"action_id": "decline"})
-            self.assertFalse(result.ok)
+            result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": "decline"})
             self.assertEqual(before, authoritative_state_hash(engine.state))
             engine.state.pending_decision.continuation = original
             engine.move_card(equal.object_id, "graveyard", reason="Stale unselected exile")
             engine.move_card(equal.object_id, "exile", reason="Different exile incarnation")
             before = authoritative_state_hash(engine.state)
-            result = session.act("pilot:A", {"action_id": "cascade:0"})
-            self.assertFalse(result.ok)
+            result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": "cascade:0"})
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
 
@@ -782,15 +765,13 @@ class CascadeRuntimeTests(unittest.TestCase):
             trigger, (first, second, hit) = self.prepare_bounded_cascade(session)
             command = {"action_id": "cascade:0"}
             before = authoritative_state_hash(engine.state)
-            rejected = session.act("pilot:A", command)
-            self.assertFalse(rejected.ok)
+            rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", command)
             self.assertIn("Interruption after the first card", rejected.summary)
             self.assertEqual(before, authoritative_state_hash(engine.state))
             self.assertEqual(["exile"] * 3, [engine.state.cards[card.object_id].zone
                                             for card in (first, second, hit)])
             interrupt = False
-            result = session.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", command)
             self.assertEqual([first.ref, second.ref], moves)
             pending = engine.state.pending_decision
             self.assertEqual("selection.exile_cast", pending.kind)
@@ -842,20 +823,17 @@ class CascadeRuntimeTests(unittest.TestCase):
             original = deepcopy(pending.payload_by_actor)
             pending.payload_by_actor["A"]["legal_actions"][0]["cards"] = [cards[-1].ref]
             before = authoritative_state_hash(engine.state)
-            rejected = session.act("pilot:A", {"action_id": "decline"})
-            self.assertFalse(rejected.ok)
+            rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": "decline"})
             self.assertEqual(before, authoritative_state_hash(engine.state))
             engine.state.pending_decision.payload_by_actor = original
-            result = session.act("pilot:A", {"action_id": "decline"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
             pending = engine.state.pending_decision
             self.assertEqual("selection.exile_cast", pending.kind)
             self.assertEqual(trigger.ref, pending.payload_by_actor["A"]["stack"])
             self.assertEqual(cards[-1].ref, pending.payload_by_actor["A"]["card"])
             self.assertEqual([card.ref for card in cards],
                              [row["ref"] for row in pending.continuation["selection"]["payload"]["cleanup"]])
-            result = session.act("pilot:A", {"action_id": "decline"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
             self.assertEqual({card.object_id for card in cards}, set(engine.state.players["A"].zones["library"][:3]))
             self.assertEqual(1, sum(event.code == "cascade.resolve" for event in engine.state.events))
 
@@ -908,9 +886,7 @@ class CascadeRuntimeTests(unittest.TestCase):
         source, trigger, candidate, portal, island = self.prepare_cast_choice(session)
         mana_before = dict(engine.state.players["A"].mana_pool)
 
-        result = session.act("pilot:A", {"action_id": "cast"})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast"})
         self.assertEqual("stack", source.zone)
         self.assertEqual("stack", candidate.zone)
         self.assertFalse(any(item.ref == trigger.ref for item in engine.state.stack))
@@ -964,8 +940,7 @@ class CascadeRuntimeTests(unittest.TestCase):
             {"Cascade Creature"},
             {option.get("face") for option in options},
         )
-        result = session.act("pilot:A", {"action_id": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
         self.assertEqual("library", candidate.zone)
 
     def test_multiple_cascade_instances_trigger_separately(self):
@@ -981,8 +956,7 @@ class CascadeRuntimeTests(unittest.TestCase):
             {item.source_ability_id for item in batch.items},
         )
         refs = [item.ref for item in batch.items]
-        result = session.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "order", "triggers": refs})
         self.assertEqual(4, sum(item.semantic_key == "builtin:cascade" for item in engine.state.stack))
 
     def test_empty_or_ineligible_library_bottoms_without_choice(self):
@@ -1041,7 +1015,7 @@ class CascadeRuntimeTests(unittest.TestCase):
         self.assertIn("sacrifice_cards", option["choice_schema"])
         self.assertIn(target.ref, option["target_schema"]["legal_refs"])
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "cast",
@@ -1049,8 +1023,6 @@ class CascadeRuntimeTests(unittest.TestCase):
                 "sacrifice_cards": [artifact.ref],
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertNotEqual("battlefield", artifact.zone)
         cast_item = next(item for item in engine.state.stack if item.card_object_id == candidate.object_id)
         self.assertEqual([target.ref], cast_item.targets)
@@ -1064,9 +1036,7 @@ class CascadeRuntimeTests(unittest.TestCase):
         engine.move_card(candidate.object_id, "graveyard", reason="stale Cascade fixture")
         before = authoritative_state_hash(engine.state)
 
-        result = session.act("pilot:A", {"action_id": "cast"})
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": "cast"})
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
         session = self.session(7028506)
@@ -1076,8 +1046,7 @@ class CascadeRuntimeTests(unittest.TestCase):
         malformed["selection"]["payload"]["options_fingerprint"] = "0" * 64
         engine.state.pending_decision.continuation = malformed
         before = authoritative_state_hash(engine.state)
-        result = session.act("pilot:A", {"action_id": "cast"})
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": "cast"})
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
     def test_four_player_cascade_choice_is_public_and_replays_exactly(self):
@@ -1095,9 +1064,7 @@ class CascadeRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": "decline"})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "cascade-record"
@@ -1108,24 +1075,21 @@ class CascadeRuntimeTests(unittest.TestCase):
 
 
 class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "battlefield-cascade-grants.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "battlefield-cascade-grant-cards.json",
-            fixtures / "activation-restriction-material-cards.json",
-            fixtures / "characteristic-query-union-cards.json",
-            fixtures / "conditional-exile-cards.json",
-            fixtures / "enchanted-player-static-cards.json",
-            fixtures / "paid-sacrifice-creature-stat-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Battlefield Cascade", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='battlefield-cascade-grants.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'battlefield-cascade-grant-cards.json',
+            'activation-restriction-material-cards.json',
+            'characteristic-query-union-cards.json',
+            'conditional-exile-cards.json',
+            'enchanted-player-static-cards.json',
+            'paid-sacrifice-creature-stat-cards.json',
+        ),
+        deck_name='Battlefield Cascade',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def cascade_occurrences(self, session, card):
         self.until(session, lambda game: game.state.pending_decision is not None
@@ -1154,8 +1118,7 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(1, len(self.cascade_occurrences(session, giver)))
                     self.until(session, lambda game: game.state.pending_decision is not None
                         and game.state.pending_decision.kind == "selection.exile_cast")
-                    result = session.act("pilot:A", {"action_id": "cast"})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast"})
                     self.assertEqual("stack", session.state.cards[candidate.object_id].zone)
                     self.assertFalse(self.cascade_occurrences(session, candidate))
                 else:
@@ -1178,8 +1141,7 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
             engine.move_card(card.object_id, "library", position="top", log=False)
             card.known_to = []
             card.revealed_to = []
-        self.prepare(session, mana={"C": 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 8})
         with CascadeRuntimeTests.cascade_grant(engine):
             self.cast(session, "A", source)
             triggers = self.cascade_occurrences(session, source)
@@ -1194,8 +1156,7 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
                 for later in cards[i + 1:]:
                     for seat in "ABCD":
                         self.assertNotIn(later.ref, json.dumps(session.packet("pilot:" + seat, full=True)))
-                result = session.act("pilot:A", {"action_id": "cascade:0"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cascade:0"})
                 self.assertEqual("hand", session.state.cards[cards[i].object_id].zone)
             self.assertEqual([item.ref for item in reversed(triggers)],
                              [event.details["stack"] for event in session.state.events if event.code == "cascade.resolve"])
@@ -1218,8 +1179,7 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
                     grant_temporary_cast_permission(session.engine, card=spell,
                         grant=TemporaryCastPermissionGrant("A", ImpulseAccessDuration.END_OF_TURN, None, False, source.ref),
                         reason="Prepared public cast permission")
-                self.prepare(session, mana={"C": 10})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 10})
                 self.cast(session, "A", cheap)
                 self.assertFalse(self.cascade_occurrences(session, cheap))
                 self.assertIsNone(self.resolve(session))
@@ -1261,8 +1221,7 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exile", session.state.cards[candidate.object_id].zone)
         for seat in "ABCD":
             self.assertNotIn(hidden.ref, json.dumps(session.packet("pilot:" + seat, full=True)))
-        result = session.act("pilot:A", {"action_id": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
         self.replay(session, load=True)
 
     def test_grant_source_sacrificed_to_pay_for_cast_does_not_qualify(self):
@@ -1273,10 +1232,7 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
                 other = self.add(session.engine, "Generic Bound Body")
                 spell = self.add(session.engine, "Fling", zone="hand")
                 price = source if sacrifice_source else other
-                self.assert_closed(session, source)
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"C": 1, "R": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, spell, mana={"C": 1, "R": 1})
                 offered = self.action(session, "A", spell)
                 result = session.act("pilot:A", {"action_id": offered["id"], "targets": ["B"],
                     "sacrifice_cards": [price.ref], "pay": "auto"})
@@ -1292,9 +1248,7 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
                          if card.owner == "A" and card.is_commander)
         ordinary = self.add(session.engine, "Generic Bound Commander", zone="hand", ref="nondesignated-commander-copy")
         self.assertEqual(commander.oracle_id, ordinary.oracle_id)
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"W": 2})
         self.cast(session, "A", ordinary)
         self.assertFalse(self.cascade_occurrences(session, ordinary))
         self.assertIsNone(self.resolve(session))
@@ -1308,9 +1262,7 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
                 session = self.session(70285071 + x)
                 source = self.add(session.engine, "Zhulodok, Void Gorger")
                 spell = self.add(session.engine, "Walking Ballista", zone="hand")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 8})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 8})
                 offered = self.action(session, "A", spell)
                 result = session.act("pilot:A", {"action_id": offered["id"], "x": x, "pay": "auto"})
                 self.assertTrue(result.ok, result.summary)
@@ -1344,25 +1296,22 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
 class TemporaryCastCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
     cascade_occurrences = BattlefieldCascadeGrantTests.cascade_occurrences
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "temporary-cast-cascade.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "temporary-cast-cascade-grant-cards.json",
-            fixtures / "bestow-cards.json",
-            fixtures / "additional-conditional-modifier-cards.json",
-            fixtures / "characteristic-query-union-cards.json",
-            fixtures / "fixed-resolution-mana-cards.json",
-            fixtures / "paid-sacrifice-creature-stat-cards.json",
-            fixtures / "scryfall-exact-lists.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Temporary Cascade", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='temporary-cast-cascade.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'temporary-cast-cascade-grant-cards.json',
+            'bestow-cards.json',
+            'additional-conditional-modifier-cards.json',
+            'characteristic-query-union-cards.json',
+            'fixed-resolution-mana-cards.json',
+            'paid-sacrifice-creature-stat-cards.json',
+            'scryfall-exact-lists.json',
+        ),
+        deck_name='Temporary Cascade',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def activate(self, session, source, *, cost_cards=(), ability_id=None):
         self.priority(session, "A")
@@ -1391,9 +1340,7 @@ class TemporaryCastCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(session.engine, "Generic Bound Growth", seat="D", zone="hand", ref="apostle-private")
         for index in range(2):
             self.add(session.engine, "Swamp", ref=f"apostle-mana-{index}")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 4})
         self.activate(session, source)
         self.cast(session, "A", creature)
         self.assertFalse(self.cascade_occurrences(session, creature))
@@ -1414,10 +1361,7 @@ class TemporaryCastCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
         source.acquired_control_turn_count = -1
         spell = self.add(session.engine, "Leafcrown Dryad", zone="hand")
         target = self.add(session.engine, "Generic Bound Body")
-        self.assert_closed(session, source)
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 6, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, spell, mana={"C": 6, "G": 1})
         self.activate(session, source)
         offered = self.action(session, "A", spell)
         self.assertIn("bestow", {option["id"] for option in offered["cost_options"]})
@@ -1437,9 +1381,7 @@ class TemporaryCastCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
         source.acquired_control_turn_count = -1
         fodder = self.add(session.engine, "Generic Bound Body")
         creature = self.add(session.engine, "Universal Automaton", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 3})
         self.activate(session, source, cost_cards=[fodder])
         self.assertEqual("graveyard", session.state.cards[fodder.object_id].zone)
         before = authoritative_state_hash(session.state)
@@ -1482,9 +1424,7 @@ class TemporaryCastCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
         sorcery = self.add(engine, "Divination", zone="hand")
         for index, name in enumerate(("Swamp", "Swamp", "Island")):
             self.add(engine, name, ref=f"stagecoach-mana-{index}")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         crew_ability = next(ability for ability in engine._activated_abilities(source) if ability.crew_threshold == 2)
         self.activate(session, source, cost_cards=[crew], ability_id=crew_ability.ability_id)
         self.attack(session, [(source, "B")])
@@ -1522,10 +1462,7 @@ class TemporaryCastCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
         grant_temporary_cast_permission(engine, card=exiled,
             grant=TemporaryCastPermissionGrant("A", ImpulseAccessDuration.END_OF_TURN, None, True, source.ref),
             reason="Prepared public cast permission")
-        self.assert_closed(session, source)
-        self.assert_closed(session, aura)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, aura)
         self.attack(session, [(source, "B")])
         self.postcombat(session)
         self.assertEqual(30, session.state.players["B"].life)
@@ -1534,9 +1471,8 @@ class TemporaryCastCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(self.cascade_occurrences(session, exiled))
         self.assertIsNone(self.resolve(session))
         offered = self.action(session, "A", first)
-        result = session.act("pilot:A", {"action_id": offered["id"], "targets": ["C"],
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"], "targets": ["C"],
             "sacrifice_cards": [source.ref], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
         first_occurrences = self.cascade_occurrences(session, first)
         self.cast(session, "A", later)
@@ -1624,11 +1560,9 @@ class AsCastManaValueRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exile", game.state.cards[card.object_id].zone)
         command = {"action_id": action}
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:B", command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:B", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     @staticmethod
     def public_cast_values(game, seat):
@@ -1643,8 +1577,7 @@ class AsCastManaValueRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
         self.assert_closed(game, counter)
         game.state.players["B"].mana_pool["U"] = 2
-        self.prepare(game, mana={"C": 7, "R": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "R": 4})
         action = self.action(game, "A", x_spell)
         result = game.act("pilot:A", {"action_id": action["id"], "x": 2, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
@@ -1676,13 +1609,10 @@ class AsCastManaValueRuntimeTests(InheritedNativeFixture, unittest.TestCase):
     def test_tempest_copy_counts_the_original_cast_without_recording_a_copy_cast(self):
         game, source, first, second, creatures, _ = self.prepare_tempest(20230602)
         copy_spell = self.add(game.engine, "Reverberate", zone="hand")
-        self.assert_closed(game, copy_spell)
-        self.prepare(game, mana={"C": 5, "R": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, copy_spell, mana={"C": 5, "R": 5})
         offered = self.action(game, "A", source)
-        response = game.act("pilot:A", {"action_id": offered["id"], "pay": "manual",
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "pay": "manual",
                                         "payment": {"C": 5, "R": 3}})
-        self.assertTrue(response.ok, response.summary)
         self.order_tempest_cascades(game)
         original, trigger_one, trigger_two = game.state.stack
         self.assertNotEqual(trigger_one.ref, trigger_two.ref)
@@ -1713,8 +1643,7 @@ class AsCastManaValueRuntimeTests(InheritedNativeFixture, unittest.TestCase):
 
         game = self.session(20230603)
         spell = self.add(game.engine, "Generic Cast Value Three", zone="hand")
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([3], self.public_cast_values(game, "A"))
@@ -1731,8 +1660,7 @@ class AsCastManaValueRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         legacy = self.session(20230604)
         legacy.state.turn_history.spell_cast_value_history_version = None
         spell = self.add(legacy.engine, "Generic Cast Value Three", zone="hand")
-        self.prepare(legacy, mana={"C": 3})
-        self.checkpoint(legacy)
+        scenario.prepare_checkpoint(self, legacy, mana={"C": 3})
         self.cast(legacy, "A", spell)
         self.assertIsNone(self.resolve(legacy))
         self.assertEqual([0], self.public_cast_values(legacy, "A"))

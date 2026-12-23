@@ -5,6 +5,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import ZoneMoveIntent
 from ..rules.hand_graveyard_land_entry import OPERATION,CAPABILITY
 from .model import AutoContinue,ObjectChoice,SemanticChoiceRequest,SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceError
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 def _eligible(row,actor):
     return native_owned_land_choice(actor,row.owner,row.zone,sorted(row.types),row.physical_card)
@@ -36,14 +37,16 @@ class HandGraveyardLandChoiceHandler:
         if dict(effect)!=expected or context.actor!=context.stack_controller:
             raise SemanticChoiceError('Land entry requires the resolving controller')
         rows=tuple(sorted((row for row in context.query.objects(zones=('hand','graveyard'),owner=context.actor) if _eligible(row,context.actor)),key=lambda row:row.ref))
-        if not rows:return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue(reason='No owned land card is available'))
+        if not rows:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No owned land card is available')
         refs=tuple(row.ref for row in rows)
         suffix = ' tapped.' if effect.get('tapped') else '.'
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt='You may put a land card from your hand or graveyard onto the battlefield'+suffix,
+        return requested_preparation(
+            prompt='You may put a land card from your hand or graveyard onto the battlefield'+suffix,
             choice=ObjectChoice('card',refs,('hand','graveyard'),minimum=0,maximum=1,optional=True,visibility='actor_private',owner_relation='actor'),
-            public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,'objects':[{'id':r.ref,'name':r.printed_name} for r in rows]})),
+            public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,'objects':[{'id':r.ref,'name':r.printed_name} for r in rows]}),
             continuation_effect=FrozenMap({**effect,'_choice_actor':context.actor,'_legal_refs':refs,
-                '_legal_logical_ids':{r.ref:r.logical_object_id for r in rows},'_stack_label':context.stack_label}))
+                '_legal_logical_ids':{r.ref:r.logical_object_id for r in rows},'_stack_label':context.stack_label}),
+        )
 
     def complete(self,continuation,response,query):
         effect=continuation.effect;actor=effect['_choice_actor'];selected=response.get('card')
@@ -55,4 +58,4 @@ class HandGraveyardLandChoiceHandler:
         intent=ZoneMoveIntent(actor=actor,object_ref=selected,expected_zones=(row.zone,),destination='battlefield',
             reason=effect['_stack_label'],required_types=('land',),owned_only=True,new_controller=actor,
             tapped_policy='tapped' if effect.get('tapped') is True else 'land_entry',expected_zone_change_counter=_incarnation(row))
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)

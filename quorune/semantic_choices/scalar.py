@@ -55,6 +55,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _effect_with_context(
@@ -122,20 +123,18 @@ class ChooseManaHandler:
             from .resolution_mana import prepare_resolution_mana
             return prepare_resolution_mana(effect,context)
         colors = self._colors(effect)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose a mana color.",
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=colors,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "options": list(colors),
-                    }
-                ),
+        return requested_preparation(
+            prompt="Choose a mana color.",
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=colors,
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "options": list(colors),
+                }
             ),
             continuation_effect=_effect_with_context(effect, context),
         )
@@ -164,17 +163,15 @@ class ChooseManaHandler:
             raise SemanticChoiceError("Chosen mana amount cannot be negative")
         actor = str(effect["_choice_actor"])
         player = str(effect.get("player") or actor)
-        return SemanticChoiceCompletion(
-            intents=(
-                AddManaIntent(
-                    player=player,
-                    color=choice,
-                    amount=amount,
-                    actor=actor,
-                    reason="semantic mana choice",
-                    source_ref=continuation.stack_ref,
-                ),
-            )
+        return intent_completion(
+            intent=AddManaIntent(
+                player=player,
+                color=choice,
+                amount=amount,
+                actor=actor,
+                reason="semantic mana choice",
+                source_ref=continuation.stack_ref,
+            ),
         )
 
 
@@ -223,12 +220,10 @@ class ChooseCardNameHandler:
             if (not matches_choice(effect, actor=context.actor) or not context.source_object_id
                     or not context.source_logical_object_id or context.source_ref is None or not context.semantic_program_id):
                 raise SemanticChoiceError("A resolving land name needs its original source occurrence")
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="Choose a land card name.",
-                    choice=ScalarChoice(field_name="card_name", value_type="card_name", nonempty=True),
-                    public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
-                ),
+            return requested_preparation(
+                prompt="Choose a land card name.",
+                choice=ScalarChoice(field_name="card_name", value_type="card_name", nonempty=True),
+                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
                 continuation_effect=FrozenMap({
                     **_effect_with_context(effect, context),
                     SOURCE_LOGICAL_FIELD: context.source_logical_object_id,
@@ -250,20 +245,18 @@ class ChooseCardNameHandler:
             raise SemanticChoiceError(
                 "The naming effect no longer has a source object"
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt,
-                choice=ScalarChoice(
-                    field_name="card_name",
-                    value_type="card_name",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                    }
-                ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=ScalarChoice(
+                field_name="card_name",
+                value_type="card_name",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                }
             ),
             continuation_effect=_effect_with_context(effect, context),
         )
@@ -291,26 +284,28 @@ class ChooseCardNameHandler:
             source = query.object(effect["_source_ref"], zones=("battlefield",))
             if (source is None or source.logical_object_id != effect[SOURCE_LOGICAL_FIELD]
                     or source.object_id != effect[SOURCE_PHYSICAL_FIELD]):
-                return SemanticChoiceCompletion(intents=(RecordChoiceIntent(
-                    actor=effect["_choice_actor"], event_code="card.name.chosen",
-                    message=f'{effect["_choice_actor"]} chose {chosen}.',
-                    details=FrozenMap({"card_name": chosen, "reason": "land card name chosen"}),
-                ),))
-            return SemanticChoiceCompletion(intents=(SetCardDesignationIntent(
-                object_ref=source.ref, designation="chosen_name", value=chosen,
-                actor=effect["_choice_actor"], reason="land card name chosen",
-                land_name_scope=(source.logical_object_id, effect[SOURCE_PROGRAM_FIELD]),
-            ),))
-        return SemanticChoiceCompletion(
-            intents=(
-                SetCardDesignationIntent(
-                    object_ref=str(continuation.effect["_source_ref"]),
-                    designation="chosen_name",
-                    value=chosen,
-                    actor=str(continuation.effect["_choice_actor"]),
-                    reason="card name chosen",
+                return intent_completion(
+                    intent=RecordChoiceIntent(
+                        actor=effect["_choice_actor"], event_code="card.name.chosen",
+                        message=f'{effect["_choice_actor"]} chose {chosen}.',
+                        details=FrozenMap({"card_name": chosen, "reason": "land card name chosen"}),
+                    ),
+                )
+            return intent_completion(
+                intent=SetCardDesignationIntent(
+                    object_ref=source.ref, designation="chosen_name", value=chosen,
+                    actor=effect["_choice_actor"], reason="land card name chosen",
+                    land_name_scope=(source.logical_object_id, effect[SOURCE_PROGRAM_FIELD]),
                 ),
             )
+        return intent_completion(
+            intent=SetCardDesignationIntent(
+                object_ref=str(continuation.effect["_source_ref"]),
+                designation="chosen_name",
+                value=chosen,
+                actor=str(continuation.effect["_choice_actor"]),
+                reason="card name chosen",
+            ),
         )
 
 
@@ -409,19 +404,17 @@ class ChooseCreatureTypeHandler:
         if "schema_version" in continuation.effect:
             return _complete_temporary_creature_type(continuation, response, query)
         creature_type = _creature_type_response(response)
-        return SemanticChoiceCompletion(
-            intents=(
-                SetCardDesignationIntent(
-                    object_ref=str(continuation.effect["_source_ref"]),
-                    designation="chosen_creature_type",
-                    value=creature_type.title(),
-                    actor=str(continuation.effect["_choice_actor"]),
-                    reason="creature type chosen",
-                    apply_as_subtype=bool(
-                        continuation.effect.get("apply_as_subtype", False)
-                    ),
+        return intent_completion(
+            intent=SetCardDesignationIntent(
+                object_ref=str(continuation.effect["_source_ref"]),
+                designation="chosen_creature_type",
+                value=creature_type.title(),
+                actor=str(continuation.effect["_choice_actor"]),
+                reason="creature type chosen",
+                apply_as_subtype=bool(
+                    continuation.effect.get("apply_as_subtype", False)
                 ),
-            )
+            ),
         )
 
 
@@ -531,7 +524,7 @@ def _complete_creature_type_result(continuation, response, query):
         _require_creature_type_target(query, continuation.stack_ref, player)
         predicate = scope.battlefield_query(subtype, actor=player)
         results = native_target_player_chosen_type_results(query, predicate, player)
-        return SemanticChoiceCompletion(intents=(chosen,), prepend_effects=tuple(FrozenMap(row) for row in results))
+        return intent_completion(intent=chosen, prepend_effects=tuple(FrozenMap(row) for row in results))
     if scope is ChosenCreatureTypeResult.OTHER_CONTROLLED_PERMANENT_PROTECTION:
         from .chosen_type_protection import complete_chosen_type_protection
 
@@ -560,7 +553,7 @@ def _complete_creature_type_result(continuation, response, query):
     result = _creature_type_result_effect(
         scope, subtype, actor=actor, query=query, stack_ref=continuation.stack_ref,
     )
-    return SemanticChoiceCompletion(intents=(chosen,), prepend_effects=(FrozenMap(result),) if result is not None else ())
+    return intent_completion(intent=chosen, prepend_effects=(FrozenMap(result),) if result is not None else ())
 
 
 def _temporary_type_selection(effect, actor):
@@ -584,9 +577,9 @@ def _prepare_temporary_creature_type(effect, context):
     subject, excluded = _temporary_type_selection(effect, context.actor)
     identity = _creature_type_recipient(context.query, subject) if isinstance(subject, str) else None
     if isinstance(subject, str) and identity is None:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="The original creature type recipient is unavailable"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The original creature type recipient is unavailable",
         )
     return SemanticChoicePreparation(
         request=_canonical_creature_type_request(context.stack_ref, excluded=excluded),
@@ -610,7 +603,7 @@ def _complete_temporary_creature_type(continuation, response, query):
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError("The original creature type recipient is malformed") from exc
         if _creature_type_recipient(query, subject) != original:
-            return SemanticChoiceCompletion(intents=(chosen,))
+            return intent_completion(intent=chosen)
         selection = {"card": subject}
     else:
         if recipient is not None:
@@ -618,7 +611,7 @@ def _complete_temporary_creature_type(continuation, response, query):
         selection = {"predicate": subject.to_dict()}
     result = {"op": CHARACTERISTIC_OPERATION, "schema_version": CHOSEN_SUBTYPE_SETTING_VERSION,
               "characteristics": {"subtype": subtype}, **selection}
-    return SemanticChoiceCompletion(intents=(chosen,), prepend_effects=(FrozenMap(result),))
+    return intent_completion(intent=chosen, prepend_effects=(FrozenMap(result),))
 
 
 @dataclass(frozen=True, slots=True)
@@ -768,10 +761,10 @@ class ChooseOptionHandler:
         if UNTAPPED_ENTRY_TAP_FIELD in effect:
             entrant = available_untapped_entrant(effect, context.query)
             if entrant is None:
-                return SemanticChoicePreparation(
-                    request=None, continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue("The entered permanent cannot be tapped",
-                                               prepend_effects=effect["then_by_choice"]["decline"]),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="The entered permanent cannot be tapped",
+                    prepend_effects=effect["then_by_choice"]["decline"],
                 )
             prompt = f"Tap the entered permanent ({entrant.ref})?"
         if DRAW_STEP_SETTLEMENT_VERSION_FIELD in effect:
@@ -782,26 +775,24 @@ class ChooseOptionHandler:
             except (TypeError, ValueError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
             if not allowed:
-                return SemanticChoicePreparation(
-                    request=None, continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue("the prospective drawer cannot legally draw two cards"),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="the prospective drawer cannot legally draw two cards",
                 )
         options = self._options(effect)
         legal_values = tuple(option["id"] for option in options)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt,
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=legal_values,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "options": options,
-                    }
-                ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=legal_values,
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "options": options,
+                }
             ),
             continuation_effect=FrozenMap(
                 {

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
 from quorune.carddb import CardDatabase
 from quorune.compiler.destruction_templates import mass_destruction_effect_template
@@ -17,17 +19,11 @@ SOURCE = "In Garruk's Wake"
 
 
 class InGarruksWakeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "in-garruks-wake.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/in-garruks-wake-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opponent creature and planeswalker union", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="in-garruks-wake.sqlite3",
+        sources=("in-garruks-wake-cards.json",),
+        deck_name="Opponent creature and planeswalker union",
+    )
 
     def test_actual_paid_wake_moves_one_opposing_union_with_replacement_and_replays(self):
         for index, redirected in enumerate((False, True)):
@@ -48,8 +44,7 @@ class InGarruksWakeTests(InheritedNativeFixture, unittest.TestCase):
                 other_type = self.add(host, "Sol Ring", seat="D", ref="wake-unaffected-artifact")
                 if redirected:
                     self.assert_closed(game, self.add(host, "Rest in Peace", seat="D", ref="wake-replacement"))
-                self.prepare(game, mana={"C": 7, "B": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 7, "B": 2})
                 self.cast_for(game, "A", spell)
                 game = self.replay(game, load=True)
                 with patch.object(game.engine, "_move_cards_simultaneously",

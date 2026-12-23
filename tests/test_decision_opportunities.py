@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -491,8 +492,7 @@ class DecisionOpportunityTests(unittest.TestCase):
                 ),
             }
         ).engine_response()
-        result = session.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", response)
         session.next_task()
 
         self.assertEqual("battlefield", breeding_pool.zone)
@@ -539,8 +539,7 @@ class DecisionOpportunityTests(unittest.TestCase):
                 "confidence": 0.8,
             }
         ).engine_response()
-        result = session.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", response)
         self.assertEqual(["pilot:B"], session.pending_principals())
         self.assertNotIn("pilot:A", session.plans)
 
@@ -555,7 +554,7 @@ class DecisionOpportunityTests(unittest.TestCase):
                 profile="commander_duel",
             ),
         )
-        kept = session.act(
+        kept = scenario.accepted_action(self, session.act,
             "pilot:B",
             PilotResponse.from_mapping(
                 {
@@ -566,8 +565,7 @@ class DecisionOpportunityTests(unittest.TestCase):
                 }
             ).engine_response(),
         )
-        self.assertTrue(kept.ok, kept.summary)
-        redraw = session.act(
+        redraw = scenario.accepted_action(self, session.act,
             "pilot:A",
             PilotResponse.from_mapping(
                 {
@@ -588,8 +586,6 @@ class DecisionOpportunityTests(unittest.TestCase):
                 }
             ).engine_response(),
         )
-
-        self.assertTrue(redraw.ok, redraw.summary)
         self.assertNotIn("pilot:A", session.plans)
         self.assertTrue(
             any(

@@ -17,6 +17,7 @@ from ..semantic_runtime.static_control_11_runtime import (
     SanwellTapExileIntent,
     is_vehicle_or_artifact_creature_row,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -71,6 +72,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.static_control_helicarrier_mister_runtime import (
     HELICARRIER_STRIKE_CAPABILITY,
     HELICARRIER_STRIKE_HANDLER_ID,
@@ -163,7 +165,6 @@ class SanwellTapExileChoiceHandler:
                     legal_refs=candidates,
                     zones=("library",),
                     minimum=0,
-                    maximum=1,
                     optional=True,
                     visibility="actor_private",
                 ),
@@ -173,21 +174,16 @@ class SanwellTapExileChoiceHandler:
                 continuation_effect=continuation,
             )
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=continuation,
-            preparation_intents=(
-                SanwellTapExileIntent(
-                    actor=actor,
-                    stack_ref=stack_ref,
-                    chosen_ref=None,
-                    exile_count=exile_count,
-                    reason=SANWELL_NAME,
-                ),
+            intent=SanwellTapExileIntent(
+                actor=actor,
+                stack_ref=stack_ref,
+                chosen_ref=None,
+                exile_count=exile_count,
+                reason=SANWELL_NAME,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{SANWELL_NAME}: no eligible Vehicle or artifact creature among top {exile_count} cards.",
-            ),
+            reason=f"{SANWELL_NAME}: no eligible Vehicle or artifact creature among top {exile_count} cards.",
         )
 
     def complete(
@@ -221,16 +217,14 @@ class SanwellTapExileChoiceHandler:
                 raise SemanticChoiceError(f"Object {sel!r} is not an eligible Vehicle or artifact creature")
             chosen_ref = sel
 
-        return SemanticChoiceCompletion(
-            intents=(
-                SanwellTapExileIntent(
-                    actor=actor,
-                    stack_ref=stack_ref,
-                    chosen_ref=chosen_ref,
-                    exile_count=exile_count,
-                    reason=SANWELL_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=SanwellTapExileIntent(
+                actor=actor,
+                stack_ref=stack_ref,
+                chosen_ref=chosen_ref,
+                exile_count=exile_count,
+                reason=SANWELL_NAME,
+            ),
         )
 
 
@@ -338,15 +332,12 @@ class AnrakyrAttackChoiceHandler:
                 source_ref=source_ref,
                 reason=ANRAKYR_NAME,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=(
-                        f"{ANRAKYR_NAME}: no eligible artifact card in hand or "
-                        "graveyard with mana value at most current life total."
-                    )
+                intent=intent,
+                reason=(
+                    f"{ANRAKYR_NAME}: no eligible artifact card in hand or "
+                    "graveyard with mana value at most current life total."
                 ),
             )
 
@@ -360,27 +351,25 @@ class AnrakyrAttackChoiceHandler:
                 "_candidate_meta": FrozenMap(meta),
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{ANRAKYR_NAME}: You may cast an artifact spell from your "
-                    "hand or graveyard by paying life equal to its mana value "
-                    "rather than paying its mana cost."
-                ),
-                choice=ObjectChoice(
-                    "artifact",
-                    candidates,
-                    ("hand", "graveyard"),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": ANRAKYR_NAME,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{ANRAKYR_NAME}: You may cast an artifact spell from your "
+                "hand or graveyard by paying life equal to its mana value "
+                "rather than paying its mana cost."
+            ),
+            choice=ObjectChoice(
+                "artifact",
+                candidates,
+                ("hand", "graveyard"),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": ANRAKYR_NAME,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -416,18 +405,16 @@ class AnrakyrAttackChoiceHandler:
             raise SemanticChoiceError("Choose at most one artifact card to cast")
 
         if not raw_selected:
-            return SemanticChoiceCompletion(
-                intents=(
-                    AnrakyrCastArtifactIntent(
-                        actor=actor,
-                        stack_ref=stack_ref,
-                        card_ref=None,
-                        expected_logical_object_id=None,
-                        origin=None,
-                        source_ref=source_ref,
-                        reason=ANRAKYR_NAME,
-                    ),
-                )
+            return intent_completion(
+                intent=AnrakyrCastArtifactIntent(
+                    actor=actor,
+                    stack_ref=stack_ref,
+                    card_ref=None,
+                    expected_logical_object_id=None,
+                    origin=None,
+                    source_ref=source_ref,
+                    reason=ANRAKYR_NAME,
+                ),
             )
 
         selected = raw_selected[0]
@@ -439,18 +426,16 @@ class AnrakyrAttackChoiceHandler:
         if not isinstance(entry, (list, tuple)) or len(entry) != 2:
             raise SemanticChoiceError(f"Missing metadata for candidate {selected!r}")
         origin, logical_id = entry
-        return SemanticChoiceCompletion(
-            intents=(
-                AnrakyrCastArtifactIntent(
-                    actor=actor,
-                    stack_ref=stack_ref,
-                    card_ref=selected,
-                    expected_logical_object_id=str(logical_id) if logical_id is not None else None,
-                    origin=str(origin),
-                    source_ref=source_ref,
-                    reason=ANRAKYR_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=AnrakyrCastArtifactIntent(
+                actor=actor,
+                stack_ref=stack_ref,
+                card_ref=selected,
+                expected_logical_object_id=str(logical_id) if logical_id is not None else None,
+                origin=str(origin),
+                source_ref=source_ref,
+                reason=ANRAKYR_NAME,
+            ),
         )
 
 
@@ -504,15 +489,12 @@ class ChaosMutationChoiceHandler:
             source_logical_object_id=effect.get("_source_logical_object_id"),
             reason=CHAOS_MUTATION_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=(
-                    f"{CHAOS_MUTATION_NAME}: exile target creatures controlled "
-                    "by different players and polymorph each controller's library."
-                )
+            intent=intent,
+            reason=(
+                f"{CHAOS_MUTATION_NAME}: exile target creatures controlled "
+                "by different players and polymorph each controller's library."
             ),
         )
 
@@ -607,20 +589,17 @@ class FalkenrathGorgerDiscardChoiceHandler:
 
         candidates = eligible_madness_discard_refs(context, actor)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="no_eligible_vampire_in_hand"),
+                reason="no_eligible_vampire_in_hand",
             )
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FALKENRATH_GORGER_NAME}: Choose a Vampire creature card in your hand to discard into exile with madness.",
             choice=ObjectChoice(
                 field_name="refs",
                 legal_refs=candidates,
                 zones=("hand",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -629,10 +608,6 @@ class FalkenrathGorgerDiscardChoiceHandler:
                     "candidates": candidates,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -668,8 +643,8 @@ class FalkenrathGorgerDiscardChoiceHandler:
                 "_madness_cost": madness_cost,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=(follow_up,),
         )
 
@@ -717,7 +692,7 @@ class FalkenrathGorgerMadnessChoiceHandler:
         if not all(isinstance(v, str) and v for v in (actor, source_ref, card_ref, madness_cost)):
             raise SemanticChoiceError("Falkenrath Gorger madness choice is missing required fields")
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FALKENRATH_GORGER_NAME}: Cast {card_ref} for its madness cost ({madness_cost}) or put it into your graveyard?",
             choice=ScalarChoice(
                 field_name="value",
@@ -731,10 +706,6 @@ class FalkenrathGorgerMadnessChoiceHandler:
                     "madness_cost": madness_cost,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -755,7 +726,7 @@ class FalkenrathGorgerMadnessChoiceHandler:
             decision=str(decision),
             madness_cost=effect["_madness_cost"],
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -802,14 +773,11 @@ class FloodOfTearsChoiceHandler:
                 "_source_ref": source_ref,
             }
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(FloodOfTearsBounceIntent(actor=actor, source_ref=source_ref),),
-            auto_continue=AutoContinue(
-                reason="flood_of_tears_bounce_nonland_permanents",
-                prepend_effects=(follow_up,),
-            ),
+            intent=FloodOfTearsBounceIntent(actor=actor, source_ref=source_ref),
+            reason="flood_of_tears_bounce_nonland_permanents",
+            prepend_effects=(follow_up,),
         )
 
     def complete(
@@ -859,35 +827,30 @@ class FloodOfTearsPutChoiceHandler:
 
         rider = _get_rider_stat(context, actor, flood_of_tears_rider_key(source_ref))
         if not isinstance(rider, Mapping) or not rider.get("qualifies_for_put"):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="fewer_than_four_nontoken_permanents_returned"),
+                reason="fewer_than_four_nontoken_permanents_returned",
             )
 
         candidates = permanent_card_refs_in_hand(context, actor)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    FloodOfTearsPutIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        chosen_ref=None,
-                    ),
+                intent=FloodOfTearsPutIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    chosen_ref=None,
                 ),
-                auto_continue=AutoContinue(reason="no_permanent_card_in_hand"),
+                reason="no_permanent_card_in_hand",
             )
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FLOOD_OF_TEARS_NAME}: You may put a permanent card from your hand onto the battlefield.",
             choice=ObjectChoice(
                 field_name="refs",
                 legal_refs=candidates,
                 zones=("hand",),
                 minimum=0,
-                maximum=1,
                 optional=True,
             ),
             public_context=FrozenMap(
@@ -897,10 +860,6 @@ class FloodOfTearsPutChoiceHandler:
                     "candidates": candidates,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -917,7 +876,7 @@ class FloodOfTearsPutChoiceHandler:
             source_ref=effect["_source_ref"],
             chosen_ref=chosen_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B4_02_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -1018,13 +977,9 @@ class HelicarrierStrikeChoiceHandler:
 
         candidates = legal_attacking_or_blocking_creatures(context)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="no_legal_attacking_or_blocking_creature",
-                    prepend_effects=(),
-                ),
+                reason="no_legal_attacking_or_blocking_creature",
             )
 
         legal_refs = tuple(str(getattr(c, "ref", "")) for c in candidates)
@@ -1040,14 +995,10 @@ class HelicarrierStrikeChoiceHandler:
                 tapped_refs=tapped_refs,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="prebound_combat_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="prebound_combat_target",
             )
 
         request = SemanticChoiceRequest(
@@ -1058,9 +1009,6 @@ class HelicarrierStrikeChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1127,7 +1075,7 @@ class HelicarrierStrikeChoiceHandler:
             tapped_refs=tapped_refs,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1174,14 +1122,10 @@ class MisterHydeUpkeepChoiceHandler:
                 mode=MISTER_HYDE_MODE_ADD,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="prebound_mister_hyde_add_counter",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="prebound_mister_hyde_add_counter",
             )
         if prebound_mode == MISTER_HYDE_MODE_REMOVE_DRAW:
             creature_ref = effect.get("creature_ref")
@@ -1199,30 +1143,23 @@ class MisterHydeUpkeepChoiceHandler:
                     ),
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=None,
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="prebound_mister_hyde_remove_counter",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="prebound_mister_hyde_remove_counter",
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="select_creature_for_counter_removal",
-                    prepend_effects=(
-                        FrozenMap(
-                            {
-                                "op": MISTER_HYDE_REMOVE_OP,
-                                "p2_b5_16_version": 1,
-                                "_actor": actor,
-                                "_source_ref": source_ref,
-                                "_source_object_id": source_oid,
-                            }
-                        ),
+                reason="select_creature_for_counter_removal",
+                prepend_effects=(
+                    FrozenMap(
+                        {
+                            "op": MISTER_HYDE_REMOVE_OP,
+                            "p2_b5_16_version": 1,
+                            "_actor": actor,
+                            "_source_ref": source_ref,
+                            "_source_object_id": source_oid,
+                        }
                     ),
                 ),
             )
@@ -1278,7 +1215,7 @@ class MisterHydeUpkeepChoiceHandler:
                 mode=MISTER_HYDE_MODE_ADD,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         # Mode == remove_counter_draw
         creature_ref = _extract_optional_ref(response, "creature_ref")
@@ -1295,10 +1232,9 @@ class MisterHydeUpkeepChoiceHandler:
                 counter_type=counter_type,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 FrozenMap(
                     {
@@ -1359,14 +1295,10 @@ class MisterHydeRemoveCounterChoiceHandler:
                 counter_type=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_creature_with_counters",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_creature_with_counters",
             )
 
         legal_refs = tuple(str(getattr(c, "ref", "")) for c in candidates)
@@ -1376,9 +1308,6 @@ class MisterHydeRemoveCounterChoiceHandler:
                 field_name="creature_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
                 controller_relation="self",
             ),
             public_context=FrozenMap(
@@ -1451,7 +1380,7 @@ class MisterHydeRemoveCounterChoiceHandler:
             counter_type=counter_type,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_16_CHOICE_HANDLERS = (

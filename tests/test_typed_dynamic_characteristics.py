@@ -16,6 +16,7 @@ from quorune.dynamic_characteristics import query_characteristic_count
 from quorune.model import CardInstance
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardRecord
 from quorune.continuous_conditions import (
@@ -65,7 +66,7 @@ class _NoRulingsDatabase:
 
 
 def _permanent(text: str, *, suffix: int, name: str) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{1}",
@@ -74,17 +75,6 @@ def _permanent(text: str, *, suffix: int, name: str) -> CardRecord:
         oracle_text=text,
         power="1",
         toughness="1",
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

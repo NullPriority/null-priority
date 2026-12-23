@@ -1,11 +1,13 @@
 """Normal token entries use their original triggered ability's resolution order."""
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -13,29 +15,23 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TokenEntryResolutionOrdinalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "token-entry-resolution-ordinal.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "token-entry-resolution-ordinal-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Token entry ordinal", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="token-entry-resolution-ordinal.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "token-entry-resolution-ordinal-cards.json",
+        ),
+        deck_name="Token entry ordinal",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_belladonna_counts_four_resolutions_and_only_the_first_three_apply_results(self):
         game = self.session(60363229)
         source = self.add(game.engine, "Belladonna Took")
         foreign = self.add(game.engine, "Generic Bound Body", seat="B")
         tokens = [self.add(game.engine, spell, zone="hand") for spell in ("Raise the Alarm", "Gather the Townsfolk")]
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "W": 2})
 
         for index, spell in enumerate(tokens):
             self.cast_for(game, "A", spell, reserve={"W": 1} if index == 0 else None)

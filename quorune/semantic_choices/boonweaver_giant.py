@@ -20,6 +20,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _eligible_auras(query, player: str):
@@ -58,16 +59,14 @@ class BoonweaverGiantSearchHandler:
             raise SemanticChoiceError("Only the resolving controller may search for an Aura")
         candidates = _eligible_auras(context.query, player)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No Aura cards are available in your graveyard, hand, or library."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No Aura cards are available in your graveyard, hand, or library.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may search your graveyard, hand, and/or library for an Aura card and put it onto the battlefield attached to this creature.",
-                choice=ObjectChoice("cards", tuple(sorted(candidates)), SEARCH_ZONES,
-                                    minimum=0, maximum=1, optional=True),
-            ),
+        return requested_preparation(
+            prompt="You may search your graveyard, hand, and/or library for an Aura card and put it onto the battlefield attached to this creature.",
+            choice=ObjectChoice("cards", tuple(sorted(candidates)), SEARCH_ZONES,
+                                minimum=0, maximum=1, optional=True),
             continuation_effect=FrozenMap({**effect, "candidates": candidates}),
         )
 

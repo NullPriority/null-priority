@@ -1,4 +1,6 @@
 """Actual draws yield separate top-two exile results and ordinary turn play."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -26,19 +28,13 @@ from scripts.update_capability_evidence import build_index
 
 
 class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "draw-exile-play.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/draw-exile-play-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Draw exile play", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='draw-exile-play.sqlite3',
+        sources=('bound-effect-program-cards.json', 'draw-exile-play-cards.json'),
+        deck_name='Draw exile play',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_complete_descriptor_and_withdrawn_impulse_authority(self):
         source = self.db.lookup("Eruth, Tormented Prophet")
@@ -87,8 +83,7 @@ class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Forest", zone="library", ref="exiled-forest")
         bear = self.add(game.engine, "Grizzly Bears", zone="library", ref="exiled-bear")
         top = tuple(reversed(game.state.players["A"].zones["library"][-4:]))
-        self.prepare(game, mana={"C": 3, "U": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1, "G": 1})
         before_hand = len(game.state.players["A"].zones["hand"])
         before_draws = self.draw_count(game, "A")
         self.cast_for(game, "A", divination, reserve={"C": 1, "G": 1})
@@ -116,8 +111,7 @@ class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         land_action = f"play-land:{land.ref}"
         packet = game.packet("pilot:A", full=True)["decision"]["ctx"]
         self.assertIn(land_action, {row["id"] for row in packet["legal"]["actions"]})
-        result = game.act("pilot:A", {"action_id": land_action})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land_action})
         self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
         self.cast(game, "A", bear)
         self.settle(game)
@@ -142,8 +136,7 @@ class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
                 library = tuple(game.state.players["A"].zones["library"])
                 for oid in (library if count == 0 else library[:-1]):
                     game.engine.move_card(oid, "graveyard", log=False)
-                self.prepare(game, mana={"U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"U": 1})
                 old_draws = self.draw_count(game, "A")
                 self.cast(game, "A", draw)
                 self.settle(game)
@@ -161,8 +154,7 @@ class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_affected_player_orders_each_draw_and_replays_remaining_draws(self):
         game, source, divination = self.divination_scene(1217004)

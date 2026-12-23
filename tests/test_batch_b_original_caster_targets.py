@@ -1,5 +1,6 @@
 """Original cast-caster exclusion and committed-value tests for functional-01."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -51,8 +52,7 @@ class OriginalCasterTargetWitnesses(InheritedNativeFixture, unittest.TestCase):
         second = self.add(game.engine, "Outpost Note", seat=actor, zone="hand")
         for card in (source, first, second):
             self.assert_closed(game, card)
-        self.prepare(game, actor=actor, active=actor, mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=actor, active=actor, mana={"C": 2, "U": 2})
         request = {"action_id": f"cast:{first.ref}", "x": 2, "pay": "auto"}
         result = game.act("pilot:" + actor, request)
         self.assertTrue(result.ok, result.summary)

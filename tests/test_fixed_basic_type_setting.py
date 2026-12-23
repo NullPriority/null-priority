@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -87,14 +88,12 @@ class FixedBasicTypeSettingRuntimeTests(unittest.TestCase):
         moon = self.add(engine, "Blood Moon", zone="hand")
         saga = self.add(engine, "Urza's Saga", zone="hand")
         removal = self.add(engine, "Disenchant", zone="hand")
-        self.prepare(session, mana={"C": 3, "R": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "R": 1, "W": 1})
         self.cast(session, "A", moon)
         self.resolve(session)
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(a for a in actions if a["id"] == "play-land:" + saga.ref)
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         current = session.state.cards[saga.object_id]
         self.assertEqual("battlefield", current.zone)
         types, subtypes, _ = engine._type_parts(engine._effective_card_data(current)["type_line"])
@@ -124,12 +123,10 @@ class FixedBasicTypeSettingRuntimeTests(unittest.TestCase):
         engine = session.engine
         moon = self.add(engine, "Blood Moon", zone="hand")
         saga = self.add(engine, "Urza's Saga", zone="hand")
-        self.prepare(session, mana={"C": 2, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "R": 1})
         action = next(a for a in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if a["id"] == "play-land:" + saga.ref)
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.resolve(session)
         current = session.state.cards[saga.object_id]
         self.assertEqual(1, current.counters["lore"])
@@ -149,8 +146,7 @@ class FixedBasicTypeSettingRuntimeTests(unittest.TestCase):
         vivid=self.add(engine,'Vivid Creek',zone='hand')
         basic=self.add(engine,'Snow-Covered Island',seat='B')
         private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='setting-private')
-        self.assert_closed(session,moon);self.assert_closed(session,vivid)
-        self.prepare(session,mana={'C':2,'R':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, moon, vivid, mana={'C':2,'R':1})
         self.cast(session,'A',moon);self.resolve(session)
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         action=next(a for a in actions if a['id']=='play-land:'+vivid.ref)
@@ -194,8 +190,7 @@ class FixedBasicTypeSettingRuntimeTests(unittest.TestCase):
                 land=self.add(engine,'Darksteel Citadel')
                 aura=self.add(engine,'Spreading Seas',zone='hand')
                 destroy=self.add(engine,'Disenchant',zone='hand')
-                self.assert_closed(session,aura)
-                self.prepare(session,mana={'C':1,'U':1});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, aura, mana={'C':1,'U':1})
                 self.cast(session,'A',aura,[land.ref]);session=self.replay(session,load=True);self.resolve(session)
                 land=session.state.cards[land.object_id]
                 data=session.engine._effective_card_data(land)
@@ -224,8 +219,7 @@ class FixedBasicTypeSettingRuntimeTests(unittest.TestCase):
                 urborg=self.add(engine,'Urborg, Tomb of Yawgmoth')
                 if not moon_first:moon=self.add(engine,'Blood Moon')
                 basic=self.add(engine,'Snow-Covered Island',seat='B')
-                self.assert_closed(session,moon);self.assert_closed(session,urborg)
-                self.prepare(session);self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, moon, urborg)
                 self.assertEqual({'mountain'},engine._type_parts(engine._effective_card_data(urborg)['type_line'])[1])
                 self.assertEqual({'island'},engine._type_parts(engine._effective_card_data(basic)['type_line'])[1])
                 self.assertEqual({'intrinsic_mountain'},{a.ability_id for a in engine._activated_abilities(urborg)})
@@ -237,8 +231,7 @@ class FixedBasicTypeSettingRuntimeTests(unittest.TestCase):
         land=self.add(engine,'Darksteel Citadel',seat='B')
         humble=self.add(engine,'Humble',zone='hand')
         bounce=self.add(engine,'Unsummon',zone='hand')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':1,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':1,'W':1})
         self.cast(session,'A',humble,[source.ref]);self.resolve(session)
         self.assertEqual((0,1),tuple(engine._numeric_stat(source.object_id,s) for s in ['power','toughness']))
         self.assertEqual({'mountain'},engine._type_parts(engine._effective_card_data(land)['type_line'])[1])

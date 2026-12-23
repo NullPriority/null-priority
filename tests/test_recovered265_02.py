@@ -2,6 +2,7 @@
 
 Residual tests document admission holds. They do not certify gameplay support.
 """
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from contextlib import contextmanager
 from dataclasses import replace
@@ -276,8 +277,7 @@ class KeywordBoundaries(unittest.TestCase):
                     before = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:A", {**command, "face": other}).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     replacement = aftermath.fixed_cast_lifecycle_stack_replacement(game.state.cards[source.object_id])
                     self.assertEqual(face == "Fame", replacement is not None)
                     f.resolve(game)
@@ -346,10 +346,9 @@ class KeywordBoundaries(unittest.TestCase):
                     )
                     life = {seat: player.life for seat, player in state.players.items()}
                     engine._begin_blocker_decisions()
-                    result = game.act("pilot:B", {"a": "block", "blk": {
+                    result = scenario.accepted_action(self, game.act, "pilot:B", {"a": "block", "blk": {
                         ref: source.ref for ref in blockers[:count]
                     }})
-                    self.assertTrue(result.ok, result.summary)
                     triggers = [item for item in game.state.stack if item.semantic_key == program.key]
                     self.assertEqual(int(count > 0), len(triggers))
                     if count:
@@ -529,8 +528,7 @@ class KeywordBoundaries(unittest.TestCase):
                         command["exile_cards"] = refs
                     else:
                         command["cost_option"] = "normal"
-                    accepted = game.act("pilot:A", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                     context = game.state.stack[-1].context
                     self.assertEqual("graveyard", context["cast_origin"])
                     self.assertEqual("escape" if escaped else None,
@@ -658,8 +656,7 @@ class KeywordBoundaries(unittest.TestCase):
         attempt_count = len(game.decisions)
         mana = dict(game.state.players["A"].mana_pool)
         history = tuple(game.state.turn_history.events)
-        result = game.act("pilot:A", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:A", command)
         self.assertFalse(result.state_changed)
         self.assertEqual(attempt_count + 1, len(game.decisions))
         attempt = game.decisions[-1]
@@ -742,8 +739,7 @@ class KeywordBoundaries(unittest.TestCase):
                 if not game.state.stack:
                     break
                 actor, = game.state.pending_decision.actors
-                passed = game.act("pilot:" + actor, {"action_id": "pass"})
-                self.assertTrue(passed.ok, passed.summary)
+                passed = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "pass"})
             self.assertFalse(game.state.stack)
             self.assertEqual("battlefield", game.state.cards[first.object_id].zone)
             self.assertEqual({"normal", surge}, set(f.options(self._issued_history_cast(game, second))))
@@ -795,8 +791,7 @@ class KeywordBoundaries(unittest.TestCase):
                 payment.assert_called_once()
             self.assertFalse(denied.ok, denied.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            accepted = game.act("pilot:A", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertTrue(game.state.cards[artifact.object_id].tapped)
             self.assertFalse(game.state.cards[grant.object_id].tapped)
             self.assertEqual("stack", game.state.cards[spell.object_id].zone)
@@ -913,8 +908,7 @@ class KeywordBoundaries(unittest.TestCase):
             self.assertTrue(changed)
             self.assertIn(refs[0], observed)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            result = game.act("pilot:B", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:B", command)
             self.assertEqual("stack", game.state.cards[spell.object_id].zone)
             self.assertTrue(all(engine._resolve_object("B", ref).tapped for ref in refs))
 
@@ -1003,8 +997,7 @@ class KeywordBoundaries(unittest.TestCase):
                         self.assertEqual(before, authoritative_state_hash(game.state))
                     if use_artifact:
                         command["improvise_cards"] = [artifact.ref]
-                    accepted = game.act("pilot:A", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertTrue(all(game.state.cards[card.object_id].tapped for card in mandatory))
                     self.assertEqual(use_artifact, game.state.cards[artifact.object_id].tapped)
                     self.assertEqual(int(use_artifact), sum(game.state.players["A"].mana_pool.values()))
@@ -1066,11 +1059,9 @@ class KeywordBoundaries(unittest.TestCase):
             before = authoritative_state_hash(game.state)
             for bad in (False, 0, "", {}):
                 with self.subTest(bad=bad):
-                    denied = game.act("pilot:B", {**command, "improvise_cards": bad})
-                    self.assertFalse(denied.ok, denied.summary)
+                    denied = scenario.rejected_action(self, game.act, "pilot:B", {**command, "improvise_cards": bad})
                     self.assertEqual(before, authoritative_state_hash(game.state))
-            accepted = game.act("pilot:B", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
             self.assertEqual(0, sum(game.state.players["B"].mana_pool.values()))
             self.assertFalse(game.engine._resolve_object("B", refs[0]).tapped)
             self.assertEqual("stack", game.state.cards[spell.object_id].zone)
@@ -1109,8 +1100,7 @@ class KeywordBoundaries(unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(game.state))
             self.assertEqual(["convoke", "improvise"],
                              game.state.players["A"].stats[NEXT_SPELL_PAYMENT_FIELD]["kinds"])
-            accepted = game.act("pilot:A", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertNotIn(NEXT_SPELL_PAYMENT_FIELD, game.state.players["A"].stats)
             self.assertTrue(all(game.state.cards[card.object_id].tapped for card in (artifact, creature)))
             f.replay(game, load=True)

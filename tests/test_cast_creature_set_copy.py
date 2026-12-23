@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -16,17 +18,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CastCreatureSetCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cast-creature-set-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/cast-creature-set-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Fixed receiver spell copies", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="cast-creature-set-copy.sqlite3",
+        sources=("cast-creature-set-copy-cards.json",),
+        deck_name="Fixed receiver spell copies",
+    )
 
     def board(self, seed, source_name, spell_name, *, actor):
         game = self.session(seed)
@@ -55,8 +51,7 @@ class CastCreatureSetCopyTests(InheritedNativeFixture, unittest.TestCase):
         first = self.add(game.engine, "Grizzly Bears")
         second = self.add(game.engine, "Hill Giant")
         outsider = self.add(game.engine, "Hill Giant", seat="B", ref="opposing-giant")
-        self.prepare(game, mana={"R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "W": 1})
         self.cast_for(game, "A", spell, [source.ref, source.ref])
         self.assertEqual(1, self.trigger_count(game, source))
         self.order(game, "A", [first.ref, second.ref])
@@ -128,8 +123,7 @@ class CastCreatureSetCopyTests(InheritedNativeFixture, unittest.TestCase):
         eligible = self.add(game.engine, "Grizzly Bears", seat="B")
         legend = self.add(game.engine, "Isamaru, Hound of Konda", seat="B")
         outsider = self.add(game.engine, "Hill Giant", seat="A")
-        self.prepare(game, actor="B", active="B", mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1, "B": 1})
         self.cast_for(game, "B", spell, [source.ref])
         self.assertEqual(1, self.trigger_count(game, source))
         self.resolve_top(game)
@@ -151,8 +145,7 @@ class CastCreatureSetCopyTests(InheritedNativeFixture, unittest.TestCase):
                 game, source, spell = self.board(seed, "Zada, Hedron Grinder", spell_name, actor=actor)
                 other = self.add(game.engine, "Grizzly Bears")
                 targets = [source.ref, other.ref] if rejected == "second target" else [source.ref]
-                self.prepare(game, actor=actor, active=actor, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor=actor, active=actor, mana=mana)
                 self.cast_for(game, actor, spell, targets)
                 self.assertEqual(0, self.trigger_count(game, source))
                 self.assertIsNone(self.resolve(game))
@@ -184,8 +177,7 @@ class CastCreatureSetCopyTests(InheritedNativeFixture, unittest.TestCase):
         game, source, spell = self.board(707100608, "Mirrorwing Dragon", "Giant Growth", actor="B")
         self.add(game.engine, "Grizzly Bears", seat="B")
         self.add(game.engine, "Hill Giant", seat="A")
-        self.prepare(game, actor="B", active="B", mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"G": 1})
         self.cast_for(game, "B", spell, [source.ref])
         self.assertEqual(1, self.trigger_count(game, source))
         self.priority(game, "B")

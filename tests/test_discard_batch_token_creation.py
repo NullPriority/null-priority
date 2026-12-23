@@ -1,5 +1,7 @@
 """A committed controller discard group makes the matching batch of tapped Zombies."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -26,22 +28,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class DiscardBatchTokenCreationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "discard-batch-tokens.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "discard-batch-token-creation-cards.json"],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Discard batch tokens",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='discard-batch-tokens.sqlite3',
+        sources=('bound-effect-program-cards.json', 'discard-batch-token-creation-cards.json'),
+        deck_name='Discard batch tokens',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -62,8 +55,7 @@ class DiscardBatchTokenCreationTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Generic Bound Growth", zone="hand", ref="discard-chariot-private")
         for card in (source, other_source, looting, voice):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 2, "C": 1})
         self.cast(game, "A", looting)
         decision = self.resolve(game)
         self.assertEqual(["A"], decision.actors)
@@ -72,8 +64,7 @@ class DiscardBatchTokenCreationTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         trigger, = [row for row in game.state.stack if row.context.get("event") == DISCARD_BATCH_EVENT]
         self.assertEqual((source.object_id, "A", 2),
                          (trigger.source_object_id, trigger.controller, trigger.context["discard_count"]))
@@ -94,8 +85,7 @@ class DiscardBatchTokenCreationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(all(game.engine._numeric_stat(card.object_id, "power") == 2 for card in first))
         self.priority(game, "A")
         action = {"action_id": f"cast:{voice.ref}", "cost_cards": [payment.ref], "pay": "auto"}
-        result = game.act("pilot:A", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", action)
         trigger, = [row for row in game.state.stack if row.context.get("event") == DISCARD_BATCH_EVENT]
         self.assertEqual((source.object_id, 1), (trigger.source_object_id, trigger.context["discard_count"]))
         self.assertIsNone(self.resolve(game))

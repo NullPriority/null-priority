@@ -1,4 +1,5 @@
 """Pinned original split, mutate and quantity compositions over recipient results."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -106,8 +107,7 @@ class TargetRecipientAdditionalNativeTests(InheritedNativeFixture,unittest.TestC
         host=self.add(session.engine,'Grizzly Bears');human=self.add(session.engine,'Elite Vanguard')
         victim=self.add(session.engine,'Sol Ring',seat='B');warden=self.add(session.engine,'Soul Warden',seat='B')
         private=self.add(session.engine,'Counterspell',seat='C',zone='hand',ref='additional-sawtusk-private-card')
-        self.assert_closed(session,source);self.assert_closed(session,warden)
-        self.prepare(session,mana={'C':3,'G':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, warden, mana={'C':3,'G':1})
         identity=host.logical_object_id;entered=host.entered_battlefield_turn_sequence
         self.mutate(session,source,host,boundaries=(human,));session=self.choose_merge(session,'bottom',load=True)
         retained=session.state.cards[host.object_id]

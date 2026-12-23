@@ -73,7 +73,7 @@ class RepeatedNumericKeywordCompilerTests(unittest.TestCase):
         self.assertIsNone(mixed_numeric_keyword_mechanics("Flying, haste", ("Flying", "Haste")))
         self.assertIsNone(mixed_numeric_keyword_mechanics("Soulshift 4, soulshift 4", ("Soulshift",)))
 
-        card = CardRecord(
+        card = minimal_card_record(
             oracle_id="test-ran-and-shaw-keywords",
             name="Ran and Shaw",
             mana_cost="{3}{R}{R}",
@@ -82,17 +82,10 @@ class RepeatedNumericKeywordCompilerTests(unittest.TestCase):
             oracle_text="Flying, firebending 2\n{3}{R}: Dragons you control get +2/+0 until end of turn.",
             power="4",
             toughness="4",
-            loyalty=None,
-            defense=None,
             colors=("R",),
             color_identity=("R",),
             keywords=("Flying", "Firebending"),
-            produced_mana=(),
-            layout="normal",
             released_at="2025-11-21",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
@@ -108,6 +101,7 @@ class RepeatedNumericKeywordCompilerTests(unittest.TestCase):
 from pathlib import Path
 import json,tempfile
 from common import ROOT
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry

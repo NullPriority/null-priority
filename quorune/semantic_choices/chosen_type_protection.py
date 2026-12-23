@@ -4,6 +4,7 @@ from _quorune_rules_native import native_chosen_type_original_recipient
 
 from ..replacement.immutable import FrozenMap
 from .model import SemanticChoiceCompletion, SemanticChoiceError
+from .model import intent_completion
 
 
 def complete_chosen_type_protection(continuation, query, scope, subtype, chosen, actor):
@@ -26,4 +27,4 @@ def complete_chosen_type_protection(continuation, query, scope, subtype, chosen,
         "predicate": predicate.to_dict(),
         "keywords": ["Hexproof", "Indestructible"],
     })
-    return SemanticChoiceCompletion(intents=(chosen,), prepend_effects=(result,))
+    return intent_completion(intent=chosen, prepend_effects=(result,))

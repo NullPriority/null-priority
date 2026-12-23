@@ -29,6 +29,7 @@ from ..semantic_runtime.static_control_risky_squee_runtime import (
     controlled_creature_refs,
     live_opponents,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -38,6 +39,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.static_control_vow_go_runtime import (
     GO_NUTS_CAPABILITY,
     GO_NUTS_HANDLER_ID,
@@ -143,11 +145,10 @@ class RiskyMoveUpkeepChoiceHandler:
             source_ref=source_ref,
             upkeep_player=str(upkeep_player),
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(reason="risky_move_upkeep_transfer"),
+            intent=intent,
+            reason="risky_move_upkeep_transfer",
         )
 
     def complete(
@@ -197,28 +198,23 @@ class RiskyMoveGainControlChoiceHandler:
 
         opponents = live_opponents(context, actor)
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason="risky_move_no_opponents"),
+                reason="risky_move_no_opponents",
             )
 
         creatures = controlled_creature_refs(context, actor)
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(
-                    RiskyMoveFlipIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        creature_ref=None,
-                        opponent=opponents[0],
-                        call=call,
-                    ),
+                intent=RiskyMoveFlipIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    creature_ref=None,
+                    opponent=opponents[0],
+                    call=call,
                 ),
-                auto_continue=AutoContinue(reason="risky_move_no_creatures"),
+                reason="risky_move_no_creatures",
             )
 
         continuation = FrozenMap(
@@ -230,24 +226,19 @@ class RiskyMoveGainControlChoiceHandler:
                 "_legal_creatures": creatures,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{RISKY_MOVE_NAME}: Choose a creature you control.",
-                choice=ObjectChoice(
-                    field_name="creature_ref",
-                    legal_refs=creatures,
-                    zones=("battlefield",),
-                    visibility="public",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": RISKY_MOVE_NAME,
-                        "source_ref": source_ref,
-                        "legal_creatures": creatures,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{RISKY_MOVE_NAME}: Choose a creature you control.",
+            choice=ObjectChoice(
+                field_name="creature_ref",
+                legal_refs=creatures,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": RISKY_MOVE_NAME,
+                    "source_ref": source_ref,
+                    "legal_creatures": creatures,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -289,7 +280,6 @@ class RiskyMoveGainControlChoiceHandler:
             }
         )
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(next_effect,),
         )
 
@@ -343,11 +333,9 @@ class RiskyMoveChooseOpponentChoiceHandler:
 
         opponents = live_opponents(context, actor)
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason="risky_move_no_opponents"),
+                reason="risky_move_no_opponents",
             )
 
         continuation = FrozenMap(
@@ -360,23 +348,21 @@ class RiskyMoveChooseOpponentChoiceHandler:
                 "_legal_opponents": opponents,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{RISKY_MOVE_NAME}: Choose an opponent.",
-                choice=ScalarChoice(
-                    field_name="opponent",
-                    legal_values=opponents,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": RISKY_MOVE_NAME,
-                        "source_ref": source_ref,
-                        "chosen_creature_ref": chosen_creature_ref,
-                        "legal_opponents": opponents,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{RISKY_MOVE_NAME}: Choose an opponent.",
+            choice=ScalarChoice(
+                field_name="opponent",
+                legal_values=opponents,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": RISKY_MOVE_NAME,
+                    "source_ref": source_ref,
+                    "chosen_creature_ref": chosen_creature_ref,
+                    "legal_opponents": opponents,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -408,7 +394,7 @@ class RiskyMoveChooseOpponentChoiceHandler:
             opponent=opponent,
             call=call,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -455,21 +441,19 @@ class SqueesRevengeChoiceHandler:
                 "_call": call,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{SQUEES_REVENGE_NAME}: Choose a number of coin flips.",
-                choice=ScalarChoice(
-                    field_name="chosen_number",
-                    value_type="integer",
-                    minimum=0,
-                    maximum=100,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": SQUEES_REVENGE_NAME,
-                        "source_ref": source_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{SQUEES_REVENGE_NAME}: Choose a number of coin flips.",
+            choice=ScalarChoice(
+                field_name="chosen_number",
+                value_type="integer",
+                minimum=0,
+                maximum=100,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": SQUEES_REVENGE_NAME,
+                    "source_ref": source_ref,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -496,7 +480,7 @@ class SqueesRevengeChoiceHandler:
             chosen_number=chosen_number,
             call=call,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B3_58_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -629,8 +613,7 @@ class VowToEreborChoiceHandler:
                             "target_ref": target_ref,
                         },
                     )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": VOW_TO_EREBOR_OP,
@@ -641,11 +624,9 @@ class VowToEreborChoiceHandler:
                         "equipment_ref": equipment_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=prepend,
-                ),
+                intent=intent,
+                reason="presupplied_target",
+                prepend_effects=prepend,
             )
 
         if not legal:
@@ -656,8 +637,7 @@ class VowToEreborChoiceHandler:
                 equipment_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": VOW_TO_EREBOR_OP,
@@ -668,11 +648,8 @@ class VowToEreborChoiceHandler:
                         "equipment_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -681,9 +658,6 @@ class VowToEreborChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -706,7 +680,6 @@ class VowToEreborChoiceHandler:
                     "equipment_ref": equipment_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -739,7 +712,7 @@ class VowToEreborChoiceHandler:
             equipment_ref=equipment_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -797,8 +770,7 @@ class VowToEreborEquipChoiceHandler:
                 equipment_ref=eq_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": VOW_TO_EREBOR_EQUIP_OP,
@@ -809,11 +781,8 @@ class VowToEreborEquipChoiceHandler:
                         "equipment_ref": eq_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_or_no_equipment",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_or_no_equipment",
             )
 
         request = SemanticChoiceRequest(
@@ -826,8 +795,6 @@ class VowToEreborEquipChoiceHandler:
                 legal_refs=eq_refs,
                 zones=("battlefield",),
                 minimum=0,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -850,7 +817,6 @@ class VowToEreborEquipChoiceHandler:
                     "target_ref": target_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -880,7 +846,7 @@ class VowToEreborEquipChoiceHandler:
             equipment_ref=eq_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -953,8 +919,7 @@ class GoNutsChoiceHandler:
                 fight_target_ref=fight_target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GO_NUTS_OP,
@@ -968,11 +933,8 @@ class GoNutsChoiceHandler:
                         "fight_target_ref": fight_target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="teamwork_choose_both",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="teamwork_choose_both",
             )
 
         raw_mode = effect.get("mode")
@@ -989,8 +951,7 @@ class GoNutsChoiceHandler:
                 fight_target_ref=fight_target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GO_NUTS_OP,
@@ -1005,11 +966,8 @@ class GoNutsChoiceHandler:
                         "fight_target_ref": fight_target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_mode",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_mode",
             )
 
         request = SemanticChoiceRequest(
@@ -1046,7 +1004,6 @@ class GoNutsChoiceHandler:
                     "fight_target_ref": fight_target_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1095,7 +1052,7 @@ class GoNutsChoiceHandler:
             fight_target_ref=str(fight_target_ref) if fight_target_ref else None,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_13_CHOICE_HANDLERS = (
@@ -1142,16 +1099,12 @@ class BruenorEquipmentBonusChoiceHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="static_equipment_bonus_evaluated"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                BruenorEquipmentBonusIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                ),
+        return automatic_preparation(
+            reason="static_equipment_bonus_evaluated",
+            intent=BruenorEquipmentBonusIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
             ),
         )
 
@@ -1170,13 +1123,11 @@ class BruenorEquipmentBonusChoiceHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                BruenorEquipmentBonusIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                ),
+        return intent_completion(
+            intent=BruenorEquipmentBonusIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
             ),
         )
 
@@ -1203,20 +1154,16 @@ class BruenorFreeEquipChoiceHandler:
             or ""
         )
         if bruenor_first_equip_used_this_turn(host_or_query, controller):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="first_equip_already_used_this_turn"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BruenorFreeEquipIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        use_free_equip=False,
-                    ),
+            return automatic_preparation(
+                reason="first_equip_already_used_this_turn",
+                intent=BruenorFreeEquipIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    use_free_equip=False,
                 ),
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BRUENOR_NAME}: pay {{0}} instead of the equip cost for this first equip ability?",
             choice=ScalarChoice(
                 field_name="choice",
@@ -1228,10 +1175,6 @@ class BruenorFreeEquipChoiceHandler:
                 "controller": controller,
                 "source_ref": source_ref,
             }),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1252,14 +1195,12 @@ class BruenorFreeEquipChoiceHandler:
         choice = _extract_scalar(response, "choice")
         if choice not in ("use_free_equip", "pay_normal_cost"):
             raise SemanticChoiceError(f"Illegal choice for {BRUENOR_NAME}: {choice!r}")
-        return SemanticChoiceCompletion(
-            intents=(
-                BruenorFreeEquipIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    use_free_equip=(choice == "use_free_equip"),
-                ),
+        return intent_completion(
+            intent=BruenorFreeEquipIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                use_free_equip=(choice == "use_free_equip"),
             ),
         )
 
@@ -1297,23 +1238,20 @@ class ChooseYourWeaponChoiceHandler:
         if isinstance(selected_mode, str) and selected_mode:
             legal_refs = self._targets_for_mode(host_or_query, selected_mode)
             if not legal_refs:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_legal_target_for_mode"),
-                    continuation_effect=FrozenMap({}),
+                return automatic_preparation(
+                    reason="no_legal_target_for_mode",
                 )
             prompt = (
                 f"{CHOOSE_YOUR_WEAPON_NAME} (Two-Weapon Fighting): choose target creature."
                 if selected_mode == CHOOSE_YOUR_WEAPON_MODE_DOUBLE
                 else f"{CHOOSE_YOUR_WEAPON_NAME} (Archery): choose target creature with flying."
             )
-            request = SemanticChoiceRequest(
+            return prepare_choice_request(effect,
                 prompt=prompt,
                 choice=ObjectChoice(
                     field_name="target_ref",
                     zones=("battlefield",),
                     legal_refs=legal_refs,
-                    minimum=1,
                     maximum=min(1, len(legal_refs)),
                 ),
                 public_context=FrozenMap({
@@ -1324,19 +1262,13 @@ class ChooseYourWeaponChoiceHandler:
                     "selected_mode": selected_mode,
                 }),
             )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(dict(effect)),
-            )
 
         legal_modes = _legal_choose_your_weapon_modes(host_or_query)
         if not legal_modes:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_mode_or_target"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_mode_or_target",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{CHOOSE_YOUR_WEAPON_NAME}: choose one mode.",
             choice=ScalarChoice(
                 field_name="mode",
@@ -1349,10 +1281,6 @@ class ChooseYourWeaponChoiceHandler:
                 "source_ref": source_ref,
                 "legal_modes": list(legal_modes),
             }),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1373,14 +1301,12 @@ class ChooseYourWeaponChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal target for {CHOOSE_YOUR_WEAPON_NAME} ({selected_mode}): {target_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    ChooseYourWeaponResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=selected_mode,
-                        target_ref=target_ref,
-                    ),
+            return intent_completion(
+                intent=ChooseYourWeaponResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=selected_mode,
+                    target_ref=target_ref,
                 ),
             )
 
@@ -1397,14 +1323,12 @@ class ChooseYourWeaponChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal target for {CHOOSE_YOUR_WEAPON_NAME} ({mode}): {target_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    ChooseYourWeaponResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=mode,
-                        target_ref=target_ref,
-                    ),
+            return intent_completion(
+                intent=ChooseYourWeaponResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=mode,
+                    target_ref=target_ref,
                 ),
             )
         next_effect = dict(effect)

@@ -1,5 +1,6 @@
 """Private, optional-find named searches with a direct battlefield destination."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.named_search_model import LiteralNameBattlefieldSearchSpec
@@ -26,18 +28,11 @@ WITCH = "Bogbrew Witch"
 
 
 class LiteralNameLibraryBattlefieldSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "literal-name-battlefield-search.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/literal-name-library-battlefield-search-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Named battlefield searches", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="literal-name-battlefield-search.sqlite3",
+        sources=("literal-name-library-battlefield-search-cards.json",),
+        deck_name="Named battlefield searches",
+    )
 
     def test_complete_originals_preserve_fixed_names_price_timing_and_entry_orientation(self):
         for name, events, names, tapped in (
@@ -89,8 +84,7 @@ class LiteralNameLibraryBattlefieldSearchTests(InheritedNativeFixture, unittest.
         return card
 
     def command(self, game, **fields):
-        result = game.act("pilot:A", {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", **fields})
 
     def reject(self, game, actor, **fields):
         before = authoritative_state_hash(game.state)
@@ -117,8 +111,7 @@ class LiteralNameLibraryBattlefieldSearchTests(InheritedNativeFixture, unittest.
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(value for value in actions if value["id"].startswith(action_prefix))
         self.assertIsNone(action.get("target_schema"))
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
 
     def test_actual_sentinel_chains_paid_search_and_can_find_nothing_with_a_match_remaining(self):
         game = self.session(70123211)
@@ -128,9 +121,7 @@ class LiteralNameLibraryBattlefieldSearchTests(InheritedNativeFixture, unittest.
         wrong = self.hide(game, "Runeclaw Bear", "sentinel-hidden-wrong")
         foreign = self.hide(game, SENTINEL, "sentinel-hidden-foreign", seat="B")
         hidden = [first, second, wrong, foreign]
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "G": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "G": 3})
 
         self.cast_for(game, "A", source, [])
         self.resolve_top(game)
@@ -166,9 +157,7 @@ class LiteralNameLibraryBattlefieldSearchTests(InheritedNativeFixture, unittest.
         game = self.session(70123212)
         source = self.add(game.engine, SENTINEL, zone="hand")
         matching = self.hide(game, SENTINEL, "declined-hidden-match")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "G": 2})
         self.cast_for(game, "A", source, [])
         self.resolve_top(game)
         before = self.shuffles(game)
@@ -186,9 +175,7 @@ class LiteralNameLibraryBattlefieldSearchTests(InheritedNativeFixture, unittest.
         source.acquired_control_turn_count = -1
         chosen = self.hide(game, CLANCALLER, "hidden-second-clancaller")
         wrong = self.hide(game, INFANTRY, "clancaller-hidden-wrong")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "G": 2})
         self.activate(game, source)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.resolve(game)
@@ -210,9 +197,7 @@ class LiteralNameLibraryBattlefieldSearchTests(InheritedNativeFixture, unittest.
                 source = self.add(game.engine, name)
                 matched = self.hide(game, name, f"copy-hidden-{index}")
                 wrong = self.hide(game, "Runeclaw Bear", f"copy-unmatched-{index}")
-                self.assert_closed(game, source)
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana=mana)
                 self.activate(game, source)
                 self.assertFalse(game.state.cards[source.object_id].tapped)
                 self.resolve(game)
@@ -232,9 +217,7 @@ class LiteralNameLibraryBattlefieldSearchTests(InheritedNativeFixture, unittest.
         newt = self.hide(game, "Festering Newt", "hidden-newt")
         cauldron = self.hide(game, "Bubbling Cauldron", "hidden-cauldron")
         wrong = self.hide(game, WITCH, "hidden-unmatched-witch")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         self.activate(game, source)
         self.resolve(game)
         self.search(game, [newt, cauldron], [newt, cauldron, wrong])
@@ -257,8 +240,7 @@ class LiteralNameLibraryBattlefieldSearchTests(InheritedNativeFixture, unittest.
         doubling = self.add(game.engine, "Doubling Season")
         for card in (source, grumgully, scales, doubling):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "G": 2})
         self.activate(game, source)
         self.resolve(game)
         self.search(game, [chosen], [chosen, wrong])

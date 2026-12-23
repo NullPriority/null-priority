@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -9,6 +10,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler import activated_mana_nodes
@@ -43,7 +45,7 @@ def trusted_registry() -> CapabilityRegistry:
 
 
 def fixture_card(name: str, oracle_text: str) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"fixture:{name.casefold().replace(' ', '-')}",
         name=name,
         mana_cost="{0}",
@@ -52,17 +54,8 @@ def fixture_card(name: str, oracle_text: str) -> CardRecord:
         oracle_text=oracle_text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
-        colors=(),
         color_identity=("W", "U", "B", "R", "G"),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2026-08-25",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -322,8 +315,7 @@ class TypedTapSubjectTests(InheritedNativeFixture, unittest.TestCase):
                 selected = [self.add(game.engine, card, ref=f"payer-{i}") for i, card in enumerate(payers)]
                 wrong = self.add(game.engine, invalid, ref="wrong")
                 foreign = self.add(game.engine, payers[0], ref="foreign", seat="D")
-                self.prepare(game, mana={"C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1})
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 row, = [r for r in actions if r["id"].startswith("activate:" + source.ref + ":")]
                 command = {"action_id": row["id"], "pay": "auto"}
@@ -337,8 +329,7 @@ class TypedTapSubjectTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 hand = len(game.state.players["A"].zones["hand"])
                 power = game.engine._numeric_stat(source.object_id, "power")
-                result = game.act("pilot:A", {**command, "cost_cards": refs})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "cost_cards": refs})
                 self.assertTrue(all(game.state.cards[c.object_id].tapped for c in selected))
                 self.assertFalse(game.state.cards[wrong.object_id].tapped)
                 self.assertIsNone(self.resolve(game))
@@ -558,12 +549,10 @@ class FixedActivationTapCostRuntimeTests(unittest.TestCase):
         )
         before = authoritative_state_hash(engine.state)
 
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [opposing.ref]},
         )
-
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         source = engine.state.cards[source.object_id]
         wizard = engine.state.cards[wizard.object_id]
@@ -572,12 +561,10 @@ class FixedActivationTapCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [source.ref]},
         )
-
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertTrue(source.tapped)
         self.assertFalse(wizard.tapped)
         self.assertTrue(engine.state.stack)
@@ -619,15 +606,13 @@ class FixedActivationTapCostRuntimeTests(unittest.TestCase):
         action_id = f"activate:{source.ref}:{ability.ability_id}"
         before = authoritative_state_hash(engine.state)
 
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
                 "cost_cards": [fodder[0].ref, fodder[0].ref, fodder[1].ref],
             },
         )
-
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         source = engine.state.cards[source.object_id]
         fodder = tuple(engine.state.cards[card.object_id] for card in fodder)
@@ -646,15 +631,13 @@ class FixedActivationTapCostRuntimeTests(unittest.TestCase):
         engine.state.cards[fodder[2].object_id].tapped = False
         self.prepare_priority(session)
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
                 "cost_cards": [card.ref for card in fodder],
             },
         )
-
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertFalse(source.tapped)
         self.assertTrue(all(card.tapped for card in fodder))
         self.assertTrue(engine.state.stack)

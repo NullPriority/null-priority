@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -306,8 +307,7 @@ class TransmuteRuntimeTests(unittest.TestCase):
         hidden = self.add(session.engine, 'Generic Bound Plains', zone='library', ref='zero-kept-secret')
         wrong = self.add(session.engine, 'Generic Bound Body', zone='library', ref='one-kept-secret')
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': action, 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action, 'pay': 'auto'})
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
         self.assertEqual('semantic.search', self.resolve(session).kind)
         session = self.replay(session, load=True)
@@ -335,8 +335,7 @@ class TransmuteRuntimeTests(unittest.TestCase):
             packet = json.dumps(session.packet('pilot:' + seat, full=True))
             for card in (match, hidden, wrong):
                 self.assertNotIn(card.ref, packet)
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual('hand', session.state.cards[match.object_id].zone)
         self.assertEqual(1, sum(event.code == 'library.shuffle' for event in session.state.events))
         for seat in 'BCD':
@@ -352,13 +351,11 @@ class TransmuteRuntimeTests(unittest.TestCase):
         source, action = self.prepare(session, 'Dizzy Spell')
         match = self.add(session.engine, 'Generic Bound Body', zone='library', ref='declined-match')
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': action, 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action, 'pay': 'auto'})
         self.assertEqual('semantic.search', self.resolve(session).kind)
         options = session.packet('pilot:A', full=True)['decision']['ctx']['search_cards']
         self.assertIn(match.ref, {row['id'] for row in options})
-        accepted = session.act('pilot:A', {'action_id': 'choose', 'cards': []})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'cards': []})
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
         self.assertEqual('library', session.state.cards[match.object_id].zone)
         self.assertEqual(1, sum(event.code == 'library.shuffle' for event in session.state.events))
@@ -457,8 +454,7 @@ class TransmuteRuntimeTests(unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
         self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
         self.assertEqual("semantic.search", self.resolve(session).kind)
@@ -469,8 +465,7 @@ class TransmuteRuntimeTests(unittest.TestCase):
         for seat in "BCD":
             self.assertNotIn(match.ref, json.dumps(session.packet("pilot:" + seat, full=True)))
         session = self.replay(session, load=True)
-        chosen = session.act("pilot:A", {"action_id": "choose", "cards": [match.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [match.ref]})
         self.assertEqual("hand", session.state.cards[match.object_id].zone)
         self.assertEqual(1, sum(event.code == "library.shuffle" for event in session.state.events))
         self.replay(session)

@@ -1,4 +1,5 @@
 """Triggered entry rewards and rechecks through the Commander action path."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -47,9 +48,7 @@ class EntrantRewardTests(unittest.TestCase):
         self.add(game.engine, "Llanowar Elves")
         self.add(game.engine, "Elvish Mystic")
         kin = self.add(game.engine, KIN, zone="hand")
-        self.assert_closed(game, kin)
-        self.prepare(game, mana={"U": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, kin, mana={"U": 1, "C": 3})
         self.cast(game, kin, cost_option="normal", pay="auto")
         self.resolve(game)
         decision = game.packet("pilot:A", full=True)["decision"]
@@ -66,9 +65,7 @@ class EntrantRewardTests(unittest.TestCase):
         game = self.session(63662)
         olivia = self.add(game.engine, OLIVIA)
         body = self.add(game.engine, "Savannah Lions", zone="hand")
-        self.assert_closed(game, olivia)
-        self.prepare(game, mana={"W":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, olivia, mana={"W":1})
         self.cast(game, body, cost_option="normal", pay="auto")
         self.resolve(game)
         decision = game.packet("pilot:A", full=True)["decision"]
@@ -76,8 +73,7 @@ class EntrantRewardTests(unittest.TestCase):
         self.assertEqual((0, 1), (schema["minimum"], schema["maximum"]))
         cost = schema["legal_refs"][0]
         self.assertNotIn(cost, json.dumps(game.packet("pilot:B", full=True)))
-        action = game.act("pilot:A", {"action_id": "choose", "cards": [cost]})
-        self.assertTrue(action.ok, action.summary)
+        action = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [cost]})
         self.assertIn(cost, [game.state.cards[i].ref for i in game.state.players["A"].zones["graveyard"]])
         current = game.state.cards[body.object_id]
         self.assertEqual(1, current.counters.get("+1/+1"))
@@ -90,8 +86,7 @@ class EntrantRewardTests(unittest.TestCase):
             command = {"action_id": "pass"}
             if game.state.pending_decision.kind == "combat.attackers":
                 command = {"action_id": "attack", "attackers": {}}
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.assertNotEqual("A", game.state.active_player)
         current = game.state.cards[body.object_id]
         self.assertEqual(1, current.counters["+1/+1"])
@@ -117,8 +112,7 @@ class EntrantRewardTests(unittest.TestCase):
         self.prepare(game, mana={"W": 1})
         self.cast(game, body, cost_option="normal", pay="auto")
         self.resolve(game)
-        action = game.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(action.ok, action.summary)
+        action = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": []})
         current = game.state.cards[body.object_id]
         self.assertFalse(current.counters)
         self.assertNotIn("haste", game.engine._combat_keywords(current))
@@ -127,8 +121,7 @@ class EntrantRewardTests(unittest.TestCase):
         for _ in range(8):
             if len(game.state.stack) == 1 and game.state.stack[0].kind == "triggered_ability":
                 return
-            response = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(response.ok, response.summary)
+            response = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         self.fail("No entry trigger")
 
     def test_intervening_condition_rechecked(self):
@@ -154,7 +147,6 @@ class EntrantRewardTests(unittest.TestCase):
         self.resolve(game)
         options = game.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
         cost = options["legal_refs"][0]
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [cost]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [cost]})
         self.assertIn(cost, [game.state.cards[i].ref for i in game.state.players["A"].zones["graveyard"]])
         self.assertFalse(game.state.cards[lion.object_id].counters)

@@ -1,5 +1,6 @@
 """Exercise non-targeted responses to one original permanent damage dealer."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -21,17 +23,11 @@ DEALER = "$event.permanent_object"
 
 
 class DamageDealerPermanentResponsesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "damage-dealer-permanent-responses.sqlite3"
-        fixture = ROOT / "tests/fixtures/damage-dealer-permanent-responses-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original damage dealer", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="damage-dealer-permanent-responses.sqlite3",
+        sources=("damage-dealer-permanent-responses-cards.json",),
+        deck_name="Original damage dealer",
+    )
 
     def program(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -94,8 +90,7 @@ class DamageDealerPermanentResponsesTests(InheritedNativeFixture, unittest.TestC
                 for card in (mercy, backlash, response):
                     if card is not None:
                         self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 1, "B": 1, "R": 1, "W": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 1, "R": 1, "W": 2})
                 life = game.state.players["A"].life
                 original = bear.logical_object_id
                 self.cast_for(game, "A", backlash, [bear.ref])
@@ -148,8 +143,7 @@ class DamageDealerPermanentResponsesTests(InheritedNativeFixture, unittest.TestC
             creature.acquired_control_turn_count = -1
         for card in (teysa, pinger, sentinel):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.activate_damage(game, pinger, "B")
         self.assertEqual(0, self.trigger_count(game, teysa))
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")

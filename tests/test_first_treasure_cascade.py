@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,23 +31,16 @@ TREASURE = PoolManaUnit("R", treasure=True).key
 
 
 class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "first-treasure-cascade.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "rain-of-riches-cards.json",
-            fixtures / "wild-magic-sorcerer-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "enchanted-player-static-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("First Treasure Cascade", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='first-treasure-cascade.sqlite3',
+        sources=(
+            'rain-of-riches-cards.json',
+            'wild-magic-sorcerer-cards.json',
+            'bound-effect-program-cards.json',
+            'enchanted-player-static-cards.json',
+        ),
+        deck_name='First Treasure Cascade',
+    )
 
     def token(self, game, *, seat="A", gold=False):
         effect = gold_token_effect() if gold else treasure_token_effect(1)
@@ -70,8 +65,7 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
 
     def pay(self, game, card, pool, *, seat="A", targets=()):
         command = self.cast_command(game, card, seat, pool, list(targets))
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def cascade(self, game):
         return [item for item in game.state.stack if item.semantic_key == "builtin:cascade"]
@@ -145,8 +139,7 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
                    and current.state.pending_decision.kind == "selection.exile_cast")
         self.assertEqual("exile", game.state.cards[found.object_id].zone)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast"})
         self.assertFalse(self.cascade(game))
         self.resolve_top(game)
         self.resolve_top(game)
@@ -166,8 +159,7 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
         after = self.add(host, "Lightning Bolt", zone="hand", ref="rain-after-source")
         following = self.add(host, "Lightning Bolt", zone="hand", ref="rain-following-turn")
         prior_treasure = self.token(game)
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.produce(game, prior_treasure)
         self.pay(game, before, {TREASURE: 1}, targets=("D",))
         self.assertEqual([], self.cascade(game))
@@ -203,14 +195,12 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
         b = self.add(host, "Lightning Bolt", seat="B", zone="hand", ref="rain-caster-B")
         self.token(game)
         self.token(game, seat="B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "B", b, ["D"])
         self.assertEqual("A", game.state.active_player)
         self.assertEqual("trigger.order", game.state.pending_decision.kind)
         refs = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
-        ordered = game.act("pilot:B", {"action_id": "order", "triggers": refs})
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "order", "triggers": refs})
         self.assertEqual([("B", b.object_id)] * 2,
                          [(item.controller, item.source_object_id) for item in self.cascade(game)])
         self.assertEqual([], self.funded(game))
@@ -226,8 +216,7 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
         self.assert_closed(game, rain)
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
         treasure = self.token(game)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.produce(game, treasure)
         invalid = self.cast_command(game, bolt, "A", {TREASURE: 2}, ["C"])
         before = authoritative_state_hash(game.state)
@@ -373,8 +362,7 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
         gold = self.token(game, gold=True)
         paid_creature = self.add(game.engine, "Grizzly Bears", seat="A", zone="hand", ref="t-bear-paid")
         plain_creature = self.add(game.engine, "Grizzly Bears", seat="A", zone="hand", ref="t-bear-plain")
-        self.prepare(game, actor="A", active="A", mana={"G": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"G": 2, "C": 1})
 
         # Positive: 1 Treasure mana + {G} -> permanent_entered carries treasure_mana_spent == 1 (CR 400.7d).
         self.produce(game, treasure)

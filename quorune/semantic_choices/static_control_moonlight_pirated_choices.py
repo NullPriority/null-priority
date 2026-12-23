@@ -38,6 +38,7 @@ from ..semantic_runtime.static_control_moonlight_pirated_runtime import (
     legal_moonlight_hunt_targets,
     legal_pirated_copy_targets,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -47,6 +48,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -82,18 +84,15 @@ class MoonlightHuntChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_moonlight_hunt_targets(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{MOONLIGHT_HUNT_NAME}: Choose target creature you don't control.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -104,10 +103,6 @@ class MoonlightHuntChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -125,16 +120,13 @@ class MoonlightHuntChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target creature for {MOONLIGHT_HUNT_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                MoonlightHuntIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
+        return intent_completion(
+            intent=MoonlightHuntIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                turn_sequence=_current_turn_sequence(host_or_query),
             ),
-            prepend_effects=(),
         )
 
 
@@ -170,13 +162,11 @@ class PiratedCopyCloneChoiceHandler:
         )
         legal_refs = legal_pirated_copy_targets(host_or_query, exclude_ref=source_ref)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_creatures_to_copy"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_creatures_to_copy",
             )
         options = (*legal_refs, PIRATED_COPY_DECLINE)
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{PIRATED_COPY_NAME}: Choose a creature on the battlefield to copy, or decline.",
             choice=ScalarChoice(
                 field_name="target_ref",
@@ -190,10 +180,6 @@ class PiratedCopyCloneChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -216,16 +202,13 @@ class PiratedCopyCloneChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal copy choice for {PIRATED_COPY_NAME}: {choice_value!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                PiratedCopyCloneIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref="" if choice_value == PIRATED_COPY_DECLINE else choice_value,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
+        return intent_completion(
+            intent=PiratedCopyCloneIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref="" if choice_value == PIRATED_COPY_DECLINE else choice_value,
+                turn_sequence=_current_turn_sequence(host_or_query),
             ),
-            prepend_effects=(),
         )
 
 
@@ -248,9 +231,8 @@ class PiratedCopyDrawChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         dealer_ref = str(effect.get("dealer_ref") or source_ref)
         damaged_player = str(effect.get("damaged_player") or "")
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="pirated_copy_draw_trigger"),
+        return automatic_preparation(
+            reason="pirated_copy_draw_trigger",
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
@@ -260,14 +242,12 @@ class PiratedCopyDrawChoiceHandler:
                     "damaged_player": damaged_player,
                 }
             ),
-            preparation_intents=(
-                PiratedCopyDrawIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    dealer_ref=dealer_ref,
-                    damaged_player=damaged_player,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
+            intent=PiratedCopyDrawIntent(
+                controller=controller,
+                source_ref=source_ref,
+                dealer_ref=dealer_ref,
+                damaged_player=damaged_player,
+                turn_sequence=_current_turn_sequence(host_or_query),
             ),
         )
 
@@ -283,17 +263,14 @@ class PiratedCopyDrawChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         dealer_ref = str(effect.get("dealer_ref") or source_ref)
         damaged_player = str(effect.get("damaged_player") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                PiratedCopyDrawIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    dealer_ref=dealer_ref,
-                    damaged_player=damaged_player,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
+        return intent_completion(
+            intent=PiratedCopyDrawIntent(
+                controller=controller,
+                source_ref=source_ref,
+                dealer_ref=dealer_ref,
+                damaged_player=damaged_player,
+                turn_sequence=_current_turn_sequence(host_or_query),
             ),
-            prepend_effects=(),
         )
 
 

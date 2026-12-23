@@ -1,12 +1,15 @@
 """Create stock Mutagens from the last-known +1/+1 counters of a qualifying creature."""
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -15,20 +18,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "departure-counter-mutagen.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "departure-counter-mutagen-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Ooze", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="departure-counter-mutagen.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "departure-counter-mutagen-cards.json",
+        ),
+        deck_name="Ooze",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_ooze_uses_counter_lki_for_bounce_and_simultaneous_sba_departures(self):
         for lethal in (False, True):
@@ -43,9 +42,7 @@ class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(session, source)
                 if lethal:
                     removal = self.add(session.engine, "Black Sun's Zenith", zone="hand")
-                    self.assert_closed(session, removal)
-                    self.prepare(session, mana={"C": 5, "B": 2})
-                    self.checkpoint(session)
+                    scenario.prepare_checkpoint(self, session, removal, mana={"C": 5, "B": 2})
                     self.priority(session, "A")
                     result = session.act("pilot:A", {
                         "action_id": "cast:" + removal.ref, "x": 5, "pay": "auto",
@@ -54,8 +51,7 @@ class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
                 else:
                     removal = self.add(session.engine, "Unsummon", seat="B", zone="hand")
                     self.add(session.engine, "Island", seat="B", ref="ooze-unsummon-mana")
-                    self.prepare(session, mana={"C": 1})
-                    self.checkpoint(session)
+                    scenario.prepare_checkpoint(self, session, mana={"C": 1})
                     self.cast_for(session, "B", removal, [counted.ref])
                 self.resolve_top(session)
                 self.assertEqual("graveyard" if lethal else "hand", session.state.cards[counted.object_id].zone)
@@ -102,7 +98,7 @@ class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
             },
             binding.public_condition,
         )
-        card = CardRecord(
+        card = minimal_card_record(
             oracle_id="test-angelic-sleuth-oracle",
             name="Angelic Sleuth",
             mana_cost="{2}{W}",
@@ -111,17 +107,10 @@ class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
             oracle_text=text,
             power="2",
             toughness="3",
-            loyalty=None,
-            defense=None,
             colors=("W",),
             color_identity=("W",),
             keywords=("Flying",),
-            produced_mana=(),
-            layout="normal",
             released_at="2022-04-29",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         compiled = compile_oracle_card(
             card, capability_registry=self.registry, capability_profile="commander_review",

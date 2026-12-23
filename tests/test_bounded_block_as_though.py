@@ -1,4 +1,5 @@
 """Pinned CR609.4/509: a source-owned assumption changes only block legality."""
+import scenario_protocol_fixture as scenario
 from dataclasses import FrozenInstanceError,asdict,replace
 import json,unittest
 from quorune.block_as_though_model import (
@@ -323,8 +324,7 @@ class BlockAsThoughGameplayTests(InheritedNativeFixture,unittest.TestCase):
                 self.assertEqual(Assumptions(), current_block_as_though_assumptions(s.engine, dryad, shadow))
                 # Vary the sorting position relative to the dependent grant.
                 self.add(s.engine, 'Masako the Humorless', seat=seat, ref='alpha' if index else 'zulu')
-                self.prepare(s, actor='B', active='B')
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, actor='B', active='B')
                 self.attack_for(s, 'B', [(shadow, seat), (flyer, seat)])
                 legal = self.blockers(s, seat)
                 self.assertEqual([shadow.ref], legal[dryad.ref])
@@ -352,8 +352,7 @@ class BlockAsThoughGameplayTests(InheritedNativeFixture,unittest.TestCase):
         self.add(s.engine, 'Masako the Humorless', seat='C')
         shadow = self.add(s.engine, 'Soltari Foot Soldier', seat='B')
         shadow.acquired_control_turn_count = -1
-        self.prepare(s, actor='B', active='B')
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B')
         self.attack_for(s, 'B', [(shadow, 'A')])
         legal = self.blockers(s)
         self.assertNotIn(dryad.ref, legal)

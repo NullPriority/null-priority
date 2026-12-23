@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2c/614.15: fixed self-replacements precede ordinary replacements."""
@@ -114,8 +115,7 @@ class PublicSelfReplacementRuntimeTests(unittest.TestCase):
                 self.lands(engine,9 if blessed else 8)
                 reflection=self.add(engine,'Thought Reflection',ref='self-replacement-external-draw')
                 source=self.add(engine,'Secrets of the Golden City',zone='hand',ref='actual-city-secrets')
-                self.assert_closed(session,source);self.assert_closed(session,reflection)
-                self.prepare(session,mana={'C':1,'U':2});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, reflection, mana={'C':1,'U':2})
                 hand=len(session.state.players['A'].zones['hand'])
                 self.cast(session,'A',source);session=self.replay(session,load=True);self.resolve(session)
                 self.assertEqual(blessed,self.blessed(session))

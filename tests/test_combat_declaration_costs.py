@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import tempfile
 import unittest
@@ -201,8 +202,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         self.assertFalse(rejected.ok, rejected.summary)
         self.assertEqual([(True, 0, 2)], observations)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         receipt = next(e.details for e in reversed(session.state.events) if e.code == "combat.attack")
         self.assertNotIn("declaration_payment_order", receipt)
         self.assertEqual({"C": 1}, receipt["payment"])
@@ -395,17 +395,15 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 if reverse:
                     mana.reverse()
                 before = authoritative_state_hash(session.state)
-                underpaid = session.act("pilot:B", {
+                underpaid = scenario.rejected_action(self, session.act, "pilot:B", {
                     **command, "pay": "manual", "mana": mana[:1], "payment": mana[0]["bundle"],
                 })
-                self.assertFalse(underpaid.ok, underpaid.summary)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 self.assertFalse(session.state.combat.blockers)
                 self.assertIsNone(session.packet("pilot:C", full=True)["decision"])
-                result = session.act("pilot:B", {
+                result = scenario.accepted_action(self, session.act, "pilot:B", {
                     **command, "pay": "manual", "mana": mana, "payment": {"W": 1, "C": 1},
                 })
-                self.assertTrue(result.ok, result.summary)
                 self.assertTrue(session.state.cards[land.object_id].tapped)
                 self.assertNotIn(sacrifice.object_id, session.state.combat.blockers)
                 self.assertEqual(attacker.object_id, session.state.cards[survivor.object_id].blocking)
@@ -463,7 +461,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
             payload["declaration_constraints"]["costed_options"],
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -471,8 +469,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(attacker.tapped)
         self.assertTrue(all(land.tapped for land in lands))
         event = next(
@@ -509,8 +505,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         self.assertNotIn("allows_empty_attack", session.state.pending_decision.payload_by_actor["A"])
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        result = session.act("pilot:A", {"a": "attack", "atk": {}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {}})
         self.assertFalse(engine.state.combat.attackers)
         self.assertFalse(attacker.tapped)
 
@@ -539,7 +534,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         self.assertEqual(0, constraints["maximum_requirements"])
         self.assertIs(session.packet("pilot:A", full=True)["decision"]["ctx"]["allows_empty_attack"], True)
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -547,13 +542,11 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        passed = session.act(
+        passed = scenario.accepted_action(self, session.act,
             "pilot:A", {"a": "attack", "atk": {}}
         )
-        self.assertTrue(passed.ok, passed.summary)
         restored = engine._resolve_object(
             "A", attacker.ref, zones={"battlefield"}
         )
@@ -573,10 +566,9 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 context = session.packet("pilot:A", full=True)["decision"]["ctx"]
                 self.assertIs(context["allows_empty_attack"], True)
                 self.assertEqual({"GENERIC": 1}, context["declaration_costs"][0]["mana"])
-                result = session.act("pilot:A", {
+                result = scenario.accepted_action(self, session.act, "pilot:A", {
                     "a": "attack", "atk": {attacker.ref: "B"} if attack else {}, "pay": "auto",
                 })
-                self.assertTrue(result.ok, result.summary)
                 self.assertIs(land.tapped, attack)
                 self.assertIs(attacker.tapped, attack)
 
@@ -598,22 +590,19 @@ class CombatDeclarationCostTests(unittest.TestCase):
         self.assertEqual(2, constraints["maximum_requirements"])
         self.assertIs(session.packet("pilot:A", full=True)["decision"]["ctx"]["allows_empty_attack"], False)
         before = authoritative_state_hash(session.state)
-        empty = session.act(
+        empty = scenario.rejected_action_without_message(self, session.act,
             "pilot:A", {"a": "attack", "atk": {}}
         )
-        self.assertFalse(empty.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        wrong_defender = session.act(
+        wrong_defender = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-        self.assertFalse(wrong_defender.ok)
 
-        free_attack = session.act(
+        free_attack = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "C"}},
         )
-        self.assertTrue(free_attack.ok, free_attack.summary)
 
     def test_stacked_prisons_lock_one_aggregate_cost(self):
         session = self.make_combat_session(508010804)
@@ -629,7 +618,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         ]
         engine._issue_attackers()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -637,8 +626,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(all(land.tapped for land in lands))
         event = next(
             event
@@ -659,7 +646,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         second = self.colorless_land(engine, "A", "Second Source")
         engine._issue_attackers()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -671,8 +658,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "payment": {"C": 1},
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(first.tapped)
         self.assertTrue(second.tapped)
         event = next(
@@ -712,11 +697,10 @@ class CombatDeclarationCostTests(unittest.TestCase):
             {"variable": attacker.ref, "option": battle.ref},
             payload["declaration_constraints"]["costed_options"],
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: battle.ref}},
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_untapped_source_condition_controls_attack_tax(self):
         for tapped, expected_costs in ((False, 1), (True, 0)):
@@ -762,7 +746,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
 
         payload = engine.state.pending_decision.payload_by_actor["A"]
         self.assertEqual(aura.ref, payload["declaration_costs"][0]["source"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -770,8 +754,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(land.tapped)
 
     def test_broader_conditional_attack_tax_stops_fail_closed(self):
@@ -848,7 +830,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         payload = engine.state.pending_decision.payload_by_actor["A"]
         self.assertEqual(1, len(payload["declaration_costs"]))
         self.assertEqual(walker.ref, payload["declaration_costs"][0]["option"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -856,7 +838,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(land.tapped)
 
     def test_player_and_planeswalker_tax_covers_both_target_kinds(self):
@@ -913,7 +894,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         engine._issue_attackers()
         before = authoritative_state_hash(session.state)
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -921,8 +902,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_vigilant_attacker_may_activate_mana_while_cost_is_paid(self):
@@ -941,7 +920,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         )
         engine._issue_attackers()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -949,8 +928,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(attacker.tapped)
         self.assertEqual("B", attacker.attacking)
 
@@ -970,7 +947,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         )
         engine._issue_attackers()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -978,8 +955,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertNotIn(
             attacker.object_id, engine.state.combat.attackers
         )
@@ -1035,7 +1010,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
 
         payload = engine.state.pending_decision.payload_by_actor["B"]
         self.assertEqual(1, len(payload["declaration_costs"]))
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -1043,8 +1018,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(land.tapped)
         self.assertEqual(attacker.object_id, blocker.blocking)
         event = next(
@@ -1089,7 +1062,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         payload = engine.state.pending_decision.payload_by_actor["B"]
         self.assertEqual([attacker.ref], payload["legal_blocks"][blocker.ref])
         self.assertEqual(1, len(payload["declaration_costs"]))
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -1097,8 +1070,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(land.tapped)
         self.assertEqual(attacker.object_id, blocker.blocking)
 
@@ -1123,7 +1094,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
 
         payload = engine.state.pending_decision.payload_by_actor["B"]
         self.assertEqual(aura.ref, payload["declaration_costs"][0]["source"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -1131,8 +1102,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(land.tapped)
 
     def test_broader_conditional_block_cost_stops_fail_closed(self):
@@ -1178,7 +1147,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         attacker.attacking = "B"
         engine._issue_next_blocker()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -1186,8 +1155,6 @@ class CombatDeclarationCostTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual({}, engine.state.combat.blockers)
 
     def test_oracle_ir_uses_the_runtime_declaration_cost_grammar(self):

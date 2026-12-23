@@ -1,5 +1,6 @@
 """Printed controller-first contributions and CR 121.2c private draws."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -17,23 +19,19 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "mana-contribution-draw.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/fixed-self-cost-surface-cards.json",
-            ROOT / "tests/fixtures/paired-opponent-draw-cards.json",
-            ROOT / "tests/fixtures/mana-contribution-draw-cards.json",
-            ROOT / "tests/fixtures/state-based-destination-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Mana contribution draw", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="mana-contribution-draw.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "fixed-self-cost-surface-cards.json",
+            "paired-opponent-draw-cards.json",
+            "mana-contribution-draw-cards.json",
+            "state-based-destination-cards.json",
+        ),
+        deck_name="Mana contribution draw",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def start(self, seed, *, active="A", controller="A", pools, mana_sources=(), restricted_mana=None):
         session = self.session(seed)
@@ -52,8 +50,7 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
             session.engine._add_mana_to_pool(
                 controller, {restricted_mana.color: 1}, restriction=restricted_mana.restriction,
             )
-        self.prepare(session, active=active)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active=active)
         self.cast_for(session, controller, spell)
         self.assertEqual("priority", session.state.pending_decision.kind)
         self.assertEqual(controller, session.state.stack[-1].controller)
@@ -86,15 +83,13 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
         return action
 
     def activate_mana(self, session, actor, action):
-        result = session.act(f"pilot:{actor}", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, f"pilot:{actor}", {"action_id": action["id"]})
 
     def assert_rejected(self, session, actor, command, *, pending_actor):
         before = authoritative_state_hash(session.state)
         accepted_commands = len(session.commands)
         context = self.choice(session, pending_actor)["ctx"]
-        result = session.act(f"pilot:{actor}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, f"pilot:{actor}", command)
         self.assertFalse(result.state_changed)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual(accepted_commands, len(session.commands))
@@ -240,9 +235,7 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
         cantor = self.add(session.engine, "Wild Cantor", seat="B")
         self.add(session.engine, "Dauthi Voidwalker", seat="C", ref="contribution-voidwalker-c")
         self.add(session.engine, "Dauthi Voidwalker", seat="D", ref="contribution-voidwalker-d")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"U": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"U": 1, "W": 1})
         self.cast_for(session, "A", spell)
         self.begin_resolution(session, "A")
         self.contribute(session, "A", 0)

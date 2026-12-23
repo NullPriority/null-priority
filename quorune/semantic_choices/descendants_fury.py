@@ -14,6 +14,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation
 
 
 def _live_controlled_creature_refs(query, seat: str, candidate_refs: tuple[str, ...]) -> tuple[str, ...]:
@@ -53,10 +54,9 @@ class DescendantsFurySacrificeChoiceHandler:
         raw_candidates = tuple(effect.get("candidates") or ())
         candidates = _live_controlled_creature_refs(context.query, actor, raw_candidates)
         if not candidates:
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(effect),
-                auto_continue=AutoContinue("No creatures that dealt combat damage remain under your control."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No creatures that dealt combat damage remain under your control.",
             )
         continuation = FrozenMap({
             "op": SACRIFICE_OPERATION,
@@ -79,7 +79,7 @@ class DescendantsFurySacrificeChoiceHandler:
         candidates = tuple(eff["_candidates"])
         chosen = response.get("creature")
         if chosen == "decline":
-            return SemanticChoiceCompletion(prepend_effects=())
+            return SemanticChoiceCompletion()
         if type(chosen) is not str or chosen not in set(candidates):
             raise SemanticChoiceError("Must choose decline or a creature that dealt combat damage in this batch")
         obj = query.object(chosen, zones=("battlefield",))

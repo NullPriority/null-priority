@@ -3,6 +3,7 @@ handlers, and wire specs.
 """
 from __future__ import annotations
 
+from fixture_event_log import append_mapping_fixture_event
 import json
 import unittest
 from pathlib import Path
@@ -65,14 +66,7 @@ class _FakeHost:
         summary: str,
         details: dict[str, Any] | None = None,
     ) -> None:
-        self.events.append(
-            {
-                "actor": actor,
-                "code": code,
-                "summary": summary,
-                "details": dict(details or {}),
-            }
-        )
+        append_mapping_fixture_event(self, actor, code, summary, details)
 
 
 def _make_state(

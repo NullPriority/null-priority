@@ -1,5 +1,7 @@
 """Two original legal creature targets and one committed noncombat excess batch."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -28,22 +30,20 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 
 class TrampleBiteTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "trample-bite.sqlite3"
-        build_fixture_database([FIXTURES / name for name in (
-            "current-target-replacement-cards.json", "creature-power-departure-cards.json",
-            "compiled-reviewed-spell-cards.json", "counter-prohibition-cards.json",
-            "player-target-protection-cards.json", "activation-result-views-cards.json",
-            "bound-effect-program-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Trample excess damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='trample-bite.sqlite3',
+        sources=(
+            'current-target-replacement-cards.json',
+            'creature-power-departure-cards.json',
+            'compiled-reviewed-spell-cards.json',
+            'counter-prohibition-cards.json',
+            'player-target-protection-cards.json',
+            'activation-result-views-cards.json',
+            'bound-effect-program-cards.json',
+        ),
+        deck_name='Trample excess damage',
+        land='Generic Bound Plains',
+    )
 
     def test_exact_two_target_binding_and_leaf_rejection(self):
         from quorune.compiler.target_replacements import current_target_replacement_template
@@ -100,8 +100,7 @@ class TrampleBiteTests(InheritedNativeFixture, unittest.TestCase):
     def setup_spell(self, game, spell, dealer):
         for card in (spell, dealer):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)

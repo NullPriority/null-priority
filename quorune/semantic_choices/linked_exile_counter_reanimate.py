@@ -16,6 +16,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _commit_effect(effect, ref, identity):
@@ -39,25 +40,20 @@ def prepare_linked_exile_reanimate(effect, context):
         raise SemanticChoiceError("Linked exile reanimation choice requires candidate identities")
     if len(options) == 1:
         ref, identity = next(iter(options.items()))
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(
-                reason="Single linked exiled creature is determined",
-                prepend_effects=(_commit_effect(effect, ref, identity),),
-            ),
+            reason="Single linked exiled creature is determined",
+            prepend_effects=(_commit_effect(effect, ref, identity),),
         )
     refs = tuple(sorted(options))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose a creature card exiled with this creature to put onto the battlefield.",
-            choice=ObjectChoice(field_name="objects", legal_refs=refs, zones=("exile",), minimum=1, maximum=1),
-            public_context=FrozenMap({
-                "stack": context.stack_ref,
-                "operation": "choose_objects",
-                "objects": [{"id": ref} for ref in refs],
-            }),
-        ),
+    return requested_preparation(
+        prompt="Choose a creature card exiled with this creature to put onto the battlefield.",
+        choice=ObjectChoice(field_name="objects", legal_refs=refs, zones=("exile",)),
+        public_context=FrozenMap({
+            "stack": context.stack_ref,
+            "operation": "choose_objects",
+            "objects": [{"id": ref} for ref in refs],
+        }),
         continuation_effect=FrozenMap(effect),
     )
 
@@ -78,7 +74,7 @@ def complete_linked_exile_reanimate(continuation, response, query):
         raise SemanticChoiceError("The chosen card is not in the linked exile options")
     refs = tuple(sorted(options))
     if "choice_schema" in response:
-        expected = ObjectChoice(field_name="objects", legal_refs=refs, zones=("exile",), minimum=1, maximum=1).choice_schema()
+        expected = ObjectChoice(field_name="objects", legal_refs=refs, zones=("exile",)).choice_schema()
         if FrozenMap(response["choice_schema"]) != FrozenMap(expected):
             raise SemanticChoiceError("The linked exile choices changed")
     row = query.object(ref)

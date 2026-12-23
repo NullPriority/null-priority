@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.compiler import p2_face_registry
 from quorune.compiler.goad_templates import fixed_goad_effect_template
 from quorune.errors import GameRuleError
@@ -52,7 +53,7 @@ def _card(
     toughness: str | None = "2",
     oracle_id: str = "00000000-0000-0000-0000-000000000001",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oracle_id,
         name=name,
         mana_cost=mana_cost,
@@ -61,17 +62,7 @@ def _card(
         oracle_text=oracle_text,
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

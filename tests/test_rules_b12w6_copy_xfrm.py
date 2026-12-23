@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """B12-w6 behavioral witnesses for CR 707.9g, 701.27f, and 701.12h."""
 
 import tempfile
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import _base_characteristic_state, type_parts
@@ -246,25 +248,17 @@ class NestedCopyLinkedTrigger7079gTests(unittest.TestCase):
 class TransformsInto70127fRuntimeTests(InheritedNativeFixture, unittest.TestCase):
     """CR 701.27f: runtime 'transforms into' triggers match both transform and convert."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b12w6-transform.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/activated-self-transform-cards.json",
-                ROOT / "tests/fixtures/ability-label-composition-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "B12w6 Transform",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="b12w6-transform.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "activated-self-transform-cards.json",
+            "ability-label-composition-cards.json",
+        ),
+        deck_name="B12w6 Transform",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -437,10 +431,7 @@ class TransformsInto70127fRuntimeTests(InheritedNativeFixture, unittest.TestCase
         cult = self.add(engine, "Cult of the Waxing Moon")
         gargoyle = self.add(engine, "Thraben Gargoyle // Stonewing Antagonizer")
         self._set_front_face(gargoyle)
-        self.assert_closed(session, cult)
-        self.assert_closed(session, gargoyle)
-        self.prepare(session, mana={"C": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, cult, gargoyle, mana={"C": 6})
 
         # Live activated transform fires Cult's "transforms into a non-Human creature" trigger and replays identically.
         self.priority(session, "A")

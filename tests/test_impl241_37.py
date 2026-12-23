@@ -1,5 +1,6 @@
 """CR 702.122a–e. Exercise the real four-seat activation and resolution paths."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 import json
 import unittest
@@ -107,8 +108,7 @@ class CrewPaymentTests(unittest.TestCase):
         first = self.add(engine, "Hotshot Mechanic")
         second = self.add(engine, "Giant Ox")
         extra = self.add(engine, "Phyrexian Walker")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         receipts = []
         for index, payers in enumerate(((first,), (second, extra))):
             self.assertEqual(bool(index), "creature" in self.types(engine, source))
@@ -158,8 +158,7 @@ class CrewPaymentTests(unittest.TestCase):
         source = self.add(engine, "Mighty Servant of Leuk-o")
         payer = self.add(engine, "Hotshot Mechanic")
         extra = self.add(engine, "Phyrexian Walker")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         receipt = self.activate(session, source, payer, extra)
         original = session.state.stack[-1]
         for key, value in (("source_logical_object_id", extra.logical_object_id),
@@ -196,8 +195,7 @@ class CrewPaymentTests(unittest.TestCase):
         tapped = self.creature(engine, "A", "Busy Pilot", 2)
         set_permanent_tapped(engine, tapped.ref, actor="A", tapped=True,
                              reason="Already tapped", logical_object_id=tapped.logical_object_id)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action = self.action(session, source)
         before = authoritative_state_hash(session.state)
         for actor, cards in (("A", (a,)), ("A", (a, tapped)), ("A", (a, source)), ("D", (a, b))):
@@ -271,8 +269,7 @@ class CrewPaymentTests(unittest.TestCase):
         pilot.annotations["granted_ability_fragments"] = [
             ability_fragment_to_dict(CrewProhibitionSpec())
         ]
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action = self.action(session, source)
         offer = next(row for row in self.offers(session, source) if row["id"] == action)
         self.assertEqual([alternate.ref], offer["cost_summary"]["choose_cost"][0]["legal_refs"])

@@ -1,5 +1,6 @@
 """Bontu destroys the current creatures and restrains the next actual controller untap."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -25,16 +27,11 @@ class DestroyAndNextLandUntapTests(InheritedNativeFixture, unittest.TestCase):
     playing = untap_fixture.NextPlayerUntapRestrictionTests.playing
     activate = untap_fixture.NextPlayerUntapRestrictionTests.activate
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "destroy-and-next-land-untap.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/destroy-and-next-land-untap-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current lands at the next actual untap", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="destroy-and-next-land-untap.sqlite3",
+        sources=("destroy-and-next-land-untap-cards.json",),
+        deck_name="Current lands at the next actual untap",
+    )
 
     def test_complete_original_is_an_ordered_untargeted_creature_wipe_and_controller_land_rule(self):
         admitted, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -70,8 +67,7 @@ class DestroyAndNextLandUntapTests(InheritedNativeFixture, unittest.TestCase):
         warps = [self.add(game.engine, "Time Warp", zone="hand", ref=f"bontu-warp-{index}") for index in range(2)]
         for card in (*wipes, *warps, manual, ring):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 8, "B": 3, "U": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "B": 3, "U": 5})
         start_turn = game.state.turn_sequence
         scheduled = (NextPlayerUntapRestriction("A", NextPlayerUntapScope.LANDS),)
         self.activate(game, "A", swamp)
@@ -85,16 +81,14 @@ class DestroyAndNextLandUntapTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(scheduled, game.state.next_player_untap_restrictions)
         self.cast_for(game, "A", manual, [swamp.ref], reserve={"C": 6, "U": 4})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        used = game.act("pilot:A", {"action_id": "choose", "choice": "untap"})
-        self.assertTrue(used.ok, used.summary)
+        used = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "untap"})
         self.assertFalse(game.state.cards[swamp.object_id].tapped)
         self.assertEqual(scheduled, game.state.next_player_untap_restrictions)
         self.activate(game, "A", swamp)
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         play, = (row["id"] for row in actions if row.get("action") == "play_land" and row.get("card") == future.ref)
-        played = game.act("pilot:A", {"action_id": play})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": play})
         self.assertEqual("battlefield", game.state.cards[future.object_id].zone)
         for source in (future, ring):
             self.activate(game, "A", source)

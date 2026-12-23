@@ -17,6 +17,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _BASE = frozenset({"op", "player", DRAW_STEP_SETTLEMENT_VERSION_FIELD})
@@ -91,31 +92,28 @@ def prepare_draw_step_settlement(effect, context):
             f"Pay 4 life or put {current.printed_name} on top of your library?"
             if "pay_life" in values else f"Put {current.printed_name} on top of your library."
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt, choice=choice,
-                public_context=FrozenMap({**public_context, "objects": _visible_cards((current,))}),
-            ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=choice,
+            public_context=FrozenMap({**public_context, "objects": _visible_cards((current,))}),
             continuation_effect=FrozenMap(effect),
         )
     if set(effect) != _BASE:
         raise SemanticChoiceError("Draw-step settlement has unrecognized selection fields")
     count = min(2, len(hand))
     if not count:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(base),
-            auto_continue=AutoContinue("no eligible drawn cards"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(base),
+            reason="no eligible drawn cards",
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f"Choose {count} card(s) drawn this turn in the order you want to settle them.",
-            choice=ObjectChoice(
-                "cards", tuple(hand), ("hand",), minimum=count, maximum=count,
-                visibility="actor_private", owner_relation="actor",
-                schema_extras=FrozenMap({"order": "first_to_last"}),
-            ),
-            public_context=FrozenMap({**public_context, "objects": _visible_cards(hand.values())}),
+    return requested_preparation(
+        prompt=f"Choose {count} card(s) drawn this turn in the order you want to settle them.",
+        choice=ObjectChoice(
+            "cards", tuple(hand), ("hand",), minimum=count, maximum=count,
+            visibility="actor_private", owner_relation="actor",
+            schema_extras=FrozenMap({"order": "first_to_last"}),
         ),
+        public_context=FrozenMap({**public_context, "objects": _visible_cards(hand.values())}),
         continuation_effect=FrozenMap({
             **base, _ELIGIBLE_FIELD: {ref: row.logical_object_id for ref, row in hand.items()},
         }),
@@ -162,4 +160,4 @@ def complete_draw_step_settlement(continuation, response, query):
             owned_only=True, library_order=FixedHandPutbackOrder(actor, "top", (ref,)),
         )
     repeat = FrozenMap({**base, _SELECTED_FIELD: remaining[1:]}) if len(remaining) > 1 else None
-    return SemanticChoiceCompletion(intents=(intent,), repeat_effect=repeat)
+    return intent_completion(intent=intent, repeat_effect=repeat)

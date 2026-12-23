@@ -1,4 +1,5 @@
 """Exercise a fixed life alternative through original native payment and hand owners."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -59,8 +60,7 @@ class TargetedFixedLifeDeclineTests(InheritedNativeFixture, unittest.TestCase):
         game.state.players["B"].life = life
         hand = tuple(game.state.players["B"].zones["hand"])
         self.assertTrue(hand)
-        self.prepare(game, mana={"C": 5, "B": 2, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 2, "R": 2})
         self.priority(game, "A")
         offer = self.action(game, "A", game.state.cards[source.object_id])
         option = offer["cost_options"][0]["id"]

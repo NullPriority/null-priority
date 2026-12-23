@@ -35,6 +35,7 @@ from quorune.rules.p2_sa_22 import (
     resolve_human_torch_combat_damage_splash,
     state_replay_hash,
 )
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -90,43 +91,24 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": list(official_rules),
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=list(official_rules),
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune.compiler.p2_wire_sa_22",
                     "quorune.rules.p2_sa_22",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated sa-22 lowering for {_card_name}.",
-                    "inputs": ["oracle text matching canonical sa-22 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_22_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry"],
-                "interaction_tests": ["test_p2_wire_sa_22_preserves_already_exact_nodes"],
-                "multiplayer_tests": ["test_p2_wire_sa_22_human_torch_combat_damage_splash"],
-                "privacy_tests": ["test_p2_wire_sa_22_glorious_purpose_connive_and_sixth_plan"],
-                "replay_tests": ["test_p2_wire_sa_22_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_22.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated sa-22 lowering for {_card_name}.",
+                inputs=["oracle text matching canonical sa-22 clause"],
+                positive_tests=["test_p2_wire_sa_22_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry"],
+                interaction_tests=["test_p2_wire_sa_22_preserves_already_exact_nodes"],
+                multiplayer_tests=["test_p2_wire_sa_22_human_torch_combat_damage_splash"],
+                privacy_tests=["test_p2_wire_sa_22_glorious_purpose_connive_and_sixth_plan"],
+                replay_tests=["test_p2_wire_sa_22_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_22.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)

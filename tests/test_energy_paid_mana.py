@@ -1,10 +1,12 @@
 """Explicit resource costs and fixed mana outputs under CR 605.1a and 605.3b."""
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -17,20 +19,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class EnergyPaidManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "energy-mana.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "selected-discard-mana.json",
-                                fixtures / "energy-paid-mana-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Energy mana", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="energy-mana.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "selected-discard-mana.json",
+            "energy-paid-mana-cards.json",
+        ),
+        deck_name="Energy mana",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_one_energy_only_and_canonical_codec(self):
         def lower(line):
@@ -69,9 +68,7 @@ class EnergyPaidManaTests(InheritedNativeFixture, unittest.TestCase):
                 source.acquired_control_turn_count = -1
                 own = self.add(game.engine, "Grizzly Bears", zone="hand")
                 foreign = self.add(game.engine, "Frost Lynx", zone="hand", seat="B")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"B": initial})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"B": initial})
                 self.assertFalse(any(row.ref == source.ref for row in game.engine.available_mana_sources("A")))
                 offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 offer, = [row for row in offers if row["id"].startswith("activate:" + source.ref + ":")]
@@ -79,8 +76,7 @@ class EnergyPaidManaTests(InheritedNativeFixture, unittest.TestCase):
                 self.reject(game, "B", command)
                 for invalid in ([], [foreign.ref], [source.ref], [own.ref, own.ref]):
                     self.reject(game, "A", {**command, "cost_cards": invalid})
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual([], game.state.stack)
                 self.assertEqual(produced, game.state.players["A"].mana_pool["B"])
                 self.assertEqual("graveyard", game.state.cards[own.object_id].zone)
@@ -93,9 +89,7 @@ class EnergyPaidManaTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(894130)
         source = self.add(game.engine, "Conversion Apparatus")
         game.state.players["A"].energy = 3
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row.get("source") == source.ref
                   and "mana_output" in row.get("choice_schema", {}))
@@ -107,8 +101,7 @@ class EnergyPaidManaTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "B", command)
         self.reject(game, "A", {**command, "mana_output": {"G": 1}})
         self.reject(game, "A", {**command, "mana_output": {"C": 3}})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, game.state.players["A"].energy)
         self.assertEqual(command["mana_output"], {k: v for k, v in game.state.players["A"].mana_pool.items() if v})
         self.assertTrue(game.state.cards[source.object_id].tapped)
@@ -145,8 +138,7 @@ class EnergyPaidManaTests(InheritedNativeFixture, unittest.TestCase):
                 self.reject(game, "B", command)
                 self.reject(game, "A", {**command, "mana_output": {"C": 1}})
                 self.reject(game, "A", {**command, "mana_output": {"G": 2}})
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertFalse(game.state.stack)
                 self.assertTrue(game.state.cards[source.object_id].tapped)
                 self.assertEqual(0, game.state.players["A"].energy)

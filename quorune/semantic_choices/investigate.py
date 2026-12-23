@@ -11,6 +11,7 @@ from ..fixed_token_production import (
 )
 from ..replacement.immutable import FrozenMap
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,13 +36,10 @@ class SequentialInvestigateHandler:
         if context.actor not in context.query.active_seats:
             raise SemanticChoiceError("The investigating controller is unavailable")
         clue = FrozenMap({**clue_token_effect(1), "controller": context.actor})
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(
-                reason="Create a Clue for each Investigate action.",
-                prepend_effects=(clue,) * count,
-            ),
+            reason="Create a Clue for each Investigate action.",
+            prepend_effects=(clue,) * count,
         )
 
     def complete(self, continuation, response, query):

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import DB_PATH, ROOT, make_rules_fixture_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.control_history import (
     CONTROL_HISTORY_VERSION,
@@ -48,7 +50,7 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def echo_record(text: str, suffix: int) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-9002-{suffix:012d}",
         name=f"Echo Fixture {suffix}",
         mana_cost="{1}{G}",
@@ -57,17 +59,9 @@ def echo_record(text: str, suffix: int) -> CardRecord:
         oracle_text=text,
         power="3",
         toughness="3",
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
         keywords=("Echo",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -370,7 +364,7 @@ class EchoRuntimeTests(unittest.TestCase):
         )
         self.begin_echo_resolution(engine, item)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -379,7 +373,6 @@ class EchoRuntimeTests(unittest.TestCase):
                 "reason": "Keep the Echo permanent.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", source.zone)
 
         session = self.session(70230003)
@@ -390,7 +383,7 @@ class EchoRuntimeTests(unittest.TestCase):
         self.begin_echo_resolution(engine, item)
         decision = engine.state.pending_decision.payload_by_actor["A"]
         self.assertEqual([False], decision["legal_actions"][0]["choice_schema"]["legal_values"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -399,7 +392,6 @@ class EchoRuntimeTests(unittest.TestCase):
                 "reason": "Decline the Echo payment.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", source.zone)
 
     def test_zero_echo_is_payable_without_mana(self):
@@ -419,7 +411,7 @@ class EchoRuntimeTests(unittest.TestCase):
             [True, False],
             decision["legal_actions"][0]["choice_schema"]["legal_values"],
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -428,7 +420,6 @@ class EchoRuntimeTests(unittest.TestCase):
                 "reason": "Pay the zero Echo cost.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", source.zone)
 
     def test_control_change_and_zone_change_preserve_trigger_time_echo_facts(self):
@@ -440,7 +431,7 @@ class EchoRuntimeTests(unittest.TestCase):
         engine.change_control(source.object_id, "B", reason="in response")
         self.begin_echo_resolution(engine, item)
         self.assertEqual(["A"], engine.state.pending_decision.actors)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -449,7 +440,6 @@ class EchoRuntimeTests(unittest.TestCase):
                 "reason": "Cannot sacrifice another player's permanent.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", source.zone)
         self.assertEqual("B", source.controller)
 
@@ -566,7 +556,7 @@ class EchoRuntimeTests(unittest.TestCase):
         serialized = json.dumps(projected, sort_keys=True)
         self.assertNotIn(source.object_id, serialized)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -575,7 +565,6 @@ class EchoRuntimeTests(unittest.TestCase):
                 "reason": "Decline the Echo payment.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "echo-replay"

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -24,17 +25,11 @@ from scripts.update_capability_evidence import build_index, discover_tests
 class EntrantEndureTests(InheritedNativeFixture, unittest.TestCase):
     card_name = "Warden of the Grove"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entrant-endure.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entrant-endure-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Endure from the original entrant", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="entrant-endure.sqlite3",
+        sources=("entrant-endure-cards.json",),
+        deck_name="Endure from the original entrant",
+    )
 
     def scene(self, seed, *, source_zone="battlefield"):
         game = self.session(seed)

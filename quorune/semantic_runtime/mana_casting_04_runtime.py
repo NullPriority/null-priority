@@ -725,32 +725,7 @@ def legal_teamwork_tap_candidates(
     return tuple(sorted(set(refs)))
 
 
-def build_teamwork_declaration(
-    host_or_query: Any,
-    seat: str,
-    threshold: int,
-    selected_refs: Sequence[str] = (),
-) -> Any:
-    """Construct a :class:`TeamworkDeclaration` from chosen creature refs."""
-    from ..rules.activation_costs import FixedTapCostCandidate
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    cleaned = tuple(str(r) for r in selected_refs if r)
-    if not cleaned:
-        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
-    identities: list[FixedTapCostCandidate] = []
-    for ref in cleaned:
-        card = _card_by_object_id_or_ref(host_or_query, ref)
-        if card is None:
-            raise ValueError(f"Unknown teamwork creature: {ref}")
-        identities.append(
-            FixedTapCostCandidate(
-                object_id=str(card.object_id),
-                object_ref=str(card.ref),
-                logical_object_id=str(getattr(card, "logical_object_id", None) or card.object_id),
-            )
-        )
-    return TeamworkDeclaration(threshold=threshold, declared=True, identities=tuple(identities))
+from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration as build_teamwork_declaration
 
 
 def validate_teamwork_payment(
@@ -772,40 +747,7 @@ def validate_teamwork_payment(
     return declaration.payment(adapter, seat, source)
 
 
-def _extract_teamwork_context(
-    item: Any,
-    raw_effect: Mapping[str, Any],
-    threshold: int,
-) -> tuple[bool, tuple[str, ...], bool]:
-    """Read (used_teamwork, teamwork_refs_or_ids, teamwork_already_paid) from stack item/effect."""
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    ctx = getattr(item, "context", None) if item is not None else None
-    sources: list[Mapping[str, Any]] = [raw_effect]
-    if isinstance(ctx, Mapping):
-        sources.append(ctx)
-
-    used_teamwork = False
-    teamwork_refs: tuple[str, ...] = ()
-    already_paid = False
-    for src in sources:
-        decl = src.get("teamwork_declaration")
-        if isinstance(decl, TeamworkDeclaration):
-            if decl.threshold != threshold:
-                raise SemanticNodeError(
-                    f"TeamworkDeclaration threshold mismatch: expected {threshold}, got {decl.threshold}"
-                )
-            used_teamwork = decl.declared
-            teamwork_refs = tuple(row.object_id for row in decl.identities)
-            already_paid = bool(src.get("teamwork_already_paid", False))
-            return used_teamwork, teamwork_refs, already_paid
-        if "used_teamwork" in src:
-            used_teamwork = bool(src["used_teamwork"])
-        if "teamwork_refs" in src and src["teamwork_refs"]:
-            teamwork_refs = tuple(str(r) for r in src["teamwork_refs"] if r)
-        if "teamwork_already_paid" in src:
-            already_paid = bool(src["teamwork_already_paid"])
-    return used_teamwork, teamwork_refs, already_paid
+from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
 
 
 # ---------------------------------------------------------------------------

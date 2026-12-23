@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.entity_models import CardInstance, Event, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
@@ -54,7 +56,7 @@ ORACLE_TEXT = (
 
 
 def _goldwardens_gambit_record() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=GOLDWARDENS_GAMBIT_ORACLE_ID,
         name=GOLDWARDENS_GAMBIT_NAME,
         mana_cost="{6}{R}{R}",
@@ -64,21 +66,12 @@ def _goldwardens_gambit_record() -> CardRecord:
         colors=("R",),
         color_identity=("R",),
         keywords=("Affinity",),
-        layout="normal",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        produced_mana=(),
         released_at="2023-02-10",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
 def _rebel_salvo_record() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="a35b7fd3-fdef-4414-b720-978f7ce70bff",
         name="Rebel Salvo",
         mana_cost="{2}{R}",
@@ -93,16 +86,7 @@ def _rebel_salvo_record() -> CardRecord:
         colors=("R",),
         color_identity=("R",),
         keywords=("Affinity",),
-        layout="normal",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        produced_mana=(),
         released_at="2023-02-10",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -253,9 +237,7 @@ class DistinctEquipmentCastTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Bonesplitter", ref="blade-c", seat="B")
         attach_objects(game.state.cards, first, former, source_timestamp=game.engine._next_zone_timestamp(),
                        players=game.state.players)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 4, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "R": 2})
         self.cast(game, "A", spell)
         recipients = []
         for index, selected in enumerate((first, None, second)):

@@ -16,12 +16,10 @@ def death_or_exile_node(*,node_id,line,material_line,span,card_name,capability_r
     cond,effects,target,deps,template=(other_condition(),other_effects(),None,OTHER_DEPENDENCIES,OTHER_TEMPLATE) if other is not None else (
         self_condition(),self_effects(),self_target(),SELF_DEPENDENCIES,SELF_TEMPLATE)
     gate=explicit_capabilities_gate(deps,capability_registry=capability_registry,capability_profile=capability_profile)
-    blocked=(append_residual(residuals,kind='dependency_contract',text=line,span=span,
-        reason='Death-or-exile needs original departure, source identity, and independent result owners',blockers=gate.blockers),) if gate.blockers else ()
+    blocked=gate.blocked_residuals(residuals,text=line,span=span,
+        reason='Death-or-exile needs original departure, source identity, and independent result owners',)
     closure=gate.closure
     return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,active_zone='battlefield',
         event='permanent.leave',event_condition=cond,effects=effects,target_schema=target,lowerable=True,exact=not blocked,
         template_id=template,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        mechanics=('cr-603-handling-triggered-abilities', 'other-creature-death-or-exile' if other is not None else 'source-power-death-or-exile'),residual_ids=blocked,capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        mechanics=('cr-603-handling-triggered-abilities', 'other-creature-death-or-exile' if other is not None else 'source-power-death-or-exile'),residual_ids=blocked,**gate.node_capabilities(),)

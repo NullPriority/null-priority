@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Liliana, Heretical Healer // Liliana, Defiant Necromancer."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -142,8 +143,7 @@ class FamP1LilianaHereticalHealerTests(InheritedNativeFixture, unittest.TestCase
                 cards = [row["id"] for row in ctx["hand"][:ctx["count"]]]
                 self.assertTrue(game.act(principal, {"action_id": "discard", "cards": cards}).ok)
                 continue
-            res = game.act(principal, commands[pending.kind])
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, principal, commands[pending.kind])
         self.fail("Did not reach expected game state within step limit")
 
     def test_fam_p1_liliana_fails_closed_under_default_registry(self):
@@ -203,8 +203,7 @@ class FamP1LilianaHereticalHealerTests(InheritedNativeFixture, unittest.TestCase
         isamaru = self.add(game.engine, "Isamaru, Hound of Konda", seat="A", zone="graveyard", ref="isamaru")
         giant = self.add(game.engine, "Hill Giant", seat="A", zone="graveyard", ref="giant")
         murder = self.add(game.engine, "Murder", seat="A", zone="hand", ref="murder")
-        self.prepare(game, actor="A", active="A", mana={"B": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"B": 2, "C": 1})
 
         cast = game.act("pilot:A", {"action_id": f"cast:{murder.ref}", "pay": "auto", "targets": [bears.ref]})
         self.assertTrue(cast.ok, cast.summary)
@@ -260,8 +259,7 @@ class FamP1LilianaHereticalHealerTests(InheritedNativeFixture, unittest.TestCase
         lil = game.state.cards[liliana.object_id]
         lil.active_face = "Liliana, Defiant Necromancer"
         lil.counters["loyalty"] = 8
-        self.prepare(game, actor="A", active="A", mana={"B": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"B": 2, "C": 1})
 
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         emblem_action = next(
@@ -269,8 +267,7 @@ class FamP1LilianaHereticalHealerTests(InheritedNativeFixture, unittest.TestCase
             if a.get("id", a.get("action_id", "")).startswith(f"activate:{liliana.ref}:")
             and "emblem" in json.dumps(a).casefold()
         )
-        act_res = game.act("pilot:A", {"action_id": emblem_action})
-        self.assertTrue(act_res.ok, act_res.summary)
+        act_res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": emblem_action})
         self.assertIsNone(self.resolve(game))
 
         emblems = [

@@ -1,4 +1,5 @@
 """P1 Fire Lord Ozai {6}: exile top of each opponent's library; play one free until end of turn."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
@@ -151,13 +152,11 @@ class FamTailP1FireLordOzaiFreeOneTests(InheritedNativeFixture, unittest.TestCas
             top_b = self._put_on_top(game, "B", "Grizzly Bears", "b-bears")
             top_c = self._put_on_top(game, "C", "Hill Giant", "c-giant")
             top_d = self._put_on_top(game, "D", "Plains", "d-plains")
-            self.prepare(game, actor="A", active="A", mana={"C": 6})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 6})
 
             offer = self._ozai_offer(game, ozai)
             self.assertIsNotNone(offer)
-            res = game.act("pilot:A", {"action_id": offer["id"]})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"]})
             self.resolve(game)
 
             for c in (top_b, top_c, top_d):
@@ -170,8 +169,7 @@ class FamTailP1FireLordOzaiFreeOneTests(InheritedNativeFixture, unittest.TestCas
             self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             cast_b = next(a for a in actions if a.get("action") == "cast" and a.get("card") == top_b.ref)
-            res = game.act("pilot:A", {"action_id": cast_b["id"]})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": cast_b["id"]})
 
             # Both remaining siblings in the same batch immediately lose permission.
             self.assertIsNone(current_opponent_library_exile_play_permission(game.state, "A", game.state.cards[top_c.object_id]))
@@ -197,8 +195,7 @@ class FamTailP1FireLordOzaiFreeOneTests(InheritedNativeFixture, unittest.TestCas
             b1 = self._put_on_top(game, "B", "Grizzly Bears", "b1")
             c1 = self._put_on_top(game, "C", "Plains", "c1")
             d1 = self._put_on_top(game, "D", "Hill Giant", "d1")
-            self.prepare(game, actor="A", active="A", mana={"C": 12})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 12})
 
             # Batch 1
             offer = self._ozai_offer(game, ozai)
@@ -218,8 +215,7 @@ class FamTailP1FireLordOzaiFreeOneTests(InheritedNativeFixture, unittest.TestCas
             # Play C1 land from batch 1 -> revokes batch 1 ONLY, leaves batch 2 intact.
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             land_act = next(a for a in actions if a.get("action_id") == "play_land" and a.get("card") == c1.ref or str(a.get("id", "")).find(c1.ref) >= 0)
-            res = game.act("pilot:A", {"action_id": land_act["id"]})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land_act["id"]})
             self.assertEqual("battlefield", game.state.cards[c1.object_id].zone)
             self.assertIsNone(current_opponent_library_exile_play_permission(game.state, "A", game.state.cards[b1.object_id]))
             self.assertIsNone(current_opponent_library_exile_play_permission(game.state, "A", game.state.cards[d1.object_id]))

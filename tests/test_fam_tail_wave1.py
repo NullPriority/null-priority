@@ -1,4 +1,5 @@
 """Wave 1 unlocks for fam_tail_other: Rakshasa Gravecaller, Keskit, Scrapheap Scrounger, Despoiler of Souls."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -122,9 +123,7 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         fodder = self.add(game.engine, "Grizzly Bears", seat="A", ref="rg-pos-fodder")
         rakshasa = self.add(game.engine, "Rakshasa Gravecaller", seat="A", zone="hand", ref="rg-pos-card")
-        self.assert_closed(game, rakshasa)
-        self.prepare(game, actor="A", active="A", mana={"B": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, rakshasa, actor="A", active="A", mana={"B": 5})
         self.cast_for(game, "A", rakshasa)
         prompt = self.resolve(game)
         self.assertIsNotNone(prompt)
@@ -146,8 +145,7 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
         game_dec.state.config.semantic_policy = "trusted_only"
         fodder_dec = self.add(game_dec.engine, "Grizzly Bears", seat="A", ref="rg-dec-fodder")
         rakshasa_dec = self.add(game_dec.engine, "Rakshasa Gravecaller", seat="A", zone="hand", ref="rg-dec-card")
-        self.prepare(game_dec, actor="A", active="A", mana={"B": 5})
-        self.checkpoint(game_dec)
+        scenario.prepare_checkpoint(self, game_dec, actor="A", active="A", mana={"B": 5})
         self.cast_for(game_dec, "A", rakshasa_dec)
         prompt_dec = self.resolve(game_dec)
         self.assertEqual("semantic.choice", prompt_dec.kind)
@@ -171,8 +169,7 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, keskit)
         sol = self.add(game.engine, "Sol Ring", seat="A", ref="k-sol")
         mem = self.add(game.engine, "Memnite", seat="A", ref="k-mem")
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
 
         # Negative: with only 2 other artifacts/creatures (Keskit cannot sacrifice itself), activation is NOT legal.
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -183,8 +180,7 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
         orn = self.add(game.engine, "Ornithopter", seat="A", ref="k-orn")
         hand_before = len(game.state.players["A"].zones["hand"])
         gy_before = len(game.state.players["A"].zones["graveyard"])
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         keskit_act = next(a for a in actions if str(a.get("id", "")).startswith(f"activate:{keskit.ref}:"))
         # Negative: trying to include Keskit itself fails closed.
@@ -212,15 +208,12 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(71300104)
         game.state.config.semantic_policy = "trusted_only"
         scrounger = self.add(game.engine, "Scrapheap Scrounger", seat="A", zone="graveyard", ref="scrounger")
-        self.assert_closed(game, scrounger)
-        self.prepare(game, actor="A", active="A", mana={"B": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, scrounger, actor="A", active="A", mana={"B": 1, "C": 1})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertEqual([], [a for a in actions if str(a.get("id", "")).startswith(f"activate:{scrounger.ref}:")])
 
         other1 = self.add(game.engine, "Grizzly Bears", seat="A", zone="graveyard", ref="gy-bear-1")
-        self.prepare(game, actor="A", active="A", mana={"B": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"B": 1, "C": 1})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         act = next(a for a in actions if str(a.get("id", "")).startswith(f"activate:{scrounger.ref}:"))
         # Negative: trying to exile Scrounger itself fails closed.
@@ -239,16 +232,13 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
         game2.state.config.semantic_policy = "trusted_only"
         despoiler = self.add(game2.engine, "Despoiler of Souls", seat="A", zone="graveyard", ref="despoiler")
         f1 = self.add(game2.engine, "Grizzly Bears", seat="A", zone="graveyard", ref="d-bear-1")
-        self.assert_closed(game2, despoiler)
-        self.prepare(game2, actor="A", active="A", mana={"B": 2})
-        self.checkpoint(game2)
+        scenario.prepare_checkpoint(self, game2, despoiler, actor="A", active="A", mana={"B": 2})
         actions = game2.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         # Negative: only 1 other creature card in graveyard -> illegal.
         self.assertEqual([], [a for a in actions if str(a.get("id", "")).startswith(f"activate:{despoiler.ref}:")])
 
         f2 = self.add(game2.engine, "Memnite", seat="A", zone="graveyard", ref="d-mem-2")
-        self.prepare(game2, actor="A", active="A", mana={"B": 2})
-        self.checkpoint(game2)
+        scenario.prepare_checkpoint(self, game2, actor="A", active="A", mana={"B": 2})
         actions = game2.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         act2 = next(a for a in actions if str(a.get("id", "")).startswith(f"activate:{despoiler.ref}:"))
         # Negative: trying to include Despoiler itself fails closed.

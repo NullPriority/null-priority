@@ -1,4 +1,5 @@
 """Zero chosen targets differ from chosen targets becoming illegal (CR 608.2b)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from types import SimpleNamespace
@@ -118,8 +119,7 @@ class CharacteristicSetFollowupNativeTests(InheritedNativeFixture, unittest.Test
         command={'action_id':row['id'],'targets':list(refs),'pay':'auto'}
         self.reject(s, 'D', command)
         self.reject(s, 'A', {**command,'targets':['missing-followup-target']})
-        result=s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
 
     def tokens(self, s):
         return [c for c in s.state.cards.values() if c.is_token and c.zone=='battlefield']
@@ -206,8 +206,7 @@ class CharacteristicSetFollowupNativeTests(InheritedNativeFixture, unittest.Test
                  if r['id'].startswith('activate:'+food.ref+':'))
         command={'action_id':row['id'],'pay':'auto'}
         self.reject(s,'D',command)
-        result=s.act('pilot:A',command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A',command)
         self.assertIsNone(self.resolve(s))
         self.assertEqual(43,s.state.players['A'].life)
         self.assertEqual('outside',s.state.cards[food.object_id].zone)
@@ -228,8 +227,7 @@ class CharacteristicSetFollowupNativeTests(InheritedNativeFixture, unittest.Test
         self.reject(s,'B',{**command,'targets':command['targets'][:1]})
         self.reject(s,'A',command)
         s=self.replay(s,load=True)
-        result=s.act('pilot:B',command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:B',command)
         self.resolve_top(s)
         self.assertEqual(40,s.state.players['A'].life)
         self.assertEqual(42,s.state.players['B'].life)
@@ -254,8 +252,7 @@ class CharacteristicSetFollowupNativeTests(InheritedNativeFixture, unittest.Test
         self.assertTrue(result.ok,result.summary)
         self.until(s,lambda game:game.state.pending_decision.kind=='combat.blockers' and game.state.pending_decision.actors==['A'])
         self.reject(s,'A',{'action_id':'block','blocks':{rat.ref:bodies[0].ref}})
-        result=s.act('pilot:A',{'action_id':'block','blocks':{}})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A',{'action_id':'block','blocks':{}})
         self.until(s,lambda game:game.state.phase=='postcombat_main')
         self.assertEqual(38,s.state.players['A'].life)
         self.finish(s,private)
@@ -275,8 +272,7 @@ class CharacteristicSetFollowupNativeTests(InheritedNativeFixture, unittest.Test
     def test_actual_elderhall_pays_the_source_and_five_mana_then_resolves_without_targets_after_source_departure(self):
         s,source,payers,private,command=self.land_scene()
         self.reject(s,'D',command)
-        result=s.act('pilot:A',command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A',command)
         self.assertEqual('graveyard',s.state.cards[source.object_id].zone)
         self.assertIn(source.object_id,s.state.players['D'].zones['graveyard'])
         self.assertTrue(all(s.state.cards[c.object_id].tapped for c in payers))
@@ -307,8 +303,7 @@ class CharacteristicSetFollowupNativeTests(InheritedNativeFixture, unittest.Test
         self.assertEqual([creatures['foreign'].ref],row['target_schema']['legal_refs'])
         self.reject(s,'A',{**command,'targets':[creatures['own'].ref]})
         self.assertTrue(all(not s.state.cards[c.object_id].tapped for c in payers))
-        result=s.act('pilot:A',{**command,'targets':[creatures['foreign'].ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A',{**command,'targets':[creatures['foreign'].ref]})
         s=self.replay(s,load=True)
         self.assertIsNone(self.resolve(s))
         self.assertEqual('graveyard',s.state.cards[creatures['foreign'].object_id].zone)

@@ -1,5 +1,6 @@
 """Actual Saga chapters and the original source's continuous control interval."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -24,18 +26,11 @@ PROFILE = "commander_review"
 
 
 class SourceControlledPhaseInRestrictionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-controlled-phase-in.sqlite3"
-        fixture = ROOT / "tests/fixtures/source-controlled-phase-in-restriction-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Saga controlled phase-in", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="source-controlled-phase-in.sqlite3",
+        sources=("source-controlled-phase-in-restriction-cards.json",),
+        deck_name="Saga controlled phase-in",
+    )
 
     def playing(self, seed):
         game = self.session(seed)
@@ -48,8 +43,7 @@ class SourceControlledPhaseInRestrictionTests(InheritedNativeFixture, unittest.T
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 2, "U": 2})
 
     def add_plains(self, game, seat, number):
         return tuple(self.add(game.engine, "Plains", seat=seat, ref=f"phasing-price-{seat}-{index}")

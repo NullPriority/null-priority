@@ -1,5 +1,6 @@
 """Turnabout uses one announced player and two exact resolution choices."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -25,16 +27,11 @@ from test_controller_creature_keyword_absence import register_card
 class ChosenTypeTapStateTests(InheritedNativeFixture, unittest.TestCase):
     activate = untap_fixture.NextPlayerUntapRestrictionTests.activate
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "chosen-type-tap-state-set.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/chosen-type-tap-state-set-cards.json"], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Tap or untap the chosen type", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="chosen-type-tap-state-set.sqlite3",
+        sources=("chosen-type-tap-state-set-cards.json",),
+        deck_name="Tap or untap the chosen type",
+    )
 
     def test_complete_original_requires_six_closed_branches_and_the_same_target_player(self):
         admitted, semantics = register_card(self.db, self.registry, "Turnabout")
@@ -81,8 +78,7 @@ class ChosenTypeTapStateTests(InheritedNativeFixture, unittest.TestCase):
         other_ring = self.add(game.engine, "Sol Ring", seat="C")
         for card in (spell, coating, citadel, other_ring):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 2})
         self.cast_for(game, "A", spell, ["B"])
         self.priority(game, "B")
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -125,8 +121,7 @@ class ChosenTypeTapStateTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Forest", seat="C", ref="turnabout-other-seat")
         for card in (spell, ice, arbor, ring):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 3})
         self.cast_for(game, "A", ice, [arbor.ref], reserve={"C": 2, "U": 2})
         self.assertIsNone(self.resolve(game))
         self.cast_for(game, "A", spell, ["B"])

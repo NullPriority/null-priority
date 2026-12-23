@@ -1,4 +1,6 @@
 """The original own-combat Entwine uses normal offers, payment and replay."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -46,12 +48,7 @@ class OwnCombatEntwineTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(piece)
         path = folder / "own-combat-entwine.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Own combat", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Own combat', land='Generic Bound Plains')
 
     def compile_original(self, *, text=None, registry=None):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -97,9 +94,7 @@ class OwnCombatEntwineTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Mountain", ref=f"own-combat-mountain-{index}")
         for index in range(4):
             self.add(game.engine, "Plains", ref=f"own-combat-plains-{index}")
-        self.assert_closed(game, source)
-        self.prepare(game, active=active)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, active=active)
         return game, source, attacker, ally, opponent, rock, private
 
     def offer(self, game, source):

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -46,9 +47,7 @@ class ReflexiveDefenderExileTests(InheritedNativeFixture, unittest.TestCase):
         walker, = game.engine.create_token("B", name="Defender planeswalker", characteristics={
             "type_line":"Token Planeswalker — Test", "loyalty":"5",
         })
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, walker)])
         (original,) = game.state.stack
         self.assertEqual(source.object_id, original.source_object_id)

@@ -1,5 +1,6 @@
 """Joint announcements use one X per payment witness, including in previews."""
 
+import scenario_protocol_fixture as scenario
 from types import SimpleNamespace
 import unittest
 
@@ -89,8 +90,7 @@ class CoupledCastTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "A", {**command, "x": 1})
         self.reject(game, "A", {**command, "x": 3})
         self.private(game, hidden.ref, "D")
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(2, game.state.stack[-1].x_value)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -112,8 +112,7 @@ class CoupledCastTests(InheritedNativeFixture, unittest.TestCase):
         for invalid in (1, False, "0", 0.5):
             self.reject(game, "A", {**command, "x": invalid})
         self.reject(game, "A", {**command, "targets": modal.targets(mode_2=("D",), mode_4=(grave.ref,))})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, game.state.stack[-1].x_value)
         self.private(game, hidden.ref, "D")
         self.replay(game, load=True)
@@ -133,9 +132,7 @@ class PaymentObjectTests(InheritedNativeFixture, unittest.TestCase):
         zero = self.add(game.engine, "Kobolds of Kher Keep", zone="hand", ref="hidden-zero-25125")
         one = self.add(game.engine, "Lightning Bolt", zone="hand", ref="hidden-one-25125")
         target = self.add(game.engine, "Grizzly Bears", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={})
         action, options = self._options(game, source)
         self.assertEqual({0, 1}, set(options))
         command = self._pitch(action, options[1], 1, one, [target.ref])

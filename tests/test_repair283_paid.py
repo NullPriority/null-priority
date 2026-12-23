@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -39,9 +40,7 @@ class ZonePriceTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(1073279)
         card = self.add(game.engine, "Price Witness", zone="hand")
         costs = [self.add(game.engine, "Grizzly Bears", zone="graveyard", ref=f"cost-{i}") for i in range(2)]
-        self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, card, mana={"C": 1, "G": 1})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         row = next(r for r in actions if r.get("card") == card.ref)

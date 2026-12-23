@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any, Mapping as TypingMapping, Sequence as TypingSequence
 
 from ..characteristic_evaluation import type_parts
+from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491
+from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
 from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf
 from .semantic_runtime_helpers_01 import shared_card_type_line_774c7385
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
@@ -30,6 +33,54 @@ from .semantic_runtime_helpers_02 import shared_is_spell_stack_item_f321c337
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
 from .semantic_runtime_helpers_02 import shared_move_card_276ac44c
 from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5
+
+def shared_require_current_resolving_item(sink: Any, intent: Any, message: str) -> Any:
+    """Require the current top item to match a resolving source and actor."""
+    item = sink.state.stack[-1] if sink.state.stack else None
+    if (
+        item is None
+        or item.ref != intent.stack_ref
+        or item.controller != intent.actor
+        or item.context.get("currently_resolving") is not True
+    ):
+        raise SemanticNodeError(message)
+    return item
+
+
+def shared_bind_controller_source_fields(
+    item: Any, raw_effect: Mapping[str, Any], op: Any,
+) -> tuple[str, str, dict[str, Any]]:
+    """Bind the required controller and public source before copying an effect."""
+    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
+    if not controller:
+        raise SemanticNodeError(f"Missing controller for {op}")
+    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
+    bound = dict(raw_effect)
+    bound["controller"] = controller
+    bound["source_ref"] = source_ref
+    return controller, source_ref, bound
+
+
+def shared_bind_controller_source_object_fields(
+    item: Any, raw_effect: Mapping[str, Any], op: Any,
+) -> tuple[str, str, str, dict[str, Any]]:
+    """Read the source object identity before copying the bound effect fields."""
+    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
+    if not controller:
+        raise SemanticNodeError(f"Missing controller for {op}")
+    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
+    source_object_id = str(
+        raw_effect.get("source_object_id")
+        or getattr(item, "source_object_id", "")
+        or ""
+    )
+    bound = dict(raw_effect)
+    bound["controller"] = controller
+    bound["source_ref"] = source_ref
+    if source_object_id:
+        bound["source_object_id"] = source_object_id
+    return controller, source_ref, source_object_id, bound
+
 
 def shared_card_is_creature_2def719e(host_or_query: Any, card: Any) -> bool:
     if card is None:
@@ -942,3 +993,131 @@ def shared_is_legal_battlefield_creature_de8a03b1(host_or_query: Any, card: Any)
         return False
     types, _ = shared_card_types_and_subtypes_3816411c(host_or_query, card)
     return "creature" in types
+
+
+# Compatibility readers keep their collection, fallback and tuple-order contracts.
+
+
+def shared_card_type_parts_lower_frozen(
+    host_or_query: Any,
+    card: Any,
+) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    if card is None:
+        return frozenset(), frozenset(), frozenset()
+    type_line = shared_card_type_line_e0a3a392(host_or_query, card)
+    if not type_line:
+        rec = shared_card_record_for_1d70c5ca(host_or_query, card)
+        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    if not type_line:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, TypingMapping):
+            type_line = str(ann.get("type_line") or "")
+    if type_line:
+        types, subtypes, supertypes = type_parts(type_line)
+        return (
+            frozenset(str(t).casefold() for t in types),
+            frozenset(str(s).casefold() for s in subtypes),
+            frozenset(str(s).casefold() for s in supertypes),
+        )
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, TypingMapping):
+        types = frozenset(str(t).casefold() for t in (ann.get("types") or ()) if t)
+        subtypes = frozenset(str(s).casefold() for s in (ann.get("subtypes") or ()) if s)
+        supertypes = frozenset(str(s).casefold() for s in (ann.get("supertypes") or ()) if s)
+        return types, subtypes, supertypes
+    return frozenset(), frozenset(), frozenset()
+
+
+def shared_card_supertypes_types_subtypes(
+    host_or_query: Any,
+    card: Any,
+) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    type_line = shared_card_type_line_e0a3a392(host_or_query, card)
+    if not type_line:
+        rec = shared_card_record_for_1d70c5ca(host_or_query, card)
+        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    if not type_line:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, TypingMapping):
+            type_line = str(ann.get("type_line") or "")
+    if type_line:
+        types, subtypes, supertypes = type_parts(type_line)
+        return (
+            frozenset(str(x).casefold() for x in supertypes),
+            frozenset(str(x).casefold() for x in types),
+            frozenset(str(x).casefold() for x in subtypes),
+        )
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, TypingMapping):
+        types_raw = ann.get("types") or ()
+        subtypes_raw = ann.get("subtypes") or ()
+        supertypes_raw = ann.get("supertypes") or ()
+        return (
+            frozenset(str(x).casefold() for x in supertypes_raw),
+            frozenset(str(x).casefold() for x in types_raw),
+            frozenset(str(x).casefold() for x in subtypes_raw),
+        )
+    return frozenset(), frozenset(), frozenset()
+
+
+# These adapters retain declaration identity and precedence; payment remains separate.
+
+
+def shared_build_teamwork_declaration(
+    host_or_query: Any,
+    seat: str,
+    threshold: int,
+    selected_refs: TypingSequence[str] = (),
+) -> Any:
+    """Construct a :class:`TeamworkDeclaration` from chosen creature refs."""
+    from ..rules.activation_costs import FixedTapCostCandidate
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
+
+    cleaned = tuple(str(r) for r in selected_refs if r)
+    if not cleaned:
+        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
+    identities: list[FixedTapCostCandidate] = []
+    for ref in cleaned:
+        card = shared_card_by_object_id_or_ref_457fd0d8(host_or_query, ref)
+        if card is None:
+            raise ValueError(f"Unknown teamwork creature: {ref}")
+        identities.append(
+            FixedTapCostCandidate(
+                object_id=str(card.object_id),
+                object_ref=str(card.ref),
+                logical_object_id=str(getattr(card, "logical_object_id", None) or card.object_id),
+            )
+        )
+    return TeamworkDeclaration(threshold=threshold, declared=True, identities=tuple(identities))
+
+
+def shared_extract_teamwork_context(item: Any, raw_effect: TypingMapping[str, Any], threshold: int) -> tuple[bool, tuple[str, ...], bool]:
+    """Read (used_teamwork, teamwork_refs_or_ids, teamwork_already_paid) from stack item/effect."""
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
+
+    ctx = getattr(item, "context", None) if item is not None else None
+    sources: list[TypingMapping[str, Any]] = [raw_effect]
+    if isinstance(ctx, TypingMapping):
+        sources.append(ctx)
+
+    used_teamwork = False
+    teamwork_refs: tuple[str, ...] = ()
+    already_paid = False
+    for src in sources:
+        decl = src.get("teamwork_declaration")
+        if isinstance(decl, TeamworkDeclaration):
+            if decl.threshold != threshold:
+                raise SemanticNodeError(
+                    f"TeamworkDeclaration threshold mismatch: expected {threshold}, got {decl.threshold}"
+                )
+            used_teamwork = decl.declared
+            teamwork_refs = tuple(row.object_id for row in decl.identities)
+            already_paid = bool(src.get("teamwork_already_paid", False))
+            return used_teamwork, teamwork_refs, already_paid
+        if "used_teamwork" in src:
+            used_teamwork = bool(src["used_teamwork"])
+        if "teamwork_refs" in src and src["teamwork_refs"]:
+            teamwork_refs = tuple(str(r) for r in src["teamwork_refs"] if r)
+        if "teamwork_already_paid" in src:
+            already_paid = bool(src["teamwork_already_paid"])
+    return used_teamwork, teamwork_refs, already_paid

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -6,6 +7,7 @@ import json
 import tempfile
 import unittest
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from quorune.ability_fragments import ability_fragment_from_dict
 from quorune.compiler.continuous_templates import (
@@ -115,14 +117,7 @@ class ContinuousEffectComponentTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, name: str):
@@ -485,8 +480,7 @@ class ContinuousEffectComponentTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         thopter = next(
             card
             for card in engine.state.cards.values()
@@ -816,8 +810,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         target = self.add(engine,"Shock",seat="B",zone="graveyard",ref="borrowed-spell")
         for card in (source, plunder, target):
             self.assert_closed(session,card)
-        self.prepare(session,mana={"C":1,"U":5,"B":1,"R":1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C":1,"U":5,"B":1,"R":1})
         self.cast_for(session,"A",source,reserve={"U":4})
         self.assertIsNone(self.resolve(session))
         self.priority(session,"A")
@@ -825,8 +818,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id":offer["id"],"targets":[target.ref],"pay":"auto"}
         if offer.get("cost_options"):
             command["cost_option"]=offer["cost_options"][0]["id"]
-        accepted = session.act("pilot:A",command)
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A",command)
         self.assertEqual("semantic.choice",self.resolve(session).kind)
         choices = session.packet("pilot:A",full=True)["decision"]["ctx"]["cast_options"]
         command = {"action_id":"choose","choice":"cast",
@@ -835,8 +827,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         self.assertFalse(session.act("pilot:D",command).ok)
         self.assertEqual(before,authoritative_state_hash(session.state))
         session=self.replay(session,load=True)
-        choice = session.act("pilot:A",command)
-        self.assertTrue(choice.ok,choice.summary)
+        choice = scenario.accepted_action(self, session.act, "pilot:A",command)
         self.assertEqual("B",session.state.cards[target.object_id].owner)
         self.assertIsNone(self.resolve(session))
         created = [card for card in session.state.cards.values() if card.is_token and card.zone=="battlefield"]
@@ -852,8 +843,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         control = self.add(session.engine,"Mind Control",seat="B",zone="hand")
         self.assert_closed(session,source)
         prior = tuple(session.engine._numeric_stat(source.object_id, k) for k in ("power","toughness"))
-        self.prepare(session,actor="B",active="B",mana={"C":3,"U":2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="B", active="B", mana={"C":3,"U":2})
         self.cast_for(session,"B",control,[source.ref])
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[source.object_id]
@@ -878,15 +868,13 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(session,card)
         change_control(engine,forest.object_id,"A",reason="Set up the first borrowed land")
         change_control(engine,island.object_id,"A",reason="Set up the second borrowed land")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assert_modifier(session,forest,True)
         self.assert_modifier(session,island,False)
         self.assert_stats(session,forest,(3,3))
         offers=session.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
         offer=next(row for row in offers if row.get("card")==enabler.ref and row["action"]=="play_land")
-        accepted=session.act("pilot:A",{"action_id":offer["id"]})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A",{"action_id":offer["id"]})
         for card in (forest,island):
             self.assert_modifier(session,card,True)
             self.assert_stats(session,card,(3,3))
@@ -903,8 +891,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         self.assert_closed(session,source)
         self.assert_closed(session,aura)
         change_control(session.engine,target.object_id,"A",reason="Set up an existing borrowed creature")
-        self.prepare(session,actor="B",active="B",mana={"C":2,"G":1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="B", active="B", mana={"C":2,"G":1})
         self.assert_modifier(session,target,True)
         self.cast_for(session,"B",aura,[source.ref])
         self.assertIsNone(self.resolve(session))
@@ -925,8 +912,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         self.add(engine,"Don Andres, the Renegade")
         aura = self.add(engine,"Mind Control",zone="hand")
         target = self.add(engine,"Grizzly Bears",seat="B")
-        self.prepare(session,mana={"C":3,"U":2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C":3,"U":2})
         self.cast_for(session,"A",aura,[target.ref])
         original = control_effects._commit_control_change
         committed = []

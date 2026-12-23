@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -112,8 +113,7 @@ class OpponentGreatestPowerExileTests(InheritedNativeFixture, unittest.TestCase)
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _proliferate_saga(self, game, bastion, source):
@@ -123,8 +123,7 @@ class OpponentGreatestPowerExileTests(InheritedNativeFixture, unittest.TestCase)
         action_id = f"activate:{card.ref}:{ability.ability_id}"
         legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(action_id, {action["id"] for action in legal})
-        activated = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         result = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (result.kind, result.actors))
         selected = game.act("pilot:A", {"action_id": "choose", "objects": [source.ref]})
@@ -158,8 +157,7 @@ class OpponentGreatestPowerExileTests(InheritedNativeFixture, unittest.TestCase)
         self.add(game.engine, "Forest", seat="B")
         for card in (source, first_bastion, second_bastion, countered, shrouded, raised, lower, outside, growth):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 9, "G": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 9, "G": 1, "W": 1})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self.target(game, "A", [countered.ref])
@@ -187,8 +185,7 @@ class OpponentGreatestPowerExileTests(InheritedNativeFixture, unittest.TestCase)
             self._reject(game, "A", {"action_id": "choose", "objects": target})
         self.assertEqual("battlefield", self._zone(game, source))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(("exile", "graveyard"), (self._zone(game, shrouded), self._zone(game, source)))
         self.assertEqual({"battlefield"}, {self._zone(game, card) for card in (countered, raised, lower, outside)})
@@ -203,8 +200,7 @@ class OpponentGreatestPowerExileTests(InheritedNativeFixture, unittest.TestCase)
         candidate = self.add(game.engine, opponent_card, seat="B") if opponent_card is not None else None
         for card in (source, bastion, outside):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         self._proliferate_saga(game, bastion, source)
         self._choose_chapter_opponent(game, source)
         return game, source, candidate, outside

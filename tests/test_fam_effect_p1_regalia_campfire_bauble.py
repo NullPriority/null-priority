@@ -4,6 +4,7 @@
 - Urza's Bauble (#70)
 """
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -314,8 +315,7 @@ class ThreeP1RuntimeReplayTests(unittest.TestCase):
             if session.state.cards[oid].is_commander
         )
         gy_card = self.add(session.engine, "Generic Bound Plains", zone="graveyard", ref="camp-gy")
-        self.prepare(session, mana={"C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2})
         self.assertTrue(self.binding(session, campfire)["strict_capability_ready"])
 
         act = next(
@@ -324,8 +324,7 @@ class ThreeP1RuntimeReplayTests(unittest.TestCase):
                 r["id"].startswith(f"activate:{campfire.ref}:") and r["id"].endswith(":ab2")
             )
         )
-        res = session.act("pilot:A", {"action_id": act["id"], "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": act["id"], "pay": "auto"})
         self.assertEqual(session.state.cards[campfire.object_id].zone, "exile")
         session = self.replay(session, load=True)
         pending = self.resolve(session)
@@ -334,8 +333,7 @@ class ThreeP1RuntimeReplayTests(unittest.TestCase):
         decline = next(
             opt["id"] for opt in pending.payload_by_actor["A"]["options"] if opt["decline"]
         )
-        rep = session.act("pilot:A", {"action_id": "choose", "replacement": decline})
-        self.assertTrue(rep.ok, rep.summary)
+        rep = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "replacement": decline})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(session.state.cards[cmd.object_id].zone, "hand")
         self.assertEqual(session.state.cards[gy_card.object_id].zone, "library")
@@ -347,8 +345,7 @@ class ThreeP1RuntimeReplayTests(unittest.TestCase):
         bauble = self.add(session.engine, "Urza's Bauble")
         h1 = self.add(session.engine, "Generic Bound Plains", seat="B", zone="hand", ref="ub-b1")
         h2 = self.add(session.engine, "Generic Bound Growth", seat="B", zone="hand", ref="ub-b2")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         bauble_binding = self.binding(session, bauble)
         self.assertTrue(bauble_binding["strict_capability_ready"], bauble_binding)
 

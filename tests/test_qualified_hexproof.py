@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 702.11d-g: Hexproof variants filter the actual opposing source."""
 
 from pathlib import Path
@@ -166,8 +167,7 @@ class QualifiedHexproofTests(unittest.TestCase):
         blue = self.add(game.engine, "Boomerang", seat="B", zone="hand")
         icy = self.add(game.engine, "Icy Manipulator", seat="B")
         hidden = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
-        self.prepare(game, actor="B", active="B", mana={"U": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"U": 2, "C": 1})
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         bounce = next(row for row in actions if row["id"] == "cast:" + blue.ref)
         self.assertIn(icy.ref, bounce["target_schema"]["legal_refs"])
@@ -212,8 +212,7 @@ class QualifiedHexproofTests(unittest.TestCase):
         walker = self.add(game.engine, "Generic Qualified Hexproof Planeswalker", seat="B")
         walker.counters["loyalty"] = 3
         self.assertTrue(self.binding(game, target)["strict_capability_ready"])
-        self.prepare(game, actor="B", active="B", mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1})
         keywords = game.engine._combat_keywords(target)
         for kind in ("artifacts", "creatures", "enchantments"):
             self.assertIn("hexproof from " + kind, keywords)

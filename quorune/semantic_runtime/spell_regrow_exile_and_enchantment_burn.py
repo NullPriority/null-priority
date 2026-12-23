@@ -129,30 +129,14 @@ def is_enchantment_card(host_or_query: Any, card: Any) -> bool:
     return "enchantment" in _card_types(host_or_query, card)
 
 
-def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, Sequence) and not isinstance(cards, (str, bytes)):
-        return list(cards)
-    return []
+from .semantic_runtime_helpers_01 import shared_state_cards_sequence as _iter_state_cards
 
 
 def _card_ref(card: Any) -> str:
     return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
-def _player_state(host_or_query: Any, seat: str) -> Any | None:
-    state = _resolve_state(host_or_query)
-    if state is None or not seat:
-        return None
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
+from .semantic_runtime_helpers_01 import shared_player_state as _player_state
 
 
 def _is_card_in_player_graveyard(

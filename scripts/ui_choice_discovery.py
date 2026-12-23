@@ -14,12 +14,17 @@ from functools import lru_cache
 from pathlib import Path
 from typing import get_args
 
+from quorune.semantic_choices import model as choice_model
 from quorune.choice_forms import build_action_form
 from quorune.semantic_choices.model import ChoiceModel, SemanticChoiceRequest
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = {cls.__name__: cls for cls in get_args(ChoiceModel)}
 UNKNOWN = object()
+PREPARATION_FACTORIES = tuple(
+    factory for name in ("automatic_preparation", "requested_preparation")
+    if (factory := getattr(choice_model, name, None)) is not None
+)
 
 
 @lru_cache(maxsize=32)
@@ -44,8 +49,82 @@ def literal(node):
 
 
 def arguments(call, model):
-    keys = inspect.signature(MODELS[model]).parameters
-    return {**dict(zip(keys, call.args)), **{kw.arg: kw.value for kw in call.keywords if kw.arg}}
+    parameters = inspect.signature(MODELS[model]).parameters
+    values = {**dict(zip(parameters, call.args)),
+              **{kw.arg: kw.value for kw in call.keywords if kw.arg}}
+    if any(kw.arg is None for kw in call.keywords) or any(isinstance(arg, ast.Starred) for arg in call.args):
+        return values
+    # An omitted literal default is still part of the model's wire contract.
+    # Never invoke factories or evaluate an arbitrary producer expression.
+    def plain(value):
+        return (value is None or type(value) in {bool, int, float, str}
+                or type(value) is tuple and all(plain(item) for item in value))
+
+    for name, parameter in parameters.items():
+        if name not in values and plain(parameter.default):
+            values[name] = ast.parse(repr(parameter.default), mode="eval").body
+    return values
+
+
+@lru_cache(maxsize=32)
+def _preparation_imports(path):
+    """Read the explicit model imports of a forwarded function's module."""
+    bindings = {}
+    model_path = ROOT / "quorune/semantic_choices/model.py"
+    for statement in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(statement, ast.ImportFrom) and statement.module:
+            base = path.parents[statement.level - 1] if statement.level else ROOT
+            target = base.joinpath(*statement.module.split(".")).with_suffix(".py")
+            for alias in statement.names:
+                name = alias.asname or alias.name
+                value = getattr(choice_model, alias.name, None) if target == model_path else None
+                bindings[name] = value if any(value is factory for factory in PREPARATION_FACTORIES) else None
+        elif isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bindings.pop(statement.name, None)
+        else:
+            for item in ast.walk(statement):
+                if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
+                    bindings.pop(item.id, None)
+                elif isinstance(item, (ast.Import, ast.ImportFrom)):
+                    for alias in item.names:
+                        bindings.pop(alias.asname or alias.name.split(".")[0], None)
+    return bindings
+
+
+def preparation_factory(call, node, fn, path=None):
+    """Resolve only the canonical imported protocols, without calling them."""
+    if fn is None and path is None:
+        return None
+    target = call.func
+    if isinstance(target, ast.Name):
+        name = target.id
+        value = fn.__globals__.get(name) if fn else _preparation_imports(path).get(name)
+    elif isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name):
+        name = target.value.id
+        namespace = fn.__globals__.get(name) if fn else None
+        value = inspect.getattr_static(namespace, target.attr, None) if inspect.ismodule(namespace) else None
+    else:
+        return None
+    if not any(value is factory for factory in PREPARATION_FACTORIES):
+        return None
+    # A local binding or a parameter can shadow an otherwise matching import.
+    for item in ast.walk(node):
+        if (isinstance(item, ast.Name) and item.id == name and isinstance(item.ctx, (ast.Store, ast.Del))
+                or isinstance(item, ast.arg) and item.arg == name
+                or isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                and item is not node and item.name == name):
+            return None
+        if isinstance(item, (ast.Import, ast.ImportFrom)):
+            if any((alias.asname or alias.name.split(".")[0]) == name for alias in item.names):
+                return None
+    return value
+
+
+def bind_preparation(call, factory):
+    """Bind source expressions only; spread arguments remain unclassified."""
+    if any(kw.arg is None for kw in call.keywords) or any(isinstance(arg, ast.Starred) for arg in call.args):
+        raise TypeError("dynamic preparation arguments require review")
+    return inspect.signature(factory).bind(*call.args, **{kw.arg: kw.value for kw in call.keywords})
 
 
 def literal_options(node):
@@ -190,7 +269,7 @@ def helper(call, fn, handler):
     return None
 
 
-def scan(handler, method):
+def _scan(handler, method):
     """Follow bounded in-package calls only. Include all branches, even mutually exclusive ones."""
     root = getattr(handler, method, None)
     if not root:
@@ -213,16 +292,26 @@ def scan(handler, method):
         for expr in ast.walk(node):
             if not isinstance(expr, ast.Call):
                 continue
+            if preparation_factory(expr, node, fn, path):
+                # The call itself owns this producer. Traversing its shared
+                # constructor would merge branches and hide choice arguments.
+                continue
             if isinstance(expr.func, ast.Name) and expr.func.id in rows:
                 queue.append((path, expr.func.id, fn))
             elif fn and (child := helper(expr, fn, handler)):
-                queue.append(entry(child))
+                if not any(child is factory for factory in PREPARATION_FACTORIES):
+                    queue.append(entry(child))
             elif isinstance(expr.func, ast.Attribute) and expr.func.attr == "choice":
                 # Only a unique, locally defined choice() is a plausible adapter.
                 candidates = [name for name in rows if name.endswith(".choice")]
                 if len(candidates) == 1:
                     queue.append((path, candidates[0], fn))
-        yield f"{path.relative_to(ROOT).as_posix()}#{symbol}", node
+        yield f"{path.relative_to(ROOT).as_posix()}#{symbol}", node, fn, path
+
+
+def scan(handler, method):
+    for owner, node, _, _ in _scan(handler, method):
+        yield owner, node
 
 
 def response_fields(node):
@@ -242,11 +331,24 @@ def response_fields(node):
 def discover(operation, handler, controls, native=None, probe=None):
     calls, requests, automatic, variants = set(), set(), set(), []
     contract_warnings = []
-    for owner, node in scan(handler, "prepare"):
+    for owner, node, fn, path in _scan(handler, "prepare"):
         for call in (n for n in ast.walk(node) if isinstance(n, ast.Call)):
             name = ast.unparse(call.func).split(".")[-1]
             site = f"{owner}:{call.lineno}"
-            if name == "SemanticChoiceRequest":
+            factory = preparation_factory(call, node, fn, path)
+            if factory is not None:
+                automatic_factory = factory.__name__ == "automatic_preparation"
+                (automatic if automatic_factory else requests).add(site)
+                try:
+                    bound = bind_preparation(call, factory)
+                except TypeError as exc:
+                    contract_warnings.append(f"{site} {exc}")
+                else:
+                    model = bound.arguments.get("choice")
+                    if (not automatic_factory and isinstance(model, ast.Call)
+                            and ast.unparse(model.func) == "AutoContinue"):
+                        contract_warnings.append(f"{site} AutoContinue has no choice_schema")
+            elif name == "SemanticChoiceRequest":
                 requests.add(site)
                 if all(kw.arg for kw in call.keywords) and not any(isinstance(arg, ast.Starred) for arg in call.args):
                     try:

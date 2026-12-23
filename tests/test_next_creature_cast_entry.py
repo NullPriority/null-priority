@@ -1,4 +1,5 @@
 """Original Saga creature and its exact one-shot creature-entry counter."""
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
@@ -25,17 +26,12 @@ FIXTURE = ROOT / "tests/fixtures/next-creature-cast-entry-cards.json"
 
 
 class NextCreatureCastEntryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "next-creature-cast.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fenrir", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='next-creature-cast.sqlite3',
+        sources=('bound-effect-program-cards.json', 'next-creature-cast-entry-cards.json'),
+        deck_name='Fenrir',
+        land='Generic Bound Plains',
+    )
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)

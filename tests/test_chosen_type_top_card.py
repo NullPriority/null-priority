@@ -1,4 +1,5 @@
 """Controller-relative chosen-type pricing and private singleton top choices."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -122,19 +123,16 @@ class ChosenTypeTopCardTests(InheritedNativeFixture, unittest.TestCase):
         if actor != "A":
             game.state.current_turn = TurnEntry("chosen-top-preceding-turn", actor)
             game.state.last_normal_turn_player = actor
-        self.prepare(game, actor=actor, active=actor, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=actor, active=actor, mana=mana)
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _choose(self, game, command):
         self._reject(game, "D", command)
-        selected = game.act("pilot:A", command)
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _entry(self, game, source):
         pending = self.resolve(game)
@@ -168,8 +166,7 @@ class ChosenTypeTopCardTests(InheritedNativeFixture, unittest.TestCase):
         if not accept:
             self._reject(game, seat, command)
             return
-        cast = game.act("pilot:" + seat, command)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_actual_horn_prices_own_creature_only_and_opponent_pays_full(self):
         game = self.session(11870610)

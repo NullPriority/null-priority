@@ -1,5 +1,6 @@
 """The controlled-creature counter resolves within the same ability before Proliferate."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.counter_placement_targets import controlled_creature_counter_choice_effect
@@ -22,16 +24,11 @@ ORIGINAL = "Sword of Truth and Justice"
 
 
 class EquippedCounterProliferateTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-counter-proliferate.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/equipped-counter-proliferate-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped counter and Proliferate", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipped-counter-proliferate.sqlite3",
+        sources=("equipped-counter-proliferate-cards.json",),
+        deck_name="Equipped counter and Proliferate",
+    )
 
     def test_complete_original_preserves_untargeted_choice_then_ordinary_proliferate(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -62,9 +59,7 @@ class EquippedCounterProliferateTests(InheritedNativeFixture, unittest.TestCase)
             self.add(game.engine, "Wastes", seat="B")
             self.assert_closed(game, destroy)
         game.state.players["B"].poison = 1
-        self.assert_closed(game, sword)
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, sword, mana={"C": 5})
         self.cast_for(game, "A", sword, reserve={"C": 2})
         self.resolve_top(game)
         self.priority(game, "A")
@@ -88,8 +83,7 @@ class EquippedCounterProliferateTests(InheritedNativeFixture, unittest.TestCase)
 
     def choose(self, game, objects):
         command = {"action_id": "choose", "objects": list(objects)}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_fresh_counter_becomes_eligible_for_proliferate_in_the_same_resolution(self):
         game, carrier, foreign, _ = self.scene(70134081)
@@ -169,9 +163,7 @@ class SelfEntryTapProliferateTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Silt Bench Assistant", zone="hand")
         target = self.add(game.engine, "Generic Bound Body", seat="B", ref="synthetic-counter-holder")
         target.counters["charge"] = 1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"W": 1})
         self.cast_for(game, "A", source)
         return game, source, target
 
@@ -183,14 +175,12 @@ class SelfEntryTapProliferateTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", tap).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", tap)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", tap)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(1, sum(e.code == "permanent.tap" and e.details.get("object") == source.ref for e in game.state.events))
         self.assertEqual("proliferate", game.packet("pilot:A", full=True)["decision"]["ctx"]["operation"])
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [target.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [target.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"charge": 2}, game.state.cards[target.object_id].counters)
         self.replay(game)

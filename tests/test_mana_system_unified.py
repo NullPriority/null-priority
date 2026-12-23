@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import time
@@ -93,8 +94,7 @@ class ManaSystemUnifiedTests(unittest.TestCase):
         env = CommandEnvelope(PROTOCOL_VERSION, s_batch.state.game_id, "b1", dec.decision_id,
                               act["id"], cap.token, s_batch.state.revision,
                               {GROUP_REFS: [c.ref for c in c_batch]})
-        rec = svc_batch.command(env, principal="pilot:A")
-        self.assertTrue(rec.ok, rec.summary)
+        rec = scenario.accepted_action(self, svc_batch.command, env, principal="pilot:A")
 
         s_seq, svc_seq, c_seq = make_board(4)
         for i, card in enumerate(c_seq):
@@ -102,12 +102,11 @@ class ManaSystemUnifiedTests(unittest.TestCase):
             c = s_seq.engine.permissions.capability_for("pilot:A")
             a = next(r for r in d.payload_by_actor["A"]["legal"]["actions"]
                      if r.get("source") == card.ref and r["action"] == "activate")
-            r = svc_seq.command(
+            r = scenario.accepted_action(self, svc_seq.command,
                 CommandEnvelope(PROTOCOL_VERSION, s_seq.state.game_id, f"s{i}", d.decision_id,
                                 a["id"], c.token, s_seq.state.revision, {}),
                 principal="pilot:A",
             )
-            self.assertTrue(r.ok, r.summary)
 
         self.assertEqual(s_batch.state.players["A"].mana_pool, s_seq.state.players["A"].mana_pool)
         self.assertEqual(
@@ -443,8 +442,7 @@ class ManaSystemUnifiedTests(unittest.TestCase):
                 PROTOCOL_VERSION, session.state.game_id, f"c-{session.state.revision}",
                 dec.decision_id, action_id, cap.token, session.state.revision, extra or {},
             )
-            rec = svc.command(env, principal="pilot:A")
-            self.assertTrue(rec.ok, rec.summary)
+            rec = scenario.accepted_action(self, svc.command, env, principal="pilot:A")
             return rec
 
         def find_action(prefix):
@@ -552,7 +550,7 @@ class ManaSystemUnifiedTests(unittest.TestCase):
         preview_refs = [s["source_ref"] for s in default_prev["plans"][0]["steps"]]
 
         svc = GameService(session)
-        rec = svc.command(
+        rec = scenario.accepted_action(self, svc.command,
             CommandEnvelope(
                 PROTOCOL_VERSION, session.state.game_id, "cast-1",
                 dec.decision_id, action_id, cap.token, session.state.revision,
@@ -560,7 +558,6 @@ class ManaSystemUnifiedTests(unittest.TestCase):
             ),
             principal="pilot:A",
         )
-        self.assertTrue(rec.ok, rec.summary)
         live_refs = [e.details["source"] for e in session.state.events if e.code == "mana.produce"]
         self.assertEqual(preview_refs, live_refs)
 

@@ -1,5 +1,7 @@
 """Omen alternative faces use the ordinary cast, replacement, and shuffle owners."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from common import minimal_card_record
 import optional_result_followup_fixture as actions
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.cast_face_offers import OMEN_CONTEXT, OMEN_COVERAGE
@@ -23,7 +26,7 @@ from scripts.build_test_database import build_fixture_database
 
 class OmenContractTests(unittest.TestCase):
     def test_omen_capability_is_bound_only_to_the_typed_alternative_face(self):
-        record = CardRecord(
+        record = minimal_card_record(
             oracle_id="00000000-0000-4000-8000-000000000720", name="Dragon // Forewarning",
             mana_cost="{3}{U} // {U}", mana_value=4, type_line="Creature — Dragon // Instant — Omen",
             oracle_text="", power="3", toughness="3", loyalty=None, defense=None,
@@ -35,7 +38,6 @@ class OmenContractTests(unittest.TestCase):
                 {"name": "Forewarning", "type_line": "Instant — Omen", "mana_cost": "{U}",
                  "oracle_text": "Draw a card.", "colors": ["U"]},
             ),
-            raw={},
         )
         ir = compile_oracle_card(record, capability_registry=load_default_capability_registry())
         self.assertEqual("exact", ir.status)
@@ -88,24 +90,20 @@ class OmenContractTests(unittest.TestCase):
 class OmenRuntimeTests(actions.OptionalResultFollowupFixture, unittest.TestCase):
     name = "Twinmaw Stormbrood // Charring Bite"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "omen-resolution.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/fixed-stack-spell-copy-cards.json",
-            ROOT / "tests/fixtures/graveyard-exile-payment-cards.json",
-            ROOT / "tests/fixtures/state-based-destination-cards.json",
-            ROOT / "tests/fixtures/omen-resolution-cards.json",
-            ROOT / "tests/fixtures/mill-committed-adventure-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Omen resolution", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='omen-resolution.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'fixed-stack-spell-copy-cards.json',
+            'graveyard-exile-payment-cards.json',
+            'state-based-destination-cards.json',
+            'omen-resolution-cards.json',
+            'mill-committed-adventure-cards.json',
+        ),
+        deck_name='Omen resolution',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def prepare(self, session, **kwargs):
         session.state.config.semantic_policy = "trusted_only"
@@ -204,10 +202,7 @@ class OmenRuntimeTests(actions.OptionalResultFollowupFixture, unittest.TestCase)
         source = self.add(engine, beluna, ref="adventure-reducer")
         adventure = self.add(engine, beluna, zone="hand", ref="second-adventure")
         dragon = self.add(engine, self.name, zone="hand", ref="full-price-omen")
-        self.assert_closed(session, source)
-        self.assert_closed(session, dragon)
-        self.prepare(session, mana={"C": 5, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, dragon, mana={"C": 5, "W": 1})
         self.assertFalse(has_omen(adventure, self.db.by_oracle_id))
         self.assertTrue(has_omen(dragon, self.db.by_oracle_id))
         eligible = active_fixed_spell_cost_reductions(
@@ -224,8 +219,7 @@ class OmenRuntimeTests(actions.OptionalResultFollowupFixture, unittest.TestCase)
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
         self.assertTrue(has_omen(session.state.cards[dragon.object_id], self.db.by_oracle_id))
         self.assertNotIn(OMEN_CONTEXT, session.state.stack[-1].context)
@@ -399,8 +393,7 @@ class OmenRuntimeTests(actions.OptionalResultFollowupFixture, unittest.TestCase)
         self.assertFalse(session.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", command)
         copied = session.state.stack[-1]
         self.assertEqual(("spell_copy", "Charring Bite"), (copied.kind, copied.chosen_face))
         self.assertEqual(original.context[OMEN_CONTEXT], copied.context[OMEN_CONTEXT])
@@ -555,8 +548,7 @@ class OmenRuntimeTests(actions.OptionalResultFollowupFixture, unittest.TestCase)
                 self.assertEqual(counts, self.shuffle_counts(session))
                 session = self.replay(session, load=True)
                 command = {"action_id": "choose", "search_cards": [land.ref]}
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.settle(session)
                 self.assertEqual("hand", session.state.cards[land.object_id].zone)
                 self.assertEqual(destination, session.state.cards[spell.object_id].zone)

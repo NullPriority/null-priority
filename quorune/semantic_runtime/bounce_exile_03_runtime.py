@@ -21,6 +21,8 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
 from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
 from .semantic_runtime_helpers_02 import shared_card_mana_value_22d210e8 as _card_mana_value
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_14_runtime ===
@@ -263,14 +265,9 @@ def execute_prydwen_knight_token_intent(sink: Any, intent: PrydwenKnightTokenInt
     """Create The Prydwen's 2/2 Human Knight token with its dynamic artifact-ETB static ability."""
     from ..token_creation import create_tokens
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("The Prydwen Knight token requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'The Prydwen Knight token requires its current resolving stack trigger'
+    )
 
     ensure_prydwen_knight_static_program(sink.semantics)
     created_refs = create_tokens(
@@ -679,14 +676,9 @@ def execute_cybership_cyberman_intent(sink: Any, intent: CybershipCybermanIntent
     from ..zone_transitions import ZoneTransitionOwner
     from ..zone_trigger_events import ZoneTransitionKind
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Cybership Cyberman entry requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Cybership Cyberman entry requires its current resolving stack trigger'
+    )
 
     if intent.damaged_player not in sink.state.players:
         return ()
@@ -1319,13 +1311,7 @@ def bind_p2_b6_02_effect(
     op = raw_effect.get("op")
     if op not in P2_B6_02_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     return bound
 
 

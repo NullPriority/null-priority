@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -9,6 +10,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.life_templates import fixed_life_effect_template
 from quorune.model import CardInstance
@@ -48,26 +50,15 @@ def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
 
 
 def fixture_card(text: str, *, type_line: str = "Sorcery") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000119003",
         name="Fixed Player Life Fixture",
         mana_cost="{1}{B}",
         mana_value=2.0,
         type_line=type_line,
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -496,11 +487,10 @@ class FixedPlayerLifeRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": action["id"], "targets": ["A"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_stack_with_passes(session)
         self.assertEqual(38, engine.state.players["A"].life)
         self.assertEqual(44, engine.state.players["B"].life)
@@ -615,8 +605,7 @@ class EachPlayerLifeRuntimeTests(unittest.TestCase):
         denied = session.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual([3, 1, 1, 3], [session.state.players[seat].life for seat in "ABCD"])
         self.assertEqual(0, session.state.players["A"].mana_pool.get("B", 0))
         for seat in "ABC":
@@ -712,8 +701,7 @@ class EachPlayerLifeRuntimeTests(unittest.TestCase):
         self.assert_whole_admission(source.printed_name)
         action = self.ready(session, source, {"B": 2})
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.assertEqual([1, 0, 0, 1], [session.state.players[seat].life for seat in "ABCD"])
         self.assertTrue(all(session.state.players[seat].in_game for seat in "ABCD"))

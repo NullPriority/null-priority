@@ -91,6 +91,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
 
 
@@ -220,11 +221,10 @@ class WilfredMottUpkeepChoiceHandler:
                         reason=WILFRED_NAME,
                     ),
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason="Put a time counter on Wilfred Mott before looking at library."),
-                preparation_intents=intents,
+                reason="Put a time counter on Wilfred Mott before looking at library.",
+                intents=intents,
             )
 
         # Stage == "choose": determine X from committed time counters (or LKI).
@@ -245,18 +245,15 @@ class WilfredMottUpkeepChoiceHandler:
 
         lib_rows = list(context.query.objects(zones=("library",), owner=controller))
         if x_val <= 0 or not lib_rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller, "stage": "done"}),
-                auto_continue=AutoContinue(reason="No cards to look at for Wilfred Mott."),
-                preparation_intents=(
-                    WilfredMottResolveIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        looked_refs=(),
-                        chosen_ref=None,
-                        reason=WILFRED_NAME,
-                    ),
+                reason="No cards to look at for Wilfred Mott.",
+                intent=WilfredMottResolveIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    looked_refs=(),
+                    chosen_ref=None,
+                    reason=WILFRED_NAME,
                 ),
             )
 
@@ -270,18 +267,15 @@ class WilfredMottUpkeepChoiceHandler:
         )
 
         if not cand_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller, "stage": "done"}),
-                auto_continue=AutoContinue(reason="No eligible nonland permanent card with mana value 3 or less among looked-at cards."),
-                preparation_intents=(
-                    WilfredMottResolveIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        looked_refs=looked_refs,
-                        chosen_ref=None,
-                        reason=WILFRED_NAME,
-                    ),
+                reason="No eligible nonland permanent card with mana value 3 or less among looked-at cards.",
+                intent=WilfredMottResolveIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    looked_refs=looked_refs,
+                    chosen_ref=None,
+                    reason=WILFRED_NAME,
                 ),
             )
 
@@ -295,7 +289,6 @@ class WilfredMottUpkeepChoiceHandler:
                 legal_refs=tuple(cand_refs),
                 zones=("library",),
                 minimum=0,
-                maximum=1,
                 optional=True,
                 visibility="actor_private",
             ),
@@ -316,8 +309,6 @@ class WilfredMottUpkeepChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=cont,
-            auto_continue=None,
-            preparation_intents=(),
         )
 
     def complete(
@@ -345,15 +336,13 @@ class WilfredMottUpkeepChoiceHandler:
                 raise SemanticChoiceError(f"Card {selected[0]!r} is not an eligible looked-at card for Wilfred Mott")
             chosen_ref = selected[0]
 
-        return SemanticChoiceCompletion(
-            intents=(
-                WilfredMottResolveIntent(
-                    actor=controller,
-                    stack_ref=stack_ref,
-                    looked_refs=looked_refs,
-                    chosen_ref=chosen_ref,
-                    reason=WILFRED_NAME,
-                ),
+        return intent_completion(
+            intent=WilfredMottResolveIntent(
+                actor=controller,
+                stack_ref=stack_ref,
+                looked_refs=looked_refs,
+                chosen_ref=chosen_ref,
+                reason=WILFRED_NAME,
             ),
         )
 
@@ -412,19 +401,16 @@ class ZygonBodyPrintChoiceHandler:
 
         prebound = effect.get("prebound_target")
         if prebound:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller, "stage": "done"}),
-                auto_continue=AutoContinue(reason="Resolved Zygon Infiltrator pre-bound target."),
-                preparation_intents=(
-                    ZygonBodyPrintIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        source_object_id=source_oid,
-                        source_logical_object_id=source_lid,
-                        target_ref=str(prebound),
-                        reason=ZYGON_NAME,
-                    ),
+                reason="Resolved Zygon Infiltrator pre-bound target.",
+                intent=ZygonBodyPrintIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    source_object_id=source_oid,
+                    source_logical_object_id=source_lid,
+                    target_ref=str(prebound),
+                    reason=ZYGON_NAME,
                 ),
             )
 
@@ -434,19 +420,16 @@ class ZygonBodyPrintChoiceHandler:
             source_object_id=source_oid,
         )
         if not legal_rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller, "stage": "done"}),
-                auto_continue=AutoContinue(reason="No other legal target creature for Zygon Infiltrator."),
-                preparation_intents=(
-                    ZygonBodyPrintIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        source_object_id=source_oid,
-                        source_logical_object_id=source_lid,
-                        target_ref=None,
-                        reason=ZYGON_NAME,
-                    ),
+                reason="No other legal target creature for Zygon Infiltrator.",
+                intent=ZygonBodyPrintIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    source_object_id=source_oid,
+                    source_logical_object_id=source_lid,
+                    target_ref=None,
+                    reason=ZYGON_NAME,
                 ),
             )
 
@@ -457,10 +440,6 @@ class ZygonBodyPrintChoiceHandler:
                 field_name="selected_refs",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                visibility="public",
             ),
             public_context=FrozenMap({
                 "handler_id": self.handler_id,
@@ -477,8 +456,6 @@ class ZygonBodyPrintChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=cont,
-            auto_continue=None,
-            preparation_intents=(),
         )
 
     def complete(
@@ -502,16 +479,14 @@ class ZygonBodyPrintChoiceHandler:
         if len(selected) != 1 or selected[0] not in legal_set:
             raise SemanticChoiceError("Choose exactly one legal target creature for Zygon Infiltrator")
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ZygonBodyPrintIntent(
-                    actor=controller,
-                    stack_ref=stack_ref,
-                    source_object_id=source_oid,
-                    source_logical_object_id=source_lid,
-                    target_ref=selected[0],
-                    reason=ZYGON_NAME,
-                ),
+        return intent_completion(
+            intent=ZygonBodyPrintIntent(
+                actor=controller,
+                stack_ref=stack_ref,
+                source_object_id=source_oid,
+                source_logical_object_id=source_lid,
+                target_ref=selected[0],
+                reason=ZYGON_NAME,
             ),
         )
 
@@ -594,25 +569,23 @@ class RideTheAvalancheChoiceHandler:
         cont["_actor"] = actor
         cont["_source_object_id"] = source_object_id
         cont["_stack_ref"] = stack_ref
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{RIDE_THE_AVALANCHE_NAME}: Confirm resolving (your next spell this turn "
-                    "can be cast as though it had flash and triggers +X/+X counters)."
-                ),
-                choice=ScalarChoice(
-                    field_name="confirm",
-                    legal_values=("resolve",),
-                    value_type="string",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": RIDE_THE_AVALANCHE_NAME,
-                        "actor": actor,
-                        "source_object_id": source_object_id,
-                        "stack_ref": stack_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{RIDE_THE_AVALANCHE_NAME}: Confirm resolving (your next spell this turn "
+                "can be cast as though it had flash and triggers +X/+X counters)."
+            ),
+            choice=ScalarChoice(
+                field_name="confirm",
+                legal_values=("resolve",),
+                value_type="string",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": RIDE_THE_AVALANCHE_NAME,
+                    "actor": actor,
+                    "source_object_id": source_object_id,
+                    "stack_ref": stack_ref,
+                }
             ),
             continuation_effect=FrozenMap(cont),
         )
@@ -633,7 +606,7 @@ class RideTheAvalancheChoiceHandler:
             stack_ref=stack_ref,
             reason=f"{RIDE_THE_AVALANCHE_NAME} resolution",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -679,12 +652,8 @@ class RideTheAvalancheTriggerChoiceHandler:
         query = getattr(context, "query", context)
         candidates = battlefield_creature_refs(query)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="No creatures on the battlefield for Ride the Avalanche delayed trigger",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason="No creatures on the battlefield for Ride the Avalanche delayed trigger",
                 continuation_effect=None,
             )
 
@@ -693,30 +662,26 @@ class RideTheAvalancheTriggerChoiceHandler:
         cont["_source_object_id"] = source_object_id
         cont["_stack_ref"] = stack_ref
         cont["_mana_value"] = mana_value
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{RIDE_THE_AVALANCHE_NAME}: Choose up to one target creature "
-                    f"to get {mana_value} +1/+1 counter(s)."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_refs",
-                    legal_refs=candidates,
-                    zones=("battlefield",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    distinct=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": RIDE_THE_AVALANCHE_NAME,
-                        "actor": actor,
-                        "source_object_id": source_object_id,
-                        "stack_ref": stack_ref,
-                        "mana_value": mana_value,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{RIDE_THE_AVALANCHE_NAME}: Choose up to one target creature "
+                f"to get {mana_value} +1/+1 counter(s)."
+            ),
+            choice=ObjectChoice(
+                field_name="target_refs",
+                legal_refs=candidates,
+                zones=("battlefield",),
+                minimum=0,
+                optional=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": RIDE_THE_AVALANCHE_NAME,
+                    "actor": actor,
+                    "source_object_id": source_object_id,
+                    "stack_ref": stack_ref,
+                    "mana_value": mana_value,
+                }
             ),
             continuation_effect=FrozenMap(cont),
         )
@@ -762,7 +727,7 @@ class RideTheAvalancheTriggerChoiceHandler:
             mana_value=mana_value,
             reason=f"{RIDE_THE_AVALANCHE_NAME} delayed trigger",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -821,26 +786,24 @@ class SongOfInspirationChoiceHandler:
             cont["_target_refs"] = refs
             cont["_d20_roll"] = d20_roll
             cont["_mode"] = "confirm"
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{SONG_OF_INSPIRATION_NAME}: Confirm resolving with {len(refs)} "
-                        "targeted permanent card(s) in your graveyard."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="confirm",
-                        legal_values=("resolve",),
-                        value_type="string",
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": SONG_OF_INSPIRATION_NAME,
-                            "actor": actor,
-                            "source_object_id": source_object_id,
-                            "stack_ref": stack_ref,
-                            "target_refs": refs,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{SONG_OF_INSPIRATION_NAME}: Confirm resolving with {len(refs)} "
+                    "targeted permanent card(s) in your graveyard."
+                ),
+                choice=ScalarChoice(
+                    field_name="confirm",
+                    legal_values=("resolve",),
+                    value_type="string",
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": SONG_OF_INSPIRATION_NAME,
+                        "actor": actor,
+                        "source_object_id": source_object_id,
+                        "stack_ref": stack_ref,
+                        "target_refs": refs,
+                    }
                 ),
                 continuation_effect=FrozenMap(cont),
             )
@@ -854,26 +817,24 @@ class SongOfInspirationChoiceHandler:
             cont["_target_refs"] = ()
             cont["_d20_roll"] = d20_roll
             cont["_mode"] = "confirm"
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{SONG_OF_INSPIRATION_NAME}: No permanent cards in your graveyard; "
-                        "confirm rolling a d20."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="confirm",
-                        legal_values=("resolve",),
-                        value_type="string",
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": SONG_OF_INSPIRATION_NAME,
-                            "actor": actor,
-                            "source_object_id": source_object_id,
-                            "stack_ref": stack_ref,
-                            "target_refs": (),
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{SONG_OF_INSPIRATION_NAME}: No permanent cards in your graveyard; "
+                    "confirm rolling a d20."
+                ),
+                choice=ScalarChoice(
+                    field_name="confirm",
+                    legal_values=("resolve",),
+                    value_type="string",
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": SONG_OF_INSPIRATION_NAME,
+                        "actor": actor,
+                        "source_object_id": source_object_id,
+                        "stack_ref": stack_ref,
+                        "target_refs": (),
+                    }
                 ),
                 continuation_effect=FrozenMap(cont),
             )
@@ -884,30 +845,27 @@ class SongOfInspirationChoiceHandler:
         cont["_stack_ref"] = stack_ref
         cont["_d20_roll"] = d20_roll
         cont["_mode"] = "select"
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{SONG_OF_INSPIRATION_NAME}: Choose up to two target permanent cards "
-                    "in your graveyard."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_refs",
-                    legal_refs=candidates,
-                    zones=("graveyard",),
-                    minimum=0,
-                    maximum=min(2, len(candidates)),
-                    optional=True,
-                    distinct=True,
-                    owner_relation="self",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": SONG_OF_INSPIRATION_NAME,
-                        "actor": actor,
-                        "source_object_id": source_object_id,
-                        "stack_ref": stack_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{SONG_OF_INSPIRATION_NAME}: Choose up to two target permanent cards "
+                "in your graveyard."
+            ),
+            choice=ObjectChoice(
+                field_name="target_refs",
+                legal_refs=candidates,
+                zones=("graveyard",),
+                minimum=0,
+                maximum=min(2, len(candidates)),
+                optional=True,
+                owner_relation="self",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": SONG_OF_INSPIRATION_NAME,
+                    "actor": actor,
+                    "source_object_id": source_object_id,
+                    "stack_ref": stack_ref,
+                }
             ),
             continuation_effect=FrozenMap(cont),
         )
@@ -967,7 +925,7 @@ class SongOfInspirationChoiceHandler:
             d20_roll=d20_roll,
             reason=f"{SONG_OF_INSPIRATION_NAME} resolution",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B4_17_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -1048,8 +1006,7 @@ class TheBlueSpiritFlashChoiceHandler:
             creature_spells_cast=cast_count,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": THE_BLUE_SPIRIT_FLASH_OP,
@@ -1060,11 +1017,8 @@ class TheBlueSpiritFlashChoiceHandler:
                     "granted": granted,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="static_first_creature_flash_evaluated",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="static_first_creature_flash_evaluated",
         )
 
     def complete(
@@ -1099,7 +1053,7 @@ class TheBlueSpiritFlashChoiceHandler:
             creature_spells_cast=cast_count,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1178,8 +1132,7 @@ class TheBlueSpiritDrawChoiceHandler:
             is_nontoken=nontoken,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": THE_BLUE_SPIRIT_DRAW_OP,
@@ -1191,11 +1144,8 @@ class TheBlueSpiritDrawChoiceHandler:
                     "is_nontoken": nontoken,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="combat_nontoken_etb_draw_resolved",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="combat_nontoken_etb_draw_resolved",
         )
 
     def complete(
@@ -1230,7 +1180,7 @@ class TheBlueSpiritDrawChoiceHandler:
             is_nontoken=nontoken,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1287,8 +1237,7 @@ class AnimalAttendantChoiceHandler:
                 color=color,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ANIMAL_ATTENDANT_OP,
@@ -1298,11 +1247,8 @@ class AnimalAttendantChoiceHandler:
                         "color": color,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_mana_color",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_mana_color",
             )
 
         request = SemanticChoiceRequest(
@@ -1310,7 +1256,6 @@ class AnimalAttendantChoiceHandler:
             choice=ScalarChoice(
                 field_name="color",
                 legal_values=MANA_COLOR_OPTIONS,
-                optional=False,
             ),
             public_context=FrozenMap(
                 {
@@ -1331,7 +1276,6 @@ class AnimalAttendantChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1354,7 +1298,7 @@ class AnimalAttendantChoiceHandler:
             color=color,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1408,8 +1352,7 @@ class AnimalAttendantSpendChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": ANIMAL_ATTENDANT_SPEND_OP,
@@ -1419,11 +1362,8 @@ class AnimalAttendantSpendChoiceHandler:
                     "target_ref": target_ref,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="animal_attendant_rider_evaluated",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="animal_attendant_rider_evaluated",
         )
 
     def complete(
@@ -1446,7 +1386,7 @@ class AnimalAttendantSpendChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_52_CHOICE_HANDLERS = (

@@ -42,32 +42,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
-def _extract_single_ref(response: Any, field_name: str = "target_ref") -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            val = _extract_single_ref(item, field_name)
-            if val:
-                return val
-        return ""
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_ref", "selected_ref", "chosen_ref", "ref"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return ""
-        return ""
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------
@@ -142,8 +120,7 @@ class RayOfCommandChoiceHandler:
                 target_ref=preset,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": RAY_OF_COMMAND_OP,
@@ -153,11 +130,8 @@ class RayOfCommandChoiceHandler:
                         "target_ref": preset,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="preset_target_bound",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="preset_target_bound",
             )
 
         if not legal_refs:
@@ -167,8 +141,7 @@ class RayOfCommandChoiceHandler:
                 target_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": RAY_OF_COMMAND_OP,
@@ -178,20 +151,14 @@ class RayOfCommandChoiceHandler:
                         "target_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         choice = ObjectChoice(
             field_name="target_ref",
             legal_refs=legal_refs,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose target creature an opponent controls for {RAY_OF_COMMAND_NAME}.",
@@ -215,7 +182,6 @@ class RayOfCommandChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -250,9 +216,8 @@ class RayOfCommandChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -339,8 +304,7 @@ class RuhanOfTheFomoriChoiceHandler:
             combat_index=combat_index,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": RUHAN_OP,
@@ -351,11 +315,8 @@ class RuhanOfTheFomoriChoiceHandler:
                     "combat_index": combat_index,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="random_opponent_selection",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="random_opponent_selection",
         )
 
     def complete(
@@ -411,9 +372,8 @@ class RuhanOfTheFomoriChoiceHandler:
             combat_index=combat_index,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

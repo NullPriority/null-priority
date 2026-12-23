@@ -1,4 +1,5 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -63,13 +64,10 @@ class BatchedSupportMeasurementTests(unittest.TestCase):
                              outcome["actual_complete_card_gain"])
             self.assertEqual(head["capability_closed_programs"] - base["capability_closed_programs"],
                              outcome["actual_capability_closed_card_gain"])
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'cards.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/fading-cards.json', ROOT/'tests/fixtures/vanishing-cards.json', ROOT/'tests/fixtures/umbra-armor-cards.json'], path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(
+        filename='cards.sqlite3',
+        sources=('fading-cards.json', 'vanishing-cards.json', 'umbra-armor-cards.json'),
+    )
 
     @classmethod
     def tearDownClass(cls):

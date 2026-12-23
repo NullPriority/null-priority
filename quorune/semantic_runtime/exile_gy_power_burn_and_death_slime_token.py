@@ -121,16 +121,7 @@ EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_INTENT_TYPES: tuple[type[Any], ...] = 
 # ---------------------------------------------------------------------------
 
 
-def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, (list, tuple)):
-        return list(cards)
-    return []
+from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
 
 
 def _card_ref(card: Any) -> str:
@@ -153,16 +144,7 @@ def _is_in_graveyard(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").casefold() == "graveyard"
 
 
-def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
-    if isinstance(fallback, int) and not isinstance(fallback, bool):
-        return fallback
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return None
-    val = getattr(state, "turn_sequence", None)
-    if isinstance(val, int) and not isinstance(val, bool):
-        return val
-    return None
+from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
 
 
 def _player_state(host_or_query: Any, seat: str) -> Any:

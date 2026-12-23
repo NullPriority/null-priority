@@ -1,5 +1,7 @@
 """Resolve one attack-declaration trigger with independent current opponent counts."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,21 +25,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class WithinRangeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "within-range.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "within-range-cards.json"], database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Within Range",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='within-range.sqlite3',
+        sources=('bound-effect-program-cards.json', 'within-range-cards.json'),
+        deck_name='Within Range',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -61,8 +55,7 @@ class WithinRangeTests(InheritedNativeFixture, unittest.TestCase):
             attacker.acquired_control_turn_count = -1
         for card in (source, bounce):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda session: session.state.pending_decision.kind == "combat.attackers")
         declaration = {"action_id": "attack", "attackers": dict(zip(
             (card.ref for card in attackers), ("B", "B", "C", walker.ref),

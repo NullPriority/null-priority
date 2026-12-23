@@ -8,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -21,16 +22,11 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class StackCounterCharacteristicFollowupTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "stack-counter-characteristic-followups.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/stack-counter-characteristic-followups-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original spell characteristics", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="stack-counter-characteristic-followups.sqlite3",
+        sources=("stack-counter-characteristic-followups-cards.json",),
+        deck_name="Original spell characteristics",
+    )
 
     def test_complete_originals_admit_only_the_fixed_target_and_trailing_result(self):
         for name, condition, altered in (

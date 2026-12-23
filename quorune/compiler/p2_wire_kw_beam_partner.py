@@ -135,10 +135,7 @@ def _compile_beam_me_up_keyword_faces(
                     ),
                     residual_ids=residual_ids,
                     runtime_coverage=("beam_me_up_fixed_mana",),
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure is not None else (),
-                    capability_profile=closure.profile if closure is not None else None,
-                    capability_fingerprint=closure.fingerprint if closure is not None else None,
+                    **gate.node_capabilities(closure_is_not_none=True),
                 )
             )
         if not changed:
@@ -246,10 +243,7 @@ def _compile_marooned_faces(
                     ),
                     residual_ids=combined_residuals,
                     runtime_coverage=("cant_be_beamed_up_continuous",),
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure is not None else (),
-                    capability_profile=closure.profile if closure is not None else None,
-                    capability_fingerprint=closure.fingerprint if closure is not None else None,
+                    **gate.node_capabilities(closure_is_not_none=True),
                 )
             )
             if untap_handler is not None:
@@ -293,16 +287,7 @@ def _compile_marooned_faces(
                         handlers=(untap_descriptor,),
                         residual_ids=untap_residuals,
                         runtime_coverage=("untap_step_static_participation",),
-                        capability_dependencies=untap_gate.capabilities,
-                        capability_closure=(
-                            untap_closure.reachable if untap_closure is not None else ()
-                        ),
-                        capability_profile=(
-                            untap_closure.profile if untap_closure is not None else None
-                        ),
-                        capability_fingerprint=(
-                            untap_closure.fingerprint if untap_closure is not None else None
-                        ),
+                        **untap_gate.node_capabilities(closure_is_not_none=True),
                     )
                 )
         if not changed:
@@ -396,10 +381,7 @@ def _compile_scotty_faces(
                     ),
                     residual_ids=residual_ids,
                     runtime_coverage=("beam_me_up_fixed_mana", "cant_be_beamed_up_continuous"),
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure is not None else (),
-                    capability_profile=closure.profile if closure is not None else None,
-                    capability_fingerprint=closure.fingerprint if closure is not None else None,
+                    **gate.node_capabilities(closure_is_not_none=True),
                 )
             )
         if not changed:
@@ -495,10 +477,7 @@ def _compile_akroma_faces(
                     ),
                     residual_ids=residual_ids,
                     runtime_coverage=("requires_effect_lowering", "partner_ability_reference", "akroma_multi_keyword_combat_pump"),
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure is not None else (),
-                    capability_profile=closure.profile if closure is not None else None,
-                    capability_fingerprint=closure.fingerprint if closure is not None else None,
+                    **gate.node_capabilities(closure_is_not_none=True),
                 )
             )
         if not changed:

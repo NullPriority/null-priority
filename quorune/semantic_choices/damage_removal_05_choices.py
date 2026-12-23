@@ -44,6 +44,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_03_runtime import (
     SCATTERING_STROKE_CAPABILITY,
     SCATTERING_STROKE_HANDLER_ID,
@@ -107,10 +108,9 @@ class EnsnaredMaraVillainousChoiceHandler:
                 raise SemanticChoiceError("Only the resolving controller starts Ensnared by the Mara")
             opponents = tuple(p for p in context.query.apnap_order if p != controller)
             if not opponents:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(reason="No opponents face a villainous choice."),
+                    reason="No opponents face a villainous choice.",
                 )
             first = FrozenMap({
                 **dict(effect),
@@ -120,10 +120,10 @@ class EnsnaredMaraVillainousChoiceHandler:
                 "player": opponents[0],
                 "stack_ref": context.stack_ref,
             })
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Order Ensnared by the Mara villainous choices", prepend_effects=(first,)),
+                reason="Order Ensnared by the Mara villainous choices",
+                prepend_effects=(first,),
             )
 
         order = tuple(effect["order"])
@@ -144,22 +144,20 @@ class EnsnaredMaraVillainousChoiceHandler:
                 if remaining
                 else ()
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Skip departed opponent", prepend_effects=next_effects),
+                reason="Skip departed opponent",
+                prepend_effects=next_effects,
             )
         options = _mara_options(context.stack_ref, current_player, str(effect["controller"]))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{ENSNARED_MARA_NAME}: Face a villainous choice — exile until a nonland card "
-                    f"({effect['controller']} may cast it for free), or exile the top four cards and "
-                    f"take damage equal to their total mana value."
-                ),
-                choice=ScalarChoice("value", options),
-                public_context=FrozenMap({"opponent": current_player, "stack_ref": context.stack_ref}),
+        return requested_preparation(
+            prompt=(
+                f"{ENSNARED_MARA_NAME}: Face a villainous choice — exile until a nonland card "
+                f"({effect['controller']} may cast it for free), or exile the top four cards and "
+                f"take damage equal to their total mana value."
             ),
+            choice=ScalarChoice("value", options),
+            public_context=FrozenMap({"opponent": current_player, "stack_ref": context.stack_ref}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -210,7 +208,7 @@ class EnsnaredMaraVillainousChoiceHandler:
                     "player": remaining[0],
                 })
             )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=tuple(prepended))
+        return intent_completion(intent=intent, prepend_effects=tuple(prepended))
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,18 +242,15 @@ class EnsnaredMaraCastChoiceHandler:
         logical = effect.get("_logical_object_id")
         card_name = effect.get("_card_name") or "the exiled card"
         if not isinstance(card_ref, str) or not card_ref or not isinstance(logical, str) or not logical:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No castable nonland card was exiled."),
+                reason="No castable nonland card was exiled.",
             )
         options = (f"cast:{card_ref}", "decline")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{ENSNARED_MARA_NAME}: Cast {card_name} without paying its mana cost?",
-                choice=ScalarChoice("value", options),
-                public_context=FrozenMap({"card": card_ref, "name": str(card_name)}),
-            ),
+        return requested_preparation(
+            prompt=f"{ENSNARED_MARA_NAME}: Cast {card_name} without paying its mana cost?",
+            choice=ScalarChoice("value", options),
+            public_context=FrozenMap({"card": card_ref, "name": str(card_name)}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -272,16 +267,14 @@ class EnsnaredMaraCastChoiceHandler:
             raise SemanticChoiceError("Choose cast or decline for Ensnared by the Mara")
         if choice == "decline":
             return SemanticChoiceCompletion()
-        return SemanticChoiceCompletion(
-            intents=(
-                EnsnaredMaraFreeCastIntent(
-                    actor=controller,
-                    stack_ref=stack_ref,
-                    card_ref=card_ref,
-                    expected_logical_object_id=logical,
-                    reason=ENSNARED_MARA_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=EnsnaredMaraFreeCastIntent(
+                actor=controller,
+                stack_ref=stack_ref,
+                card_ref=card_ref,
+                expected_logical_object_id=logical,
+                reason=ENSNARED_MARA_NAME,
+            ),
         )
 
 
@@ -325,10 +318,9 @@ class GreatIntelligenceVillainousChoiceHandler:
             if context.actor != controller or controller not in context.query.active_seats:
                 raise SemanticChoiceError("Only the resolving controller starts Great Intelligence's Plan")
             if type(opponent) is not str or opponent not in context.query.active_seats or opponent == controller:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(reason="Target opponent is no longer in the game."),
+                    reason="Target opponent is no longer in the game.",
                 )
             round_eff = FrozenMap({
                 **dict(effect),
@@ -338,33 +330,27 @@ class GreatIntelligenceVillainousChoiceHandler:
                 "started": True,
                 "stack_ref": context.stack_ref,
             })
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Offer villainous choice to target opponent",
-                    prepend_effects=(round_eff,),
-                ),
+                reason="Offer villainous choice to target opponent",
+                prepend_effects=(round_eff,),
             )
 
         if effect.get("stack_ref") != context.stack_ref or context.actor != opponent:
             raise SemanticChoiceError("Wrong actor for Great Intelligence's Plan villainous choice")
         if opponent not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Target opponent departed."),
+                reason="Target opponent departed.",
             )
         options = _gip_options(context.stack_ref, str(opponent), str(effect["controller"]))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{GREAT_INTELLIGENCE_NAME}: Face a villainous choice — discard three cards, "
-                    f"or {effect['controller']} may cast a spell from their hand without paying its mana cost."
-                ),
-                choice=ScalarChoice("value", options),
-                public_context=FrozenMap({"opponent": opponent, "stack_ref": context.stack_ref}),
+        return requested_preparation(
+            prompt=(
+                f"{GREAT_INTELLIGENCE_NAME}: Face a villainous choice — discard three cards, "
+                f"or {effect['controller']} may cast a spell from their hand without paying its mana cost."
             ),
+            choice=ScalarChoice("value", options),
+            public_context=FrozenMap({"opponent": opponent, "stack_ref": context.stack_ref}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -429,20 +415,18 @@ class GreatIntelligenceDiscardChoiceHandler:
         if type(player) is not str or player != context.actor:
             raise SemanticChoiceError("Wrong actor for Great Intelligence's Plan discard")
         if player not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Discarding player departed."),
+                reason="Discarding player departed.",
             )
         rows = sorted(
             context.query.objects(zones=("hand",), owner=player),
             key=lambda r: r.ref,
         )
         if not rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No cards in hand to discard."),
+                reason="No cards in hand to discard.",
             )
         if len(rows) <= count:
             intent = GreatIntelligenceDiscardIntent(
@@ -452,26 +436,23 @@ class GreatIntelligenceDiscardChoiceHandler:
                 expected_logical_ids=tuple(r.logical_object_id for r in rows),
                 reason=GREAT_INTELLIGENCE_NAME,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason=f"Discard all {len(rows)} card(s) in hand."),
-                preparation_intents=(intent,),
+                reason=f"Discard all {len(rows)} card(s) in hand.",
+                intent=intent,
             )
         candidates = FrozenMap({r.ref: r.logical_object_id for r in rows})
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{GREAT_INTELLIGENCE_NAME}: Discard {count} cards.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("hand",),
-                    minimum=count,
-                    maximum=count,
-                    optional=False,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                ),
+        return requested_preparation(
+            prompt=f"{GREAT_INTELLIGENCE_NAME}: Discard {count} cards.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("hand",),
+                minimum=count,
+                maximum=count,
+                optional=False,
+                visibility="actor_private",
+                owner_relation="actor",
             ),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
@@ -496,16 +477,14 @@ class GreatIntelligenceDiscardChoiceHandler:
             seen.add(ref)
             refs.append(ref)
             logical_ids.append(str(candidates[ref]))
-        return SemanticChoiceCompletion(
-            intents=(
-                GreatIntelligenceDiscardIntent(
-                    actor=player,
-                    stack_ref=str(effect["stack_ref"]),
-                    card_refs=tuple(refs),
-                    expected_logical_ids=tuple(logical_ids),
-                    reason=GREAT_INTELLIGENCE_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=GreatIntelligenceDiscardIntent(
+                actor=player,
+                stack_ref=str(effect["stack_ref"]),
+                card_refs=tuple(refs),
+                expected_logical_ids=tuple(logical_ids),
+                reason=GREAT_INTELLIGENCE_NAME,
+            ),
         )
 
 
@@ -535,24 +514,21 @@ class GreatIntelligenceHandCastChoiceHandler:
             raise SemanticChoiceError("Only Great Intelligence's Plan controller may cast from hand")
         candidates = effect.get("_candidates")
         if not isinstance(candidates, Mapping) or not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No castable spells in hand."),
+                reason="No castable spells in hand.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{GREAT_INTELLIGENCE_NAME}: You may cast a spell from your hand without paying its mana cost.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                ),
+        return requested_preparation(
+            prompt=f"{GREAT_INTELLIGENCE_NAME}: You may cast a spell from your hand without paying its mana cost.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("hand",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="actor",
             ),
             continuation_effect=FrozenMap(dict(effect)),
         )
@@ -572,16 +548,14 @@ class GreatIntelligenceHandCastChoiceHandler:
         ref = selected[0]
         if type(ref) is not str or ref not in candidates:
             raise SemanticChoiceError(f"Card {ref!r} is not a legal free-cast spell in hand")
-        return SemanticChoiceCompletion(
-            intents=(
-                GreatIntelligenceFreeCastIntent(
-                    actor=controller,
-                    stack_ref=str(effect["stack_ref"]),
-                    card_ref=ref,
-                    expected_logical_object_id=str(candidates[ref]),
-                    reason=GREAT_INTELLIGENCE_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=GreatIntelligenceFreeCastIntent(
+                actor=controller,
+                stack_ref=str(effect["stack_ref"]),
+                card_ref=ref,
+                expected_logical_object_id=str(candidates[ref]),
+                reason=GREAT_INTELLIGENCE_NAME,
+            ),
         )
 
 
@@ -660,10 +634,9 @@ class HuntedByTheFamilyChoiceHandler:
             raw_targets = tuple(effect.get("targets") or ())
             picked = _next_hunted_target(raw_targets, context.query, controller)
             if picked is None:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(reason="No legal target creatures remain for Hunted by The Family."),
+                    reason="No legal target creatures remain for Hunted by The Family.",
                 )
             current_target, target_controller, remaining = picked
             round_eff = FrozenMap({
@@ -676,13 +649,10 @@ class HuntedByTheFamilyChoiceHandler:
                 "current_target": current_target,
                 "remaining_targets": remaining,
             })
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Order Hunted by The Family villainous choices in APNAP order",
-                    prepend_effects=(round_eff,),
-                ),
+                reason="Order Hunted by The Family villainous choices in APNAP order",
+                prepend_effects=(round_eff,),
             )
 
         current_target = effect.get("current_target")
@@ -715,27 +685,25 @@ class HuntedByTheFamilyChoiceHandler:
                 if picked is not None
                 else ()
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Skip departed creature or controller", prepend_effects=next_effects),
+                reason="Skip departed creature or controller",
+                prepend_effects=next_effects,
             )
 
         options = _hunted_options(context.stack_ref, ref, str(target_controller), str(effect["controller"]))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{HUNTED_FAMILY_NAME}: For {row.printed_name} ({ref}), face a villainous choice — "
-                    f"it becomes a 1/1 white Human creature and loses all abilities, or "
-                    f"{effect['controller']} creates a token that's a copy of it."
-                ),
-                choice=ScalarChoice("value", options),
-                public_context=FrozenMap({
-                    "target": ref,
-                    "controller": target_controller,
-                    "stack_ref": context.stack_ref,
-                }),
+        return requested_preparation(
+            prompt=(
+                f"{HUNTED_FAMILY_NAME}: For {row.printed_name} ({ref}), face a villainous choice — "
+                f"it becomes a 1/1 white Human creature and loses all abilities, or "
+                f"{effect['controller']} creates a token that's a copy of it."
             ),
+            choice=ScalarChoice("value", options),
+            public_context=FrozenMap({
+                "target": ref,
+                "controller": target_controller,
+                "stack_ref": context.stack_ref,
+            }),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -781,7 +749,7 @@ class HuntedByTheFamilyChoiceHandler:
             if picked is not None
             else ()
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=prepend)
+        return intent_completion(intent=intent, prepend_effects=prepend)
 
 
 # === p2_b5_01_choices ===
@@ -912,8 +880,7 @@ class ScatteringStrokeChoiceHandler:
                 opponent_placement=opponent_placement,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SCATTERING_STROKE_OP,
@@ -926,11 +893,8 @@ class ScatteringStrokeChoiceHandler:
                         "opponent_placement": opponent_placement,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_spell_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_spell_target",
             )
 
         if not legal:
@@ -943,8 +907,7 @@ class ScatteringStrokeChoiceHandler:
                 opponent_placement=opponent_placement,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SCATTERING_STROKE_OP,
@@ -957,11 +920,8 @@ class ScatteringStrokeChoiceHandler:
                         "opponent_placement": opponent_placement,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_spell_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_spell_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -970,9 +930,6 @@ class ScatteringStrokeChoiceHandler:
                 field_name="target_stack_id",
                 legal_refs=legal,
                 zones=("stack",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -996,7 +953,6 @@ class ScatteringStrokeChoiceHandler:
                     "opponent_placement": opponent_placement,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1031,9 +987,8 @@ class ScatteringStrokeChoiceHandler:
             opponent_placement=opponent_placement,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1093,8 +1048,7 @@ class ScatteringStrokeManaChoiceHandler:
                 add_mana=add_mana,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SCATTERING_STROKE_MANA_OP,
@@ -1105,11 +1059,8 @@ class ScatteringStrokeManaChoiceHandler:
                         "add_mana": add_mana,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_mana_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_mana_choice",
             )
 
         if amount <= 0:
@@ -1120,8 +1071,7 @@ class ScatteringStrokeManaChoiceHandler:
                 add_mana=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SCATTERING_STROKE_MANA_OP,
@@ -1132,11 +1082,8 @@ class ScatteringStrokeManaChoiceHandler:
                         "add_mana": False,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="zero_mana_to_add",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="zero_mana_to_add",
             )
 
         request = SemanticChoiceRequest(
@@ -1162,7 +1109,6 @@ class ScatteringStrokeManaChoiceHandler:
                     "amount": amount,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1187,9 +1133,8 @@ class ScatteringStrokeManaChoiceHandler:
             add_mana=add_mana,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1273,8 +1218,7 @@ class VengefulRebirthChoiceHandler:
                 damage_target_ref=damage_target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": VENGEFUL_REBIRTH_OP,
@@ -1285,11 +1229,8 @@ class VengefulRebirthChoiceHandler:
                         "damage_target_ref": damage_target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_graveyard_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_graveyard_target",
             )
 
         if not legal_gy:
@@ -1300,8 +1241,7 @@ class VengefulRebirthChoiceHandler:
                 damage_target_ref=damage_target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": VENGEFUL_REBIRTH_OP,
@@ -1312,11 +1252,8 @@ class VengefulRebirthChoiceHandler:
                         "damage_target_ref": damage_target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_graveyard_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_graveyard_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1325,9 +1262,6 @@ class VengefulRebirthChoiceHandler:
                 field_name="graveyard_card_ref",
                 legal_refs=legal_gy,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1349,7 +1283,6 @@ class VengefulRebirthChoiceHandler:
                     "damage_target_ref": damage_target_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1383,9 +1316,8 @@ class VengefulRebirthChoiceHandler:
             damage_target_ref=damage_target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

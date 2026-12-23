@@ -1,5 +1,6 @@
 """The three printed originals privately inspect one top card and may put a land in tapped."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_battlefield_model import private_top_land_entry_effect
@@ -22,16 +24,11 @@ ORIGINALS = (SCOPE, *VEHICLES)
 
 
 class PrivateTopLandBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "private-top-land-battlefield.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/private-top-land-battlefield-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private top land", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="private-top-land-battlefield.sqlite3",
+        sources=("private-top-land-battlefield-cards.json",),
+        deck_name="Private top land",
+    )
 
     def test_three_complete_originals_share_the_private_singleton_and_real_attack_scope(self):
         for name in ORIGINALS:
@@ -61,9 +58,7 @@ class PrivateTopLandBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         else:
             top = self.add(game.engine, top_name, zone="library", ref="private-inspected-top")
         hand = self.add(game.engine, "Island", zone="hand", ref="ordinary-land-play") if extra_land else None
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         self.cast_for(game, "A", source, reserve={"C": 1})
         self.resolve_top(game)
         self.priority(game, "A")
@@ -139,10 +134,7 @@ class PrivateTopLandBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
                 pilot = self.add(game.engine, "Rumbling Baloth")
                 fervor = self.add(game.engine, "Fervor")
                 top = self.add(game.engine, "Forest", zone="library", ref="vehicle-private-land")
-                self.assert_closed(game, source)
-                self.assert_closed(game, fervor)
-                self.prepare(game, mana={"C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, fervor, mana={"C": 3})
                 self.cast_for(game, "A", source)
                 self.resolve_top(game)
                 self.priority(game, "A")

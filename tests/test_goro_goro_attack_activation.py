@@ -1,5 +1,6 @@
 """Goro-Goro's Dragon requires the same controlled creature to attack while modified."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -19,16 +21,11 @@ CARD = "Goro-Goro, Disciple of Ryusei"
 
 
 class GoroGoroAttackActivationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "goro-goro-attack-activation.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/goro-goro-attack-activation-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Modified attacker", [DeckEntry(commander, 1, "commander"),
-                                                       DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="goro-goro-attack-activation.sqlite3",
+        sources=("goro-goro-attack-activation-cards.json",),
+        deck_name="Modified attacker",
+    )
 
     def test_exact_native_activation_restriction_uses_both_public_states(self):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -53,9 +50,7 @@ class GoroGoroAttackActivationTests(InheritedNativeFixture, unittest.TestCase):
                 attacker.acquired_control_turn_count = -1
                 for index in range(5):
                     self.add(game.engine, "Mountain", ref=f"goro-modified-mana-{index}")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
 
                 ability, = [row for row in game.engine._activated_abilities(game.state.cards[source.object_id])
                             if row.activation_conditions]

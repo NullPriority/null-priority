@@ -25,6 +25,7 @@ from ..semantic_runtime.draw_library_arcane_bag_runtime import (
     legal_arcane_endeavor_cast_refs,
     roll_arcane_endeavor_d8s,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -61,6 +62,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
 from ..semantic_runtime.draw_library_08_runtime import (
     MANA_COLORS,
@@ -151,24 +153,22 @@ class ArcaneEndeavorRollChoiceHandler:
                 "_rolls": rolls,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{ARCANE_ENDEAVOR_NAME}: Rolled {rolls[0]} and {rolls[1]}. "
-                    f"Choose result index (0 for {rolls[0]}, 1 for {rolls[1]}) to draw cards."
-                ),
-                choice=ScalarChoice(
-                    field_name="chosen_index",
-                    legal_values=(0, 1),
-                    value_type="integer",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": ARCANE_ENDEAVOR_NAME,
-                        "source_ref": source_ref,
-                        "rolls": rolls,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{ARCANE_ENDEAVOR_NAME}: Rolled {rolls[0]} and {rolls[1]}. "
+                f"Choose result index (0 for {rolls[0]}, 1 for {rolls[1]}) to draw cards."
+            ),
+            choice=ScalarChoice(
+                field_name="chosen_index",
+                legal_values=(0, 1),
+                value_type="integer",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": ARCANE_ENDEAVOR_NAME,
+                    "source_ref": source_ref,
+                    "rolls": rolls,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -208,8 +208,8 @@ class ArcaneEndeavorRollChoiceHandler:
                 "_cast_mv_limit": other_result,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(draw_intent,),
+        return intent_completion(
+            intent=draw_intent,
             prepend_effects=(cast_followup,),
         )
 
@@ -263,11 +263,10 @@ class ArcaneEndeavorCastChoiceHandler:
                 card_ref=None,
                 cast_mv_limit=mv_limit,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="arcane_endeavor_no_legal_spell"),
+                intent=intent,
+                reason="arcane_endeavor_no_legal_spell",
             )
 
         continuation = FrozenMap(
@@ -279,29 +278,26 @@ class ArcaneEndeavorCastChoiceHandler:
                 "_legal_refs": legal_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{ARCANE_ENDEAVOR_NAME}: You may cast an instant or sorcery spell "
-                    f"with mana value <= {mv_limit} from your hand without paying its mana cost."
-                ),
-                choice=ObjectChoice(
-                    field_name="card_ref",
-                    legal_refs=legal_refs,
-                    zones=("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="you",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": ARCANE_ENDEAVOR_NAME,
-                        "source_ref": source_ref,
-                        "cast_mv_limit": mv_limit,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{ARCANE_ENDEAVOR_NAME}: You may cast an instant or sorcery spell "
+                f"with mana value <= {mv_limit} from your hand without paying its mana cost."
+            ),
+            choice=ObjectChoice(
+                field_name="card_ref",
+                legal_refs=legal_refs,
+                zones=("hand",),
+                minimum=0,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="you",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": ARCANE_ENDEAVOR_NAME,
+                    "source_ref": source_ref,
+                    "cast_mv_limit": mv_limit,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -348,7 +344,7 @@ class ArcaneEndeavorCastChoiceHandler:
             card_ref=chosen_ref,
             cast_mv_limit=mv_limit,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -389,11 +385,10 @@ class BagOfTricksChoiceHandler:
             actor=actor,
             source_ref=source_ref,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(reason="bag_of_tricks_roll_and_reveal"),
+            intent=intent,
+            reason="bag_of_tricks_roll_and_reveal",
         )
 
     def complete(
@@ -458,20 +453,17 @@ class HurlThroughHellChoiceHandler:
 
         candidates = legal_battlefield_creatures(context)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="no_legal_creature_targets"),
+                reason="no_legal_creature_targets",
             )
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt="Choose target creature to exile with Hurl Through Hell.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=candidates,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -481,10 +473,6 @@ class HurlThroughHellChoiceHandler:
                     "candidate_refs": candidates,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -504,13 +492,11 @@ class HurlThroughHellChoiceHandler:
             raise SemanticChoiceError(
                 f"Hurl Through Hell requires one legal creature target; got {selected!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                HurlThroughHellIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=selected[0],
-                ),
+        return intent_completion(
+            intent=HurlThroughHellIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=selected[0],
             ),
         )
 
@@ -571,20 +557,17 @@ class NethereseFocusBeamChoiceHandler:
         top_cards = top_n_library_cards(context, actor, roll_result)
         candidate_refs = tuple(card.ref for card in top_cards)
         if not candidate_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    NethereseFocusBeamIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        roll_result=roll_result,
-                        sides=4,
-                        top_refs=(),
-                        bottom_refs=(),
-                    ),
+                intent=NethereseFocusBeamIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    roll_result=roll_result,
+                    sides=4,
+                    top_refs=(),
+                    bottom_refs=(),
                 ),
-                auto_continue=AutoContinue(reason="empty_library_scry"),
+                reason="empty_library_scry",
             )
 
         cont = dict(effect)
@@ -655,16 +638,14 @@ class NethereseFocusBeamChoiceHandler:
             seen.add(ref)
 
         top_refs = tuple(ref for ref in candidate_refs if ref not in seen)
-        return SemanticChoiceCompletion(
-            intents=(
-                NethereseFocusBeamIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    roll_result=roll_result,
-                    sides=4,
-                    top_refs=top_refs,
-                    bottom_refs=bottom_selected,
-                ),
+        return intent_completion(
+            intent=NethereseFocusBeamIntent(
+                actor=actor,
+                source_ref=source_ref,
+                roll_result=roll_result,
+                sides=4,
+                top_refs=top_refs,
+                bottom_refs=bottom_selected,
             ),
         )
 
@@ -720,18 +701,15 @@ class NetheresePerfectIlluminationChoiceHandler:
             )
         sides = int(effect.get("sides", 4))
         natural_result = int(effect.get("natural_result", sides))
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(
-                NetheresePerfectIlluminationIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    sides=sides,
-                    natural_result=natural_result,
-                ),
+            intent=NetheresePerfectIlluminationIntent(
+                actor=actor,
+                source_ref=source_ref,
+                sides=sides,
+                natural_result=natural_result,
             ),
-            auto_continue=AutoContinue(reason="perfect_illumination_auto_draw"),
+            reason="perfect_illumination_auto_draw",
         )
 
     def complete(
@@ -854,10 +832,9 @@ class SpectralSearchlightChoiceHandler:
         # Step 1: Controller chooses a player still in the game.
         players = legal_players_in_game(context)
         if not players:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="no_players_in_game"),
+                reason="no_players_in_game",
             )
 
         request = SemanticChoiceRequest(
@@ -907,14 +884,12 @@ class SpectralSearchlightChoiceHandler:
                     f"Spectral Searchlight requires a color in {MANA_COLORS}; "
                     f"got {chosen_color!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    SpectralSearchlightIntent(
-                        actor=controller,
-                        source_ref=source_ref,
-                        chosen_player=chosen_player,
-                        chosen_color=chosen_color,
-                    ),
+            return intent_completion(
+                intent=SpectralSearchlightIntent(
+                    actor=controller,
+                    source_ref=source_ref,
+                    chosen_player=chosen_player,
+                    chosen_color=chosen_color,
                 ),
             )
 
@@ -980,20 +955,17 @@ class WillowduskChoiceHandler:
 
         candidates = legal_other_battlefield_creatures(context, source_ref)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="no_legal_other_creature_targets"),
+                reason="no_legal_other_creature_targets",
             )
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt="Choose another target creature for Willowdusk, Essence Seer.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=candidates,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -1003,10 +975,6 @@ class WillowduskChoiceHandler:
                     "candidate_refs": candidates,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1029,13 +997,11 @@ class WillowduskChoiceHandler:
                 "Willowdusk, Essence Seer requires one legal other creature target; "
                 f"got {selected!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                WillowduskCountersIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=selected[0],
-                ),
+        return intent_completion(
+            intent=WillowduskCountersIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=selected[0],
             ),
         )
 
@@ -1126,14 +1092,10 @@ class DoomsdayChoiceHandler:
                 chosen_refs=(),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="empty_library_and_graveyard",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="empty_library_and_graveyard",
             )
 
         required = min(choose_count, len(pool))
@@ -1148,7 +1110,6 @@ class DoomsdayChoiceHandler:
                 zones=("library", "graveyard"),
                 minimum=required,
                 maximum=required,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1163,7 +1124,6 @@ class DoomsdayChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1201,7 +1161,7 @@ class DoomsdayChoiceHandler:
             chosen_refs=chosen,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1260,14 +1220,10 @@ class DoormanChoiceHandler:
                 forbidden_blocker_subtypes=forbidden_subtypes,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1276,9 +1232,6 @@ class DoormanChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1294,7 +1247,6 @@ class DoormanChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1334,7 +1286,7 @@ class DoormanChoiceHandler:
             forbidden_blocker_subtypes=forbidden_subtypes,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_27_CHOICE_HANDLERS = (

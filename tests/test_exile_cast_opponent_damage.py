@@ -1,5 +1,6 @@
 """The actual exile cast selects one complete opponent damage result."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -24,16 +26,11 @@ from test_controller_creature_keyword_absence import register_card
 class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
     playing = untap_fixture.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "exile-cast-opponent-damage.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/exile-cast-opponent-damage-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original or copied spell", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="exile-cast-opponent-damage.sqlite3",
+        sources=("exile-cast-opponent-damage-cards.json",),
+        deck_name="Original or copied spell",
+    )
 
     def test_complete_original_keeps_the_same_damage_set_and_independent_foretell(self):
         admitted, semantics = register_card(self.db, self.registry, "Delayed Blast Fireball")
@@ -76,9 +73,7 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(61415011)
         spell = self.add(game.engine, "Delayed Blast Fireball", zone="hand")
         creatures = self.setup_creatures(game)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "R": 2})
         self.cast_for(game, "A", spell)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -125,15 +120,13 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
                   for ref in ("foretell-z", "foretell-a")]
         for spell in spells:
             self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         for spell in spells:
             self.priority(game, "A")
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             row, = (v for v in actions if v.get("action") == "stage_cast_lifecycle"
                     and v.get("card") == spell.ref)
-            staged = game.act("pilot:A", {"action_id": row["id"], "pay": "auto"})
-            self.assertTrue(staged.ok, staged.summary)
+            staged = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": row["id"], "pay": "auto"})
         self.assertNotIn(spells[0].printed_name, json.dumps(game.packet("spectator", full=True)))
         return self.replay(game, load=True), spells
 
@@ -226,13 +219,10 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
         creatures = self.setup_creatures(game)
         for index, name in enumerate(("Mountain", "Mountain", "Wastes", "Wastes", "Wastes", "Wastes")):
             self.add(game.engine, name, ref=f"fireball-foretell-mana-{index}")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2})
         row, = (value for value in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 if value.get("action") == "stage_cast_lifecycle" and value.get("card") == spell.ref)
-        staged = game.act("pilot:A", {"action_id": row["id"], "pay": "auto"})
-        self.assertTrue(staged.ok, staged.summary)
+        staged = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": row["id"], "pay": "auto"})
         source = game.state.cards[spell.object_id]
         self.assertEqual(("exile", True, ["A"]), (source.zone, source.face_down, source.known_to))
         for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
@@ -257,9 +247,8 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
         source = game.state.cards[spell.object_id]
         offer = self.action(game, "A", source)
         self.assertIn("foretell", {option["id"] for option in offer["cost_options"]})
-        cast = game.act("pilot:A", {"action_id": offer["id"], "from": "exile",
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "from": "exile",
                                     "cost_option": "foretell", "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("exile", game.state.stack[-1].context["cast_origin"])
         public = game.packet("spectator", full=True)
         self.assertEqual([], public["state"]["players"]["A"]["ex"])

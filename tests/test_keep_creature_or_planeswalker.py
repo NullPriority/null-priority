@@ -1,3 +1,4 @@
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -31,18 +32,13 @@ class KeepCreatureOrPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase)
     start = stock.KeepPermanentsByTypeTests.start
     zone = stock.KeepPermanentsByTypeTests.zone
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "single-keep.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / FIXTURE], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Keep one and wait", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='single-keep.sqlite3',
+        sources=('bound-effect-program-cards.json', 'keep-creature-or-planeswalker-cards.json'),
+        deck_name='Keep one and wait',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def trimmed_session(self, seed):
         game = self.session(seed)

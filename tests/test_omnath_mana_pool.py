@@ -1,5 +1,6 @@
 """Pinned colored mana retention and live self-statistics through native actions."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -20,17 +22,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class OmnathManaPoolTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "green-retention.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/omnath-mana-pool-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Green retention", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="green-retention.sqlite3",
+        sources=("omnath-mana-pool-cards.json",),
+        deck_name="Green retention",
+    )
 
     def stats(self, game, card):
         return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
@@ -111,8 +107,7 @@ class OmnathManaPoolTests(InheritedNativeFixture, unittest.TestCase):
         swamp = self.add(game.engine, "Swamp", seat="B")
         equipment = self.add(game.engine, "Bonesplitter", seat="B", zone="hand")
         creature = self.add(game.engine, "Walking Corpse", seat="B", zone="hand")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         OptionalResultFollowupFixture.finish_turn(self, game)
         self.until(game, lambda s: self.trigger_count(s, source) == 1)
         game = self.replay(game, load=True)
@@ -144,9 +139,7 @@ class OmnathManaPoolTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(name=name):
                 game = self.session(389610640+index)
                 source = self.add(game.engine, name, seat=controller)
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 OptionalResultFollowupFixture.finish_turn(self, game)
                 self.assertEqual("B", game.state.active_player)
                 self.until(game, lambda s: self.trigger_count(s, source) == 1)
@@ -167,8 +160,7 @@ class OmnathManaPoolTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.change_control(source.object_id, "A")
         self.assert_closed(game, source)
         murder = self.add(game.engine, "Murder", zone="hand")
-        self.prepare(game, mana={"B": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 2, "C": 1})
         self.cast(game, "A", murder, [source.ref])
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)

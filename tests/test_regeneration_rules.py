@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.attachment_references import AttachmentReferenceKind
 from quorune.carddb import CardDatabase, CardRecord
@@ -557,14 +559,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     def add_card(
         self,
@@ -672,11 +667,10 @@ class RegenerationRuntimeTests(unittest.TestCase):
         }
         self.assertNotIn(unpayable_action, unpayable_offers)
         before_unpayable = authoritative_state_hash(unpayable.state)
-        rejected = unpayable.act(
+        rejected = scenario.rejected_action_without_message(self, unpayable.act,
             "pilot:A",
             {"action_id": unpayable_action},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(
             before_unpayable,
             authoritative_state_hash(unpayable.state),
@@ -698,8 +692,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual(1, len(session.state.stack))
         self.assertEqual(source.object_id, session.state.stack[-1].source_object_id)
         self.pass_until_resolved(session)
@@ -732,17 +725,14 @@ class RegenerationRuntimeTests(unittest.TestCase):
                     if ability.effect_text.rstrip(".").casefold() == "regenerate skithiryx")
         command = {"action_id": f"activate:{dragon.ref}:{ability.ability_id}", "pay": "auto"}
         before = authoritative_state_hash(session.state)
-        rejected = session.act("pilot:B", command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:B", command)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.pass_until_resolved(session)
         self.assertEqual((1, 0), (dragon.regeneration_shields, session.state.players["A"].mana_pool["B"]))
         for index, shock in enumerate(shocks):
             if session.state.priority_player == "A":
-                yielded = session.act("pilot:A", {"action_id": "pass"})
-                self.assertTrue(yielded.ok, yielded.summary)
+                yielded = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
             self.assertEqual("B", session.state.priority_player)
             cast = session.act("pilot:B", {"action_id": "cast:" + shock.ref, "targets": [dragon.ref], "pay": "auto"})
             self.assertTrue(cast.ok, cast.summary)
@@ -781,7 +771,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
@@ -790,7 +780,6 @@ class RegenerationRuntimeTests(unittest.TestCase):
                 "payment": {"W": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_until_resolved(session)
 
         self.assertEqual("graveyard", source.zone)
@@ -871,14 +860,13 @@ class RegenerationRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        choice = session.act(
+        choice = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "cards": [card.ref for card in discarded],
             },
         )
-        self.assertTrue(choice.ok, choice.summary)
         while (
             engine.state.pending_decision is not None
             and engine.state.pending_decision.kind == "replacement.order"
@@ -890,7 +878,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
             self.assertIsNotNone(projected)
             assert projected is not None
             selected = projected["ctx"]["options"][0]["id"]
-            replacement = session.act(
+            replacement = scenario.accepted_action(self, session.act,
                 principal,
                 {
                     "action_id": "choose",
@@ -899,7 +887,6 @@ class RegenerationRuntimeTests(unittest.TestCase):
                     "reason": "Choose the discard destination replacement.",
                 },
             )
-            self.assertTrue(replacement.ok, replacement.summary)
 
         self.assertTrue(all(card.zone == "exile" for card in discarded))
         self.assertTrue(all(card.counters["void"] == 1 for card in discarded))
@@ -913,8 +900,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
         ]
         self.assertEqual(1, len(offered))
         action_id = offered[0]["id"]
-        activated = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.pass_until_resolved(session)
 
         self.assertEqual(1, target.regeneration_shields)
@@ -1017,7 +1003,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
@@ -1025,7 +1011,6 @@ class RegenerationRuntimeTests(unittest.TestCase):
                 "payment": {"C": 2, "W": 2},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_until_resolved(session)
 
         self.assertEqual("graveyard", wrath.zone)
@@ -1278,8 +1263,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
                     session.initial_checkpoint = checkpoint_envelope(session.state)
                     session.commands.clear()
                     session.decisions.clear()
-                    accepted = session.act("pilot:A", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                     self.assertEqual(1, len(engine.state.stack))
                     self.pass_until_resolved(session)
                     self.assertEqual(1, target.regeneration_shields)
@@ -1467,8 +1451,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
                 session.initial_checkpoint = checkpoint_envelope(session.state)
                 session.commands.clear()
                 session.decisions.clear()
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.pass_until_resolved(session)
                 self.assertEqual(1, target.regeneration_shields)
                 for seat in "ABCD":

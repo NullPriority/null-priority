@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -7,8 +9,11 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_target_effect_sequences import (
     FIXED_SOURCE_CHARACTERISTIC_MECHANIC,
@@ -57,7 +62,7 @@ def record(
     type_line: str = "Creature — Test",
 ) -> CardRecord:
     creature = "Creature" in type_line
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="19000000-0000-4000-8000-000000000199",
         name="Fixed Source Characteristic Fixture",
         mana_cost="{2}",
@@ -66,17 +71,8 @@ def record(
         oracle_text=oracle_text,
         power="2" if creature else None,
         toughness="2" if creature else None,
-        loyalty=None,
-        defense=None,
         colors=("R",) if creature else (),
         color_identity=("R",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -804,8 +800,7 @@ class AnimationSubtypeActionTests(unittest.TestCase):
         command = {"action_id": action["id"], "pay": "auto"}
         if target is not None:
             command["targets"] = [target.ref]
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(0, sum(engine.state.players["A"].mana_pool.values()))
 
     def resolve(self, session):
@@ -969,15 +964,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def add_card(
         self,
@@ -1048,8 +1035,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        declared = session.act("pilot:A", {"a": "attack", "atk": {source.ref: "B"}})
-        self.assertTrue(declared.ok, declared.summary)
+        declared = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {source.ref: "B"}})
         matching = [item for item in engine.state.stack if item.source_object_id in {source.object_id, other.object_id}]
         self.assertEqual(1, len(matching))
         self.assertEqual(source.object_id, matching[0].source_object_id)
@@ -1071,8 +1057,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
             session.save(path)
             loaded = CommanderSession.load(self.db, path)
             self.assertEqual(before, authoritative_state_hash(loaded.engine.state))
-        chosen = session.act("pilot:A", {"a": "choose", "targets": [target.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"a": "choose", "targets": [target.ref]})
         self.resolve_stack(session)
         self.assertTrue(target.tapped)
         self.assertFalse(other.tapped)
@@ -1094,8 +1079,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(engine.state)
         self.assertFalse(session.act("pilot:B", {"action_id": offer["id"]}).ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertTrue(engine.state.stack)
         self.resolve_stack(session)
         current = engine.state.cards[land.object_id]
@@ -1120,8 +1104,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         offer = self.activation_offer(session, source)
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.resolve_stack(session)
         self.assertEqual(7, engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(6, engine._numeric_stat(other.object_id, "power"))
@@ -1172,14 +1155,12 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:A", {"a": "attack", "atk": {source.ref: "B"}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {source.ref: "B"}})
         self.assertEqual("semantic.target", engine.state.pending_decision.kind)
         schema = session.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
         self.assertIn(land.ref, schema["legal_refs"])
         self.assertNotIn(creature.ref, schema["legal_refs"])
-        result = session.act("pilot:A", {"a": "choose", "targets": [land.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "choose", "targets": [land.ref]})
         self.resolve_stack(session)
         self.assertEqual("battlefield", land.zone)
         self.assertEqual("A", land.controller)
@@ -1210,8 +1191,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         source.tapped=False
         self.prepare_main(session);offer=self.activation_offer(session,source)
         session.initial_checkpoint=checkpoint_envelope(engine.state);session.commands.clear();session.decisions.clear()
-        result=session.act('pilot:A',{'action_id':offer['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':offer['id'],'pay':'auto'})
         self.assertEqual(0,sum(engine.state.players['A'].mana_pool.values()))
         self.resolve_stack(session)
         current=engine._effective_card_data(source)
@@ -1263,8 +1243,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         source=self.add_card(session,name='Fixed Land Animation Fixture',ref='STALE-ANIMATION',trusted=True)
         engine.state.players['A'].mana_pool['C']=1
         self.prepare_main(session);offer=self.activation_offer(session,source)
-        result=session.act('pilot:A',{'action_id':offer['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':offer['id'],'pay':'auto'})
         old=source.logical_object_id
         engine.move_card(source.object_id,'hand',reason='bounded departure')
         engine.move_card(source.object_id,'battlefield',reason='bounded reentry')
@@ -1401,8 +1380,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
 
     def activate(self, session, source: CardInstance) -> None:
         offer = self.activation_offer(session, source)
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.resolve_stack(session)
 
     def test_artifact_animation_uses_one_multilayer_timestamp_and_replays(self):
@@ -1485,8 +1463,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         engine.state.players["A"].mana_pool["C"] = 1
         self.prepare_main(session)
         offer = self.activation_offer(session, growth)
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         engine.change_control(
             growth.object_id,
             "B",
@@ -1505,8 +1482,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         engine.state.players["A"].mana_pool["C"] = 1
         self.prepare_main(session)
         offer = self.activation_offer(session, growth)
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         engine.move_card(growth.object_id, "graveyard", log=False)
         engine.move_card(
             growth.object_id,
@@ -1539,14 +1515,13 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         )
         engine.state.players["A"].mana_pool["C"] = 4
         self.prepare_main(session)
-        equipped = session.act(
+        equipped = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{source.ref}:ab2",
                 "targets": [recipient.ref],
             },
         )
-        self.assertTrue(equipped.ok, equipped.summary)
         self.resolve_stack(session)
         self.assertEqual(recipient.object_id, source.attached_to)
         self.assertEqual(2, engine._numeric_stat(queen.object_id, "power"))
@@ -1735,28 +1710,22 @@ class TemporarySourceKeywordRuntimeTests(unittest.TestCase):
                     blocks = {}
                 else:
                     blocks = {blocker.ref: source.ref}
-                accepted = session.act("pilot:B", {"a": "block", "blk": blocks})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:B", {"a": "block", "blk": blocks})
                 self.replay(session, load=True)
 
 
 class ChosenCreatureTypeNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "temporary-creature-types.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "temporary-source-keyword-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Temporary creature type",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 24)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="temporary-creature-types.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "temporary-source-keyword-cards.json",
+        ),
+        deck_name="Temporary creature type",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+        land_count=24,
+    )
 
     def activate_type(self, session, source, targets=()):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -1791,9 +1760,7 @@ class ChosenCreatureTypeNativeTests(InheritedNativeFixture, unittest.TestCase):
         blink = self.add(session.engine, "Cloudshift", zone="hand")
         printed = self.subtypes(session, source)
         self.assertIn("defender", session.engine._combat_keywords(source))
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "W": 1})
         self.activate_type(session, source)
         reentry = self.replay(session, load=True)
 
@@ -1831,9 +1798,7 @@ class ChosenCreatureTypeNativeTests(InheritedNativeFixture, unittest.TestCase):
         blink = self.add(session.engine, "Cloudshift", seat="B", zone="hand")
         self.add(session.engine, "Generic Bound Plains", seat="B", ref="blink-payment")
         printed = self.subtypes(session, target)
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 1})
         self.activate_type(session, source, [target.ref])
         reentry = self.replay(session, load=True)
 
@@ -1857,9 +1822,7 @@ class ChosenCreatureTypeNativeTests(InheritedNativeFixture, unittest.TestCase):
         aura = self.add(session.engine, "Mistform Mask", zone="hand")
         target = self.add(session.engine, "Universal Automaton", seat="B")
         destroy = self.add(session.engine, "Disenchant", zone="hand")
-        self.assert_closed(session, aura)
-        self.prepare(session, mana={"C": 4, "W": 1, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, mana={"C": 4, "W": 1, "U": 1})
         self.cast(session, "A", aura, [target.ref])
         self.assertIsNone(self.resolve(session))
         self.assertGreater(len(self.subtypes(session, target)), 300)
@@ -1886,9 +1849,7 @@ class ChosenCreatureTypeNativeTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(session.engine, "Generic Bound Body", seat="B", ref="foreign-creature")
                 later = self.add(session.engine, "Phyrexian Walker", zone="hand")
                 foreign_printed = self.subtypes(session, foreign)
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 2, "U": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "U": 2})
                 if activated:
                     ability, = (ability for ability in session.engine._activated_abilities(source) if ability.tap_source)
                     actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -1914,15 +1875,12 @@ class ChosenCreatureTypeNativeTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(611821006)
         spell = self.add(session.engine, "Trickery Charm", zone="hand")
         target = self.add(session.engine, "Generic Bound Body", seat="B")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"U": 1})
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offered = next(action for action in actions if action["id"] == f"cast:{spell.ref}")
-        cast = session.act("pilot:A", {
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": offered["id"], "modes": ["mode_2"], "targets": [target.ref], "pay": "auto",
         })
-        self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("priority", session.state.pending_decision.kind)
         self.assertIn("Wall", self.type_options(session))
         self.choose_type(session, "Wizard")
@@ -1966,8 +1924,7 @@ class FixedBaseSubtypeNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(session, "A")
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
-        accepted = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("activated_ability", session.state.stack[-1].kind)
         self.assertFalse(session.state.stack[-1].targets)
 
@@ -1990,9 +1947,7 @@ class FixedBaseSubtypeNativeTests(InheritedNativeFixture, unittest.TestCase):
         later_layers = self.add(engine, "Turn to Frog", zone="hand")
         self.add(engine, "Vedalken Orrery")
         first.counters["+1/+1"] = 1
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 9, "G": 6, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 9, "G": 6, "U": 1})
 
         self._activate_shepherd(session, source)
         self.cast(session, "A", early)
@@ -2111,18 +2066,14 @@ class FixedBaseSubtypeNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class IndefiniteAnimationNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "indefinite-source-animation.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Indefinite animation",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 24)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='indefinite-source-animation.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fixed-source-characteristic-effects.json'),
+        deck_name='Indefinite animation',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=24,
+    )
 
     def test_indefinite_source_animation_requires_duration_and_protection_authority(self):
         from dataclasses import replace
@@ -2345,8 +2296,7 @@ class IndefiniteAnimationNativeTests(InheritedNativeFixture, unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
         self.assertFalse(any(session.state.players["A"].mana_pool.values()))
-        accepted = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[source.object_id]
         self.assertEqual(({"enchantment"}, set()), engine._effective_type_parts(current)[:2])
@@ -2392,8 +2342,7 @@ class IndefiniteAnimationNativeTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(session.state)
                 self.assertFalse(session.act("pilot:D", command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                accepted = session.act(f"pilot:{seat}", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, f"pilot:{seat}", command)
                 self.assertEqual(1, self.trigger_count(session, source))
                 self.assertIsNone(self.resolve(session))
                 current = session.state.cards[source.object_id]
@@ -2416,8 +2365,7 @@ class IndefiniteAnimationNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row["id"] == "cast-morph:" + printed.ref)
-        accepted = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual(0, self.trigger_count(session, source), "Face-down flying must stay absent from cast facts")
         self.assertNotIn("Sootfeather Flock", json.dumps(session.packet("pilot:C", full=True)))
         self.assertIsNone(self.resolve(session))
@@ -2560,8 +2508,7 @@ class ControlledArtifactSetAnimationTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool.update({"U": 4, "W": 1, "C": 1})
-        self.prepare(game, mana={"C": 12, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 12, "U": 1})
         trigger = self.cast_awakener(game, source)
         self.assertTrue(self.flying(game, source))
         self.assertTrue(self.flying(game, creature))
@@ -2620,8 +2567,7 @@ class ControlledArtifactSetAnimationTests(InheritedNativeFixture, unittest.TestC
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool["U"] = 1
-        self.prepare(game, mana={"C": 5, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 1})
         self.cast_awakener(game, source)
         self.cast_for(game, "B", bounce, [source.ref])
         self.resolve_top(game)
@@ -2679,11 +2625,7 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
         chosen = Path(environ.get("QUORUNE_RESPLENDENT_ANGEL_FIXTURE", fixtures / "resplendent-angel-cards.json"))
         path = Path(cls.temporary.name) / "printed-resplendent-angel.sqlite3"
         build_fixture_database([fixtures / "bound-effect-program-cards.json", chosen], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Resplendent Angel", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Resplendent Angel', land='Generic Bound Plains')
 
     def world(self, seed, *, seat="A", zone="hand"):
         game = self.session(seed)
@@ -2741,8 +2683,7 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         before = authoritative_state_hash(game.state)
         old = {actor: StateProjector(self.db, game.state)._snapshot("pilot:" + actor) for actor in "ABCD"}
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         for actor, projected in old.items():
             self.assertEqual(projected, StateProjector(self.db, game.state)._snapshot("pilot:" + actor))
@@ -2755,15 +2696,13 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": option["id"], "pay": "auto"}
         self.reject(game, "D", command)
         self.reject(game, "A", {**command, "pay": "manual", "payment": {"C": 4, "W": 2}})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertFalse(game.state.stack[-1].targets)
 
     def test_actual_resplendent_activation_lifelink_damage_and_cleanup(self):
         game, source, private = self.world(11909001)
         self.add(game.engine, "Fervor")
-        self.prepare(game, mana={"C": 5, "W": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "W": 5})
         self.cast_resolve(game, "A", source)
         self.assertEqual((3, 3), self.stats(game, source))
         self.assertEqual({"flying"}, set(game.engine._combat_keywords(self.current(game, source))) - {"haste"})
@@ -2788,8 +2727,7 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_resplendent_activation_loses_blinked_incarnation(self):
         game, source, private = self.world(11909002)
         blink = self.add(game.engine, "Cloudshift", zone="hand")
-        self.prepare(game, mana={"C": 5, "W": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "W": 6})
         self.cast_resolve(game, "A", source)
         original = self.current(game, source).logical_object_id
         self.activate(game, source)
@@ -2809,8 +2747,7 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Mountain", seat="B", ref=f"resplendent-red-{i}")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
-        self.prepare(game, mana={"C": 6, "W": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "W": 7})
         for spell in gains:
             self.cast_resolve(game, "A", spell)
         for spell in bolts:
@@ -2838,8 +2775,7 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
         for seat, count in (("A", 8), ("B", 4)):
             for i in range(count):
                 self.add(game.engine, "Plains", seat=seat, ref=f"resplendent-{seat}-plains-{i}")
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
         self.cast_resolve(game, "A", early)
         for spell in rival:
             self.cast_resolve(game, "B", spell)
@@ -2856,8 +2792,7 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
             context = game.packet("pilot:A", full=True)["decision"]["ctx"]
             reserve = {card.ref for card in next_turn}
             refs = [row["id"] for row in context["hand"] if row["id"] not in reserve][:context["count"]]
-            command = game.act("pilot:A", {"action_id": "discard", "cards": refs})
-            self.assertTrue(command.ok, command.summary)
+            command = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "discard", "cards": refs})
         self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
         self.assertEqual([], self.gains(game, "A"))
         for spell in next_turn:
@@ -2875,8 +2810,7 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
         opponent = self.add(game.engine, "Erebos, God of the Dead", seat="C")
         self.assert_closed(game, opponent)
         gains = [self.add(game.engine, "Revitalize", zone="hand", ref=f"resplendent-prevented-gain-{i}") for i in range(2)]
-        self.prepare(game, mana={"C": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 2})
         for spell in gains:
             self.cast_resolve(game, "A", spell)
         self.assertEqual([], self.gains(game, "A"))
@@ -3002,9 +2936,7 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
                     source = self.add(game.engine, "Hand of the Praetors", seat="A", ref="hotp-a")
                     stinger = self.add(game.engine, "Plague Stinger", seat="A", zone="hand", ref="stinger-a")
                     bear = self.add(game.engine, "Test Noninfect Bear", seat="A", zone="hand", ref="bear-a")
-                    self.assert_closed(game, source)
-                    self.prepare(game, mana={"C": 2, "B": 1, "G": 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "B": 1, "G": 1})
                     # Non-infect creature does not trigger.
                     cast_bear = game.act("pilot:A", {"action_id": f"cast:{bear.ref}", "pay": "auto"})
                     self.assertTrue(cast_bear.ok, cast_bear.summary)
@@ -3117,9 +3049,7 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
                     ally = self.add(game.engine, "Test Guru Ally", seat="A", ref="ally-a")
                     shrine = self.add(game.engine, "Test Shrine Spell", seat="A", zone="hand", ref="shrine-a")
                     plain_ench = self.add(game.engine, "Test Plain Enchantment", seat="A", zone="hand", ref="plain-ench-a")
-                    self.assert_closed(game, source)
-                    self.prepare(game, mana={"W": 2})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, source, mana={"W": 2})
                     # Non-Shrine enchantment does not trigger Guru Pathik.
                     cast_plain = game.act("pilot:A", {"action_id": f"cast:{plain_ench.ref}", "pay": "auto"})
                     self.assertTrue(cast_plain.ok, cast_plain.summary)

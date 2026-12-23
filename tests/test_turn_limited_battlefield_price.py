@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -122,8 +123,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
         discard = self.add(game.engine, "Grizzly Bears", zone="hand")
         self.assertTrue(self.binding(game, room)["strict_capability_ready"])
-        self.prepare(game, mana={"C": 6, "W": 1, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "W": 1, "B": 2})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast = next(row for row in actions if row.get("card") == room.ref and row.get("face") == "Bright Hall")
         result = game.act("pilot:A", {"action_id": cast["id"], "pay": "auto", "reserve": {"C": 5, "B": 2}})
@@ -157,8 +157,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         game = self.session(762892)
         room = self.add(game.engine, "Bright Hall // Dark Gallery", zone="hand")
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
-        self.prepare(game, mana={"C": 5, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 2})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast = next(row for row in actions if row.get("card") == room.ref and row.get("face") == "Dark Gallery")
         result = game.act("pilot:A", {"action_id": cast["id"], "pay": "auto"})
@@ -183,8 +182,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         foreign_zone = self.add(engine, "Fervor", zone="exile", ref="demon-no-zone-grant")
         flash = self.add(engine, "Dictate of Erebos", zone="hand", ref="demon-flash-other-turn")
         self.assertTrue(self.binding(game, source)["strict_capability_ready"])
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.assertIsNone(self.cast_row(game, foreign_zone))
         first_price, = self.grant_options(game, first)
         self.assertEqual(3, first_price["additional_life"])
@@ -210,8 +208,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         enchantment = self.add(engine, "Fervor", ref="demon-sacrifice-enchantment")
         other = self.add(engine, "Grizzly Bears", ref="demon-cost-not-enchantment")
         self.add(engine, "Leyline of the Void", seat="B")
-        self.prepare(game, mana={"C": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 1})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [action for action in actions if action["id"].startswith(f"activate:{source.ref}:")]
         baseline = authoritative_state_hash(game.state)
@@ -239,8 +236,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         self.add(engine, "Future Sight")
         spell = self.add(engine, "The Meathook Massacre", zone="library", ref="demon-top-meathook")
         self.assertTrue(self.binding(game, source)["strict_capability_ready"])
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         option, = self.grant_options(game, spell)
         self.assertEqual(2, option["additional_life"])
         invalid = {"action_id": "cast:" + spell.ref, "cost_option": option["id"],
@@ -301,8 +297,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         next_turn = self.add(game.engine, "Lightning Bolt", zone="hand", ref="next-turn-bolt")
         opponent_turn = self.add(game.engine, "Lightning Bolt", zone="hand", ref="opponent-turn-bolt")
         hidden = self.add(game.engine, "Giant Growth", seat="C", zone="hand")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         packet = game.packet("pilot:A", full=True)
         split_offer, = [row for row in packet["decision"]["ctx"]["legal"]["actions"]
@@ -342,8 +337,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         spell = self.add(game.engine, "Blaze", zone="hand")
         voice = self.add(game.engine, "Tormenting Voice", zone="hand")
         discard = self.add(game.engine, "Lightning Bolt", zone="hand")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         x_price, = self.grant_options(game, spell)
         self.reject(game, {"action_id": "cast:" + spell.ref, "cost_option": x_price["id"],
@@ -369,8 +363,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         sphere = self.add(game.engine, "Sphere of Resistance", zone="hand")
         next_artifact = self.add(game.engine, "Fist of Suns", zone="hand")
         colored = self.add(game.engine, "Lightning Bolt", zone="hand")
-        self.prepare(game, mana={"R": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "C": 4})
 
         self.assertEqual([], self.grant_options(game, colored))
         offered = self.cast_row(game, sphere)["cost_options"]
@@ -391,8 +384,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         second = self.add(game.engine, "Lightning Bolt", zone="library", ref="authorized-second")
         unrelated = self.add(game.engine, "Lightning Bolt", zone="exile", ref="unrelated-exile")
         hidden = self.add(game.engine, "Giant Growth", seat="C", zone="hand")
-        self.prepare(game, mana={"R": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 2, "C": 1})
 
         self.assertEqual([], self.grant_options(game, impulse))
         self.assertIsNone(self.cast_row(game, unrelated))
@@ -471,8 +463,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
             source.counters["time"] = 1
             first = self.add(game.engine, "Lightning Bolt", zone="hand", ref="first")
             second = self.add(game.engine, "Lightning Bolt", zone="hand", ref="second")
-            self.prepare(game)
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game)
             self.cast(game, first, {}, ["B"], grant=True)
             self.assertIsNone(self.resolve(game))
             return bool(self.grant_options(game, second))

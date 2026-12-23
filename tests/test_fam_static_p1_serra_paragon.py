@@ -8,6 +8,7 @@ permanent spell cast, shared once-per-turn enforcement, negative filters,
 controller-at-departure CR 603.3a, non-graveyard departures, LKI exile skip
 with unconditional +2 life gain, and `replay(load=True)`.
 """
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
@@ -238,8 +239,7 @@ class FamilyStaticP1SerraParagonTests(InheritedNativeFixture, unittest.TestCase)
             plains = self.add(e, "Plains", seat="A", ref="gy-plains", zone="graveyard")
             sol_ring = self.add(e, "Sol Ring", seat="A", ref="gy-sol", zone="graveyard")
             life_before = e.state.players["A"].life
-            self.prepare(game, actor="A", active="A", mana={"W": 1})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"W": 1})
 
             # Land play choice from graveyard uses Serra Paragon.
             choices = source_land_play_choices(e, "A", plains)
@@ -274,8 +274,7 @@ class FamilyStaticP1SerraParagonTests(InheritedNativeFixture, unittest.TestCase)
             plains = self.add(e, "Plains", seat="A", ref="gy-plains", zone="graveyard")
             life_a_before = e.state.players["A"].life
             life_b_before = e.state.players["B"].life
-            self.prepare(game, actor="A", active="A", mana={"G": 2})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"G": 2})
 
             cast_action = next(
                 a for a in self._legal_actions(game)

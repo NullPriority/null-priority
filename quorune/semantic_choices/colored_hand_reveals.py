@@ -12,6 +12,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.colored_hand_reveal import RevealColoredHandCardsIntent
 from .model import (AutoContinue,ObjectChoice,SemanticChoiceRequest,SemanticChoicePreparation,
     SemanticChoiceCompletion,SemanticChoiceError)
+from .model import automatic_preparation, requested_preparation
 
 _BASE={'op','player','reveal'}
 _SAVED={'_choice_actor','_hand_incarnations','_source_ref'}
@@ -45,18 +46,20 @@ def _behold_identities(rows):
 def _prepare_behold(base, context):
     rows = _behold_rows(context.query, context.actor)
     if not rows:
-        return SemanticChoicePreparation(None, FrozenMap(base), auto_continue=AutoContinue(
-            reason="No matching object to behold"))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose a Dragon you control or reveal a Dragon card from your hand to create a Treasure.",
-            choice=ObjectChoice("cards", tuple(rows), ("hand", "battlefield"), minimum=0, maximum=1,
-                                optional=True, visibility="actor_private"),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": OP,
-                "objects": [{"id": r.ref, "name": r.printed_name, "zone": r.zone} for r in rows.values()]})),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(base),
+            reason="No matching object to behold",
+        )
+    return requested_preparation(
+        prompt="Choose a Dragon you control or reveal a Dragon card from your hand to create a Treasure.",
+        choice=ObjectChoice("cards", tuple(rows), ("hand", "battlefield"), minimum=0, maximum=1,
+                            optional=True, visibility="actor_private"),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": OP,
+            "objects": [{"id": r.ref, "name": r.printed_name, "zone": r.zone} for r in rows.values()]}),
         continuation_effect=FrozenMap({**base, "_choice_actor": context.actor,
             "_source_ref": context.source_ref or context.stack_ref,
-            "_hand_incarnations": _behold_identities(rows)}))
+            "_hand_incarnations": _behold_identities(rows)}),
+    )
 
 
 def _complete_behold(continuation, actor, response, query):
@@ -70,7 +73,7 @@ def _complete_behold(continuation, actor, response, query):
             or any(type(ref) is not str or ref not in rows for ref in refs)):
         raise ValueError("Choose at most one current matching Dragon")
     if not refs:
-        return SemanticChoiceCompletion(intents=())
+        return SemanticChoiceCompletion()
     row = rows[refs[0]]
     intents = ()
     if row.zone == "hand":
@@ -124,21 +127,25 @@ class ColoredHandRevealChoiceHandler:
             rows=tuple(sorted(context.query.objects(zones=('hand',),owner=context.actor),key=lambda row:row.ref))
             legal=tuple(row for row in rows if _matches_hand_row(row, spec))
             if not legal:
-                return SemanticChoicePreparation(None,FrozenMap(base),auto_continue=AutoContinue(
-                    reason='No matching hand card can be revealed',prepend_effects=_hand_reveal_followups(spec, ())))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(base),
+                    reason='No matching hand card can be revealed',
+                    prepend_effects=_hand_reveal_followups(spec, ()),
+                )
             matching_values = isinstance(spec, MatchingManaValueHandRevealSpec)
             maximum = min(len(legal), spec.maximum) if matching_values else len(legal)
             prompt = ("Choose up to five nonland cards in your hand to reveal." if matching_values
                       else "Choose any number of matching cards in your hand to reveal.")
             source=context.source_ref or context.card_ref or context.stack_ref
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(prompt=prompt,
-                    choice=ObjectChoice('cards',tuple(row.ref for row in legal),('hand',),minimum=0,maximum=maximum,
-                        optional=True,visibility='actor_private',owner_relation='actor'),
-                    public_context=FrozenMap({'stack':context.stack_ref,'operation':OP,
-                        'objects':[{'id':row.ref,'name':row.printed_name} for row in legal]})),
+            return requested_preparation(
+                prompt=prompt,
+                choice=ObjectChoice('cards',tuple(row.ref for row in legal),('hand',),minimum=0,maximum=maximum,
+                    optional=True,visibility='actor_private',owner_relation='actor'),
+                public_context=FrozenMap({'stack':context.stack_ref,'operation':OP,
+                    'objects':[{'id':row.ref,'name':row.printed_name} for row in legal]}),
                 continuation_effect=FrozenMap({**base,'_choice_actor':context.actor,'_source_ref':source,
-                    '_hand_incarnations':{row.ref:row.logical_object_id for row in rows}}))
+                    '_hand_incarnations':{row.ref:row.logical_object_id for row in rows}}),
+            )
         except (ValueError,TypeError,KeyError) as exc:raise SemanticChoiceError(str(exc)) from exc
 
     def complete(self,continuation,response,query):

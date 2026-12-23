@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 from copy import copy
 
@@ -37,8 +38,7 @@ class ReferenceTests(meld.InheritedNativeFixture, unittest.TestCase):
         game = self.session(9033041)
         leader, = current_commander_objects(game.state, "A", zone="command")
         self.assertFalse(game.engine._controls_commander("A"))
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         self.cast_for(game, "A", leader)
         game = self.replay(game, load=True)
         spell = game.state.stack[-1]
@@ -57,8 +57,7 @@ class ReferenceTests(meld.InheritedNativeFixture, unittest.TestCase):
     def test_current_power(self):
         game = self.session(9033051)
         leader, = current_commander_objects(game.state, "A")
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         self.cast_for(game, "A", leader)
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)

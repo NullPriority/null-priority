@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -322,8 +324,7 @@ class ControlDamageCompositionTests(InheritedNativeFixture, unittest.TestCase):
         beast = self.add(game.engine, "The Beast, Deathless Prince", zone="hand")
         stolen = self.add(game.engine, "Llanowar Elves", seat="B")
         stolen.tapped = True
-        self.prepare(game, mana={"C": 2, "B": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 1, "R": 1})
         self.assert_closed(game, beast)
         self.cast(game, "A", beast)
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
@@ -634,8 +635,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         self.assertFalse(engine.state.stack)
         self.assertIsNone(engine.state.priority_player)
         self.checkpoint(session)
-        chosen = session.act("pilot:A", {"action_id": "choose", "refs": [source.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "refs": [source.ref]})
         self.assertEqual("upkeep", engine.state.step)
         self.assertEqual("trigger.order", engine.state.pending_decision.kind)
         options = engine.state.pending_decision.payload_by_actor["A"]["triggers"]
@@ -907,8 +907,7 @@ class FixedControlGameplayTests(unittest.TestCase):
             if engine.state.turn_sequence != before_turn:
                 break
             if engine.state.pending_decision.kind == "combat.attackers":
-                accepted = session.act("pilot:A", {"a": "attack", "atk": {}})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {}})
             else:
                 pass_current(session)
         self.assertNotEqual(before_turn, engine.state.turn_sequence)
@@ -1095,8 +1094,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         rejected = session.act("pilot:B", {"action_id": "choose", "refs": [source.ref]})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        accepted = session.act("pilot:A", {"action_id": "choose", "refs": []})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "refs": []})
         self.assertTrue(source.tapped)
         self.assertEqual("upkeep", engine.state.step)
         self.replay(session)
@@ -1173,8 +1171,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         target = engine.state.cards[target.object_id]
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.checkpoint(session)
-        chosen = session.act("pilot:A", {"action_id": "choose", "refs": [source.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "refs": [source.ref]})
         self.assertFalse(source.tapped)
         self.assertFalse(target.tapped, "CR 502.3 untaps the original set simultaneously")
         self.assertEqual("B", target.controller)
@@ -1331,8 +1328,7 @@ class FixedControlGameplayTests(unittest.TestCase):
                 mana = next(action for action in actions if action['id'].startswith(f'activate:{retained.ref}:'))
                 self.checkpoint(session)
                 before = engine.state.players['A'].mana_pool.get('G', 0)
-                accepted = session.act('pilot:A', {'action_id': mana['id']})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': mana['id']})
                 self.assertEqual(before + 1, engine.state.players['A'].mana_pool.get('G', 0))
                 self.assertTrue(retained.tapped)
                 self.replay(session)
@@ -1391,25 +1387,19 @@ class FixedControlGameplayTests(unittest.TestCase):
 
 
 class LinkedTemporaryControlNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-control.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "counter-placement-event-cards.json",
-            fixtures / "optional-object-action-counters.json",
-            fixtures / "linked-temporary-control-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Linked temporary control",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='linked-control.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'ability-source-counter-cards.json',
+            'counter-placement-event-cards.json',
+            'optional-object-action-counters.json',
+            'linked-temporary-control-cards.json',
+        ),
+        deck_name='Linked temporary control',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_actual_metallic_mastery_uses_only_the_announced_artifact_and_expires(self):
         for leaves in (False, True):
@@ -1471,8 +1461,7 @@ class LinkedTemporaryControlNativeTests(InheritedNativeFixture, unittest.TestCas
         doubler = self.add(session.engine, "Branching Evolution")
         for source in (spell, scales, doubler):
             self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "R": 1})
         self.cast_for(session, "A", spell, [target.ref])
         decision = self.resolve(session)
         self.assertEqual("replacement.order", decision.kind)
@@ -1488,8 +1477,7 @@ class LinkedTemporaryControlNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[target.object_id]
         self.assertEqual(("A", False, {"+1/+1": 4}), (current.controller, current.tapped, current.counters))
@@ -1514,8 +1502,7 @@ class LinkedTemporaryControlNativeTests(InheritedNativeFixture, unittest.TestCas
                     self.assert_closed(session, source)
                 engine = session.engine
                 power = engine._numeric_stat(target.object_id, "power")
-                self.prepare(session, mana={"C": 6, "R": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 6, "R": 2})
                 self.cast_for(session, "A", spell, [target.ref], reserve={"R": 1})
                 self.assertIsNone(self.resolve(session))
                 current = session.state.cards[target.object_id]
@@ -1536,24 +1523,18 @@ class LinkedTemporaryControlNativeTests(InheritedNativeFixture, unittest.TestCas
                 self.replay(session, load=True)
 
 class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "suspect.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "fixed-evasion-grants.json",
-            fixtures / "suspect-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Suspect designation",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='suspect.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'ability-source-counter-cards.json',
+            'fixed-evasion-grants.json',
+            'suspect-cards.json',
+        ),
+        deck_name='Suspect designation',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_suspect_shape_and_production_fail_closed(self):
         from quorune.oracle_ir import compile_oracle_card
@@ -1594,9 +1575,7 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Island", seat="B", ref="suspect-second-island")
         target = self.add(session.engine, "Generic Bound Body", seat="B")
         target.tapped = True
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 4, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"C": 4, "R": 1})
         self.cast_for(session, "A", spell, [target.ref])
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[target.object_id]
@@ -1749,8 +1728,7 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act("pilot:A", {**command, "targets": [creature_target]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         targets = [{"group": "clause_0", "ref": stack_ref}, creature_target]
-        cast = session.act("pilot:A", {**command, "targets": targets})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": targets})
         pending = self.resolve(session)
         self.assertEqual("semantic.choice", pending.kind)
         self.assertEqual(["pilot:B"], session.pending_principals())
@@ -1761,8 +1739,7 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act("pilot:A", payment).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act("pilot:B", payment)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", payment)
         self.assertEqual(0, session.state.players["B"].mana_pool["C"])
         self.assertIsNotNone(session.state.cards[suspect.object_id].suspected_at)
         self.assertIsNone(self.resolve(session))
@@ -1937,9 +1914,7 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
                     victim = self.add(session.engine, "Generic Bound Body", seat="B", ref="victim-b")
                     victim.tapped = True
                     pump = self.add(session.engine, "Test Target Growth", zone="hand", ref="pump-a")
-                    self.assert_closed(session, conscriptor)
-                    self.prepare(session, mana={"G": 1})
-                    self.checkpoint(session)
+                    scenario.prepare_checkpoint(self, session, conscriptor, mana={"G": 1})
                     cast = session.act("pilot:A", {"action_id": f"cast:{pump.ref}", "targets": [conscriptor.ref], "pay": "auto"})
                     self.assertTrue(cast.ok, cast.summary)
                     pending = session.state.pending_decision

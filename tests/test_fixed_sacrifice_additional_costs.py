@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
@@ -44,26 +46,15 @@ def trusted_registry() -> CapabilityRegistry:
 
 
 def fixture_card(text: str) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000601021",
         name="Fixed Sacrifice Fixture",
         mana_cost="{1}{B}",
         mana_value=2.0,
         type_line="Sorcery",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -382,7 +373,7 @@ class FixedSacrificeAdditionalCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "cast",
@@ -390,7 +381,6 @@ class FixedSacrificeAdditionalCostRuntimeTests(unittest.TestCase):
                 "sacrifice_cards": [creature.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", creature.zone)
         self.assertEqual("stack", spell.zone)
         cast_event = next(
@@ -451,7 +441,7 @@ class FixedSacrificeAdditionalCostRuntimeTests(unittest.TestCase):
         self.assertIn(creature.ref, legal)
         self.assertNotIn(opposing_creature.ref, legal)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "cast",
@@ -459,7 +449,6 @@ class FixedSacrificeAdditionalCostRuntimeTests(unittest.TestCase):
                 "sacrifice_cards": [creature.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("C", creature.owner)
         self.assertEqual("graveyard", creature.zone)
         self.assertIn(
@@ -491,7 +480,7 @@ class FixedSacrificeAdditionalCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "cast",
@@ -499,7 +488,6 @@ class FixedSacrificeAdditionalCostRuntimeTests(unittest.TestCase):
                 "sacrifice_cards": [creature.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         # Suspending payment rolls back the attempted cast and replaces cards.
         creature = engine.state.cards[creature.object_id]
@@ -736,10 +724,9 @@ class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestC
     def _pay(self, game, spell, creature):
         action = self._quote_greed(game, spell)
         self.assertIsNotNone(action)
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": action["id"], "sacrifice_cards": [creature.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", game.state.cards[creature.object_id].zone)
         self.assertEqual("stack", game.state.cards[spell.object_id].zone)
         cast = next(event for event in reversed(game.state.events) if event.code == "stack.cast")
@@ -805,8 +792,7 @@ class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestC
         for card in (spell, prevented, dealer, bounce):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"U": 1})
-        self.prepare(game, mana={"W": 1, "B": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "B": 1, "C": 1})
         self.assertIsNone(self._quote_greed(game, spell))
         self._ping(game, "A", prevented, shielded.ref)
         self.assertEqual(0, game.state.cards[shielded.object_id].marked_damage)
@@ -816,10 +802,9 @@ class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestC
         self.assertIsNotNone(action)
         before = authoritative_state_hash(game.state)
         for ineligible in (recipient, prevented, shielded):
-            rejected = game.act("pilot:A", {
+            rejected = scenario.rejected_action_without_message(self, game.act, "pilot:A", {
                 "action_id": action["id"], "sacrifice_cards": [ineligible.ref], "pay": "auto",
             })
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         self.cast(game, "B", bounce, [recipient.ref])
         self.assertIsNone(self.resolve(game))
@@ -847,8 +832,7 @@ class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestC
         game.state.config.semantic_policy = "trusted_only"
         for card in (spell, source, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 1, "B": 1, "C": 3, "U": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "B": 1, "C": 3, "U": 1, "R": 1})
         first = source.logical_object_id
         self._ping(game, "A", source, "B")
         self.assertIsNotNone(self._quote_greed(game, spell))
@@ -872,8 +856,7 @@ class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestC
         game.state.config.semantic_policy = "trusted_only"
         for card in (spell, source, control):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 1, "B": 1, "C": 3, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "B": 1, "C": 3, "R": 1})
         incarnation = source.logical_object_id
         self._ping(game, "B", source, "D")
         self.assertIsNone(self._quote_greed(game, spell))

@@ -45,30 +45,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "creature_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
 
 
 def _extract_option(response: Any, field_name: str) -> str:
@@ -100,33 +80,26 @@ class PyrophobiaChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target_creature"),
+            return automatic_preparation(
+                reason="no_legal_target_creature",
                 continuation_effect=None,
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{PYROPHOBIA_NAME}: choose target creature to deal 3 damage to.",
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=creatures,
-                    zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    controller_relation="any",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": PYROPHOBIA_NAME,
-                        "capability": self.capability,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                        "legal_refs": creatures,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{PYROPHOBIA_NAME}: choose target creature to deal 3 damage to.",
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=creatures,
+                zones=("battlefield",),
             ),
-            auto_continue=None,
+            public_context=FrozenMap(
+                {
+                    "card_name": PYROPHOBIA_NAME,
+                    "capability": self.capability,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "legal_refs": creatures,
+                }
+            ),
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -154,30 +127,24 @@ class PyrophobiaChoiceHandler:
 
         legal_refs = tuple(effect.get("legal_refs") or legal_battlefield_creatures(host_or_query))
         if not legal_refs:
-            return SemanticChoiceCompletion(
-                intents=(
-                    PyrophobiaIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=PyrophobiaIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    turn_sequence=turn_seq,
                 ),
-                prepend_effects=(),
             )
         target_ref = _extract_single_ref(response, "target_ref")
         if target_ref not in legal_refs:
             raise SemanticChoiceError(f"Illegal target creature for {PYROPHOBIA_NAME}: {target_ref!r}")
-        return SemanticChoiceCompletion(
-            intents=(
-                PyrophobiaIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=PyrophobiaIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -199,25 +166,22 @@ class TrueheartTwinsExertChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_values = (TRUEHEART_OPTION_EXERT, TRUEHEART_OPTION_DECLINE)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{TRUEHEART_TWINS_NAME}: exert this creature as it attacks?",
-                choice=ScalarChoice(
-                    field_name="option",
-                    legal_values=legal_values,
-                    value_type="str",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": TRUEHEART_TWINS_NAME,
-                        "capability": self.capability,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                        "legal_values": legal_values,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{TRUEHEART_TWINS_NAME}: exert this creature as it attacks?",
+            choice=ScalarChoice(
+                field_name="option",
+                legal_values=legal_values,
+                value_type="str",
             ),
-            auto_continue=None,
+            public_context=FrozenMap(
+                {
+                    "card_name": TRUEHEART_TWINS_NAME,
+                    "capability": self.capability,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "legal_values": legal_values,
+                }
+            ),
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -248,16 +212,13 @@ class TrueheartTwinsExertChoiceHandler:
                 f"Illegal option for {TRUEHEART_TWINS_NAME} exert choice: {option!r}"
             )
         if option == TRUEHEART_OPTION_DECLINE:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
-        return SemanticChoiceCompletion(
-            intents=(
-                TrueheartTwinsExertIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
+            return SemanticChoiceCompletion()
+        return intent_completion(
+            intent=TrueheartTwinsExertIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -280,9 +241,8 @@ class TrueheartTwinsPumpChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         exerted_ref = str(effect.get("exerted_ref") or "")
         turn_seq = _current_turn_sequence(host_or_query)
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="trueheart_twins_pump"),
+        return automatic_preparation(
+            reason="trueheart_twins_pump",
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -308,16 +268,13 @@ class TrueheartTwinsPumpChoiceHandler:
         turn_seq = effect.get("turn_sequence")
         if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):
             turn_seq = _current_turn_sequence(host_or_query)
-        return SemanticChoiceCompletion(
-            intents=(
-                TrueheartTwinsPumpIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    exerted_ref=exerted_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=TrueheartTwinsPumpIntent(
+                controller=controller,
+                source_ref=source_ref,
+                exerted_ref=exerted_ref,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 

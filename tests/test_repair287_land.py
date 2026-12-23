@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -44,8 +45,7 @@ class StackTests(InheritedNativeFixture, unittest.TestCase):
     def test_masked_spell_does_not_inherit_printed_protection(self):
         game = self.session(287604)
         card = self.add(game.engine, morph.FORCEMAGE, zone="hand")
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         with patch("quorune.rules.casting.commit.oracle_has_intrinsic_counter_prohibition", return_value=True) as printed:
             result = game.act("pilot:A", {"action_id": "cast-morph:" + card.ref, "pay": "auto"})
             self.assertTrue(result.ok, result.summary)
@@ -69,8 +69,7 @@ class AnnouncementTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(287610)
         source = self.add(game.engine, "Quandrix, the Proof")
         spell = self.add(game.engine, "Fling", zone="hand")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         original = grants._current_grants
 
         def substitute(host, seat):

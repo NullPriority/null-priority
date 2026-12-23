@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from types import SimpleNamespace as Row
@@ -85,8 +86,7 @@ class CrewRoutes(unittest.TestCase):
         pilot = self.creature(engine, "A", "Pilot", 8)
         alternate = self.creature(engine, "A", "Alternate", 4)
         pilot.annotations["granted_ability_fragments"] = [payments.ability_fragment_to_dict(fragment)]
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         before = payments.authoritative_state_hash(session.state)
         rejected = session.act("pilot:A", {"action_id": self.action(session, source), "cost_cards": [pilot.ref]})
         self.assertFalse(rejected.ok)

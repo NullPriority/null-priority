@@ -1,5 +1,6 @@
 """Grouped combat damage taps the sealed recipient's lands before untapping ours."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
@@ -20,16 +22,11 @@ ORIGINAL = "Nature's Will"
 
 
 class CombatRecipientLandTapUntapTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "combat-recipient-land-tap-untap.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/combat-recipient-land-tap-untap-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Combat recipient land tap and untap", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="combat-recipient-land-tap-untap.sqlite3",
+        sources=("combat-recipient-land-tap-untap-cards.json",),
+        deck_name="Combat recipient land tap and untap",
+    )
 
     def test_complete_original_keeps_two_lands_only_sets_in_the_printed_order(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -63,9 +60,7 @@ class CombatRecipientLandTapUntapTests(InheritedNativeFixture, unittest.TestCase
             attacker.acquired_control_turn_count = -1
         if lethal:
             game.state.players["B"].life = 2
-        self.assert_closed(game, enchantment)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, enchantment)
         self.cast(game, "A", enchantment)
         self.resolve_top(game)
         self.assertEqual([True] * len(own), [game.state.cards[land.object_id].tapped for land in own])

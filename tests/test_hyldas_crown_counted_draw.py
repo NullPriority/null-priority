@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -6,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.live_battlefield_quantities import resolution_quantity
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,22 +25,16 @@ CARD = "Hylda's Crown of Winter"
 
 
 class HyldasCrownCountedDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "hyldas-crown.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "qualified-attack-cards.json",
-            fixtures / "hyldas-crown-counted-draw-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Crown counted draw", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="hyldas-crown.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "qualified-attack-cards.json",
+            "hyldas-crown-counted-draw-cards.json",
+        ),
+        deck_name="Crown counted draw",
+        land="Generic Bound Plains",
+    )
 
     def test_exact_artifact_and_neighboring_quantity_boundaries(self):
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
@@ -69,10 +65,7 @@ class HyldasCrownCountedDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Generic Bound Body", seat="D", ref="crown-untapped")
         for permanent in (departing, staying, own, land):
             permanent.tapped = True
-        self.assert_closed(game, crown)
-        self.assert_closed(game, response)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, crown, response, mana={"C": 3})
         self.priority(game, "A")
         decision = game.packet("pilot:A", full=True)["decision"]
         action, = (row for row in decision["ctx"]["legal"]["actions"]

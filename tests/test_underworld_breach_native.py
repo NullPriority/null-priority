@@ -1,5 +1,6 @@
 """Native graveyard escape prices and source lifetime for Underworld Breach."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.cast_lifecycles import (
     FIXED_CAST_LIFECYCLE_CONTEXT_FIELD,
@@ -32,25 +34,17 @@ PROFILE = "commander_review"
 class UnderworldBreachNativeTests(InheritedNativeFixture, unittest.TestCase):
     start = hand_cast.BoundedHandCastRuntimeTests.start
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "underworld-breach.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "underworld-breach-cards.json",
-            fixtures / "bounded-hand-cast-cards.json",
-            fixtures / "qualified-attack-cards.json",
-            fixtures / "targeted-same-turn-graveyard-return-cards.json",
-            fixtures / "same-turn-graveyard-return-sets-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Underworld Breach escape",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="underworld-breach.sqlite3",
+        sources=(
+            "underworld-breach-cards.json",
+            "bounded-hand-cast-cards.json",
+            "qualified-attack-cards.json",
+            "targeted-same-turn-graveyard-return-cards.json",
+            "same-turn-graveyard-return-sets-cards.json",
+        ),
+        deck_name="Underworld Breach escape",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -59,8 +53,7 @@ class UnderworldBreachNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def accept(self, game, seat, command):
         result = game.act("pilot:" + seat, command)

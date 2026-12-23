@@ -1,5 +1,6 @@
 """Physical card counts (709.2, 716.2c) and independent half legality (709.3a)."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -73,8 +74,7 @@ class PhysicalCardTests(unittest.TestCase):
         face = "First Draw" if count == 1 else "Second Draw"
         action = next(a for a in self.offers(s, source) if a["face"] == face)
         self.checkpoint(s)
-        result = s.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(s))
         player = s.state.players["A"]
         self.assertEqual(before + count, player.stats["cards_drawn_by_turn"][turn])
@@ -103,11 +103,9 @@ class PhysicalCardTests(unittest.TestCase):
         self.checkpoint(s)
         prior = authoritative_state_hash(s.state)
         for actor, choices in [("pilot:B", refs), ("pilot:A", [refs[0], refs[0]])]:
-            rejected = s.act(actor, {"a": "discard", "cards": choices})
-            self.assertFalse(rejected.ok)
+            rejected = scenario.rejected_action_without_message(self, s.act, actor, {"a": "discard", "cards": choices})
             self.assertEqual(prior, authoritative_state_hash(s.state))
-        result = s.act("pilot:A", {"a": "discard", "cards": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:A", {"a": "discard", "cards": refs})
         zones = s.state.players["A"].zones
         self.assertCountEqual(hand, zones["hand"])
         self.assertCountEqual([source.object_id, *ids], zones["graveyard"])
@@ -151,8 +149,7 @@ class PhysicalCardTests(unittest.TestCase):
                                    "pay": "auto"})
         self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        result = s.act("pilot:A", {"action_id": offers[0]["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:A", {"action_id": offers[0]["id"], "pay": "auto"})
         self.assertEqual("Fast Draw", s.state.stack[-1].label)
         data = e._effective_card_data(s.state.cards[source.object_id])
         self.assertEqual("Instant", data["type_line"])
@@ -186,8 +183,7 @@ class PhysicalCardTests(unittest.TestCase):
                 rejected = s.act("pilot:A", {**request, "targets": [invalid.ref]})
                 self.assertFalse(rejected.ok)
                 self.assertEqual(before, authoritative_state_hash(s.state))
-                accepted = s.act("pilot:A", {**request, "targets": [valid.ref]})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, s.act, "pilot:A", {**request, "targets": [valid.ref]})
                 self.assertEqual(allowed, s.state.stack[-1].label)
                 self.assertIsNone(self.resolve(s))
                 self.replay(s, load=True)

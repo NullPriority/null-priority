@@ -8,6 +8,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _IDENTITY_FIELD = "_hand_or_top_identities"
@@ -42,20 +43,19 @@ def prepare_hand_or_top_reveal(effect, context):
         raise SemanticChoiceError("Hand-or-top reveal belongs to the resolving controller")
     rows = _current_rows(context.query, actor)
     if not rows:
-        return SemanticChoicePreparation(
-            None, FrozenMap(effect), auto_continue=AutoContinue("There is no available card to reveal"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="There is no available card to reveal",
         )
     options = tuple({
         "id": value,
         "label": ("Reveal the top card of your library" if value == _TOP
                   else f"Reveal {row.printed_name} from your hand"),
     } for value, row in rows.items())
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Reveal a card from your hand or the top of your library.",
-            choice=ScalarChoice(field_name="choice", legal_values=tuple(rows)),
-            public_context=FrozenMap({"operation": effect["op"], "stack": context.stack_ref, "options": options}),
-        ),
+    return requested_preparation(
+        prompt="Reveal a card from your hand or the top of your library.",
+        choice=ScalarChoice(field_name="choice", legal_values=tuple(rows)),
+        public_context=FrozenMap({"operation": effect["op"], "stack": context.stack_ref, "options": options}),
         continuation_effect=FrozenMap({
             **effect, _IDENTITY_FIELD: {value: _identity(row) for value, row in rows.items()},
             _SOURCE_FIELD: context.source_ref or context.stack_ref,

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -149,8 +150,7 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
         self.add(game.engine, "Island", seat="B")
         for card in (source, cast, later):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 2})
 
         self.cast(game, "A", cast)
         self._trigger(game, source, "A", "A")
@@ -182,9 +182,7 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
         borrowed = self.add(game.engine, "Forest", seat="B", ref="spelltithe-borrowed-green")
         borrowed.owner = "D"
         private = self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="spelltithe-private-card")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
 
         self.cast(game, "B", cast, [target.ref])
         self._trigger(game, source, "B", "A")
@@ -216,9 +214,7 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
         spell = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         island = self.add(game.engine, "Island", seat="B", ref="spelltithe-paid-blue-source")
         forest = self.add(game.engine, "Forest", seat="B", ref="spelltithe-paid-generic-source")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4})
         self.cast(game, "B", spell, [target.ref])
         self._trigger(game, source, "B", "A")
         self.assertIsNotNone(self.resolve(game))
@@ -241,8 +237,7 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
         existing = self.add(game.engine, "Grizzly Bears", ref="aether-only-sacrifice-choice")
         for card in (source, seal, cast):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 1})
         self.cast(game, "A", cast)
         self._trigger(game, source, "A", "B")
         self.priority(game, "C")

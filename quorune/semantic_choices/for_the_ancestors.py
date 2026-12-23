@@ -33,6 +33,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation
 
 _CREATURE_SUBTYPE_CARRIERS: frozenset[str] = frozenset({"creature", "kindred", "tribal"})
 _LEGAL_CREATURE_TYPES: tuple[str, ...] = tuple(sorted(CREATURE_SUBTYPES))
@@ -158,21 +159,18 @@ class ForTheAncestorsChoiceHandler:
                 }
             )
             if not eligible_refs:
-                return SemanticChoicePreparation(
-                    None,
-                    continuation,
-                    auto_continue=AutoContinue(
-                        reason="No looked-at cards match the chosen creature type.",
-                        prepend_effects=(
-                            FrozenMap(
-                                {
-                                    "op": FOR_THE_ANCESTORS_OP,
-                                    "player": actor,
-                                    "chosen_type": chosen_type,
-                                    "reveal_refs": (),
-                                    "look_count": look_count,
-                                }
-                            ),
+                return automatic_preparation(
+                    continuation_effect=continuation,
+                    reason="No looked-at cards match the chosen creature type.",
+                    prepend_effects=(
+                        FrozenMap(
+                            {
+                                "op": FOR_THE_ANCESTORS_OP,
+                                "player": actor,
+                                "chosen_type": chosen_type,
+                                "reveal_refs": (),
+                                "look_count": look_count,
+                            }
                         ),
                     ),
                 )

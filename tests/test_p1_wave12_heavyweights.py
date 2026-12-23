@@ -1,6 +1,7 @@
 """Wave 12 P1 heavyweights: Slaughter the Strong, Command the Dreadhorde, Hostile Negotiations."""
 
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -172,9 +173,7 @@ class MassReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
                 if mode == "removed":
                     answer = self.add(game.engine, "Cremate", seat="C", zone="hand")
                     self.add(game.engine, "Swamp", seat="C")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 4, "B": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "B": 2})
                 self.priority(game, "A")
                 action = self.action(game, "A", spell)
                 for targets in ([bear.ref, bear.ref], [bad.ref]):
@@ -371,8 +370,7 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
             seat: [self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"bear-{seat}-{i}") for i in range(3)]
             for seat in "ABCD"
         }
-        self.prepare(game, mana={"W": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2, "C": 1})
         self.cast(game, "A", spell)
         prior = []
         sacrificed = set()
@@ -574,8 +572,7 @@ class OpponentLibrarySplitTests(InheritedNativeFixture, unittest.TestCase):
             card.known_to = []
             card.revealed_to = []
             top.insert(0, card)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         self.cast(game, "A", spell)
         return game, spell, top
 

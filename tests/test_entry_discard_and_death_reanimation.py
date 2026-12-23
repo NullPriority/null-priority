@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -17,16 +18,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class EntryDiscardAndDeathReanimationTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "body-snatcher.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/entry-discard-and-death-reanimation-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source entry and death", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='body-snatcher.sqlite3',
+        sources=('bound-effect-program-cards.json', 'entry-discard-and-death-reanimation-cards.json'),
+        deck_name='Source entry and death',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

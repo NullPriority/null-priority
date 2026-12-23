@@ -28,6 +28,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -83,44 +84,32 @@ class RoarOfResistanceChoiceHandler:
                     f"{ROAR_OF_RESISTANCE_NAME}: {controller!r} cannot pay "
                     f"{ROAR_OF_RESISTANCE_MANA_COST}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=(
-                        "roar_of_resistance_paid"
-                        if explicit_pay
-                        else "roar_of_resistance_declined"
-                    )
+            return automatic_preparation(
+                reason=(
+                    "roar_of_resistance_paid"
+                    if explicit_pay
+                    else "roar_of_resistance_declined"
                 ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    RoarOfResistanceIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        pay=explicit_pay,
-                        turn_sequence=turn_sequence,
-                        phase=phase,
-                        step=step,
-                    ),
+                intent=RoarOfResistanceIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    pay=explicit_pay,
+                    turn_sequence=turn_sequence,
+                    phase=phase,
+                    step=step,
                 ),
             )
 
         if not can_pay_roar_of_resistance_cost(host_or_query, controller):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="roar_of_resistance_insufficient_mana"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    RoarOfResistanceIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        pay=False,
-                        turn_sequence=turn_sequence,
-                        phase=phase,
-                        step=step,
-                    ),
+            return automatic_preparation(
+                reason="roar_of_resistance_insufficient_mana",
+                intent=RoarOfResistanceIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    pay=False,
+                    turn_sequence=turn_sequence,
+                    phase=phase,
+                    step=step,
                 ),
             )
 
@@ -155,9 +144,7 @@ class RoarOfResistanceChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -198,16 +185,14 @@ class RoarOfResistanceChoiceHandler:
                 f"{ROAR_OF_RESISTANCE_NAME}: {controller!r} lacks "
                 f"{ROAR_OF_RESISTANCE_MANA_COST} to pay"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                RoarOfResistanceIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    pay=pay,
-                    turn_sequence=turn_sequence,
-                    phase=phase,
-                    step=step,
-                ),
+        return intent_completion(
+            intent=RoarOfResistanceIntent(
+                controller=controller,
+                source_ref=source_ref,
+                pay=pay,
+                turn_sequence=turn_sequence,
+                phase=phase,
+                step=step,
             ),
         )
 

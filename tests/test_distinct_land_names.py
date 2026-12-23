@@ -1,4 +1,5 @@
 """Witness current rules names through a live land-count characteristic."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -46,8 +47,7 @@ class DistinctLandNamesTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, seat)
         actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row.get("card") == land.ref and row.get("kind") != "cast")
-        result = game.act("pilot:" + seat, {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": offer["id"]})
 
     def zombies(self, game):
         return sum(game.state.cards[object_id].printed_name == "Zombie Token"
@@ -65,8 +65,7 @@ class DistinctLandNamesTests(InheritedNativeFixture, unittest.TestCase):
         donate = self.add(game.engine, "Donate", zone="hand")
         for card in (source, mountain, donate):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "U": 1})
 
         def stats(session):
             return tuple(session.engine._numeric_stat(source.object_id, stat) for stat in ("power", "toughness"))
@@ -102,8 +101,7 @@ class DistinctLandNamesTests(InheritedNativeFixture, unittest.TestCase):
                     game.state.players["B"].mana_pool.update({"C": 2, "G": 1})
                 self.assert_closed(game, field)
                 seat = "B" if mode == "foreign" else "A"
-                self.prepare(game, actor=seat, active=seat)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor=seat, active=seat)
                 self.play_land(game, land, seat)
                 self.assertEqual(1 if mode in ("self", "recheck") else 0, self.trigger_count(game, field))
                 if mode == "self":
@@ -127,16 +125,14 @@ class DistinctLandNamesTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, name, zone="graveyard")
         for card in (field, reclaim):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
         self.cast_for(game, "A", reclaim)
         ordering = self.resolve(game)
         self.assertIsNotNone(ordering)
         self.assertEqual("trigger.order", ordering.kind)
         refs = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
         self.assertEqual(2, len(refs))
-        result = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
         self.assertEqual(2, self.trigger_count(game, field))
         self.assertIsNone(self.resolve(game))
         self.assertEqual(2, self.zombies(game))

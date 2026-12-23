@@ -1,4 +1,5 @@
 """Shared native recipient-result actions; deliberately not a TestCase."""
+import native_database_fixture as native_fixture
 import json
 from pathlib import Path
 import tempfile
@@ -12,14 +13,12 @@ from scripts.build_test_database import build_fixture_database
 
 class RecipientResultFixture(actions.InheritedNativeFixture):
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'recipient-result.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', ROOT / 'tests/fixtures/recipient-result-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Recipient result', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='recipient-result.sqlite3',
+        sources=('bound-effect-program-cards.json', 'recipient-result-cards.json'),
+        deck_name='Recipient result',
+        land='Generic Bound Plains',
+    )
 
     def activate(self, s, seat, source, targets=()):
         self.priority(s, seat)

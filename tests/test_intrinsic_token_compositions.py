@@ -1,4 +1,5 @@
 """CR111.3/205.4 and 702.149: declared token types and intrinsic triggers."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import tempfile
@@ -79,8 +80,7 @@ class IntrinsicTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
     def training_witness(self,seed,*,with_buddy):
         session=self.session(seed);source=self.add(session.engine,'Torens, Fist of the Angels')
         self.add(session.engine,'Fervor');creature=self.add(session.engine,'Centaur Courser',zone='hand')
-        self.assert_closed(session,source);self.assert_closed(session,creature)
-        self.prepare(session,mana={'C':2,'G':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, creature, mana={'C':2,'G':1})
         self.cast(session,'A',creature);self.assertIsNone(self.resolve(session))
         tokens=[c for c in session.state.cards.values() if c.zone=='battlefield' and c.is_token]
         self.assertEqual(1,len(tokens));token=tokens[0]

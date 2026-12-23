@@ -1,5 +1,6 @@
 """Native evidence for the two printed postcombat phase grants."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -8,6 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from common import ROOT
 from quorune.carddb import CardDatabase
@@ -26,21 +28,15 @@ class AdditionalBeginningPhasesTests(InheritedNativeFixture, unittest.TestCase):
     finish_turn = OptionalResultFollowupFixture.finish_turn
     step = OptionalResultFollowupFixture.step
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "extra-beginning.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/draw-step-exempt-multiplier-cards.json",
-            ROOT / "tests/fixtures/additional-beginning-originals-cards.json",
-            ROOT / "tests/fixtures/damage-result-cards.json",
-        ], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Additional beginning", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="extra-beginning.sqlite3",
+        sources=(
+            "draw-step-exempt-multiplier-cards.json",
+            "additional-beginning-originals-cards.json",
+            "damage-result-cards.json",
+        ),
+        deck_name="Additional beginning",
+    )
 
     def test_hive_upkeep_resolves_life_then_mite_and_replays(self):
         game = self.session(1840001)
@@ -84,8 +80,7 @@ class AdditionalBeginningPhasesTests(InheritedNativeFixture, unittest.TestCase):
                 plain.acquired_control_turn_count = -1
                 game.state.players["A"].poison = 3
                 game.state.players["D"].poison = poison
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 for creature, has_lifelink in ((chorus, poison == 3), (plain, False), (opposing, False)):
                     keywords = game.engine._effective_card_data(creature)["keywords"]
                     self.assertEqual(has_lifelink, "lifelink" in {k.casefold() for k in keywords})
@@ -182,9 +177,7 @@ class AdditionalBeginningPhasesTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_sphinx_adds_a_beginning_only_to_its_controllers_turn(self):
         game = self.session(50008003)
         sphinx = self.add(game.engine, "Sphinx of the Second Sun")
-        self.assert_closed(game, sphinx)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, sphinx)
         self.resolve_sphinx(game)
         turn = game.state.turn_sequence
         game = self.replay(game, load=True)
@@ -202,9 +195,7 @@ class AdditionalBeginningPhasesTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Plains", seat="B", ref="shadow-white-one")
         self.add(game.engine, "Plains", seat="B", ref="shadow-white-two")
         private = self.add(game.engine, "Reach Through Mists", seat="D", zone="hand")
-        self.assert_closed(game, shadow)
-        self.prepare(game, mana={"U": 2, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, shadow, mana={"U": 2, "C": 4})
         self.cast_for(game, "A", shadow, ["B"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("B", current_attached_player_seat(game.state.cards[shadow.object_id], game.state.players))

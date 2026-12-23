@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Nyxborn Hydra (variable-mana Bestow {X}{G}{G})."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -161,22 +162,18 @@ class FamP1NyxbornHydraTests(InheritedNativeFixture, unittest.TestCase):
         bear = self.add(game.engine, "Grizzly Bears", seat="A", ref="hydra-bear")
         bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref="hydra-bolt")
         # Only {2}{G}{G} available -> X=3 MUST be rejected (cost is {3}{G}{G}!).
-        self.prepare(game, actor="A", active="A", mana={"G": 2, "C": 2})
-        self.checkpoint(game)
-        underpaid = game.act(
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"G": 2, "C": 2})
+        underpaid = scenario.rejected_action_without_message(self, game.act,
             "pilot:A",
             {"action": "cast", "card": hydra.ref, "cost_option": BESTOW_CAST_OPTION_ID, "x": 3, "targets": [bear.ref]},
         )
-        self.assertFalse(underpaid.ok)
 
         # Fund full {3}{G}{G} for X=3 and cast Bestow targeting Grizzly Bears.
-        self.prepare(game, actor="A", active="A", mana={"G": 2, "C": 3})
-        self.checkpoint(game)
-        cast = game.act(
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"G": 2, "C": 3})
+        cast = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": f"cast:{hydra.ref}", "cost_option": BESTOW_CAST_OPTION_ID, "x": 3, "targets": [bear.ref], "pay": "auto"},
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.assertIsNone(self.resolve(game))
 
         hydra_card = game.state.cards[hydra.object_id]
@@ -199,8 +196,7 @@ class FamP1NyxbornHydraTests(InheritedNativeFixture, unittest.TestCase):
 
         # Detach via killing enchanted creature (deal 5 via bolt+marked damage) -> Hydra reverts to creature!
         bear_card.marked_damage = 2
-        self.prepare(game, actor="B", active="A", mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="A", mana={"R": 1})
         bolt_cast = game.act("pilot:B", {"action": "cast", "card": bolt.ref, "targets": [bear.ref]})
         self.assertTrue(bolt_cast.ok, bolt_cast.summary)
         self.assertIsNone(self.resolve(game))

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -160,8 +161,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         back = self.add(s.engine, 'Pull from Eternity', zone='hand')
         back2 = self.add(s.engine, 'Pull from Eternity', zone='hand', ref='second-return-spell')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2, 'W': 5})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'W': 5})
         self.cast(s, source, payment={'C': 2, 'W': 1})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((2, 2), self.stats(s, source))
@@ -192,15 +192,13 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         for seat in 'BCD':
             self.hand_size(s, seat, 1)
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2, 'B': 4})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'B': 4})
         self.cast(s, source, payment={'C': 2, 'B': 2})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((2, 2), self.stats(s, source))
         source = s.state.cards[source.object_id]
         source.acquired_control_turn_count = -1
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.attack(s, {source.ref: 'B'})
         for _ in range(40):
             decision = s.state.pending_decision
@@ -222,8 +220,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         self.assertEqual((5, 5), self.stats(s, source))
         self.advance(s, lambda current: current.state.phase == 'postcombat_main')
         self.assertEqual(38, s.state.players['B'].life)
-        self.prepare(s, mana={'B': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'B': 2})
         self.cast(s, draw, ['B'], payment={'B': 2})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((2, 2), self.stats(s, source))
@@ -237,8 +234,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         hidden.face_down = True
         hidden.controller = 'A'
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.assertEqual((4, 4), self.stats(s, source))
         self.assertEqual((['B'], ['B']), (hidden.known_to, hidden.revealed_to))
         for principal in ('pilot:A', 'pilot:C', 'pilot:D', 'spectator'):
@@ -260,8 +256,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         token = next(c for c in s.state.cards.values() if c.ref == token_ref)
         s.engine.move_card(token.object_id, 'exile', reason='token is not a card')
         self.assertEqual((2, 2), self.stats(s, source))
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.private_replay(s, private)
 
     def test_library_threshold_and_empty_hand_use_current_seats_without_private_identity(self):
@@ -289,8 +284,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         self.assertEqual((5, 5), self.stats(s, specter))
         self.hand_size(s, 'A', 1)
         self.assertEqual((2, 2), self.stats(s, specter))
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.private_replay(s, private)
 
     def test_actual_source_ability_loss_and_bounce_recompute_zone_bonus(self):
@@ -300,8 +294,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         humble = self.add(s.engine, 'Humble', zone='hand')
         bounce = self.add(s.engine, 'Unsummon', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 1, 'W': 1, 'U': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 1, 'W': 1, 'U': 1})
         self.assertEqual((4, 4), self.stats(s, source))
         self.cast(s, humble, [source.ref], payment={'C': 1, 'W': 1})
         self.assertIsNone(self.resolve(s))
@@ -350,8 +343,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         for seat in 'ABCD':
             self.library_size(s, seat, 21 if seat == 'B' else 26)
-        self.prepare(s, mana={'C': 5, 'U': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 5, 'U': 3})
         self.cast(s, source, payment={'C': 5, 'U': 2})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((4, 8), self.stats(s, source))
@@ -375,8 +367,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         for seat, count in (("A", 9), ("B", 9), ("C", 2)):
             for object_id in tuple(session.state.players[seat].zones["library"][-count:]):
                 session.engine.move_card(object_id, "graveyard", log=False)
-        self.prepare(session, mana={"U": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 4})
 
         self.assertEqual(1, self.stats(session, swimmer)[0])
         before = set(session.state.players["A"].zones["hand"])

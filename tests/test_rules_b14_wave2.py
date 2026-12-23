@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.carddb_characteristics import _PRINT_ONLY, choose_rules_name
 from quorune.combat_constraints import (
     DeclarationProblem,
@@ -25,26 +26,17 @@ def _record(
     type_line: str = "Creature",
     faces: tuple[dict, ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oracle_id,
         name=name,
         layout=layout,
         type_line=type_line,
         mana_cost="{2}",
         mana_value=2.0,
-        colors=(),
-        color_identity=(),
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         oracle_text="",
-        keywords=(),
-        produced_mana=(),
-        legalities={"commander": "legal"},
-        released_at="2026-01-01",
         faces=faces,
-        raw={},
     )
 
 

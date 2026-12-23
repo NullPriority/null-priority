@@ -1,4 +1,5 @@
 """A modal trigger locks the mode on placement but counts when resolving."""
+import native_database_fixture as native_fixture
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,18 +16,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ControlledTypeMaximumActions(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "maximum.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                                ROOT / "tests/fixtures/priority23-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Maximum", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='maximum.sqlite3',
+        sources=('bound-effect-program-cards.json', 'priority23-cards.json'),
+        deck_name='Maximum',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_maximum_requires_exact_controller_and_capability(self):
         from quorune.compiler.public_query_effect_amounts import _fixed_shape_effects

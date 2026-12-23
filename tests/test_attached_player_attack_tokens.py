@@ -1,4 +1,5 @@
 """CR 508.3b: one direct declaration, two ordered token instructions."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from collections import Counter
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT, DIRECT_PLAYER_ATTACK_EVENT, direct_player_attack_condition
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_public_action_event_bindings import direct_player_attack_binding_spec
@@ -54,30 +56,25 @@ class AttachedPlayerAttackTokenShapeTests(unittest.TestCase):
 
 
 class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attached-player-attack-tokens.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/per-opponent-attacking-token-cards.json",
-            ROOT / "tests/fixtures/additional-draw-step-cards.json",
-            ROOT / "tests/fixtures/curse-of-opulence-cards.json",
-            ROOT / "tests/fixtures/precons-wave1-cards.json",
-            ROOT / "tests/fixtures/precons-finish-cards.json",
-            ROOT / "tests/fixtures/precons-wave3-cards.json",
-            ROOT / "tests/fixtures/event-creature-controller-result-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attached player attacks", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="attached-player-attack-tokens.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "per-opponent-attacking-token-cards.json",
+            "additional-draw-step-cards.json",
+            "curse-of-opulence-cards.json",
+            "precons-wave1-cards.json",
+            "precons-finish-cards.json",
+            "precons-wave3-cards.json",
+            "event-creature-controller-result-cards.json",
+        ),
+        deck_name="Attached player attacks",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def place_curse(self, session, curse, defender):
-        self.assert_closed(session, curse)
-        self.prepare(session, mana={"R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, curse, mana={"R": 1})
         self.cast_for(session, "A", curse, [defender])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(f"player:{defender}", session.state.cards[curse.object_id].attached_to)
@@ -90,8 +87,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, f"pilot:{seat}", command)
 
     def ready_attackers(self, session, seat, count):
         attackers = [self.add(session.engine, "Grizzly Bears", seat=seat, ref=f"bear-{seat}-{i}")
@@ -159,9 +155,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
             first, second = self.ready_attackers(session, "B", 2)
             walker = self.add(session.engine, "Jace Beleren", seat="C")
             walker.counters["loyalty"] = 3
-            self.assert_closed(session, curse)
-            self.prepare(session, mana={"B": 1, "C": 2})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, curse, mana={"B": 1, "C": 2})
             self.cast_for(session, "A", curse, ["C"])
             self.assertIsNone(self.resolve(session))
             self.declare(session, "B", [(first, "C" if choice else walker.ref), (second, "C" if choice else "D")])
@@ -234,9 +228,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         source, ally, wrong, indirect, bench = self.ready_attackers(session, "B", 5)
         walker = self.add(session.engine, "Jace Beleren", seat="C")
         walker.counters["loyalty"] = 3
-        self.assert_closed(session, aura)
-        self.prepare(session, mana={"W": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, mana={"W": 1, "C": 2})
         self.cast_for(session, "A", aura, [source.ref])
         self.assertIsNone(self.resolve(session))
         self.declare(session, "B", [(source, "C"), (ally, "D"), (wrong, "A"), (indirect, walker.ref)])
@@ -352,9 +344,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         for seat in ("B", "C", "D"):
             for number in range(2):
                 self.add(session.engine, "Plains", seat=seat, ref=f"curse-entry-{seat}-{number}")
-        self.assert_closed(session, curse)
-        self.prepare(session, mana={"B": 1, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, curse, mana={"B": 1, "C": 1})
         self.cast_for(session, "A", curse, ["B"])
         self.resolve_top(session)
         self.assertEqual("player:B", session.state.cards[curse.object_id].attached_to)
@@ -373,8 +363,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(2, self.trigger_count(session, curse))
         self.cast(session, "D", destroy, [curse.ref])
         self.resolve_top(session)
@@ -411,8 +400,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(1, session.state.players["A"].mana_pool["U"])
         self.assertFalse(session.state.stack)
         self.assertEqual("outside", session.state.cards[gold.object_id].zone)

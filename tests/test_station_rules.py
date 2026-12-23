@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -567,12 +568,10 @@ class StationRuntimeTests(unittest.TestCase):
             action["cost_summary"]["choose_cost"][0]["legal_refs"],
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [creature.ref]},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(creature.tapped)
         item = engine.state.stack[-1]
         self.assertEqual([creature.ref], item.context["cost_objects"])
@@ -617,10 +616,9 @@ class StationRuntimeTests(unittest.TestCase):
                 if seat:
                     self.add_warden_effect(engine, seat)
                     self.prepare_priority(session)
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
                 )
-                self.assertTrue(result.ok, result.summary)
                 self.assertTrue(worker.tapped)
                 self.pass_until(session, lambda: not engine.state.stack)
                 self.assertEqual({"charge": expected}, source.counters)
@@ -634,10 +632,9 @@ class StationRuntimeTests(unittest.TestCase):
             register=False,
         )
         self.prepare_priority(session)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         item = engine.state.stack[-1]
         self.assertEqual(5, station_resolution_power(engine, item))
         original = engine._effective_card_data
@@ -679,10 +676,9 @@ class StationRuntimeTests(unittest.TestCase):
                 session = self.session(70218414)
                 engine = session.engine
                 source, worker, _, action = self.prepare(session, power=2, toughness=5)
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
                 )
-                self.assertTrue(result.ok, result.summary)
                 if active:
                     modifier = self.add_warden_effect(engine, "A")
                 engine.move_card(worker.object_id, "graveyard", log=False)
@@ -734,18 +730,16 @@ class StationRuntimeTests(unittest.TestCase):
         opposing = self.creature(engine, "C", "Ineligible", 7)
         self.prepare_priority(session)
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A", {"action_id": action, "cost_cards": [opposing.ref]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         worker = engine.state.cards[worker.object_id]
         other = engine.state.cards[other.object_id]
         source = engine.state.cards[source.object_id]
@@ -791,11 +785,10 @@ class StationRuntimeTests(unittest.TestCase):
                     )
 
         before = authoritative_state_hash(engine.state)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [opposing.ref]},
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertFalse(creature.tapped)
         self.assertFalse(opposing.tapped)
@@ -848,11 +841,10 @@ class StationRuntimeTests(unittest.TestCase):
 
         changed = self.session(70218405)
         source, creature, _ability, action_id = self.prepare(changed, power=3)
-        result = changed.act(
+        result = scenario.accepted_action(self, changed.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [creature.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         creature.annotations.setdefault("copy_overrides", {})[
             "type_line"
         ] = "Artifact"
@@ -870,20 +862,18 @@ class StationRuntimeTests(unittest.TestCase):
         source, worker, _, action = self.prepare(session, power=3, toughness=2)
         second = self.creature(engine, "A", "Second worker", 4)
         self.prepare_priority(session)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, len(engine.state.stack))
         self.assertFalse(source.counters.get("charge", 0))
         self.assertIn(second.ref, [
             candidate.object_ref for candidate in station_candidates(engine, "A", source)
         ])
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A", {"action_id": action, "cost_cards": [second.ref]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertFalse(second.tapped)
         self.pass_until(session, lambda: not engine.state.stack)
@@ -893,11 +883,10 @@ class StationRuntimeTests(unittest.TestCase):
         current = self.session(70218406)
         engine = current.engine
         source, creature, _ability, action_id = self.prepare(current, power=2)
-        result = current.act(
+        result = scenario.accepted_action(self, current.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [creature.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         commit_counter_changes(
             engine,
             plan_counter_changes(
@@ -923,11 +912,10 @@ class StationRuntimeTests(unittest.TestCase):
             departed,
             candidate_card="Beastbreaker of Bala Ged",
         )
-        result = departed.act(
+        result = scenario.accepted_action(self, departed.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [creature.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         original_logical = creature.logical_object_id
         engine.move_card(creature.object_id, "graveyard", log=False)
         self.assertEqual(
@@ -963,11 +951,10 @@ class StationRuntimeTests(unittest.TestCase):
         negative = self.session(70218408)
         engine = negative.engine
         source, creature, _ability, action_id = self.prepare(negative, power=-2)
-        result = negative.act(
+        result = scenario.accepted_action(self, negative.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [creature.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(negative, lambda: not engine.state.stack)
         self.assertEqual(0, source.counters.get("charge", 0))
 
@@ -977,10 +964,9 @@ class StationRuntimeTests(unittest.TestCase):
         _, worker, _, action = self.prepare(session, power=2, toughness=5)
         self.add_warden_effect(engine, "A")
         self.prepare_priority(session)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         item = engine.state.stack[-1]
         self.assertEqual(5, station_resolution_power(engine, item))
         worker.annotations["continuous_power"] = 7
@@ -1011,11 +997,10 @@ class StationRuntimeTests(unittest.TestCase):
         session = self.session(70218409)
         engine = session.engine
         source, creature, _ability, action_id = self.prepare(session, power=3)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [creature.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         original_logical = source.logical_object_id
         engine.move_card(source.object_id, "graveyard", log=False)
         engine.move_card(
@@ -1060,10 +1045,9 @@ class StationRuntimeTests(unittest.TestCase):
         session = self.session(70218416)
         engine = session.engine
         _, worker, _, action = self.prepare(session, power=2, toughness=5)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": action, "cost_cards": [worker.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         item = engine.state.stack[-1]
         self.assertEqual(2, station_resolution_power(engine, item))
         modifier = self.add_warden_effect(engine, "A")
@@ -1100,11 +1084,10 @@ class StationRuntimeTests(unittest.TestCase):
         session = self.session(70218411)
         engine = session.engine
         source, creature, _ability, action_id = self.prepare(session, power=2)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [creature.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         item = engine.state.stack[-1]
         item.context["station"] = {
             **item.context["station"],
@@ -1139,11 +1122,10 @@ class StationRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [creature.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(
             session,
             lambda: session.state.pending_decision is not None

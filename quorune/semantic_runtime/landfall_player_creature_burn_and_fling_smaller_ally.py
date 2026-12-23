@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -130,16 +131,7 @@ LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_INTENT_TYPES: tuple[type[An
 # ---------------------------------------------------------------------------
 
 
-def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, (list, tuple)):
-        return list(cards)
-    return []
+from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
 
 
 def _player_state(host_or_query: Any, seat: str) -> Any | None:
@@ -1060,13 +1052,7 @@ def bind_landfall_player_creature_burn_and_fling_smaller_ally_effect(
     op = raw_effect.get("op")
     if op not in LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     item_ctx = getattr(item, "context", None)
 
     if op == SEARING_BLAZE_OP:

@@ -1,4 +1,5 @@
 """Resolve the printed all-creature self-damage spells through the canonical batch."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
@@ -232,8 +233,7 @@ class SimultaneousCreatureSelfDamageTests(InheritedNativeFixture, unittest.TestC
                 self.assertFalse(game.act("pilot:D", command).ok)
                 self.assertFalse(game.act("pilot:" + seat, {**command, "replacement": "unissued"}).ok)
                 self.assertEqual(unchanged, authoritative_state_hash(game.state))
-                chosen = game.act("pilot:" + seat, command)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
             self.assertIsNone(self.resolve(game))
         self._assert_single_own_source_batch(events, (bear, enlightened))
         amounts = {event["source_controller"]: (event["assigned_amount"], event["amount"]) for event, _marks in events}
@@ -453,9 +453,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def start(self, game):
         source = self.add(game.engine, "Ezuri's Predation", zone="hand", ref="predation-spell")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 5, "G": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 5, "G": 3})
         self.cast(game, "A", source)
         self.assertEqual([], game.state.stack[-1].targets)
         return source
@@ -467,8 +465,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_predation_pairs_original_tokens_in_one_fight_batch(self):
@@ -527,8 +524,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
         ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
         refs = [row["id"] for row in ctx["triggers"]]
         self.assertEqual(6, len(refs))
-        ordered = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(46, game.state.players["A"].life)
         self.replay(game, load=True)
@@ -565,8 +561,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
         fighters = self.beasts(game)
         self.assertEqual(2, len(fighters))
         pairs = dict(zip((card.ref for card in fighters), (left.ref, right.ref), strict=True))
-        chosen = game.act("pilot:A", {"action_id": "choose", "fight_pairs": pairs})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "fight_pairs": pairs})
         self.assertEqual("replacement.order", game.state.pending_decision.kind)
         game = self.replay(game, load=True)
         watched = [left, right, *fighters]
@@ -584,8 +579,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(2, len(options))
                 command = {"action_id": "choose", "replacement": options[0]["id"]}
                 self.reject(game, "D", command)
-                chosen = game.act("pilot:" + seat, command)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
             self.assertIsNone(self.resolve(game))
         self.assertCountEqual(["A", "A", "B", "C"], actors)
         self.assertEqual(4, len(events))

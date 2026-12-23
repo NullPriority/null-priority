@@ -12,6 +12,7 @@ Cards covered:
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -114,23 +115,16 @@ class RegBarclayCopyToken:
     is_token: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "token_id": self.token_id,
-            "controller": self.controller,
-            "owner": self.owner,
-            "copied_from_id": self.copied_from_id,
-            "name": self.name,
-            "mana_cost": self.mana_cost,
-            "power": self.power,
-            "toughness": self.toughness,
-            "colors": list(self.colors),
-            "supertypes": list(self.supertypes),
-            "types": list(self.types),
-            "subtypes": list(self.subtypes),
-            "keywords": list(self.keywords),
-            "exile_at_next_end_step": self.exile_at_next_end_step,
-            "is_token": self.is_token,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={
+                        'colors': 'list',
+                        'supertypes': 'list',
+                        'types': 'list',
+                        'subtypes': 'list',
+                        'keywords': 'list',
+                    },
+        )
 
 
 def reg_barclay_should_trigger(

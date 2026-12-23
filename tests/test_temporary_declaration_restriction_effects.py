@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -8,6 +9,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from common import reset_rules_fixture_session
 from common import DB_PATH, ROOT, keep_all, load_assets, make_session
 from quorune.ability_fragments import ability_fragment_to_dict
 from quorune.carddb import CardDatabase, CardRecord
@@ -332,14 +334,7 @@ class TemporaryDeclarationRestrictionRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def creature(
@@ -450,11 +445,10 @@ class TemporaryDeclarationRestrictionRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": [target.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_stack(session)
 
         self.assertEqual((), engine._effective_ability_fragments(target))
@@ -609,8 +603,7 @@ class TemporaryDeclarationRestrictionRuntimeTests(unittest.TestCase):
             if row["id"].startswith(f"activate:{source.ref}:")
         )
 
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.pass_stack(session)
 
         self.assertEqual(
@@ -666,7 +659,7 @@ class TemporaryDeclarationRestrictionRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -675,7 +668,6 @@ class TemporaryDeclarationRestrictionRuntimeTests(unittest.TestCase):
                 "reason": "Restrict the opposing blocker.",
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.pass_stack(session)
 
         self.assertEqual(enchanted.object_id, aura.attached_to)
@@ -754,11 +746,10 @@ class TemporaryDeclarationRestrictionRuntimeTests(unittest.TestCase):
             session,
             target,
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": [target.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         engine.move_card(target.object_id, "graveyard", log=False)
 
         self.pass_stack(session)
@@ -799,11 +790,10 @@ class TemporaryDeclarationRestrictionRuntimeTests(unittest.TestCase):
         for _ in range(2):
             principals = session.pending_principals()
             self.assertTrue(principals)
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 principals[0],
                 {"action_id": "pass"},
             )
-            self.assertTrue(result.ok, result.summary)
 
         self.assertFalse(
             any(
@@ -1416,8 +1406,7 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
         self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
         self.assertFalse(session.act("pilot:B", second).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", second)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", second)
         self.assertIsNone(self.resolve(session))
         rule, = [row for row in session.state.continuous_effects if getattr(row, "forbid_activations", False)]
         self.assertEqual(("A", selected.logical_object_id),
@@ -1426,8 +1415,7 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertFalse(any(row["id"].startswith(f"activate:{selected.ref}:") for row in actions))
         usable = next(row for row in actions if row["id"].startswith(f"activate:{free.ref}:"))
-        accepted = session.act("pilot:A", {"action_id": usable["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": usable["id"], "pay": "auto"})
         codes = {event.code for event in session.state.events}
         self.assertIn("permanent.actions_restricted", codes)
         self.assertNotIn("permanent.detained", codes)
@@ -1449,8 +1437,7 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
         session.state.phase_index = TURN_STEPS.index(("precombat_main", "main"))
         action = self.ready(session, source, {"C": 1, "W": 1, "U": 1})
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("semantic.target", self.resolve(session).kind)
         accepted = session.act("pilot:A", {"action_id": "choose", "targets": [detained.ref]})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -1487,8 +1474,7 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
             else:
                 self.assertEqual("priority", kind)
                 command = {"action_id": "pass"}
-            accepted = session.act(session.pending_principals()[0], command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, session.pending_principals()[0], command)
         else:
             self.fail("The surviving turn did not open")
         self.assertNotIn(rule, session.state.continuous_effects)
@@ -1612,8 +1598,7 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
         denied = session.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         rule = next(effect for effect in session.state.continuous_effects if isinstance(effect, ResolutionDeclarationRuleEffect))
         self.assertEqual((), rule.locked_objects)
@@ -1667,8 +1652,7 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
         self.assertEqual([retained.object_id], [identity.object_id for identity in rule.locked_objects])
         self.priority_to(session, "B")
         action = self.offered(session, "B", departed)
-        accepted = session.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.priority_to(session, "A")
         action = self.offered(session, "A", jump)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Exact controller-scoped creature token definition replacement."""
@@ -13,6 +14,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.token_templates import static_creature_token_definition_replacement_handler
 from quorune.creature_token_definition_replacement import (
@@ -124,8 +126,7 @@ class CreatureTokenDefinitionReplacementTests(InheritedNativeFixture, unittest.T
 
     def test_real_creating_effect_and_later_clue_keep_only_their_independent_instructions(self):
         game, _, cards = self.scene_with_replacement(61416001, "Hard Evidence", "Raise the Alarm")
-        self.prepare(game, mana={"C": 1, "U": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1, "W": 1})
         for card in cards:
             self.cast(game, "A", card)
             self.assertIsNone(self.resolve(game))
@@ -143,9 +144,7 @@ class CreatureTokenDefinitionReplacementTests(InheritedNativeFixture, unittest.T
     def test_native_mixed_replacement_keeps_food_when_creatures_become_angels(self):
         game, _, cards = self.scene_with_replacement(61416006, "Raise the Alarm")
         source = self.add(game.engine, "Peregrin Took")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "W": 1})
         self.cast(game, "A", cards[0])
         decision = self.resolve(game)
         self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
@@ -162,10 +161,7 @@ class CreatureTokenDefinitionReplacementTests(InheritedNativeFixture, unittest.T
         game.state.config.semantic_policy = "trusted_only"
         source = self.add(game.engine, ORIGINAL, seat="B")
         spell = self.add(game.engine, "Slaughter Specialist", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, spell, mana={"C": 1, "B": 1})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         self.assertFalse(self.tokens(game))
@@ -179,9 +175,7 @@ class CreatureTokenDefinitionReplacementTests(InheritedNativeFixture, unittest.T
     def test_actual_copy_has_replacement_copiable_values_instead_of_inherited_abilities(self):
         game, _, cards = self.scene_with_replacement(61416002, "Cackling Counterpart")
         enforcer = self.add(game.engine, "Orzhov Enforcer")
-        self.assert_closed(game, enforcer)
-        self.prepare(game, mana={"C": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, enforcer, mana={"C": 1, "U": 2})
         self.cast(game, "A", cards[0], [enforcer.ref])
         self.assertIsNone(self.resolve(game))
         angel, = self.tokens(game)
@@ -196,9 +190,7 @@ class CreatureTokenDefinitionReplacementTests(InheritedNativeFixture, unittest.T
             with self.subTest(first=first):
                 game, _, cards = self.scene_with_replacement(61416003 + (first == "additional"), "Raise the Alarm")
                 queen = self.add(game.engine, "Queen Allenal of Ruadach")
-                self.assert_closed(game, queen)
-                self.prepare(game, mana={"C": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, queen, mana={"C": 1, "W": 1})
                 self.cast(game, "A", cards[0])
                 decision = self.resolve(game)
                 self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
@@ -270,23 +262,18 @@ class CreatureTokenDefinitionReplacementTests(InheritedNativeFixture, unittest.T
 
 
 class OjerTaqNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ojer-taq.sqlite3"
-        inputs = ROOT / "tests/fixtures"
-        build_fixture_database([
-            inputs / "bound-effect-program-cards.json",
-            inputs / "death-keyword-absence-cards.json",
-            inputs / "additional-token-definition-cards.json",
-            inputs / "ojer-taq-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Creature tripling and transforming entry", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="ojer-taq.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "death-keyword-absence-cards.json",
+            "additional-token-definition-cards.json",
+            "ojer-taq-cards.json",
+        ),
+        deck_name="Creature tripling and transforming entry",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def actual_source(self, game, seat="A"):
         card = self.add(game.engine, "Ojer Taq, Deepest Foundation // Temple of Civilization", seat=seat)
@@ -339,9 +326,7 @@ class OjerTaqNativeTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.change_control(source.object_id, "A", reason="A controlled the source at its death")
         creature = self.add(game.engine, "Grizzly Bears")
         removal = self.add(game.engine, "Murder", zone="hand")
-        self.assert_closed(game, removal)
-        self.prepare(game, mana={"C": 1, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, removal, mana={"C": 1, "B": 2})
         self.cast(game, "A", removal, [source.ref])
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
@@ -378,8 +363,7 @@ class OjerTaqNativeTests(InheritedNativeFixture, unittest.TestCase):
                 kill = self.add(game.engine, "Murder", zone="hand", ref="ojer-first-death")
                 for card in (maze, spelunking, kill):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 2, "B": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 2})
                 self.cast(game, "A", kill, [source.ref])
                 self.resolve_top(game)
                 grave = game.state.cards[source.object_id]
@@ -403,8 +387,7 @@ class OjerTaqNativeTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:A", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.assertIsNone(self.resolve(game))
                 entered = game.state.cards[source.object_id]
                 self.assertEqual(("battlefield", "B", "Temple of Civilization", not first_is_maze),
@@ -471,8 +454,7 @@ class OjerTaqNativeTests(InheritedNativeFixture, unittest.TestCase):
                     creature.acquired_control_turn_count = -1
                 for index in range(3):
                     self.add(game.engine, "Generic Bound Plains", ref=f"ojer-payment-land-{index}")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 programs = game.engine.semantics.runtime_handler_programs_for_oracle(
                     land.oracle_id, active_zone="battlefield", event="activate",
                 )
@@ -493,8 +475,7 @@ class OjerTaqNativeTests(InheritedNativeFixture, unittest.TestCase):
                 else:
                     self.assertIn(action, offers())
                     original = game.state.cards[land.object_id].logical_object_id
-                    result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
                     game = self.replay(game, load=True)
                     self.resolve_top(game)
                     transformed = game.state.cards[land.object_id]
@@ -508,26 +489,21 @@ GLOBAL_QUANTITY_TEXT = "If one or more tokens would be created, twice that many 
 
 
 class PrimalVigorNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "global-token-multiplier.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "ojer-taq-cards.json",
-            fixtures / "activation-paid-result-slot-cards.json",
-            fixtures / "announced-artifact-copy-cards.json",
-            fixtures / "additional-token-definition-cards.json",
-            fixtures / "counter-placement-event-cards.json",
-            fixtures / "backup-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Global token quantities", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="global-token-multiplier.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "ojer-taq-cards.json",
+            "activation-paid-result-slot-cards.json",
+            "announced-artifact-copy-cards.json",
+            "additional-token-definition-cards.json",
+            "counter-placement-event-cards.json",
+            "backup-cards.json",
+        ),
+        deck_name="Global token quantities",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def add_ojer(self, game):
         source = self.add(game.engine, "Ojer Taq, Deepest Foundation // Temple of Civilization", seat="B")
@@ -646,8 +622,7 @@ class PrimalVigorNativeTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         for record in (vigor, ojer, spell):
             self.assert_closed(game, record)
-        self.prepare(game, actor="B", active="B", mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1, "W": 1})
         self.cast(game, "B", spell)
         pending = self.resolve(game)
         self.assertEqual(("replacement.order", ["B"]), (pending.kind, pending.actors))
@@ -664,8 +639,7 @@ class PrimalVigorNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        selected = game.act("pilot:B", command)
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         tokens = self.created_tokens(game)
         self.assertEqual(12, len(tokens))
@@ -722,8 +696,7 @@ class OriginalOptionalTokenDefinitionsTests(InheritedNativeFixture, unittest.Tes
         foreign = self.add(game.engine, "Gather Spare Coins", seat="B", zone="hand", ref="spare-coins-b")
         for spell in (provider, own, foreign):
             self.assert_closed(game, spell)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "B", foreign)
         self.assertIsNone(self.resolve(game))
         self.cast_for(game, "A", own)
@@ -737,8 +710,7 @@ class OriginalOptionalTokenDefinitionsTests(InheritedNativeFixture, unittest.Tes
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         a = [row for row in game.state.cards.values() if row.is_token and row.zone == "battlefield" and row.controller == "A"]
         b = [row for row in game.state.cards.values() if row.is_token and row.zone == "battlefield" and row.controller == "B"]

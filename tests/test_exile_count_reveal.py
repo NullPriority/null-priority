@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,16 +15,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ExileCountRevealTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name)/'cards.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-                                ROOT/'tests/fixtures/precons-wave5-cards.json'],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Reveal',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='cards.sqlite3',
+        sources=('bound-effect-program-cards.json', 'precons-wave5-cards.json'),
+        deck_name='Reveal',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_only_next_end_step(self):
         record = self.db.lookup('Synthetic Destiny',fuzzy=False)
@@ -39,9 +38,7 @@ class ExileCountRevealTests(InheritedNativeFixture, unittest.TestCase):
         lower = self.add(game.engine,'Generic Bound Body',zone='library',ref='lower')
         hit = self.add(game.engine,'Generic Bound Body',zone='library',ref='hit')
         miss = self.add(game.engine,'Generic Bound Plains',zone='library',ref='miss')
-        self.assert_closed(game,spell)
-        self.prepare(game,mana={'C':4,'U':2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={'C':4,'U':2})
         self.priority(game,'A')
         command = {'action_id':'cast:'+spell.ref,'pay':'auto'}
         before = authoritative_state_hash(game.state)

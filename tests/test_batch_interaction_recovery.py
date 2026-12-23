@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent runtime composition and complete-card admission witnesses."""
@@ -79,8 +80,7 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
                 command = {'action_id': 'block', 'blocks': {}}
             else:
                 self.fail('Unexpected turn-advance decision: ' + decision.kind)
-            result = session.act(session.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], command)
         self.fail('A did not finish its actual turn')
 
     def test_actual_javelin_entry_equip_and_next_turn_recompute_attached_modifier(self):
@@ -90,9 +90,7 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
         second = self.add(session.engine, 'Generic Bound Body', ref='assurance-second-holder')
         enemy = self.add(session.engine, 'Generic Bound Body', seat='B', ref='assurance-enemy-holder')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='assurance-javelin-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 5, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 5, 'R': 1})
         self.cast(session, 'A', source)
         self.resolve(session)
         self.assertEqual('semantic.target', session.state.pending_decision.kind)
@@ -131,9 +129,7 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
                 land = self.add(session.engine, 'Generic Bound Plains', seat='B', ref='assurance-illegal-aura-land')
                 bounce = self.add(session.engine, 'Generic Setting Bounce', zone='hand', ref='assurance-silken-bounce')
                 animation = self.add(session.engine, 'Generic Setting Animation', zone='hand', ref='assurance-silken-animation')
-                self.assert_closed(session, aura)
-                self.prepare(session, mana={'C': 1, 'G': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, aura, mana={'C': 1, 'G': 1})
                 row = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                     if row.get('card') == aura.ref and row['id'].startswith('cast:'))
                 self.assertIn(vehicle.ref, row['target_schema']['legal_refs'])
@@ -170,11 +166,8 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
         own = self.add(session.engine, 'Generic Assurance Untap Land', zone='hand', ref='assurance-own-untap')
         enemy = self.add(session.engine, 'Generic Assurance Untap Land', seat='B', zone='hand', ref='assurance-enemy-untap')
         self.add(session.engine, 'Generic Bound Plains', seat='B', ref='assurance-other-land')
-        self.assert_closed(session, land)
-        self.prepare(session, mana={})
-        self.checkpoint(session)
-        result = session.act('pilot:A', {'action_id': 'play-land:' + land.ref})
-        self.assertTrue(result.ok, result.summary)
+        scenario.prepare_checkpoint(self, session, land, mana={})
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'play-land:' + land.ref})
         session = self.replay(session, load=True)
         for _ in range(4):
             if session.state.pending_decision.kind != 'replacement.order':
@@ -200,8 +193,7 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
         self.assertFalse(session.state.cards[land.object_id].tapped)
         action = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             if row.get('source') == land.ref and row['id'].startswith('activate:'))
-        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.assertEqual(1, session.state.players['A'].mana_pool['G'])
         self.replay(session, load=True)
 

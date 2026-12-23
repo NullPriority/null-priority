@@ -1,5 +1,6 @@
 """A targeted hand's owner chooses the only cards the resolving caster may inspect."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -28,16 +30,11 @@ PROFILE = "commander_review"
 class ChosenHandSubsetRevealDiscardTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "chosen-hand-subset-reveal-discard.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/chosen-hand-subset-reveal-discard-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Chosen hand subset reveal discard", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="chosen-hand-subset-reveal-discard.sqlite3",
+        sources=("chosen-hand-subset-reveal-discard-cards.json",),
+        deck_name="Chosen hand subset reveal discard",
+    )
 
     def test_complete_blackmail_and_dross_share_one_authorized_selected_reveal(self):
         for name in ("Blackmail", "Pulse of the Dross"):
@@ -89,9 +86,7 @@ class ChosenHandSubsetRevealDiscardTests(InheritedNativeFixture, unittest.TestCa
         unrevealed = cards[3:]
         cards[0].known_to = sorted({*cards[0].known_to, "C"})
         cards[0].revealed_to = ["C"]
-        self.assert_closed(game, spell)
-        self.prepare(game, actor="A", active="A", mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, actor="A", active="A", mana={"B": 1})
         prior_reveals = {card.object_id: tuple(card.revealed_to) for card in cards}
         self.cast_for(game, "A", spell, ["B"])
         pending = self.resolve(game)
@@ -104,8 +99,7 @@ class ChosenHandSubsetRevealDiscardTests(InheritedNativeFixture, unittest.TestCa
         self.reject_choice(game, "B", {"action_id": "choose", "cards": [card.ref for card in chosen[:2]]})
         game = self.replay(game, load=True)
 
-        revealed = game.act("pilot:B", command)
-        self.assertTrue(revealed.ok, revealed.summary)
+        revealed = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual(["A"], game.state.pending_decision.actors)
         visible = json.dumps(game.packet("pilot:A", full=True))
         for card in chosen:
@@ -117,8 +111,7 @@ class ChosenHandSubsetRevealDiscardTests(InheritedNativeFixture, unittest.TestCa
         self.reject_choice(game, "A", {"action_id": "choose", "card": unrevealed[0].ref})
         game = self.replay(game, load=True)
 
-        discarded = game.act("pilot:A", {"action_id": "choose", "card": chosen[1].ref})
-        self.assertTrue(discarded.ok, discarded.summary)
+        discarded = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": chosen[1].ref})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", self.current(game, chosen[1]).zone)
         for card in (chosen[0], chosen[2]):
@@ -137,9 +130,7 @@ class ChosenHandSubsetRevealDiscardTests(InheritedNativeFixture, unittest.TestCa
                 spell = self.add(game.engine, "Pulse of the Dross", zone="hand")
                 first = self.add(game.engine, "Forest", seat="B", zone="hand")
                 second = self.add(game.engine, "Island", seat="B", zone="hand")
-                self.assert_closed(game, spell)
-                self.prepare(game, actor="A", active="A", mana={"B": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, actor="A", active="A", mana={"B": 3})
                 prior_reveal = tuple(second.revealed_to)
                 self.cast_for(game, "A", spell, ["B"])
                 pending = self.resolve(game)

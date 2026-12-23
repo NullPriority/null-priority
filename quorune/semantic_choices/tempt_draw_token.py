@@ -9,6 +9,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _offer_state(effect, query, actor):
@@ -61,25 +62,30 @@ def prepare_tempt_draw_token(effect, context):
     order, answers = _offer_state(effect, context.query, context.stack_controller)
     continuation = FrozenMap(effect)
     if "player" not in effect:
-        return SemanticChoicePreparation(request=None, continuation_effect=continuation,
-            auto_continue=AutoContinue("Order the opponents' offers", _advance(effect, order, answers, context.query)))
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="Order the opponents' offers",
+            prepend_effects=_advance(effect, order, answers, context.query),
+        )
     if effect["player"] != context.actor:
         raise SemanticChoiceError("Tempting offer was issued to the wrong opponent")
     if (context.actor not in context.query.active_seats
             or offer_includes_draw(effect) and not context.query.draw_permission(context.actor).allows_complete_draw(1)):
-        return SemanticChoicePreparation(request=None, continuation_effect=continuation,
-            auto_continue=AutoContinue("This opponent cannot accept", _advance(effect, order, (*answers, "unavailable"), context.query)))
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="This opponent cannot accept",
+            prepend_effects=_advance(effect, order, (*answers, "unavailable"), context.query),
+        )
     previous = tuple({"player": seat, "choice": answer} for seat, answer in zip(order, answers) if answer != "unavailable")
     token = effect["token"]
     quantity = token["quantity"]
     prompt = (f"Draw a card and create a {token['name']}?" if offer_includes_draw(effect)
               else f"Create {quantity} {token['name']}{'' if quantity == 1 else 's'}?")
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=prompt,
-            choice=ScalarChoice("choice", ("accept", "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "offer_draw", "previous_choices": previous}),
-        ), continuation_effect=continuation,
+    return requested_preparation(
+        prompt=prompt,
+        choice=ScalarChoice("choice", ("accept", "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "offer_draw", "previous_choices": previous}),
+        continuation_effect=continuation,
     )
 
 

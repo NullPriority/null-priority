@@ -1,10 +1,12 @@
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -13,26 +15,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class EntryPlayerCounterPaymentTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-player-counter-payment.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entry-player-counter-payment-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Land entry counter payment",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="entry-player-counter-payment.sqlite3",
+        sources=("entry-player-counter-payment-cards.json",),
+        deck_name="Land entry counter payment",
+    )
 
     def play_land(self, game, seat, card):
         self.priority(game, seat)
         actions = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["action"] == "play_land" and row.get("card") == card.ref]
-        result = game.act(f"pilot:{seat}", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": offer["id"]})
 
     def choice(self, game, seat, refs):
         self.assertEqual([f"pilot:{seat}"], game.pending_principals())
@@ -48,9 +41,7 @@ class EntryPlayerCounterPaymentTests(InheritedNativeFixture, unittest.TestCase):
         swamp = self.add(game.engine, "Swamp", seat="B", zone="hand")
         payer = self.add(game.engine, "Grizzly Bears", seat="B", ref="payer-creature")
         rival = self.add(game.engine, "Grizzly Bears", seat="C", ref="other-creature")
-        self.assert_closed(game, source)
-        self.prepare(game, active="B", actor="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, active="B", actor="B")
         self.play_land(game, "B", swamp)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.choice(game, "B", [payer.ref])
@@ -62,8 +53,7 @@ class EntryPlayerCounterPaymentTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         self.choice(game, "B", [payer.ref])
-        result = game.act("pilot:B", {"action_id": "choose", "cards": [payer.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": [payer.ref]})
         self.assertEqual(1, game.state.cards[payer.object_id].counters.get("-1/-1"))
         self.assertEqual(0, game.state.cards[rival.object_id].counters.get("-1/-1", 0))
         self.assertEqual([40, 40, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
@@ -78,16 +68,14 @@ class EntryPlayerCounterPaymentTests(InheritedNativeFixture, unittest.TestCase):
         payer = self.add(game.engine, "Grizzly Bears", seat="C")
         for card in (source, flicker, arbor, urborg):
             self.assert_closed(game, card)
-        self.prepare(game, active="A", actor="C", mana={"W": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="A", actor="C", mana={"W": 1, "C": 1})
         self.cast_for(game, "C", flicker, [arbor.ref])
         self.resolve_top(game)
         self.assertEqual("B", game.state.cards[arbor.object_id].controller)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.choice(game, "C", [payer.ref])
         game = self.replay(game, load=True)
-        result = game.act("pilot:C", {"action_id": "choose", "cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "cards": []})
         self.assertEqual(0, game.state.cards[payer.object_id].counters.get("-1/-1", 0))
         self.assertEqual([40, 40, 37, 40], [game.state.players[seat].life for seat in "ABCD"])
         self.replay(game, load=True)
@@ -104,9 +92,7 @@ class EntryPlayerCounterPaymentTests(InheritedNativeFixture, unittest.TestCase):
                     self.add(game.engine, "Grizzly Bears", seat="B", ref="prohibited-payer")
                     solemnity = self.add(game.engine, "Solemnity", seat="D")
                     self.assert_closed(game, solemnity)
-                self.assert_closed(game, source)
-                self.prepare(game, active="B", actor="B")
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, active="B", actor="B")
                 self.play_land(game, "B", forest)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual([40, 37, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
@@ -117,9 +103,7 @@ class EntryPlayerCounterPaymentTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(6020035)
         source = self.add(game.engine, "Tourach's Chant")
         swamp = self.add(game.engine, "Swamp", seat="B", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, active="B", actor="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, active="B", actor="B")
         self.play_land(game, "B", swamp)
         self.assertFalse(game.state.stack)
         self.assertEqual(40, game.state.players["B"].life)
@@ -171,8 +155,7 @@ class EntryPlayerCounterPaymentTests(InheritedNativeFixture, unittest.TestCase):
                 for card in (source, exile, disenchant, arbor, urborg):
                     self.assert_closed(game, card)
                 game.state.players["C"].mana_pool.update({"W": 1, "C": 1})
-                self.prepare(game, mana={"W": 1, "C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 1})
                 self.cast_for(game, "A", exile)
                 self.resolve_top(game)
                 self.assertEqual("semantic.target", game.state.pending_decision.kind)

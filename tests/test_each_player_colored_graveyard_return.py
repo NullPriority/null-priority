@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,17 +20,13 @@ from test_qualified_zone_event_queries import query_record
 
 
 class EachPlayerColoredGraveyardReturnTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "each-player-colored-graveyards.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/each-player-colored-graveyard-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Owner graveyard returns",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='each-player-colored-graveyards.sqlite3',
+        sources=('bound-effect-program-cards.json', 'each-player-colored-graveyard-return-cards.json'),
+        deck_name='Owner graveyard returns',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

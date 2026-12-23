@@ -1,4 +1,5 @@
 """Native source-color rule effects for current spells and controlled creatures."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,21 +26,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TurnSpellSourceColorProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        database = Path(cls.temporary.name) / "turn-spell-source-color-protection.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "turn-spell-source-color-protection-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        name = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Turn spell-source color protection", [
-            DeckEntry(name, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [name])
+    setUpClass = native_database_setup(
+        filename="turn-spell-source-color-protection.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "turn-spell-source-color-protection-cards.json",
+        ),
+        deck_name="Turn spell-source color protection",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def _ready(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
@@ -46,8 +43,7 @@ class TurnSpellSourceColorProtectionTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"C": 4, "U": 10, "B": 1})
         game.state.players["C"].mana_pool["U"] = 1
-        self.prepare(game, mana={"R": 3, "G": 3, "U": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 3, "G": 3, "U": 1, "C": 3})
 
     def _stack(self, game, card):
         return next(item.ref for item in game.state.stack if item.card_object_id == card.object_id)

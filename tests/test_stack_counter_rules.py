@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -8,9 +9,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_life_gain_prohibitions as native
 from quorune import stack_counter as stack_counter_module
 from quorune.carddb import CardDatabase
@@ -85,14 +88,7 @@ class StackCounterRuleTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, owner: str, name: str):
@@ -213,7 +209,7 @@ class StackCounterRuleTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -222,7 +218,6 @@ class StackCounterRuleTests(unittest.TestCase):
                 "payment": {"U": 2},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         with patch.object(
             engine,
             "_dispatch_semantic_event",
@@ -447,7 +442,7 @@ class StackCounterRuleTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -456,7 +451,6 @@ class StackCounterRuleTests(unittest.TestCase):
                 "payment": {"U": 2},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
 
         self.assertEqual("graveyard", spell.zone)
@@ -804,16 +798,14 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
         hidden = self.add(session.engine, "Void Rend", seat="D", zone="hand")
         target.tapped = True
         self.assertFalse(self.binding(session, spell)["strict_capability_ready"])
-        self.prepare(session, mana={"C": 4, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "U": 2})
         action, = [row for row in self.actions(session) if row["id"] == "cast:" + spell.ref]
         self.assertFalse(action.get("target_schema"))
         command = {"action_id": action["id"], "pay": "auto"}
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:A", {**command, "targets": [target.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        cast = session.act("pilot:A", command)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", command)
         item = session.state.stack[-1]
         self.assertTrue(item.context["cant_be_countered"])
         self.assertIsNone(session.engine.semantics.get(item.semantic_key))
@@ -836,8 +828,7 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
         before = authoritative_state_hash(resumed.state)
         self.assertFalse(resumed.act("pilot:A", {"action_id": "fizzle"}).ok)
         self.assertEqual(before, authoritative_state_hash(resumed.state))
-        fizzle = resumed.act("arbiter", {"action_id": "fizzle"})
-        self.assertTrue(fizzle.ok, fizzle.summary)
+        fizzle = scenario.accepted_action(self, resumed.act, "arbiter", {"action_id": "fizzle"})
         self.assertEqual("graveyard", resumed.state.cards[spell.object_id].zone)
         self.assertFalse(resumed.state.stack)
         current = resumed.state.cards[target.object_id]
@@ -851,8 +842,7 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
         spell = self.add(session.engine, "Void Rend", zone="hand")
         target = self.add(session.engine, "Generic Bound Body", seat="B")
         self.assertTrue(self.binding(session, spell)["strict_capability_ready"])
-        self.prepare(session, mana={"C": 4, "W": 1, "U": 2, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "W": 1, "U": 2, "B": 1})
         actions = {row["id"]: row for row in self.actions(session)}
         partial_id = "cast:" + partial.ref
         self.assertNotIn(partial_id, actions)
@@ -879,15 +869,12 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
         target = self.add(session.engine, "Generic Bound Body")
         adder = self.add(session.engine, "Generic Bound Counter Adder")
         self.add(session.engine, "Generic Bound Counter Doubler")
-        self.prepare(session, mana={"C": 4, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "U": 2})
         action, = [row for row in self.actions(session) if row["id"] == "cast:" + spell.ref]
-        cast = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("arbiter.resolve", self.resolve(session).kind)
         effect = {"op": "place_counters", "card": target.ref, "counter": "+1/+1", "amount": 1, "source": "$source"}
-        ruling = session.act("arbiter", {"action_id": "resolve", "effects": [effect]})
-        self.assertTrue(ruling.ok, ruling.summary)
+        ruling = scenario.accepted_action(self, session.act, "arbiter", {"action_id": "resolve", "effects": [effect]})
         self.assertEqual("replacement.order", session.state.pending_decision.kind)
         self.assertIsNone(session.state.stack[-1].semantic_key)
         self.assertFalse(session.state.cards[target.object_id].counters)
@@ -895,8 +882,7 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
         session = self.replay(session, load=True)
         options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         first = next(option["id"] for option in options if option["source"] == adder.ref)
-        result = session.act("pilot:A", {"action_id": "choose", "replacement": first})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "replacement": first})
         self.assertFalse(session.state.stack)
         self.assertEqual({"+1/+1": 4}, session.state.cards[target.object_id].counters)
         self.assertEqual("graveyard", session.state.cards[spell.object_id].zone)
@@ -942,24 +928,21 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
 
 
 class NextCastCounterProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "next-cast-counter-protection.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "scryfall-exact-lists.json",
-            fixtures / "next-cast-counter-protection-cards.json",
-            fixtures / "characteristic-query-union-cards.json",
-            fixtures / "fixed-resolution-mana-cards.json",
-            fixtures / "fixed-stack-spell-copy-cards.json",
-            fixtures / "additional-conditional-modifier-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Next-cast counter protection", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="next-cast-counter-protection.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "scryfall-exact-lists.json",
+            "next-cast-counter-protection-cards.json",
+            "characteristic-query-union-cards.json",
+            "fixed-resolution-mana-cards.json",
+            "fixed-stack-spell-copy-cards.json",
+            "additional-conditional-modifier-cards.json",
+        ),
+        deck_name="Next-cast counter protection",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     @staticmethod
     def spell_item(session, card):
@@ -978,8 +961,7 @@ class NextCastCounterProtectionTests(InheritedNativeFixture, unittest.TestCase):
         action_id = f"activate:{village.ref}:ab3"
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(action_id, {row["id"] for row in actions})
-        result = session.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         self.resolve_top(session)
 
     def test_village_protects_only_the_cast_announced_after_its_activation(self):
@@ -1103,9 +1085,7 @@ class NextCastCounterProtectionTests(InheritedNativeFixture, unittest.TestCase):
 
         session = self.session(70160104)
         village = self.add(session.engine, "Mistrise Village")
-        self.assert_closed(session, village)
-        self.prepare(session, mana={"U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, village, mana={"U": 1})
         self.activate_village(session, village)
         turn = session.state.turn_sequence
         self.assertIn(NEXT_CAST_PROTECTION_WINDOW, session.state.players["A"].stats)

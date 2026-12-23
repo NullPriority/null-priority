@@ -1,5 +1,6 @@
 """Announcement identity and mandatory versus optional retargeting."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from types import SimpleNamespace
 from pathlib import Path
@@ -189,8 +190,7 @@ class PlayerWordingTests(unittest.TestCase):
                     self.assertFalse(denied.ok)
                     self.assertEqual(original, authoritative_state_hash(game.state))
                     command["targets"] = ["C"]
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(["C"] if targeted else [], game.state.stack[-1].targets)
                 recipient = "C" if targeted else "A"
                 before = len(game.state.players[recipient].zones["hand"])
@@ -221,14 +221,12 @@ class ActivationTests(tap.InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         command = {"action_id": action["id"], "pay": "auto"}
         for extra in ({}, {"targets": []}, {"targets": [elf.ref, elf.ref]}, {"targets": [hidden.ref]}):
-            rejected = game.act("pilot:A", {**command, **extra})
-            self.assertFalse(rejected.ok)
+            rejected = scenario.rejected_action_without_message(self, game.act, "pilot:A", {**command, **extra})
             self.assertEqual(before, authoritative_state_hash(game.state))
             self.assertFalse(game.state.cards[stone.object_id].tapped)
             self.assertEqual(1, game.state.players["A"].mana_pool["C"])
             self.assertEqual(0, len(game.commands))
-        accepted = game.act("pilot:A", {**command, "targets": [elf.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": [elf.ref]})
         item, = game.state.stack
         self.assertEqual(("activated_ability", "A", [elf.ref]), (item.kind, item.controller, item.targets))
         snapshot = item.context["target_snapshots"][elf.ref]

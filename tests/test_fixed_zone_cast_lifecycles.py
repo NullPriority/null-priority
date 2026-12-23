@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, advance_fixture_turn, keep_all, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
@@ -216,15 +218,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def add_card(
         self,
@@ -315,8 +309,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
             card=card,
             action="stage_cast_lifecycle",
         )
-        result = session.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": stage["id"], "pay": "auto"})
         self.assertEqual("exile", card.zone)
         self.assertTrue(card.face_down)
         self.assertEqual(["A"], card.known_to)
@@ -339,11 +332,10 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": cast["id"], "cost_option": "foretell", "pay": "auto"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_stack(session)
         self.assertEqual("battlefield", card.zone)
         expected_hash = authoritative_state_hash(engine.state)
@@ -365,8 +357,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         engine.state.players["A"].mana_pool.update({"C": 2, "R": 1})
         self.prepare_main(session)
         stage = self.action(engine, card=card, action="stage_cast_lifecycle")
-        result = session.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": stage["id"], "pay": "auto"})
         self.assertFalse(card.face_down)
         self.assertFalse(
             any(
@@ -694,7 +685,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": cast["id"],
@@ -703,7 +694,6 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_stack(session)
         self.assertEqual("exile", source.zone)
         expected_hash = authoritative_state_hash(engine.state)
@@ -751,8 +741,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:A", {"action": "choose", "choice": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action": "choose", "choice": "cast"})
         self.assertEqual("stack", source.zone)
         rebound_cast = engine.state.stack[-1]
         self.assertNotIn("rebound_from_hand", rebound_cast.context)
@@ -794,7 +783,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
                 session.initial_checkpoint = checkpoint_envelope(engine.state)
                 session.commands.clear()
                 session.decisions.clear()
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {
                         "action_id": cast["id"],
@@ -802,14 +791,12 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
                         "pay": "auto",
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
                 for _ in range(4):
                     decision = engine.state.pending_decision
                     if decision is not None and decision.kind == "replacement.order":
                         break
                     principal = session.pending_principals()[0]
-                    result = session.act(principal, {"action_id": "pass"})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
                 decision = engine.state.pending_decision
                 self.assertIsNotNone(decision)
                 assert decision is not None
@@ -862,11 +849,10 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
                     hand_before_resume = len(
                         restarted.engine.state.players["A"].zones["hand"]
                     )
-                    result = restarted.act(
+                    result = scenario.accepted_action(self, restarted.act,
                         "pilot:A",
                         {"action_id": "choose", "replacement": selected},
                     )
-                    self.assertTrue(result.ok, result.summary)
                     self.assertEqual("exile", loaded_source.zone)
                     self.assertFalse(restarted.engine.state.stack)
                     self.assertEqual(
@@ -1137,11 +1123,10 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         self.assertFalse(begin_pending_trigger_batch(engine))
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action": "choose", "choice": "decline"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("exile", source.zone)
         self.assertFalse(engine.state.stack)
         self.assertFalse(
@@ -1207,8 +1192,7 @@ class ControllerPlotCostReductionTests(InheritedNativeFixture, unittest.TestCase
         self.assert_closed(game, plot)
         self.assert_closed(game, foretell)
         mana = {"C": 5, "R": 0 if only_colorless else 1}
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         if only_colorless:
             self.assertIsNone(build_staged_cast_offer(game.engine, "A", plot))
             return
@@ -1220,8 +1204,7 @@ class ControllerPlotCostReductionTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual(2 - copies, plot_offer["requirements"]["GENERIC"])
         self.assertEqual(1, plot_offer["requirements"]["R"])
         self.assertEqual(2, foretell_offer["requirements"]["GENERIC"])
-        result = game.act("pilot:A", {"action_id": plot_offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": plot_offer["id"], "pay": "auto"})
         current = game.state.cards[plot.object_id]
         self.assertEqual(("exile", False), (current.zone, current.face_down))
         self.assertEqual(3 + copies, game.state.players["A"].mana_pool["C"])
@@ -1352,12 +1335,10 @@ class CastLockedNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         stage, = (row for row in actions if row.get("action") == "stage_cast_lifecycle" and row.get("card") == spell.ref)
-        accepted = game.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": stage["id"], "pay": "auto"})
         game = self.replay(game, load=True)
         advance_fixture_turn(game.engine)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
         accepted = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "cost_option": "foretell", "pay": "auto"})
         self.assertTrue(accepted.ok, accepted.summary)
         original = game.state.stack[-1]
@@ -1394,9 +1375,8 @@ class CastLockedNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         context = game.packet("pilot:A", full=True)["decision"]["ctx"]
         option, = context["cast_options"]
-        accepted = game.act("pilot:A", {"action_id": "choose", "choice": "cast",
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "cast",
                                          "cast": {"cost_option": option["id"], "targets": []}})
-        self.assertTrue(accepted.ok, accepted.summary)
         item = next(item for item in game.state.stack if CAST_LOCKED_AMOUNT_FIELD in item.context)
         card = game.state.cards[item.card_object_id]
         self.assertEqual("spell", item.kind)
@@ -1504,8 +1484,7 @@ class OwnTurnGraveyardDepartureDrawTests(InheritedNativeFixture, unittest.TestCa
         self.add(game.engine, 'Generic Bound Plains', seat='B', zone='graveyard', ref='foreign-gY')
         for card in (observer, foreign, flashback, *sweeps):
             self.assert_closed(game, card)
-        self.prepare(game, mana={'W': 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'W': 5})
         self.cast(game, 'A', sweeps[0], ['B'])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(0, self.trigger_count(game, observer))

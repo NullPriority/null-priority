@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 305.6/613.1d/f: intrinsic mana is present before ability removal."""
 
 from pathlib import Path
@@ -147,8 +148,7 @@ class IntrinsicManaAbilityLossRuntimeTests(unittest.TestCase):
         spell=self.add(engine,'Humble',zone='hand')
         growth=self.add(engine,'Generic Bound Growth',zone='hand',ref='intrinsic-unpayable-growth')
         private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='intrinsic-private')
-        self.assert_closed(session,arbor);self.assert_closed(session,spell)
-        self.prepare(session,mana={'C':1,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, arbor, spell, mana={'C':1,'W':1})
         offered=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         action=next(a for a in offered if a['id'].startswith('activate:'+arbor.ref+':') and 'intrinsic_forest' in a['id'])
         before=authoritative_state_hash(session.state)
@@ -162,8 +162,7 @@ class IntrinsicManaAbilityLossRuntimeTests(unittest.TestCase):
         offered=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         self.assertFalse(any(a['id'].startswith('activate:'+arbor.ref+':') and 'intrinsic_forest' in a['id'] for a in offered))
         before=authoritative_state_hash(session.state)
-        result=session.act('pilot:A',{'action_id':action['id']})
-        self.assertFalse(result.ok,result.summary)
+        result = scenario.rejected_action(self, session.act, 'pilot:A',{'action_id':action['id']})
         self.assertEqual(before,authoritative_state_hash(session.state))
         result=session.act('pilot:A',{'action_id':'cast:'+growth.ref,'targets':[arbor.ref],'pay':'auto'})
         self.assertFalse(result.ok,result.summary)
@@ -178,8 +177,7 @@ class IntrinsicManaAbilityLossRuntimeTests(unittest.TestCase):
         arbor=self.add(engine,'Dryad Arbor')
         urborg=self.add(engine,'Urborg, Tomb of Yawgmoth')
         spell=self.add(engine,'Humble',zone='hand')
-        self.assert_closed(session,arbor);self.assert_closed(session,urborg)
-        self.prepare(session,mana={'C':1,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, arbor, urborg, mana={'C':1,'W':1})
         self.cast(session,'A',spell,[arbor.ref]);self.resolve(session)
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         self.assertFalse(any(a['id'].startswith('activate:'+arbor.ref+':') for a in actions))
@@ -194,8 +192,7 @@ class IntrinsicManaAbilityLossRuntimeTests(unittest.TestCase):
             elif kind=='cleanup.discard':command={'action_id':'discard',
                 'cards':[row['id'] for row in decision['ctx']['hand'][:decision['ctx']['count']]]}
             else:self.fail('Unexpected turn decision: '+kind)
-            result=session.act(principal,command)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,command)
         else:self.fail('Ordinary cleanup did not return the next A priority window')
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         own=[a for a in actions if a['id'].startswith('activate:'+arbor.ref+':')]
@@ -228,8 +225,7 @@ class IntrinsicManaAbilityLossRuntimeTests(unittest.TestCase):
         arbor=self.add(engine,'Dryad Arbor')
         spell=self.add(engine,'Humble',zone='hand')
         clone=self.add(engine,'Clone',zone='hand')
-        self.assert_closed(session,arbor);self.assert_closed(session,clone)
-        self.prepare(session,mana={'C':1,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, arbor, clone, mana={'C':1,'W':1})
         self.cast(session,'A',spell,[arbor.ref]);self.resolve(session)
         self.assertFalse(any(a.ability_id=='intrinsic_forest' for a in engine._activated_abilities(arbor)))
         self.replay(session,load=True)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
@@ -239,8 +240,7 @@ class LiveBattlefieldQuantityActionTests(unittest.TestCase):
         self.assertEqual(1, len(session.state.stack))
         session = self.replay(session, load=True)
         before = authoritative_state_hash(session.state)
-        denied = session.act('pilot:D', {'action_id': 'pass'})
-        self.assertFalse(denied.ok)
+        denied = scenario.rejected_action_without_message(self, session.act, 'pilot:D', {'action_id': 'pass'})
         self.assertEqual(before, authoritative_state_hash(session.state))
         hand = set(session.state.players['A'].zones['hand'])
         self.resolve(session)
@@ -287,8 +287,7 @@ class LiveBattlefieldQuantityActionTests(unittest.TestCase):
         self.assertEqual('trigger.order', session.state.pending_decision.kind)
         decision = session.packet('pilot:A', full=True)['decision']
         order = [row['id'] for row in decision['ctx']['triggers']]
-        accepted = session.act('pilot:A', {'action_id': 'order', 'triggers': order})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'order', 'triggers': order})
         session = self.replay(session, load=True)
         self.resolve(session)
         for card in (source, goblin):
@@ -306,11 +305,9 @@ class LiveBattlefieldQuantityActionTests(unittest.TestCase):
         offer = self.ready(session, source, {})
         self.checkpoint(session)
         before = authoritative_state_hash(session.state)
-        denied = session.act('pilot:B', {'action_id': offer['id']})
-        self.assertFalse(denied.ok)
+        denied = scenario.rejected_action_without_message(self, session.act, 'pilot:B', {'action_id': offer['id']})
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', {'action_id': offer['id']})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offer['id']})
         self.assertEqual(2, session.state.players['A'].mana_pool['G'])
         self.assertEqual([], session.state.stack)
         self.assertTrue(session.state.cards[source.object_id].tapped)
@@ -325,8 +322,7 @@ class LiveBattlefieldQuantityActionTests(unittest.TestCase):
         snake = self.add(engine, 'Snakeform', zone='hand')
         offer = self.ready(session, source, {'W': 1, 'G': 1, 'C': 6})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': offer['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offer['id'], 'pay': 'auto'})
         for _ in range(4):
             self.assertTrue(session.act(session.pending_principals()[0], {'action_id': 'pass'}).ok)
         self.assertEqual('battlefield', session.state.cards[source.object_id].zone)

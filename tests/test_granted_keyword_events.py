@@ -1,4 +1,5 @@
 """Existing keyword programs granted through current attachment/query scopes."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -309,9 +310,7 @@ class TemporaryPaidFirebendingTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(702189651 + int(basic))
                 palace = self.add(game.engine, "Fire Nation Palace", zone="hand")
                 self.add(game.engine, "Mountain", seat="A" if basic else "B")
-                self.assert_closed(game, palace)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, palace)
                 play = next(row["id"] for row in self.actions(game)
                             if row["id"].startswith("play-land:") and row.get("card") == palace.ref)
                 self.act(game, "A", {"action_id": play})
@@ -332,8 +331,7 @@ class TemporaryPaidFirebendingTests(InheritedNativeFixture, unittest.TestCase):
         enemy = self.add(game.engine, "Grizzly Bears", seat="B", ref="firebending-nonreceiver")
         for land in lands:
             self.assert_closed(game, land)
-        self.prepare(game, mana={"C": 2, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 2})
         for land in lands:
             action = next(row for row in self.actions(game) if row["id"] == f"activate:{land.ref}:ab3")
             options = action["target_schema"]["legal_refs"]
@@ -404,9 +402,7 @@ class TemporaryPaidFirebendingTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Fire Nation Turret", seat="B", ref="turret-opponent-copy")
         own = self.add(game.engine, "Grizzly Bears", ref="turret-own-receiver")
         enemy = self.add(game.engine, "Grizzly Bears", seat="B", ref="turret-foreign-receiver")
-        self.assert_closed(game, turret)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, turret)
         options = self.turret_targets(game)
         self.assertEqual({own.ref, enemy.ref}, set(options))
         self.act(game, "B", {"action_id": "choose", "targets": [enemy.ref]}, accepted=False)
@@ -441,8 +437,7 @@ class TemporaryPaidFirebendingTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(702189662 + int(choose_foreign))
                 self.add(game.engine, "Fire Nation Turret")
                 enemy = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-receiver")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.assertIn(enemy.ref, self.turret_targets(game))
                 self.act(game, "A", {"action_id": "choose", "targets": [enemy.ref] if choose_foreign else []})
                 self.settle(game)

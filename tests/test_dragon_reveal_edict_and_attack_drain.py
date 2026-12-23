@@ -6,6 +6,7 @@ from typing import Any
 import unittest
 
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -99,7 +100,7 @@ def _make_stack_item(
 
 
 def _card_record_invocation() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=FOUL_TONGUE_INVOCATION_ORACLE_ID,
         name="Foul-Tongue Invocation",
         mana_cost="{2}{B}",
@@ -110,43 +111,25 @@ def _card_record_invocation() -> CardRecord:
             "Target player sacrifices a creature of their choice. If you revealed a Dragon card or "
             "controlled a Dragon as you cast this spell, you gain 4 life."
         ),
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2015-03-27",
         legalities={},
-        faces=(),
-        raw={},
     )
 
 
 def _card_record_shriek() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=FOUL_TONGUE_SHRIEK_ORACLE_ID,
         name="Foul-Tongue Shriek",
         mana_cost="{B}",
         mana_value=1.0,
         type_line="Instant",
         oracle_text="Target opponent loses 1 life for each attacking creature you control. You gain that much life.",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2015-03-27",
         legalities={},
-        faces=(),
-        raw={},
     )
 
 

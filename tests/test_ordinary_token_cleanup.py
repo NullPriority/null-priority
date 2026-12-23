@@ -1,4 +1,5 @@
 """Pinned delayed cleanup is distinct from creation, control and departure."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from quorune.oracle_ir import _reviewed_effect_template
@@ -177,6 +178,7 @@ import json,tempfile
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -322,8 +324,7 @@ class OrdinaryTokenCleanupCopyNativeTests(InheritedNativeFixture,unittest.TestCa
         s=self.session(603700406)
         for oid in list(s.state.players['A'].zones['hand']):s.engine.move_card(oid,'library',log=False)
         spell=self.add(s.engine,'Hungry for More',zone='hand');copy=self.add(s.engine,'Reverberate',zone='hand')
-        self.assert_closed(s,spell);self.assert_closed(s,copy)
-        self.prepare(s,mana={'B':1,'R':3});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, spell, copy, mana={'B':1,'R':3})
         self.cast(s,'A',spell,[])
         original=next(item for item in s.state.stack if item.card_object_id==spell.object_id)
         self.cast(s,'A',copy,[original.ref]);self.resolve_top(s)
@@ -348,24 +349,16 @@ class OrdinaryTokenCleanupCopyNativeTests(InheritedNativeFixture,unittest.TestCa
 
 
 class DecayedNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "decayed.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "qualified-attack-cards.json",
-            fixtures / "decayed-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Decayed combat",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-             DeckEntry("Generic Bound Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="decayed.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "qualified-attack-cards.json",
+            "decayed-cards.json",
+        ),
+        deck_name="Decayed combat",
+        land="Generic Bound Plains",
+    )
 
     def make_zombie(self, session, source):
         previous_objects = set(session.state.cards)
@@ -391,8 +384,7 @@ class DecayedNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Island", seat="B", ref="decayed-response-two")
         self.assert_closed(session, dress_down)
         private = self.add(session.engine, "Twiddle", seat="D", zone="hand", ref="decayed-private")
-        self.prepare(session, mana={"C": 2, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 1})
 
         zombie = self.make_zombie(session, falcon)
         self.attack(session, [(zombie, "B")])
@@ -437,8 +429,7 @@ class DecayedNativeTests(InheritedNativeFixture, unittest.TestCase):
         })
         for index in range(3):
             self.add(session.engine, "Island", ref=f"decayed-cast-{index}")
-        self.prepare(session, active="B", actor="B")
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active="B", actor="B")
         zombie = self.make_zombie(session, falcon)
 
         self.until(session, lambda game: game.state.pending_decision.kind == "combat.attackers")
@@ -467,9 +458,7 @@ class DecayedNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Fervor")
         stifle = self.add(session.engine, "Stifle", seat="B", zone="hand")
         self.add(session.engine, "Island", seat="B")
-        self.assert_closed(session, stifle)
-        self.prepare(session, mana={"C": 2, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, stifle, mana={"C": 2, "U": 1})
         zombie = self.make_zombie(session, falcon)
         self.attack(session, [(zombie, "B")])
         attack_trigger, = session.state.stack

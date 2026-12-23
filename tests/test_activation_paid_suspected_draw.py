@@ -1,4 +1,5 @@
 """CR 701.60: paid designation, rather than a keyword, selects one draw result."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -125,8 +126,7 @@ class ActivationPaidSuspectedDrawTests(InheritedNativeFixture, unittest.TestCase
         private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="coroner-private")
         for card in (source, person, frog):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "R": 1, "U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "R": 1, "U": 1, "B": 1})
         self.cast_for(game, "A", person, reserve={"C": 2, "U": 1, "B": 1})
         self.assertIsNone(self.resolve(game))
         body = game.state.cards[person.object_id]
@@ -160,10 +160,7 @@ class ActivationPaidSuspectedDrawTests(InheritedNativeFixture, unittest.TestCase
         game = self.session(701600312)
         source = self.add(game.engine, NAME)
         menace = self.add(game.engine, "Alley Strangler")
-        self.assert_closed(game, source)
-        self.assert_closed(game, menace)
-        self.prepare(game, mana={"C": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, menace, mana={"C": 2, "B": 1})
         self.assertIsNone(menace.suspected_at)
         self.assertIn("menace", game.engine._combat_keywords(menace))
         self.pay(game, source, menace, False)

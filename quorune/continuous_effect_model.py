@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
@@ -533,11 +534,7 @@ class ContinuousOperation:
             raise ContinuousEffectError(str(exc)) from exc
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "op": self.op,
-            "value": thaw_value(self.value),
-            "field": self.field,
-        }
+        return _value_record_to_dict(self, __class__, convert={'value': 'thaw'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "ContinuousOperation":

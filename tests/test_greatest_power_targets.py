@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -109,8 +110,7 @@ class GreatestPowerTargetTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _zone(self, game, card):
@@ -129,8 +129,7 @@ class GreatestPowerTargetTests(InheritedNativeFixture, unittest.TestCase):
         too_small = self.add(game.engine, "Walking Corpse", seat="C")
         for card in (source, excluded, too_small):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
         self.assertIsNone(self._cast_offer(game, source))
         self._reject(game, "A", {"action_id": "cast:" + source.ref, "targets": [too_small.ref], "pay": "auto"})
         self.assertEqual("hand", self._zone(game, source))
@@ -149,8 +148,7 @@ class GreatestPowerTargetTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, "Forest", seat="B")
                 for card in (source, untargetable, selected, lower, growth):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 2, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
                 offer = self._cast_offer(game, source)
                 self.assertEqual([selected.ref], offer["target_schema"]["legal_refs"])
                 self._reject(game, "A", {"action_id": offer["id"], "targets": [lower.ref], "pay": "auto"})
@@ -175,8 +173,7 @@ class GreatestPowerTargetTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, masked, candidate):
             self.assert_closed(game, card)
         mark_card_manifested(masked, controller="B")
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
         self.assertEqual(2, game.engine._numeric_stat(masked.object_id, "power"))
         offer = self._cast_offer(game, source)
         self.assertEqual({masked.ref, candidate.ref}, set(offer["target_schema"]["legal_refs"]))
@@ -193,11 +190,9 @@ class GreatestPowerTargetTests(InheritedNativeFixture, unittest.TestCase):
         action_id = f"activate:{current_land.ref}:{ability.ability_id}"
         legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(action_id, {entry["id"] for entry in legal})
-        result = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [saga.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [saga.ref]})
 
     def _chapter_offer(self, game, expected):
         pending = game.state.pending_decision
@@ -217,8 +212,7 @@ class GreatestPowerTargetTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Forest", seat="B")
         for card in (source, first_land, second_land, first, changing, foreign, growth):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 9, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 9, "W": 1})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self._chapter_offer(game, (first, changing))

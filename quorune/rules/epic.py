@@ -11,6 +11,7 @@ of spells onto the stack.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -61,19 +62,10 @@ class EpicSpellSnapshot:
             raise ValueError("Epic restriction requires a controller seat")
 
     def to_dict(self) -> dict[str, object]:
-        return {
-            "source_object_id": self.source_object_id,
-            "source_logical_object_id": self.source_logical_object_id,
-            "controller": self.controller,
-            "name": self.name,
-            "type_line": self.type_line,
-            "mana_cost": self.mana_cost,
-            "keywords": list(self.keywords),
-            "oracle_lines": list(self.oracle_lines),
-            "targets": list(self.targets),
-            "has_targets": self.has_targets,
-            "is_copy": self.is_copy,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'keywords': 'list', 'oracle_lines': 'list', 'targets': 'list'},
+        )
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, object]) -> EpicSpellSnapshot:

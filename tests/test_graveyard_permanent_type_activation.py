@@ -1,4 +1,6 @@
 """The original Matzalantli activation and its independent reverse-face mana."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from pathlib import Path
@@ -26,17 +28,12 @@ FIXTURE = ROOT / "tests/fixtures/graveyard-permanent-type-activation-cards.json"
 
 
 class PermanentTypeActivationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "permanent-type-activation.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Permanent types", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='permanent-type-activation.sqlite3',
+        sources=('bound-effect-program-cards.json', 'graveyard-permanent-type-activation-cards.json'),
+        deck_name='Permanent types',
+        land='Generic Bound Plains',
+    )
 
     def source(self, game):
         source = self.add(game.engine, NAME, ref="matzalantli")
@@ -62,12 +59,10 @@ class PermanentTypeActivationTests(InheritedNativeFixture, unittest.TestCase):
 
     def start(self, game):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 5, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "W": 1})
 
     def announce(self, game, row, **details):
-        result = game.act("pilot:A", {"action_id": row["id"], **details})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": row["id"], **details})
 
     def test_production_preflight_requires_the_cores_own_mana_program(self):
         from dataclasses import replace
@@ -133,8 +128,7 @@ class PermanentTypeActivationTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "cards": [land.ref]}
         self.reject(game, "D", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(hand, len(game.state.players["A"].zones["hand"]))
         self.assertEqual("graveyard", game.state.cards[land.object_id].zone)

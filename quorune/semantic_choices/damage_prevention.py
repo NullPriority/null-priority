@@ -21,6 +21,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _LEGACY_FILTER_FIELDS = frozenset(
@@ -160,17 +161,19 @@ class ChooseDamageSourceHandler:
         followup = _chosen_source_followup(effect)
         from ..designation_prevention import unavailable_designation
         if unavailable_designation(effect.get('source_predicate')):
-            return SemanticChoicePreparation(request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**effect,'_legal_refs':[]}),
-                auto_continue=AutoContinue(reason='No source entry designation was made'))
+                reason='No source entry designation was made',
+            )
         predicate = _source_predicate(effect)
         from ..attached_prevention_model import BOUND_SUBJECT_VERSION, validate_bound_prevention_version
         if BOUND_SUBJECT_VERSION in followup:
             validate_bound_prevention_version(followup[BOUND_SUBJECT_VERSION])
             if followup.get('subject') is None:
-                return SemanticChoicePreparation(request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap({**effect,'source_predicate':predicate.to_dict(),'_legal_refs':[]}),
-                    auto_continue=AutoContinue(reason='The attached recipient is unavailable'))
+                    reason='The attached recipient is unavailable',
+                )
         candidates = _candidates(
             context.query,
             predicate=predicate,
@@ -196,35 +199,32 @@ class ChooseDamageSourceHandler:
                 "_source_identities": {row.ref: _source_identity(row) for row in candidates},
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=str(effect.get("prompt") or "Choose a damage source."),
-                choice=ObjectChoice(
-                    field_name="source",
-                    legal_refs=legal_refs,
-                    zones=REPRESENTED_DAMAGE_SOURCE_ZONES,
-                    visibility="public",
-                    predicates=FrozenMap(
-                        predicate.to_dict()
-                    ),
+        return requested_preparation(
+            prompt=str(effect.get("prompt") or "Choose a damage source."),
+            choice=ObjectChoice(
+                field_name="source",
+                legal_refs=legal_refs,
+                zones=REPRESENTED_DAMAGE_SOURCE_ZONES,
+                predicates=FrozenMap(
+                    predicate.to_dict()
                 ),
-                public_context=FrozenMap(
-                    {
-                        "operation": self.operation,
-                        "objects": [
-                            {
-                                "id": row.ref,
-                                "name": (
-                                    row.printed_name if not row.face_down
-                                    else "Face-down spell" if row.zone == "stack"
-                                    else "Face-down permanent"
-                                ),
-                                "zone": row.zone,
-                            }
-                            for row in candidates
-                        ],
-                    }
-                ),
+            ),
+            public_context=FrozenMap(
+                {
+                    "operation": self.operation,
+                    "objects": [
+                        {
+                            "id": row.ref,
+                            "name": (
+                                row.printed_name if not row.face_down
+                                else "Face-down spell" if row.zone == "stack"
+                                else "Face-down permanent"
+                            ),
+                            "zone": row.zone,
+                        }
+                        for row in candidates
+                    ],
+                }
             ),
             continuation_effect=continuation,
         )

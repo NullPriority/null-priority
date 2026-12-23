@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -21,16 +22,11 @@ CARD = "Aetherworks Marvel"
 
 
 class AetherworksPrivateCastTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "aetherworks-private-cast.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/aetherworks-private-cast-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Six energy look", [DeckEntry(commander, 1, "commander"),
-                                                      DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="aetherworks-private-cast.sqlite3",
+        sources=("aetherworks-private-cast-cards.json",),
+        deck_name="Six energy look",
+    )
 
     def test_pinned_native_look_and_graveyard_trigger_in_each_supported_profile(self):
         record = self.db.lookup(CARD, fuzzy=False)

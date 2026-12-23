@@ -1,4 +1,6 @@
 """A sealed paid creature fact feeds only represented fixed result slots."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from pathlib import Path
@@ -100,16 +102,13 @@ class ActivationPaidResultSlotNativeTests(InheritedNativeFixture, unittest.TestC
     reject = paid_actions.ActivationPaidSacrificeStatNativeTests.reject
     finish = paid_actions.ActivationPaidSacrificeStatNativeTests.finish
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'paid-slots.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/activation-paid-result-slot-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Paid result slots',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='paid-slots.sqlite3',
+        sources=('bound-effect-program-cards.json', 'activation-paid-result-slot-cards.json'),
+        deck_name='Paid result slots',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
@@ -422,8 +421,7 @@ class LandSubtypePairNativeTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(107131)
         source = self.add(session.engine, self.source_name)
         body = self.add(session.engine, self.weak_name)
-        self.prepare(session, mana={"C": 1, "B": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 1, "G": 1})
         action = self.offered(session, source)
         before = {seat: player.life for seat, player in session.state.players.items()}
         result = session.act("pilot:A", {"action_id": action["id"], "cost_objects": [body.ref], "pay": "auto"})
@@ -454,9 +452,7 @@ class LandSubtypePairNativeTests(InheritedNativeFixture, unittest.TestCase):
                 swamps = [self.add(session.engine, "Swamp", ref=f"invalid-two-{i}") for i in range(2)]
                 foreign = self.add(session.engine, "Forest", seat="C", ref="wrong-control-forest")
                 secret = self.add(session.engine, "Boomerang", seat="D", zone="hand", ref="private-pair-control")
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 action = self.offered(session, source)
                 self.assertIsNotNone(action)
                 for refs in ([paid[0].ref, paid[0].ref], [card.ref for card in swamps], [paid[1].ref, foreign.ref]):
@@ -596,8 +592,7 @@ class SusurSecundiLifePaymentStationTests(InheritedNativeFixture, unittest.TestC
                 # At 12 charge counters: ab4 becomes active, rejects foreign creature,
                 # pays 2 life + {1}{B} + tap + sac, and draws 4 cards even after source leaves.
                 source.counters["charge"] = 12
-                self.prepare(game, mana={"C": 1, "B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 1})
                 rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action, = (row for row in rows if row["id"] == f"activate:{source.ref}:ab4")
                 base = authoritative_state_hash(game.state)

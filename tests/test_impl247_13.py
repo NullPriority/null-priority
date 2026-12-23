@@ -1,5 +1,6 @@
 """CR 107.3a, 601.2b, 601.7 and 602.3 at the proposal and commit boundaries."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -169,8 +170,7 @@ class CostBindingTests(_ProposalFixture, unittest.TestCase):
         source = self.add(engine, "Hatred", zone="hand")
         target = self.add(engine, "Generic Bound Body")
         private = self.add(engine, "Generic Bound Growth", seat="C", zone="hand")
-        self.prepare(session, mana={"B": 2, "C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 2, "C": 3})
         response = {"card": source.ref, "x": 3, "targets": [target.ref], "pay": "auto"}
         request = CastProposalRequest.from_submission("A", response)
         before = authoritative_state_hash(session.state)
@@ -188,9 +188,8 @@ class CostBindingTests(_ProposalFixture, unittest.TestCase):
         with self.assertRaises(CastProposalError):
             commit_cast(engine, replace(proposal, cost_option_id="other"), response)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": "cast:" + source.ref,
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast:" + source.ref,
                                          "targets": [target.ref], "x": 3, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(37, session.state.players["A"].life)
         self.assertEqual(3, session.state.stack[-1].x_value)
         self.private_replay(session, private)
@@ -200,8 +199,7 @@ class CostBindingTests(_ProposalFixture, unittest.TestCase):
         engine = session.engine
         source = self.add(engine, "Drana, Kalastria Bloodchief")
         target = self.add(engine, "Grizzly Bears", seat="B")
-        self.prepare(session, mana={"C": 2, "B": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "B": 2})
         ability = next(row for row in engine._activated_abilities(source) if row.chooses_activation_x)
         request = ActivationProposalRequest.from_submission("A", {
             "source": source.ref, "ability": ability.ability_id, "x": 2,
@@ -237,8 +235,7 @@ class DefinedDamageTests(_ProposalFixture, unittest.TestCase):
         private = self.add(engine, "Generic Bound Growth", seat="C", zone="hand")
         for index in range(3):
             self.add(engine, "Mountain", ref=f"mountain-{index}").tapped = True
-        self.prepare(session, mana={"R": 1, "C": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 1, "C": 5})
         offer = next(row for row in self.actions(session) if row["id"] == "cast:" + source.ref)
         self.assertTrue(offer["cost_options"])
         for option in offer["cost_options"]:
@@ -259,8 +256,7 @@ class DefinedDamageTests(_ProposalFixture, unittest.TestCase):
         expected = {"schema_version": 2, "total": 3, "shares": [2, 1]}
         self.assertEqual(thaw_json(proposal.details)[ANNOUNCED_DAMAGE_CONTEXT], expected)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(session.state.stack[-1].context[ANNOUNCED_DAMAGE_CONTEXT], expected)
         self.private_replay(session, private)
 
@@ -275,8 +271,7 @@ class TargetInstanceTests(_ProposalFixture, unittest.TestCase):
         engine = session.engine
         source = self.add(engine, "Bounty of Might", zone="hand")
         body = self.add(engine, "Generic Bound Body", seat="D")
-        self.prepare(session, mana={"C": 4, "G": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "G": 2})
         before = authoritative_state_hash(session.state)
         response = {"card": source.ref, "pay": "auto"}
         request = CastProposalRequest.from_submission("A", response)

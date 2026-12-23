@@ -24,6 +24,7 @@ Covers:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -349,9 +350,7 @@ class RegisteredChapterAndAttackTests(_RegisteredChapterFixture, unittest.TestCa
                 plans = [self.add(game.engine, "Contentious Plan", zone="hand", ref=f"plan-{n}") for n in (2, 3, 4)]
                 bear = self.add(game.engine, "Grizzly Bears", seat="D")
                 private = self.add(game.engine, "Island", seat="D", zone="hand", ref="dalek-private")
-                self.assert_closed(game, saga)
-                self.prepare(game, mana={"C": 7, "B": 2, "U": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, saga, mana={"C": 7, "B": 2, "U": 3})
                 self.cast(game, "A", saga)
                 self.assertIsNone(self.resolve(game))
                 for plan, expected in zip(plans, (1, 3, 6)):
@@ -391,9 +390,7 @@ class RegisteredChapterAndAttackTests(_RegisteredChapterFixture, unittest.TestCa
                 source = self.add(game.engine, "The Flood of Mars", ref="flood-source")
                 source.acquired_control_turn_count = -1
                 target = self.add(game.engine, name, seat="B")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(source, "C")])
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [source.ref]}).ok)
@@ -466,9 +463,7 @@ class P2Sb45GenesisOfTheDaleksTests(_RegisteredChapterFixture, unittest.TestCase
         bear_b = self.add(engine, "Grizzly Bears", seat="B", ref="bear-b")
         isa_a = self.add(engine, "Isamaru, Hound of Konda", ref="isa-a")
         plans = [self.add(engine, "Contentious Plan", zone="hand", ref=f"plan-{n}") for n in (2, 3, 4)]
-        self.assert_closed(session, saga)
-        self.prepare(session, mana={"C": 7, "B": 2, "U": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, saga, mana={"C": 7, "B": 2, "U": 3})
         self.cast(session, "A", saga)
         self.assertIsNone(self.resolve(session))
         for chapter, plan in enumerate(plans, 1):

@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -99,39 +100,13 @@ UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_INTENT_TYPES: tuple[type[Any],
 # ---------------------------------------------------------------------------
 
 
-def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, (list, tuple)):
-        return list(cards)
-    return []
+from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
 
 
-def _current_turn_sequence(host_or_query: Any, explicit: int | None = None) -> int:
-    if explicit is not None:
-        return int(explicit)
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return 1
-    for attr in ("turn_sequence", "turn_number", "turn"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
-            return val
-    return 1
+from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
 
 
-def _player_state(host_or_query: Any, seat: str) -> Any | None:
-    state = _resolve_state(host_or_query)
-    if state is None or not seat:
-        return None
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
+from .semantic_runtime_helpers_01 import shared_player_state as _player_state
 
 
 def _is_active_player(pstate: Any) -> bool:
@@ -552,13 +527,7 @@ def bind_upkeep_life_threshold_loss_and_etb_creature_fight_effect(
     op = raw_effect.get("op")
     if op not in UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     if op == VAMPIRE_LACERATOR_OP:

@@ -1,5 +1,6 @@
 """CR 701.55. Provisional host fixture with no registered card authority."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from unittest.mock import patch
@@ -171,15 +172,13 @@ class VillainousHostTests(InheritedNativeFixture, unittest.TestCase):
         first = command("C", 0)
         reject("B", first)
         reject("C", {"action_id": "choose", "choice": "forged"})
-        result = game.act("pilot:C", first)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", first)
         player = game.state.players["C"]
         self.assertEqual((life - 1, hand), (player.life, len(player.zones["hand"])))
         second = command("C", 1)
         reject("C", first)
         before_draw = set(game.state.players["C"].zones["hand"])
-        result = game.act("pilot:C", second)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", second)
         command("B", 0)
         player = game.state.players["C"]
         self.assertEqual((life - 1, hand + 1), (player.life, len(player.zones["hand"])))
@@ -197,8 +196,7 @@ class VillainousHostTests(InheritedNativeFixture, unittest.TestCase):
                 packet = {**packet, "decision": {k: v for k, v in decision.items() if k != "cap"}}
             self.assertNotIn(ref, json.dumps(packet))
         previous = game.state.players["B"].life
-        result = game.act("pilot:B", command("B", 0))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command("B", 0))
         self.assertEqual(previous - 1, game.state.players["B"].life)
         self.assertNotIn(ref, [item.ref for item in game.state.stack])
 
@@ -244,8 +242,7 @@ class VillainousHostTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(respond(restored, first[0]).ok)
         self.assertEqual(before, authoritative_state_hash(restored.state))
         for host in (engine, restored):
-            result = respond(host, second[1])
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, respond, host, second[1])
             self.assertEqual(["D"], host.state.pending_decision.actors)
             player = host.state.players["C"]
             self.assertEqual((life - 1, hand + 1), (player.life, len(player.zones["hand"])))

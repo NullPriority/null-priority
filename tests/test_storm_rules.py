@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune import CommanderSession
 from quorune.carddb import CardDatabase
@@ -355,16 +357,7 @@ class StormRuntimeTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(self, engine, *, seat: str, name: str, ref: str, zone: str):
         record = self.db.lookup(name)
@@ -664,15 +657,13 @@ class StormRuntimeTests(unittest.TestCase):
         session = self.session(7024004)
         engine = session.engine
         _source, _trigger, first, second = self.targeted_storm_choice(session)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "copy_targets": [[first.ref], [second.ref]],
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         copies = [item for item in engine.state.stack if item.kind == "spell_copy"]
         self.assertEqual([[first.ref], [second.ref]], [item.targets for item in copies])
         engine.move_card(
@@ -832,18 +823,16 @@ class StormRuntimeTests(unittest.TestCase):
             offered = projected["ctx"]["legal"]["actions"]
             action_id = "cast:" + card.ref
             self.assertTrue(any(row["id"] == action_id for row in offered))
-            result = session.act("pilot:A", {
+            result = scenario.accepted_action(self, session.act, "pilot:A", {
                 "action_id": action_id, "pay": "auto", "targets": list(targets),
             })
-            self.assertTrue(result.ok, result.summary)
 
         def resolve_top():
             count_before = len(engine.state.stack)
             for _ in range(len(engine.active_seats)):
                 decision = engine.state.pending_decision
                 self.assertEqual("priority", decision.kind)
-                result = session.act(f"pilot:{decision.actors[0]}", {"a": "pass"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, f"pilot:{decision.actors[0]}", {"a": "pass"})
                 if len(engine.state.stack) < count_before or engine.state.pending_decision.kind != "priority":
                     return
 
@@ -887,10 +876,9 @@ class StormRuntimeTests(unittest.TestCase):
         unauthorized = session.act("pilot:B", {"action_id": "choose", "copy_targets": [[first.ref, third.ref]]})
         self.assertFalse(unauthorized.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "choose", "copy_targets": [[{"retain": 0}, {"ref": third.ref}]],
         })
-        self.assertTrue(result.ok, result.summary)
         copies = [item for item in engine.state.stack if item.kind == "spell_copy"]
         self.assertEqual(1, len(copies))
         self.assertEqual([first.ref, third.ref], copies[0].targets)
@@ -942,10 +930,9 @@ class StormRuntimeTests(unittest.TestCase):
         ]})
         self.assertFalse(invalid.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        accepted = session.act("pilot:A", {"action_id": "choose", "targets": [
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [
             {"retain": 0}, {"ref": third.ref},
         ]})
-        self.assertTrue(accepted.ok, accepted.summary)
         copied = next(item for item in engine.state.stack if item.kind == "spell_copy")
         self.assertEqual([first.ref, third.ref], copied.targets)
         self.assertEqual(snapshot, copied.context["target_snapshots"][first.ref])
@@ -1040,14 +1027,13 @@ class StormRuntimeTests(unittest.TestCase):
             reason="focused stale Storm submission",
         )
         before = authoritative_state_hash(engine.state)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "copy_targets": [[first.ref], [second.ref]],
             },
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
         session = self.session(7024009)
@@ -1057,11 +1043,10 @@ class StormRuntimeTests(unittest.TestCase):
         malformed["selection"]["payload"]["copy_count"] = 99
         engine.state.pending_decision.continuation = malformed
         before = authoritative_state_hash(engine.state)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": "choose", "copy_targets": [[], []]},
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
     def test_four_player_storm_choice_is_public_and_replays_exactly(self):
@@ -1086,12 +1071,10 @@ class StormRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "copy_targets": [[second.ref]]},
         )
-
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "storm-record"

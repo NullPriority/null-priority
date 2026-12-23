@@ -1,6 +1,7 @@
 """Family D Wave 2: multi-sentence attached conditionals (Tenza, Godo's Maul)
 and creature-subtype dynamic cast-cost reduction (Sokka, Swordmaster).
 """
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -8,8 +9,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects, detach_object
 from quorune.carddb import CardDatabase
 from quorune.compiler.otherwise_characteristic_templates import (
@@ -26,19 +29,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FamilyStaticWave2Tests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-static-w2.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-static-w2-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Family D Wave 2 fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="fam-static-w2.sqlite3",
+        sources=("fam-static-w2-cards.json",),
+        deck_name="Family D Wave 2 fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -47,22 +42,10 @@ class FamilyStaticWave2Tests(InheritedNativeFixture, unittest.TestCase):
 
     def _assert_fam_static_w2_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=demoted,
-            capability_profile="commander_review",
+        assert_demoted_capability_blocks_card(
+            self, raw, record, capability_id,
+            lambda: CapabilityRegistry, lambda: compile_oracle_card,
         )
-        self.assertNotEqual(
-            "exact",
-            ir.status,
-            f"{record.name} should fail closed without {capability_id}",
-        )
-        self.assertTrue(ir.material_residuals)
 
     def test_fam_static_w2_cards_compile_exact_and_fail_closed(self):
         tenza = self.db.lookup("Tenza, Godo's Maul", fuzzy=False)
@@ -171,8 +154,7 @@ class FamilyStaticWave2Tests(InheritedNativeFixture, unittest.TestCase):
         isamaru = self.add(game.engine, "Isamaru, Hound of Konda", seat="A", ref="isamaru")
         piker = self.add(game.engine, "Goblin Piker", seat="A", ref="piker")
         norin = self.add(game.engine, "Norin the Wary", seat="A", ref="norin")
-        self.prepare(game, actor="A", active="A", mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
 
         def stats_and_kws(card):
             data = game.engine._effective_card_data(game.state.cards[card.object_id])

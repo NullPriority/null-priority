@@ -25,6 +25,7 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _optional_grants(query, actor):
@@ -169,9 +170,9 @@ class SurveilChoiceHandler:
                 "Surveil count must be an exact nonnegative integer"
             )
         if count == 0:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Surveil 0 creates no Surveil event"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Surveil 0 creates no Surveil event",
             )
         # Freeze the expanded window as identities. The event keeps the
         # instructed count, even for a short library or an additional look.
@@ -180,12 +181,10 @@ class SurveilChoiceHandler:
             scope = {}
             if is_recovery_surveil(effect):
                 scope["_grant_library_size"] = len(context.query.library_refs(context.actor, top_first=True))
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="How many additional cards will you look at while surveilling?",
-                    choice=ScalarChoice(field_name="additional", legal_values=_optional_amounts(sources)),
-                    public_context=FrozenMap({"stack": context.stack_ref}),
-                ),
+            return requested_preparation(
+                prompt="How many additional cards will you look at while surveilling?",
+                choice=ScalarChoice(field_name="additional", legal_values=_optional_amounts(sources)),
+                public_context=FrozenMap({"stack": context.stack_ref}),
                 continuation_effect=FrozenMap({
                     **effect, "_choice_actor": context.actor, "_grant_stack": context.stack_ref,
                     "_grant_sources": sources, **scope,
@@ -206,20 +205,15 @@ class SurveilChoiceHandler:
                 top_top_first=(),
                 graveyard_refs=(),
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="Surveil completed with no cards in the library"
-                ),
-                preparation_intents=(
-                    SurveilLibraryIntent(
-                        actor=context.actor,
-                        player=context.actor,
-                        arrangement=empty,
-                        requested_count=count,
-                        reason=context.stack_label,
-                    ),
+                reason="Surveil completed with no cards in the library",
+                intent=SurveilLibraryIntent(
+                    actor=context.actor,
+                    player=context.actor,
+                    arrangement=empty,
+                    requested_count=count,
+                    reason=context.stack_label,
                 ),
             )
         rows = private_partition_rows(context, effect["player"], refs)
@@ -347,16 +341,14 @@ class SurveilChoiceHandler:
                     raise SemanticChoiceError("Expanded Surveil recovery is unsupported")
             elif "_recovery_looks" in effect:
                 raise SemanticChoiceError("Unexpected Surveil recovery permission")
-        return SemanticChoiceCompletion(
-            intents=(
-                SurveilLibraryIntent(
-                    actor=actor,
-                    player=actor,
-                    arrangement=arrangement,
-                    requested_count=count,
-                    reason=str(continuation.effect["_stack_label"]),
-                ),
-            )
+        return intent_completion(
+            intent=SurveilLibraryIntent(
+                actor=actor,
+                player=actor,
+                arrangement=arrangement,
+                requested_count=count,
+                reason=str(continuation.effect["_stack_label"]),
+            ),
         )
 
 

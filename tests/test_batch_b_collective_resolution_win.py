@@ -1,5 +1,6 @@
 """Original collective land/color win, public scope and replay witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -57,9 +58,7 @@ class CollectiveResolutionWinWitnesses(InheritedNativeFixture, unittest.TestCase
             land.phased_out = True
         self.add(game.engine, "Chromatic Emblem" if case == "noncreature" else "Spectrum Caravan",
                  seat="C" if case == "foreign_creature" else "A")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1})
         self.cast(game, "A", spell)
         self.assertFalse(game.state.game_over)
         return game, spell

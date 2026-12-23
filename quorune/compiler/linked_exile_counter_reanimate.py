@@ -77,16 +77,14 @@ def compile_linked_exile_counter_reanimate_faces(
         residuals = list(face.residuals)
         exile_node = face.nodes[exile_idx]
         reanimate_node = face.nodes[reanimate_idx]
-        exile_blocked = (append_residual(
-            residuals, kind="dependency_contract", text=exile_node.text, span=exile_node.span,
+        exile_blocked = exile_gate.blocked_residuals(
+            residuals, text=exile_node.text, span=exile_node.span,
             reason="Linked combat graveyard exile requires exile, link recording, and target revalidation ownership",
-            blockers=exile_gate.blockers,
-        ),) if exile_gate.blockers else ()
-        reanimate_blocked = (append_residual(
-            residuals, kind="dependency_contract", text=reanimate_node.text, span=reanimate_node.span,
+        )
+        reanimate_blocked = reanimate_gate.blocked_residuals(
+            residuals, text=reanimate_node.text, span=reanimate_node.span,
             reason="Linked counter-put reanimation requires linked exile, finality counter, haste, and delayed sacrifice ownership",
-            blockers=reanimate_gate.blockers,
-        ),) if reanimate_gate.blockers else ()
+        )
 
         nodes = list(face.nodes)
         ec = exile_gate.closure

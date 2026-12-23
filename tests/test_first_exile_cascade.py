@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,17 +24,11 @@ PROFILE = "commander_review"
 
 
 class FirstExileCascadeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "first-exile-cascade.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/wild-magic-sorcerer-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("First exile Cascade", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="first-exile-cascade.sqlite3",
+        sources=("wild-magic-sorcerer-cards.json",),
+        deck_name="First exile Cascade",
+    )
 
     def cascade_items(self, game):
         return [item for item in game.state.stack if item.semantic_key == "builtin:cascade"]
@@ -85,8 +81,7 @@ class FirstExileCascadeTests(InheritedNativeFixture, unittest.TestCase):
                    and current.state.pending_decision.kind == "selection.exile_cast")
         self.assertEqual("exile", game.state.cards[receiver.object_id].zone)
         game = self.replay(game, load=True)
-        cast = game.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast"})
         self.assertEqual([], self.cascade_items(game))
         self.assertFalse(self.has_cascade(game, receiver))
         self.resolve_top(game)
@@ -113,8 +108,7 @@ class FirstExileCascadeTests(InheritedNativeFixture, unittest.TestCase):
         self.available_from_exile(game, early)
         self.available_from_exile(game, later)
         self.available_from_exile(game, following, later=True)
-        self.prepare(game, mana={"C": 3, "R": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 4})
         self.cast_for(game, "A", early, ["B"])
         self.assertEqual([], self.cascade_items(game))
         self.resolve_top(game)
@@ -208,8 +202,7 @@ class FirstControllerCastCascadeTests(InheritedNativeFixture, unittest.TestCase)
         foreign = self.add(game.engine, "Distant Bluejay", seat="B", zone="hand", ref="foreign-first-bird")
         for card in (provider, first, second, foreign):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "B", foreign)
         self.assertEqual(0, self.trigger_count(game, foreign))
         self.resolve_top(game)
@@ -218,8 +211,7 @@ class FirstControllerCastCascadeTests(InheritedNativeFixture, unittest.TestCase)
             packet = game.packet("pilot:A", full=True)["decision"]["ctx"]
             entries = [row["id"] for row in packet["triggers"]]
             self.assertEqual(2, len(entries))
-            result = game.act("pilot:A", {"action_id": "order", "triggers": entries})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": entries})
         self.assertEqual(2, self.trigger_count(game, first))
         self.assertIsNone(self.resolve(game))
         self.cast_for(game, "A", second)
@@ -307,8 +299,7 @@ class OriginalLegendaryHandRevealTests(InheritedNativeFixture, unittest.TestCase
         skipped = self.add(game.engine, "Loose Brass Key", zone="library", ref="cheap-but-not-legendary")
         for row in (source, original, chosen):
             self.assert_closed(game, row)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         self.cast_for(game, "A", original)
         pending = self.resolve(game)
         self.assertIsNotNone(pending)
@@ -328,8 +319,7 @@ class OriginalLegendaryHandRevealTests(InheritedNativeFixture, unittest.TestCase
                     selected, = [row for row in choices if row["face"] == "Scatter the Maps"]
                     command.update(face=selected["face"], cost_option=selected["id"])
                 self.assertFalse(game.act("pilot:B", command).ok)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual("stack" if cast else "exile", game.state.cards[chosen.object_id].zone)
                 self.assertEqual(skipped.object_id, game.state.players["A"].zones["library"][0])
                 self.replay(game, load=True)

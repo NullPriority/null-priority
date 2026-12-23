@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
@@ -84,8 +85,7 @@ class ExactManaFamilyTests(unittest.TestCase):
 
                 def reject(principal, command):
                     before = authoritative_state_hash(session.state)
-                    result = session.act(principal, command)
-                    self.assertFalse(result.ok, result.summary)
+                    result = scenario.rejected_action(self, session.act, principal, command)
                     self.assertEqual(before, authoritative_state_hash(session.state))
 
                 if name == "Spire of Industry":
@@ -116,8 +116,7 @@ class ExactManaFamilyTests(unittest.TestCase):
                     command["mana_choice"] = "G"
                 reject("pilot:B", command)
                 life = session.state.players["A"].life
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertFalse(session.state.stack)
                 self.assertEqual("A", session.state.priority_player)
                 if name == "Ashnod's Altar":
@@ -369,15 +368,13 @@ class LandManaPotentialTests(unittest.TestCase):
         return next(row for row in actions if row["id"] == f"activate:{card.ref}:ab1")
 
     def act(self, session, action_id, *, actor="A", **selection):
-        result = session.act("pilot:" + actor, {"action_id": action_id, **selection})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + actor, {"action_id": action_id, **selection})
 
     def reject(self, session, action_id, *, actor="A", **selection):
         from quorune.record import authoritative_state_hash
 
         before = authoritative_state_hash(session.state)
-        result = session.act("pilot:" + actor, {"action_id": action_id, **selection})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, "pilot:" + actor, {"action_id": action_id, **selection})
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def output_options(self, offer):
@@ -695,11 +692,10 @@ class LandManaPotentialTests(unittest.TestCase):
         self.reject(game, offer["id"], mana_output={"C": True})
         self.reject(game, offer["id"], mana_choice="U")
         before = authoritative_state_hash(game.state)
-        rejected = game.engine.try_submit(
+        rejected = scenario.rejected_action(self, game.engine.try_submit,
             token=old_cap, principal="pilot:A", action=offer["action"],
             payload={"card": druid.ref, "ability_id": "ab1", "mana_choice": "C"},
         )
-        self.assertFalse(rejected.ok, rejected.summary)
         self.assertIn("capability", rejected.summary.lower())
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertFalse(game.state.cards[druid.object_id].tapped)

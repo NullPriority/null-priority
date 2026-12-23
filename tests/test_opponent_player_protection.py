@@ -1,4 +1,5 @@
 """Printed opponent Protection: source control, targets, damage and replay."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -73,8 +74,7 @@ class OpponentPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         for aura in (enemy, own):
             attach_to_player(game.state.cards, game.state.players, aura, 'A', source_timestamp=aura.zone_timestamp)
-        self.prepare(game, mana={'C':6,'W':1,'U':1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C':6,'W':1,'U':1})
         self.cast(game, 'A', source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual('graveyard', game.state.cards[enemy.object_id].zone)
@@ -84,10 +84,7 @@ class OpponentPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(920402)
         source = self.add(game.engine, 'Absolute Virtue')
         mass = self.add(game.engine, 'Opponent Mass Probe', seat='B', zone='hand')
-        self.assert_closed(game, source)
-        self.assert_closed(game, mass)
-        self.prepare(game, actor='B', active='B', mana={'R': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mass, actor='B', active='B', mana={'R': 1})
         self.cast(game, 'B', mass)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(40, game.state.players['A'].life)

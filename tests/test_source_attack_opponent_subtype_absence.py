@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -128,10 +129,7 @@ class SourceAttackOpponentSubtypeAbsenceTests(InheritedNativeFixture, unittest.T
         self.add(game.engine, "Fervor")
         self.add(game.engine, "Island", ref="one-blue-source")
         self.add(game.engine, "Island", ref="second-blue-source")
-        self.assert_closed(game, archer)
-        self.assert_closed(game, kindred)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, archer, kindred, mana={"B": 1})
         self.cast(game, "A", archer)
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(archer, "B"), (other, "C")])

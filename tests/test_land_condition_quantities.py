@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from dataclasses import replace
 import json
@@ -142,8 +143,7 @@ class LandConditionQuantityRuntimeTests(unittest.TestCase):
         self.prepare(session);self.checkpoint(session)
         for _ in range(24):
             if session.state.pending_decision.kind=='combat.attackers':break
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         result=session.act('pilot:A',{'action_id':'attack','attackers':{camel.ref:'B'}})
         self.assertTrue(result.ok,result.summary)
         before=(session.state.players['A'].life,session.state.players['B'].life)
@@ -155,8 +155,7 @@ class LandConditionQuantityRuntimeTests(unittest.TestCase):
             elif decision.kind=='combat.damage':
                 response={'action_id':'assign_damage','assignments':[{'source':camel.ref,'target':'B','amount':3}]}
             else:response={'action_id':'pass'}
-            result=session.act(session.pending_principals()[0],response)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],response)
         self.assertEqual((before[0]+3,before[1]-3),(session.state.players['A'].life,session.state.players['B'].life))
         result=session.act('pilot:A',{'action_id':'pass'});self.assertTrue(result.ok,result.summary)
         self.produce_mana(session,swamp,actor='B')
@@ -245,8 +244,7 @@ class LandConditionQuantityRuntimeTests(unittest.TestCase):
                     if e.state.pending_decision.kind=='combat.damage':
                         response={'action_id':'assign_damage','assignments':[{'source':body.ref,'target':attacker.ref,'amount':2}]}
                     else:response={'action_id':'pass'}
-                    result=session.act(session.pending_principals()[0],response)
-                    self.assertTrue(result.ok,result.summary)
+                    result = scenario.accepted_action(self, session.act, session.pending_principals()[0],response)
                 self.assertEqual('graveyard',e.state.cards[attacker.object_id].zone)
                 self.assertEqual('battlefield',e.state.cards[body.object_id].zone)
                 self.assertEqual(0,e.state.cards[body.object_id].marked_damage)

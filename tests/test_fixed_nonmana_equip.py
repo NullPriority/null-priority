@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.6a: fixed nonmana Equip pays its full cost before attachment."""
@@ -91,8 +92,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         target = self.add(session.engine, "Generic Bound Body")
         keep = self.add(session.engine, "Generic Bound Growth", zone="hand", ref="forge-keep")
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand", ref="forge-private")
-        self.prepare(session, mana={"C": 2, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "W": 1})
         result = session.act("pilot:A", {"action_id": "cast:" + forge.ref, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         pending = self.resolve(session)
@@ -144,8 +144,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         human = self.add(session.engine, "Elite Vanguard")
         rabbit = self.add(session.engine, "Rabbit Battery")
         bolt = self.add(session.engine, "Lightning Bolt", zone="hand")
-        self.prepare(session, mana={"C": 4, "R": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "R": 1, "W": 1})
         self.forge_command(session, self.forge_action(session, sword), human)
         self.assertTrue(equip_activated_this_turn(session.state, "A"))
         self.assertIsNone(self.resolve(session))
@@ -225,8 +224,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         source = self.add(session.engine, "Short Sword")
         target = self.add(session.engine, "Elite Vanguard")
         add_mana(session.state.players["A"], {"C": 2}, snow=True)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action = self.forge_action(session, source)
         public = session.packet("pilot:A", full=True)["decision"]["legal_actions"]
         row = next(row for row in public if row["id"] == action)
@@ -289,8 +287,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
                 seat=principal.removeprefix('pilot:')
                 refs=[item.ref for item in session.state.pending_trigger_batches[0].items if item.controller==seat]
                 self.assertTrue(refs)
-                result=session.act(principal,{'action_id':'order','triggers':refs})
-                self.assertTrue(result.ok,result.summary)
+                result = scenario.accepted_action(self, session.act, principal,{'action_id':'order','triggers':refs})
             decision=controls.ProvokeTests.resolve(self,session)
             if decision is None or decision.kind!='trigger.order':return decision
         self.fail('Equipment entry trigger ordering did not settle')
@@ -299,8 +296,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         self.priority(session, 'A')
         command = {'action_id':'cast:'+source.ref,'pay':'manual','payment':payment,**choices}
         self.assertTrue(any(r['id']==command['action_id'] for r in self.actions(session)))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         decision = self.resolve(session)
         if target is not None:
             self.assertIsNotNone(decision)
@@ -454,8 +450,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         first = self.add(session.engine, "Generic Bound Body")
         second = self.add(session.engine, "Generic Bound Body", ref="hone-second")
         source.counters.update({"charge": 2, "hone": 2})
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assertEqual((2, 6), self.stats(session, first))
         for target, other, charge in ((first, second, 1), (second, first, 0)):
             self.equip(session, source, target)

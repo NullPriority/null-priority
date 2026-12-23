@@ -29,6 +29,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -72,16 +73,12 @@ class PredatoryRampageChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         turn_seq = _optional_turn_sequence(effect.get("turn_sequence"))
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="predatory_rampage_no_choice_required"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                PredatoryRampageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return automatic_preparation(
+            reason="predatory_rampage_no_choice_required",
+            intent=PredatoryRampageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -96,13 +93,11 @@ class PredatoryRampageChoiceHandler:
         controller = str(continuation_effect.get("controller") or "")
         source_ref = str(continuation_effect.get("source_ref") or "")
         turn_seq = _optional_turn_sequence(continuation_effect.get("turn_sequence"))
-        return SemanticChoiceCompletion(
-            intents=(
-                PredatoryRampageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=PredatoryRampageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -147,19 +142,15 @@ class PublicExecutionChoiceHandler:
         if not target_ref:
             legal_refs = legal_opponent_creature_refs(host_or_query, controller)
             if not legal_refs:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="public_execution_no_legal_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        PublicExecutionIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref="",
-                            had_target=False,
-                            target_illegal=True,
-                            turn_sequence=turn_seq,
-                        ),
+                return automatic_preparation(
+                    reason="public_execution_no_legal_target",
+                    intent=PublicExecutionIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref="",
+                        had_target=False,
+                        target_illegal=True,
+                        turn_sequence=turn_seq,
                     ),
                 )
             continuation = {
@@ -178,9 +169,6 @@ class PublicExecutionChoiceHandler:
                     field_name="target_ref",
                     legal_refs=legal_refs,
                     zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
                 ),
                 public_context=FrozenMap(
                     {
@@ -191,44 +179,34 @@ class PublicExecutionChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # Target bound: re-check legality at resolution (Ruling 2012-07-01, CR 608.2b).
         if target_illegal or not is_legal_public_execution_target(
             host_or_query, controller, target_ref
         ):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="public_execution_target_illegal"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    PublicExecutionIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        had_target=had_target,
-                        target_illegal=True,
-                        turn_sequence=turn_seq,
-                    ),
-                ),
-            )
-
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="public_execution_target_bound"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                PublicExecutionIntent(
+            return automatic_preparation(
+                reason="public_execution_target_illegal",
+                intent=PublicExecutionIntent(
                     controller=controller,
                     source_ref=source_ref,
                     target_ref=target_ref,
                     had_target=had_target,
-                    target_illegal=False,
+                    target_illegal=True,
                     turn_sequence=turn_seq,
                 ),
+            )
+
+        return automatic_preparation(
+            reason="public_execution_target_bound",
+            intent=PublicExecutionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                had_target=had_target,
+                target_illegal=False,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -251,16 +229,14 @@ class PublicExecutionChoiceHandler:
             raise SemanticChoiceError(
                 f"{PUBLIC_EXECUTION_NAME}: illegal target creature ref {chosen_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                PublicExecutionIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=chosen_ref,
-                    had_target=True,
-                    target_illegal=False,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=PublicExecutionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=chosen_ref,
+                had_target=True,
+                target_illegal=False,
+                turn_sequence=turn_seq,
             ),
         )
 

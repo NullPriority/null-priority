@@ -1,4 +1,5 @@
 """Pinned Cradle rulings: one event magnitude, target before optional payment."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from types import SimpleNamespace as Row
 import unittest
@@ -153,6 +154,7 @@ from dataclasses import replace
 import json, tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -252,16 +254,14 @@ class LifeGainCountedCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         session = self.replay(session, load=True)
         before = authoritative_state_hash(session.state)
         for seat, amount in (("A", -1), ("A", True), ("A", 7), ("B", 4)):
-            denied = session.act("pilot:" + seat, {"action_id": "choose", "x": amount})
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, session.act, "pilot:" + seat, {"action_id": "choose", "x": amount})
             self.assertEqual(before, authoritative_state_hash(session.state))
 
         player = session.state.players["A"]
         previous_hand = set(player.zones["hand"])
         drawn = set(player.zones["library"][-4:])
         previous_mana = sum(player.mana_pool.values())
-        result = session.act("pilot:A", {"action_id": "choose", "x": 4})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "x": 4})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(previous_mana - 4, sum(session.state.players["A"].mana_pool.values()))
         self.assertEqual(drawn, set(session.state.players["A"].zones["hand"]) - previous_hand)
@@ -298,16 +298,14 @@ class LifeGainCountedCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         decision = session.packet("pilot:A", full=True)["decision"]["ctx"]
         self.assertEqual(2, decision["legal_actions"][0]["choice_schema"]["maximum"])
         before = authoritative_state_hash(session.state)
-        too_much = session.act("pilot:A", {"action_id": "choose", "x": 3})
-        self.assertFalse(too_much.ok, too_much.summary)
+        too_much = scenario.rejected_action(self, session.act, "pilot:A", {"action_id": "choose", "x": 3})
         self.assertEqual(before, authoritative_state_hash(session.state))
 
         session = self.replay(session, load=True)
         player = session.state.players["A"]
         previous_hand = list(player.zones["hand"])
         previous_mana = dict(player.mana_pool)
-        result = session.act("pilot:A", {"action_id": "choose", "x": 0})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "x": 0})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(previous_hand, session.state.players["A"].zones["hand"])
         self.assertEqual(previous_mana, session.state.players["A"].mana_pool)
@@ -437,8 +435,7 @@ class LifeGainCountedCounterNativeTests(InheritedNativeFixture, unittest.TestCas
                     pig.counters["ribbon"] = ribbons
                 if stunned:
                     pig.counters["stun"] = 1
-                self.prepare(game, mana={"C": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
                 self.cast(game, "A", gain)
                 self.resolve_top(game)
                 self.assertEqual(40 + life, game.state.players["A"].life)
@@ -583,21 +580,16 @@ NIV = "Niv-Mizzet, Ghost Counsel"
 class LifeGainLifeDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
     reject = recovery_helpers.TurnLifeLossRecoveryNativeTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "life-gain-life-draw.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/life-gain-counted-result-cards.json",
-            ROOT / "tests/fixtures/life-total-prohibition-cards.json",
-            ROOT / "tests/fixtures/live-combat-counterpart-lifelink-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Sliver Hivelord"
-        cls.deck = DeckDefinition("Life-gain life payment", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="life-gain-life-draw.sqlite3",
+        sources=(
+            "life-gain-counted-result-cards.json",
+            "life-total-prohibition-cards.json",
+            "live-combat-counterpart-lifelink-cards.json",
+        ),
+        deck_name="Life-gain life payment",
+        commander="Sliver Hivelord",
+    )
 
     def test_niv_exact_original_controller_amount_draw_and_mutation(self):
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -648,8 +640,7 @@ class LifeGainLifeDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
         multiplier = self.add(game.engine, "Boon Reflection")
         for card in (source, first, second, multiplier):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(first, "B"), (second, "B")])
         self.until(game, lambda s: self.trigger_count(s, source) == 2)
         self.assertEqual((46, 37), tuple(game.state.players[seat].life for seat in "AB"))
@@ -666,8 +657,7 @@ class LifeGainLifeDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
             old_life, old_hand, old_mana = player.life, set(player.zones["hand"]), dict(player.mana_pool)
             paid = amount == 4
             draws = set(player.zones["library"][-amount:]) if paid else set()
-            result = game.act("pilot:A", {"action_id": "choose", "pay": paid})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": paid})
             player = game.state.players["A"]
             self.assertEqual(old_life - (amount if paid else 0), player.life)
             self.assertEqual(draws, set(player.zones["hand"]) - old_hand)
@@ -688,13 +678,11 @@ class LifeGainLifeDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
         prohibition = self.add(game.engine, "Platinum Emperion", zone="hand")
         for card in (source, flash, prohibition):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8})
         self.priority(game, "A")
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in rows if row["id"].startswith(f"activate:{source.ref}:")]
-        accepted = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.resolve_top(game)
         self.assertEqual((41, 39, 39, 39), tuple(game.state.players[seat].life for seat in "ABCD"))
@@ -706,8 +694,7 @@ class LifeGainLifeDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         self.reject(game, "A", {"action_id": "choose", "pay": True})
         before = tuple(game.state.players["A"].zones["hand"])
-        accepted = game.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertEqual(41, game.state.players["A"].life)
         self.assertEqual(before, tuple(game.state.players["A"].zones["hand"]))
         self.replay(game, load=True)

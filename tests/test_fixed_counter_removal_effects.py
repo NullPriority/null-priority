@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -979,8 +980,7 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual(1, target.counters["charge"])
         expected_hash = authoritative_state_hash(engine.state)
 
@@ -1144,8 +1144,7 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual({}, target.counters)
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
@@ -1385,8 +1384,7 @@ class FixedSourceCounterRemovalActionTests(unittest.TestCase):
                             {'source': source.ref, 'target': 'B', 'amount': 4}]}
                     else:
                         response = {'action_id': 'pass'}
-                    accepted = session.act(session.pending_principals()[0], response)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, session.pending_principals()[0], response)
                 else:
                     self.fail('Actual Ammit combat produced no removal trigger')
                 self.assertEqual(36, session.state.players['B'].life)

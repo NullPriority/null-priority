@@ -8,6 +8,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _offer_subjects(effect, stack, controller, seats):
@@ -28,18 +29,17 @@ def prepare_counter_mill_offer(effect, context):
     if opponent != context.actor:
         raise SemanticChoiceError("Only the targeted opponent can choose the controller's draw")
     if not context.query.draw_permission(context.stack_controller).allows_complete_draw(1):
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("The controller cannot draw", (FrozenMap(
-                declined_mill_effect(context.stack_controller, opponent, context.stack_ref)),)),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The controller cannot draw",
+            prepend_effects=(FrozenMap(
+                declined_mill_effect(context.stack_controller, opponent, context.stack_ref)),),
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f"Have {context.stack_controller} draw a card?",
-            choice=ScalarChoice("choice", ("draw", "decline")),
-            public_context=FrozenMap({"operation": "offer_draw", "stack": context.stack_ref,
-                                      "drawer": context.stack_controller, "count": 1}),
-        ),
+    return requested_preparation(
+        prompt=f"Have {context.stack_controller} draw a card?",
+        choice=ScalarChoice("choice", ("draw", "decline")),
+        public_context=FrozenMap({"operation": "offer_draw", "stack": context.stack_ref,
+                                  "drawer": context.stack_controller, "count": 1}),
         continuation_effect=FrozenMap(effect),
     )
 

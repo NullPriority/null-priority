@@ -29,6 +29,7 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.combat_evasion import CombatantEvasionCharacteristics, combat_evasion_verdict
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.deck import DeckDefinition, DeckEntry
@@ -79,7 +80,7 @@ def _dummy_card_record(
     keywords: tuple[str, ...] = (),
     oracle_text: str = "",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oracle_id,
         name=name,
         mana_cost=mana_cost,
@@ -88,17 +89,10 @@ def _dummy_card_record(
         oracle_text=oracle_text,
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
         released_at="2023-10-13",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

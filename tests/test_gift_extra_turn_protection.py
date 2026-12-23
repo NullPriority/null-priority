@@ -1,5 +1,7 @@
 """Native ordering, payment and replay for an extra-turn Gift spell."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,27 +31,21 @@ PROTECTION = "protection_from_everything_until_next_turn"
 class GiftExtraTurnProtectionTests(InheritedNativeFixture, unittest.TestCase):
     until_following_turn = retained.NextPersonalTurnProtectionTests.until_following_turn
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "gift-extra-turn-protection.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "next-personal-turn-protection-cards.json", "gift-extra-turn-protection-cards.json",
-            "ability-source-counter-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Extra-turn Gift", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='gift-extra-turn-protection.sqlite3',
+        sources=(
+            'next-personal-turn-protection-cards.json',
+            'gift-extra-turn-protection-cards.json',
+            'ability-source-counter-cards.json',
+        ),
+        deck_name='Extra-turn Gift',
+    )
 
     def start(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "W": 2})
 
     def cast_gift_spell(self, game, source, recipient=None):
         self.priority(game, "A")

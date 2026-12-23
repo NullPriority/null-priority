@@ -1,5 +1,6 @@
 """Tectonic Giant uses the original attack and opposing spell announcements."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -18,16 +20,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class AttackOrOpponentSpellModalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attack-or-opponent-spell-modal.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/attack-or-opponent-spell-modal-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Attack or target", [DeckEntry(commander, 1, "commander"),
-                                                       DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="attack-or-opponent-spell-modal.sqlite3",
+        sources=("attack-or-opponent-spell-modal-cards.json",),
+        deck_name="Attack or target",
+    )
 
     def test_exact_native_modal_subscriptions(self):
         record = self.db.lookup("Tectonic Giant", fuzzy=False)
@@ -50,17 +47,14 @@ class AttackOrOpponentSpellModalTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        outcome = game.act("pilot:A", command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_attack_damages_each_opponent_but_own_spell_targeting_does_not_trigger(self):
         game = self.session(62947200)
         source = self.add(game.engine, "Tectonic Giant", ref="tectonic-attacker")
         source.acquired_control_turn_count = -1
         growth = self.add(game.engine, "Giant Growth", zone="hand", ref="tectonic-own-spell")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"G": 1})
         self.cast(game, "A", growth, [source.ref])
         self.assertEqual(0, self.trigger_count(game, source))
         self.resolve_top(game)
@@ -94,8 +88,7 @@ class AttackOrOpponentSpellModalTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "objects": [lapsed.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        outcome = game.act("pilot:A", {"action_id": "choose", "objects": [chosen.ref]})
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [chosen.ref]})
         self.assertIsNone(self.resolve(game))
         for card in (chosen, unchosen):
             self.assertEqual("exile", game.state.cards[card.object_id].zone)

@@ -5,6 +5,8 @@ Strict ownership: tests only; does not modify engine or conformance JSONs.
 
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -71,15 +73,12 @@ class B9w5RulesTests(unittest.TestCase):
             ],
             path,
         )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "B9w5 Rules Conformance",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
+        native_fixture.finish_native_database(
+            cls,
+            path,
+            deck_name='B9w5 Rules Conformance',
+            commander='Generic Bound Commander',
+            land='Generic Bound Plains',
         )
 
     @classmethod
@@ -172,8 +171,7 @@ class B9w5RulesTests(unittest.TestCase):
                 # Live cast + enter battlefield + battlefield persistence + replay.
                 mana = {"C": 4, "G": 2} if name == "Melira's Keepers" else {"C": 3, "G": 1}
                 payment = {"C": 4, "G": 1} if name == "Melira's Keepers" else {"C": 3}
-                self.prepare(s, mana=mana)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana=mana)
                 self.cast(s, entering_self, payment=payment)
                 self.assertIsNone(self.settle(s))
                 self.assertEqual("battlefield", s.state.cards[entering_self.object_id].zone)

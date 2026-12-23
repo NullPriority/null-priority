@@ -40,6 +40,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -103,17 +104,13 @@ class CompellingDeterrenceChoiceHandler:
             target = _card_by_ref(host_or_query, announced_ref)
             if target is None or not is_nonland_permanent(host_or_query, target):
                 # Ruling 3: Illegal target -> spell fizzles; no bounce and no discard.
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="compelling_deterrence_illegal_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        BounceNonlandIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref=announced_ref,
-                            fizzled=True,
-                        ),
+                return automatic_preparation(
+                    reason="compelling_deterrence_illegal_target",
+                    intent=BounceNonlandIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref=announced_ref,
+                        fizzled=True,
                     ),
                 )
             owner_seat = str(getattr(target, "owner", None) or controller)
@@ -123,35 +120,27 @@ class CompellingDeterrenceChoiceHandler:
             )
             if not has_zombie_after:
                 # Ruling 2: No Zombie left after bounce -> bounce only, no discard.
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="compelling_deterrence_no_zombie_after_bounce"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        BounceNonlandIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref=target_ref,
-                            expected_owner=owner_seat,
-                        ),
+                return automatic_preparation(
+                    reason="compelling_deterrence_no_zombie_after_bounce",
+                    intent=BounceNonlandIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref=target_ref,
+                        expected_owner=owner_seat,
                     ),
                 )
             # Ruling 1: Returned card is included in the owner's legal discard choices.
             existing_hand = legal_owner_hand_refs(host_or_query, owner_seat)
             discard_legal_refs = tuple(sorted(set(existing_hand) | {target_ref}))
             if len(discard_legal_refs) == 1:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="compelling_deterrence_sole_card_discard"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        BounceNonlandIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref=target_ref,
-                            expected_owner=owner_seat,
-                            discard_ref=discard_legal_refs[0],
-                        ),
+                return automatic_preparation(
+                    reason="compelling_deterrence_sole_card_discard",
+                    intent=BounceNonlandIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref=target_ref,
+                        expected_owner=owner_seat,
+                        discard_ref=discard_legal_refs[0],
                     ),
                 )
             request = SemanticChoiceRequest(
@@ -163,8 +152,6 @@ class CompellingDeterrenceChoiceHandler:
                     field_name="discard_ref",
                     legal_refs=discard_legal_refs,
                     zones=("hand",),
-                    minimum=1,
-                    maximum=1,
                 ),
                 public_context=FrozenMap(
                     {
@@ -194,17 +181,13 @@ class CompellingDeterrenceChoiceHandler:
 
         legal_refs = legal_nonland_permanent_refs(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="compelling_deterrence_no_legal_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BounceNonlandIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        fizzled=True,
-                    ),
+            return automatic_preparation(
+                reason="compelling_deterrence_no_legal_targets",
+                intent=BounceNonlandIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    fizzled=True,
                 ),
             )
 
@@ -214,8 +197,6 @@ class CompellingDeterrenceChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -259,16 +240,14 @@ class CompellingDeterrenceChoiceHandler:
                 raise SemanticChoiceError(
                     f"{COMPELLING_DETERRENCE_NAME} illegal discard selection: {chosen_discard!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    BounceNonlandIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        expected_owner=owner_seat,
-                        discard_ref=chosen_discard,
-                    ),
-                )
+            return intent_completion(
+                intent=BounceNonlandIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    expected_owner=owner_seat,
+                    discard_ref=chosen_discard,
+                ),
             )
 
         chosen_target = _extract_single_ref(response, "target_ref")
@@ -278,15 +257,13 @@ class CompellingDeterrenceChoiceHandler:
             )
         target = _card_by_ref(host_or_query, chosen_target)
         owner_seat = str(getattr(target, "owner", None) or controller) if target else controller
-        return SemanticChoiceCompletion(
-            intents=(
-                BounceNonlandIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=chosen_target,
-                    expected_owner=owner_seat,
-                ),
-            )
+        return intent_completion(
+            intent=BounceNonlandIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=chosen_target,
+                expected_owner=owner_seat,
+            ),
         )
 
 
@@ -316,52 +293,40 @@ class BounceDiscardOwnerCardChoiceHandler:
         bounced_ref = str(effect.get("bounced_ref") or "")
         has_zombie = controller_controls_zombie(host_or_query, controller)
         if not has_zombie:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="bounce_discard_no_zombie"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    OwnerDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        owner_seat=owner_seat,
-                        discard_ref=None,
-                        bounced_ref=bounced_ref,
-                        controls_zombie_after_bounce=False,
-                    ),
+            return automatic_preparation(
+                reason="bounce_discard_no_zombie",
+                intent=OwnerDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    owner_seat=owner_seat,
+                    discard_ref=None,
+                    bounced_ref=bounced_ref,
+                    controls_zombie_after_bounce=False,
                 ),
             )
         hand_refs = legal_owner_hand_refs(host_or_query, owner_seat)
         if not hand_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="bounce_discard_empty_hand"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    OwnerDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        owner_seat=owner_seat,
-                        discard_ref=None,
-                        bounced_ref=bounced_ref,
-                        controls_zombie_after_bounce=True,
-                    ),
+            return automatic_preparation(
+                reason="bounce_discard_empty_hand",
+                intent=OwnerDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    owner_seat=owner_seat,
+                    discard_ref=None,
+                    bounced_ref=bounced_ref,
+                    controls_zombie_after_bounce=True,
                 ),
             )
         if len(hand_refs) == 1:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="bounce_discard_sole_card"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    OwnerDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        owner_seat=owner_seat,
-                        discard_ref=hand_refs[0],
-                        bounced_ref=bounced_ref,
-                        controls_zombie_after_bounce=True,
-                    ),
+            return automatic_preparation(
+                reason="bounce_discard_sole_card",
+                intent=OwnerDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    owner_seat=owner_seat,
+                    discard_ref=hand_refs[0],
+                    bounced_ref=bounced_ref,
+                    controls_zombie_after_bounce=True,
                 ),
             )
         request = SemanticChoiceRequest(
@@ -370,8 +335,6 @@ class BounceDiscardOwnerCardChoiceHandler:
                 field_name="discard_ref",
                 legal_refs=hand_refs,
                 zones=("hand",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -416,17 +379,15 @@ class BounceDiscardOwnerCardChoiceHandler:
             raise SemanticChoiceError(
                 f"{COMPELLING_DETERRENCE_NAME} illegal discard selection: {chosen!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                OwnerDiscardIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    owner_seat=owner_seat,
-                    discard_ref=chosen,
-                    bounced_ref=bounced_ref,
-                    controls_zombie_after_bounce=True,
-                ),
-            )
+        return intent_completion(
+            intent=OwnerDiscardIntent(
+                controller=controller,
+                source_ref=source_ref,
+                owner_seat=owner_seat,
+                discard_ref=chosen,
+                bounced_ref=bounced_ref,
+                controls_zombie_after_bounce=True,
+            ),
         )
 
 
@@ -459,47 +420,35 @@ class LilianasIndignationChoiceHandler:
 
         if announced_seat:
             if announced_seat not in legal_seats:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="lilianas_indignation_illegal_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        MillXDrainCreatureCountIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_seat=announced_seat,
-                            x_value=x_value,
-                            fizzled=True,
-                        ),
-                    ),
-                )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="lilianas_indignation_announced_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MillXDrainCreatureCountIntent(
+                return automatic_preparation(
+                    reason="lilianas_indignation_illegal_target",
+                    intent=MillXDrainCreatureCountIntent(
                         controller=controller,
                         source_ref=source_ref,
                         target_seat=announced_seat,
                         x_value=x_value,
+                        fizzled=True,
                     ),
+                )
+            return automatic_preparation(
+                reason="lilianas_indignation_announced_target",
+                intent=MillXDrainCreatureCountIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_seat=announced_seat,
+                    x_value=x_value,
                 ),
             )
 
         if not legal_seats:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="lilianas_indignation_no_legal_players"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MillXDrainCreatureCountIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_seat="",
-                        x_value=x_value,
-                        fizzled=True,
-                    ),
+            return automatic_preparation(
+                reason="lilianas_indignation_no_legal_players",
+                intent=MillXDrainCreatureCountIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_seat="",
+                    x_value=x_value,
+                    fizzled=True,
                 ),
             )
 
@@ -548,15 +497,13 @@ class LilianasIndignationChoiceHandler:
             raise SemanticChoiceError(
                 f"{LILIANAS_INDIGNATION_NAME} illegal target player: {chosen_seat!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                MillXDrainCreatureCountIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_seat=chosen_seat,
-                    x_value=x_value,
-                ),
-            )
+        return intent_completion(
+            intent=MillXDrainCreatureCountIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_seat=chosen_seat,
+                x_value=x_value,
+            ),
         )
 
 

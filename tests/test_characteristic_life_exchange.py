@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,20 +24,14 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "characteristic-life-exchange.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "characteristic-life-exchange-cards.json",
-            fixtures / "life-total-prohibition-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Numerical exchange", [DeckEntry(commander, 1, "commander"),
-                                                       DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="characteristic-life-exchange.sqlite3",
+        sources=(
+            "characteristic-life-exchange-cards.json",
+            "life-total-prohibition-cards.json",
+        ),
+        deck_name="Numerical exchange",
+    )
 
     def activation(self, game, source, *targets):
         ability, = (row for row in game.engine._activated_abilities(source) if not row.mana_ability)
@@ -43,8 +39,7 @@ class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase)
                 "targets": list(targets), "pay": "auto"}
 
     def activate(self, game, source, *targets):
-        result = game.act("pilot:A", self.activation(game, source, *targets))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self.activation(game, source, *targets))
 
     def attach(self, game, name, creature):
         enhancement = self.add(game.engine, name)
@@ -62,8 +57,7 @@ class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase)
             self.assert_closed(game, card)
         self.attach(game, "Bonesplitter", evra)
         game.state.players["A"].life = 6
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         self.assertEqual(6, game.engine._numeric_stat(evra.object_id, "power"))
         self.activate(game, evra)
         self.assertIsNone(self.resolve(game))
@@ -83,8 +77,7 @@ class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase)
                 for card in (tree, lock):
                     self.assert_closed(game, card)
                 game.state.players["B"].life = 19
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.activate(game, tree, "B")
                 self.assertIsNone(self.resolve(game))
                 self.assertTrue(game.state.cards[tree.object_id].tapped)
@@ -105,8 +98,7 @@ class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase)
             self.assert_closed(game, card)
         evra.counters["-1/-1"] = 1
         game.state.players["A"].life = 8
-        self.prepare(game, mana={"C": 9})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 9})
         self.assertEqual(3, game.engine._numeric_stat(evra.object_id, "power"))
         self.activate(game, evra)
         self.assertIsNone(self.resolve(game))
@@ -148,8 +140,7 @@ class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase)
         evra = self.add(game.engine, "Evra, Halcyon Witness")
         self.assert_closed(game, evra)
         game.state.players["A"].life = 8
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         self.activate(game, evra)
         with fault:
             for _ in range(4):
@@ -193,8 +184,7 @@ class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase)
         self.attach(game, "Bonesplitter", evra)
         self.assert_closed(game, evra)
         game.state.players["A"].life = 7
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         self.activate(game, evra)
         self.assertEqual(6, game.engine._numeric_stat(evra.object_id, "power"))
         self.assertIsNone(self.resolve(game))
@@ -253,8 +243,7 @@ class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase)
         for card in (tree, prohibition):
             self.assert_closed(game, card)
         game.state.players["A"].life = 5
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.activate(game, tree)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[tree.object_id].tapped)
@@ -269,8 +258,7 @@ class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase)
         for card in (tree, *doublers):
             self.assert_closed(game, card)
         game.state.players["A"].life = 10
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.activate(game, tree)
         decision = self.resolve(game)
         self.assertEqual("replacement.order", decision.kind)
@@ -293,8 +281,7 @@ class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(rejected.ok)
         self.assertIn("Injected exchange commit fault", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", choice)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", choice)
         self.assertIsNone(self.resolve(game))
         self.assertEqual((22, 10), (game.state.players["A"].life,
                                   game.engine._numeric_stat(tree.object_id, "toughness")))

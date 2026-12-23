@@ -29,6 +29,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _controlled_creatures(query, seat: str) -> tuple[str, ...]:
@@ -69,24 +70,22 @@ class PlungeSacrificeChoiceHandler:
             still_on_bf = {obj.ref for obj in context.query.objects(zones=("battlefield",))}
             sacrificed_count = sum(1 for ref in chosen if ref not in still_on_bf)
             if sacrificed_count <= 0 or life_per <= 0:
-                return SemanticChoicePreparation(
-                    None, FrozenMap(effect),
-                    auto_continue=AutoContinue("No creatures were sacrificed; gain 0 life."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="No creatures were sacrificed; gain 0 life.",
                 )
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    f"Gain {sacrificed_count * life_per} life for {sacrificed_count} sacrificed creature(s).",
-                    prepend_effects=(
-                        FrozenMap({"op": "life", "player": controller, "delta": sacrificed_count * life_per}),
-                    ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason=f"Gain {sacrificed_count * life_per} life for {sacrificed_count} sacrificed creature(s).",
+                prepend_effects=(
+                    FrozenMap({"op": "life", "player": controller, "delta": sacrificed_count * life_per}),
                 ),
             )
         candidates = _controlled_creatures(context.query, controller)
         if not candidates:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect),
-                auto_continue=AutoContinue("Controller has no creatures to sacrifice."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Controller has no creatures to sacrifice.",
             )
         continuation = FrozenMap({
             "op": SAC_GAIN_OPERATION,
@@ -135,7 +134,7 @@ class PlungeSacrificeChoiceHandler:
             "stage": "award_life",
             "_chosen": chosen,
         })
-        return SemanticChoiceCompletion(intents=(movement,), prepend_effects=(award,))
+        return intent_completion(intent=movement, prepend_effects=(award,))
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,9 +161,9 @@ class PlungePayLifeChoiceHandler:
         if stage == "pick":
             cohort = tuple(effect.get("cohort") or ())
             if not cohort:
-                return SemanticChoicePreparation(
-                    None, FrozenMap(effect),
-                    auto_continue=AutoContinue("No cards to look at."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="No cards to look at.",
                 )
             continuation = FrozenMap({
                 "op": PAY_LOOK_OPERATION,
@@ -232,7 +231,7 @@ class PlungePayLifeChoiceHandler:
                     "life_paid": amount,
                     "cohort": cohort,
                 }))
-            return SemanticChoiceCompletion(intents=(payment,), prepend_effects=tuple(prepend))
+            return intent_completion(intent=payment, prepend_effects=tuple(prepend))
         if stage == "pick":
             cohort = tuple(eff.get("cohort") or ())
             try:

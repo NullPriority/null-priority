@@ -27,6 +27,7 @@ from ..semantic_runtime.damage_removal_05_runtime import (
     HellishRebukeTriggerIntent,
     roll_two_d10,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -88,6 +89,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
 
 
@@ -206,32 +208,27 @@ class GraveEndeavorChoiceHandler:
                     "_other_result": r2,
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason=f"{GRAVE_ENDEAVOR_NAME}: both d10 rolled {r1}",
-                    prepend_effects=(next_effect,),
-                ),
+                reason=f"{GRAVE_ENDEAVOR_NAME}: both d10 rolled {r1}",
+                prepend_effects=(next_effect,),
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{GRAVE_ENDEAVOR_NAME} — You rolled {r1} and {r2}. "
-                    "Choose one result for the +1/+1 counters (the other result is X life swing)."
-                ),
-                choice=ScalarChoice(
-                    field_name="result",
-                    legal_values=(r1, r2),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "source": GRAVE_ENDEAVOR_NAME,
-                        "source_ref": source_ref,
-                        "rolls": [r1, r2],
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{GRAVE_ENDEAVOR_NAME} — You rolled {r1} and {r2}. "
+                "Choose one result for the +1/+1 counters (the other result is X life swing)."
+            ),
+            choice=ScalarChoice(
+                field_name="result",
+                legal_values=(r1, r2),
+            ),
+            public_context=FrozenMap(
+                {
+                    "source": GRAVE_ENDEAVOR_NAME,
+                    "source_ref": source_ref,
+                    "rolls": [r1, r2],
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -348,39 +345,34 @@ class GraveEndeavorReturnChoiceHandler:
                 expected_logical_id=None,
                 reason=GRAVE_ENDEAVOR_NAME,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{GRAVE_ENDEAVOR_NAME}: no creature cards in graveyard",
-                ),
+                intent=intent,
+                reason=f"{GRAVE_ENDEAVOR_NAME}: no creature cards in graveyard",
             )
 
         legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{GRAVE_ENDEAVOR_NAME} — Choose a creature card from your graveyard "
-                    f"to return to the battlefield with {chosen_result} +1/+1 counter(s)."
-                ),
-                choice=ObjectChoice(
-                    "creature",
-                    legal_refs,
-                    ("graveyard",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    owner_relation="actor",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "source": GRAVE_ENDEAVOR_NAME,
-                        "source_ref": source_ref,
-                        "chosen_result": chosen_result,
-                        "other_result": other_result,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{GRAVE_ENDEAVOR_NAME} — Choose a creature card from your graveyard "
+                f"to return to the battlefield with {chosen_result} +1/+1 counter(s)."
+            ),
+            choice=ObjectChoice(
+                "creature",
+                legal_refs,
+                ("graveyard",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                owner_relation="actor",
+            ),
+            public_context=FrozenMap(
+                {
+                    "source": GRAVE_ENDEAVOR_NAME,
+                    "source_ref": source_ref,
+                    "chosen_result": chosen_result,
+                    "other_result": other_result,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -432,7 +424,7 @@ class GraveEndeavorReturnChoiceHandler:
             expected_logical_id=str(candidates[creature_ref]),
             reason=GRAVE_ENDEAVOR_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -469,13 +461,10 @@ class HellishRebukeChoiceHandler:
             source_ref=source_ref,
             reason=HELLISH_REBUKE_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{HELLISH_REBUKE_NAME}: grant damage-sacrifice trigger until end of turn",
-            ),
+            intent=intent,
+            reason=f"{HELLISH_REBUKE_NAME}: grant damage-sacrifice trigger until end of turn",
         )
 
     def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> Any:
@@ -528,13 +517,10 @@ class HellishRebukeTriggerChoiceHandler:
             source_ref=str(source_ref) if isinstance(source_ref, str) else "",
             reason=HELLISH_REBUKE_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{HELLISH_REBUKE_NAME}: sacrifice permanent and lose 2 life",
-            ),
+            intent=intent,
+            reason=f"{HELLISH_REBUKE_NAME}: sacrifice permanent and lose 2 life",
         )
 
     def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> Any:
@@ -712,8 +698,7 @@ class ReverseTheSandsChoiceHandler:
                     source_ref=source_ref,
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(
                         {
                             "op": REVERSE_THE_SANDS_OP,
@@ -723,11 +708,8 @@ class ReverseTheSandsChoiceHandler:
                             "assignments": {seat: life for seat, life in normalized},
                         }
                     ),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="presupplied_redistribution",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="presupplied_redistribution",
                 )
 
         seats = _in_game_seats(context)
@@ -738,8 +720,7 @@ class ReverseTheSandsChoiceHandler:
                 source_ref=source_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": REVERSE_THE_SANDS_OP,
@@ -749,11 +730,8 @@ class ReverseTheSandsChoiceHandler:
                         "assignments": {},
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="fewer_than_two_players_in_game",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="fewer_than_two_players_in_game",
             )
 
         state = getattr(context, "state", context)
@@ -818,9 +796,8 @@ class ReverseTheSandsChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -885,8 +862,7 @@ class WhimsOfTheFatesChoiceHandler:
                 )
             except SemanticNodeError as exc:
                 raise SemanticChoiceError(str(exc)) from exc
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": WHIMS_OF_THE_FATES_OP,
@@ -895,11 +871,8 @@ class WhimsOfTheFatesChoiceHandler:
                         "_source_ref": source_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_piles",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_piles",
             )
 
         ordered_seats = resolve_whims_player_order(context, actor)
@@ -917,8 +890,7 @@ class WhimsOfTheFatesChoiceHandler:
                 seed_hint=seed_hint,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": WHIMS_OF_THE_FATES_OP,
@@ -927,11 +899,8 @@ class WhimsOfTheFatesChoiceHandler:
                         "_source_ref": source_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_permanents_on_battlefield",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_permanents_on_battlefield",
             )
 
         active_seat, active_perms = non_empty[0]
@@ -1007,7 +976,7 @@ class WhimsOfTheFatesChoiceHandler:
                 )
             except SemanticNodeError as exc:
                 raise SemanticChoiceError(str(exc)) from exc
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         # Single-seat DecisionMapChoice fallback (maps oid -> pile_0/1/2)
         pile_map = response.get("piles") if isinstance(response.get("piles"), Mapping) else response
@@ -1030,7 +999,7 @@ class WhimsOfTheFatesChoiceHandler:
                 seed_hint=seed_hint,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         target_seat = non_empty[0]
         raw_piles_by_player = {
@@ -1042,7 +1011,7 @@ class WhimsOfTheFatesChoiceHandler:
             )
         except SemanticNodeError as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B4_43_CHOICE_HANDLERS = (
@@ -1125,20 +1094,16 @@ class ClosingStatementChoiceHandler:
             counter_refs = _legal_closing_statement_counter_refs(host_or_query, controller)
             destroy_ref = str(effect.get("destroy_target_ref") or "")
             if not counter_refs:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_optional_counter_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        ClosingStatementResolveIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            destroy_target_ref=destroy_ref,
-                            counter_target_ref=None,
-                        ),
+                return automatic_preparation(
+                    reason="no_optional_counter_target",
+                    intent=ClosingStatementResolveIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        destroy_target_ref=destroy_ref,
+                        counter_target_ref=None,
                     ),
                 )
-            request = SemanticChoiceRequest(
+            return prepare_choice_request(effect,
                 prompt=f"{CLOSING_STATEMENT_NAME}: put a +1/+1 counter on up to one target creature you control.",
                 choice=ObjectChoice(
                     field_name="counter_target_ref",
@@ -1158,25 +1123,18 @@ class ClosingStatementChoiceHandler:
                     }
                 ),
             )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(dict(effect)),
-            )
 
         destroy_refs = _legal_closing_statement_destroy_refs(host_or_query, controller)
         if not destroy_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_target",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{CLOSING_STATEMENT_NAME}: choose target creature or planeswalker you don't control to destroy.",
             choice=ObjectChoice(
                 field_name="destroy_target_ref",
                 zones=("battlefield",),
                 legal_refs=destroy_refs,
-                minimum=1,
                 maximum=min(1, len(destroy_refs)),
             ),
             public_context=FrozenMap(
@@ -1188,10 +1146,6 @@ class ClosingStatementChoiceHandler:
                     "phase": "destroy",
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1213,14 +1167,12 @@ class ClosingStatementChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal +1/+1 counter target for {CLOSING_STATEMENT_NAME}: {counter_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    ClosingStatementResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        destroy_target_ref=destroy_ref,
-                        counter_target_ref=counter_ref,
-                    ),
+            return intent_completion(
+                intent=ClosingStatementResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    destroy_target_ref=destroy_ref,
+                    counter_target_ref=counter_ref,
                 ),
             )
 
@@ -1239,14 +1191,12 @@ class ClosingStatementChoiceHandler:
                     raise SemanticChoiceError(
                         f"Illegal +1/+1 counter target for {CLOSING_STATEMENT_NAME}: {counter_ref!r}"
                     )
-            return SemanticChoiceCompletion(
-                intents=(
-                    ClosingStatementResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        destroy_target_ref=destroy_ref,
-                        counter_target_ref=counter_ref,
-                    ),
+            return intent_completion(
+                intent=ClosingStatementResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    destroy_target_ref=destroy_ref,
+                    counter_target_ref=counter_ref,
                 ),
             )
 
@@ -1261,14 +1211,12 @@ class ClosingStatementChoiceHandler:
                 prepend_effects=(FrozenMap(next_effect),),
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ClosingStatementResolveIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    destroy_target_ref=destroy_ref,
-                    counter_target_ref=None,
-                ),
+        return intent_completion(
+            intent=ClosingStatementResolveIntent(
+                controller=controller,
+                source_ref=source_ref,
+                destroy_target_ref=destroy_ref,
+                counter_target_ref=None,
             ),
         )
 
@@ -1313,35 +1261,27 @@ class ContactOtherPlaneChoiceHandler:
         )
 
         if scry_count <= 0:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_scry_required"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    ContactOtherPlaneResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        roll_result=roll_result,
-                        scry_count=scry_count,
-                        draw_count=draw_count,
-                    ),
+            return automatic_preparation(
+                reason="no_scry_required",
+                intent=ContactOtherPlaneResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    roll_result=roll_result,
+                    scry_count=scry_count,
+                    draw_count=draw_count,
                 ),
             )
 
         top_refs = _library_top_refs(host_or_query, controller, scry_count)
         if not top_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_library"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    ContactOtherPlaneResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        roll_result=roll_result,
-                        scry_count=scry_count,
-                        draw_count=draw_count,
-                    ),
+            return automatic_preparation(
+                reason="empty_library",
+                intent=ContactOtherPlaneResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    roll_result=roll_result,
+                    scry_count=scry_count,
+                    draw_count=draw_count,
                 ),
             )
 
@@ -1413,17 +1353,15 @@ class ContactOtherPlaneChoiceHandler:
                 raise SemanticChoiceError(
                     f"top_order for {CONTACT_OTHER_PLANE_NAME} must be a permutation of kept scried cards"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                ContactOtherPlaneResolveIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    roll_result=roll_result,
-                    scry_count=scry_count,
-                    draw_count=draw_count,
-                    bottom_refs=bottom_refs,
-                    top_order=top_order,
-                ),
+        return intent_completion(
+            intent=ContactOtherPlaneResolveIntent(
+                controller=controller,
+                source_ref=source_ref,
+                roll_result=roll_result,
+                scry_count=scry_count,
+                draw_count=draw_count,
+                bottom_refs=bottom_refs,
+                top_order=top_order,
             ),
         )
 

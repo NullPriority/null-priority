@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -241,8 +242,7 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
         command = {"action_id": offer["id"], "targets": [own.ref], "pay": "manual", "payment": {"C": 2}}
         self.reject(session, command, seat="C")
         self.reject(session, {**command, "targets": [foreign.ref]})
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("A", session.state.stack[-1].controller)
         self.assertIsNone(self.resolve(session))
         self.assertIn("flying", engine._combat_keywords(session.state.cards[own.object_id]))
@@ -271,8 +271,7 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
                     continue
                 offer, = offers
                 self.assertIn(target.ref, offer["target_schema"]["legal_refs"])
-                result = session.act("pilot:A", {**command, "action_id": offer["id"]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "action_id": offer["id"]})
                 self.assertEqual("A", session.state.stack[-1].controller)
                 self.assertIsNone(self.resolve(session))
                 self.assertIn(target.object_id, session.state.players["C"].zones["hand"])
@@ -288,8 +287,7 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
         own = self.add(engine, "Forest", ref="public-activation-own-land")
         foreign = self.add(engine, "Forest", seat="B", ref="public-activation-foreign-land")
         self.assert_public_activation_closed(session, excavation)
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         ability, = engine._activated_abilities(excavation)
         source_price = replace(ability, sacrifice_source=True, choices=())
         self.assertEqual(("unavailable", "sacrifice_source_not_controlled"),

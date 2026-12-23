@@ -1,5 +1,6 @@
 """CR702.72 originals through normal registration, commands and records."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -128,8 +129,7 @@ class ChampionNativeTests(unittest.TestCase):
         selected=self.add(session.engine,'Generic Bound Body',seat='B',ref='champion-borrowed') if victim else None
         if selected is not None:session.engine.change_control(selected.object_id,'A',reason='pre-action borrowed permanent')
         response=self.add(session.engine,'Unsummon',zone='hand',ref='champion-return-source')
-        self.prepare(session,mana={'G':4,'U':4,'W':4,'R':4,'C':20})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G':4,'U':4,'W':4,'R':4,'C':20})
         return session,source,selected,response
 
     def test_native_entry_exiles_borrowed_creature_and_return_uses_its_owner(self):
@@ -310,8 +310,7 @@ class ChampionNativeTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual('battlefield', session.state.cards[selected.object_id].zone)
         self.assertEqual('semantic.choice', session.state.pending_decision.kind)
-        retry = session.act('pilot:A', command)
-        self.assertTrue(retry.ok, retry.summary)
+        retry = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('exile', session.state.cards[selected.object_id].zone)
 
@@ -365,8 +364,7 @@ class ChampionNativeTests(unittest.TestCase):
             self.add(session.engine,'Generic Champion Destination Replacement',seat=seat,ref='champion-destination-'+seat)
         self.prepare(session,mana={'G':4,'C':20});self.checkpoint(session)
         self.cast(session,'A',source);self.assertEqual('semantic.choice',self.resolve(session).kind)
-        result=session.act('pilot:A',{'action_id':'choose','cards':[]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[]})
         self.assertEqual('replacement.order',session.state.pending_decision.kind)
         self.assertEqual('battlefield',session.state.cards[source.object_id].zone)
         session=self.replay(session,load=True)

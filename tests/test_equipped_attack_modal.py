@@ -1,5 +1,7 @@
 """Equipped-attacker modal trigger announcement, resolution, and replay."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -120,22 +122,17 @@ class EquippedAttackModalCompilerTests(unittest.TestCase):
 
 
 class EquippedAttackModalNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-attack-modal.sqlite3"
-        fixture_names = (
-            "bound-effect-program-cards.json", ORACLE_FIXTURE, "modal-event-composition-cards.json",
-            "activation-restriction-material-cards.json",
-        )
-        build_fixture_database([ROOT / "tests" / "fixtures" / name for name in fixture_names], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Equipped attack mode witness",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='equipped-attack-modal.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'untargeted-untap-cards.json',
+            'modal-event-composition-cards.json',
+            'activation-restriction-material-cards.json',
+        ),
+        deck_name='Equipped attack mode witness',
+        land='Generic Bound Plains',
+    )
 
     def scene(self, seed, *, controller="A"):
         session = self.session(seed)
@@ -156,8 +153,7 @@ class EquippedAttackModalNativeTests(InheritedNativeFixture, unittest.TestCase):
         return session, equipment, attacker, other
 
     def prepare_attack(self, session, equipment, attacker, *, controller="A"):
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3})
         if controller != "A":
             return
         self.cast_for(session, "A", equipment, reserve={"C": 2})
@@ -187,8 +183,7 @@ class EquippedAttackModalNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.pending_mode(session, seat)
         command = {"action_id": "choose", "modes": [mode], "targets": list(targets)}
         self.reject(session, "pilot:D", command)
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
         self.assertEqual("priority", session.state.pending_decision.kind)
         self.assertEqual(1, self.trigger_count(session, equipment))
         item = next(item for item in session.state.stack if item.source_object_id == equipment.object_id)
@@ -227,8 +222,7 @@ class EquippedAttackModalNativeTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "cards": [private.ref]}
         self.reject(session, "pilot:A", command)
         session = self.replay(session, load=True)
-        decision = session.act("pilot:B", command)
-        self.assertTrue(decision.ok, decision.summary)
+        decision = scenario.accepted_action(self, session.act, "pilot:B", command)
         self.settle(session)
         self.assertEqual("graveyard", session.state.cards[private.object_id].zone)
         self.assertIn(drawn, session.state.players["B"].zones["hand"])

@@ -14,6 +14,7 @@ from unittest.mock import patch
 import jsonschema
 
 from common import DB_PATH
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.oracle_ir import (
     compile_oracle_card,
@@ -48,26 +49,16 @@ def _registry_value() -> dict:
 def _lightning_bolt_record() -> CardRecord:
     """Return a compiler fixture independent of the selected card database."""
 
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-00000000b017",
         name="Lightning Bolt",
         mana_cost="{R}",
         mana_value=1.0,
         type_line="Instant",
         oracle_text="Lightning Bolt deals 3 damage to any target.",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("R",),
         color_identity=("R",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="1993-08-05",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

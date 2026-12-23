@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -132,8 +133,7 @@ class CurrentTurnPlayerHistoryTargetTests(InheritedNativeFixture, unittest.TestC
         private = self.add(game.engine, "Murder", seat="D", zone="hand", ref="private-history-witness")
         for card in (source, restored, confluence):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"B": 2, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 2, "R": 2})
         self.assertEqual([], self.offered(game, source))
 
         initial = game.state.players["B"].life
@@ -152,14 +152,12 @@ class CurrentTurnPlayerHistoryTargetTests(InheritedNativeFixture, unittest.TestC
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "targets": ["C"]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        paid = game.act("pilot:A", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(initial + 1, game.state.players["B"].life)
 
         _, again = self.activation(game, source, "B")
-        paid = game.act("pilot:A", again)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", again)
         self.priority(game, "B")
         conceded = game.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})
         self.assertTrue(conceded.ok, conceded.summary)
@@ -187,8 +185,7 @@ class CurrentTurnPlayerHistoryTargetTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(game, fog)
         for card in (source, blink):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.assertEqual([], self.offered(game, source))
         self.attack(game, [(source, "B"), (other, "C")])
         if fog is not None:
@@ -207,8 +204,7 @@ class CurrentTurnPlayerHistoryTargetTests(InheritedNativeFixture, unittest.TestC
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {**command, "targets": ["C"]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        paid = game.act("pilot:A", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(original, game.state.stack[-1].context[TARGETING_SOURCE_CONTEXT]["logical_object_id"])
 
         self.cast(game, "A", blink, [source.ref])
@@ -233,8 +229,7 @@ class CurrentTurnPlayerHistoryTargetTests(InheritedNativeFixture, unittest.TestC
         self.assertEqual(1, len(self.offered(game, source)))
         turn = game.state.turn_sequence
         with patch("quorune.selection.targeting.target_player_history_matches", return_value=False):
-            passed = game.act("pilot:A", {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "pass"})
             self.assertEqual([], self.offered(game, source))
         self.assertEqual(turn, game.state.turn_sequence)
 

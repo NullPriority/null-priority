@@ -1,5 +1,6 @@
 """Intervening power checks and source-relative graveyard targets with live responses."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import resolve_pinned_card_db
@@ -32,8 +33,7 @@ class PowerComparisonTriggerTests(InheritedNativeFixture, unittest.TestCase):
                 # Ageless Guardian's 1/4 has greater toughness but equal power.
                 entrant = self.add(game.engine, "Grizzly Bears" if response else "Ageless Guardian", zone="hand")
                 answer = self.add(game.engine, response, zone="hand") if response else None
-                self.prepare(game, mana={"C": 1, "G": 2, "U": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 2, "U": 1, "W": 1})
                 self.cast_for(game, "A", entrant, reserve={"G": 1, "U": 1})
                 self.resolve_top(game)
                 if response:
@@ -61,8 +61,7 @@ class PowerComparisonTriggerTests(InheritedNativeFixture, unittest.TestCase):
                 expensive = self.add(game.engine, "Obsianus Golem", zone="graveyard")
                 answer = self.add(game.engine, response, zone="hand")
                 self.add(game.engine, "Swamp" if response == "Disfigure" else "Island")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(source, "B")])
                 self.assertEqual("semantic.target", game.state.pending_decision.kind)
                 before = authoritative_state_hash(game.state)

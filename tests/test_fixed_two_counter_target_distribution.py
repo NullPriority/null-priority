@@ -1,5 +1,6 @@
 """One original target receives two counters or two original targets receive one each."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,17 +26,11 @@ PROFILE = "commander_review"
 class FixedTwoCounterTargetDistributionTests(InheritedNativeFixture, unittest.TestCase):
     reject = movement_fixture.MonarchMovementReplacementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-two-counter-distribution.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-two-counter-target-distribution-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Two-counter distribution", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="fixed-two-counter-distribution.sqlite3",
+        sources=("fixed-two-counter-target-distribution-cards.json",),
+        deck_name="Two-counter distribution",
+    )
 
     def lands(self, game, names, *, seat="A"):
         for index, name in enumerate(names):
@@ -44,8 +40,7 @@ class FixedTwoCounterTargetDistributionTests(InheritedNativeFixture, unittest.Te
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def counter(self, game, card, name="+1/+1"):
         return game.state.cards[card.object_id].counters.get(name, 0)
@@ -83,9 +78,8 @@ class FixedTwoCounterTargetDistributionTests(InheritedNativeFixture, unittest.Te
                 if adventure:
                     face = "Throw a Line"
                     action_id = f"cast:{source.ref}:face:{face}"
-                    result = game.act("pilot:A", {"action_id": action_id, "face": face,
+                    result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "face": face,
                                                    "targets": [target.ref], "pay": "auto"})
-                    self.assertTrue(result.ok, result.summary)
                 else:
                     self.cast(game, "A", source, [target.ref])
                 self.assertIsNone(self.resolve(game))
@@ -139,8 +133,7 @@ class FixedTwoCounterTargetDistributionTests(InheritedNativeFixture, unittest.Te
                 initial_hand = len(game.state.players["A"].zones["hand"])
                 command = {"action_id": f"cast:{source.ref}", "pay": "auto", "modes": [mode],
                            "targets": [target.ref] if mode == "mode_3" else []}
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 draws = mode == "mode_2"
                 self.assertEqual(initial_life - 2 * draws, game.state.players["A"].life)

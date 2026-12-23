@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import keep_all, load_assets, make_session
@@ -61,7 +62,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         self.assertEqual({"GENERIC": 1, "G": 1}, hint["m"])
         self.assertNotIn("needs_rules", hint)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "x",
@@ -73,7 +74,6 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
                 "payment": {"G": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", boseiju.zone)
         self.assertEqual(0, engine.state.players["B"].mana_pool["G"])
         self.assertEqual("activated_ability", engine.state.stack[-1].kind)
@@ -94,7 +94,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         token = next(card for card in engine.state.cards.values() if card.ref == token_ref)
         self._priority_for(session, "B")
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "x",
@@ -103,7 +103,6 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
                 "cost_cards": [token.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(commander.tapped)
         self.assertEqual("outside", token.zone)  # token ceases to exist after leaving the battlefield
         self.assertEqual("activated_ability", engine.state.stack[-1].kind)
@@ -125,11 +124,10 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         packet = session.packet("pilot:B")
         abilities = packet["decision"]["ctx"]["legal"]["abilities"]
         self.assertTrue(any(item["s"] == tower.ref and item["a"] == "ab2" for item in abilities))
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "x", "source": tower.ref, "ability": "ab2", "cost_cards": [token.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(tower.tapped)
         self.assertEqual(2, engine.state.players["B"].mana_pool["B"])
         self.assertEqual("outside", token.zone)
@@ -147,11 +145,10 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         engine.state.step = "main"
         engine.state.phase_index = 3
         self._priority_for(session, "A")
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "c", "card": signet.ref, "from": "graveyard", "pay": "manual", "payment": {}},
         )
-        self.assertFalse(result.ok)
         self.assertIn("not authorized by a compiled zone permission", result.summary)
         self.assertEqual("graveyard", signet.zone)
 
@@ -168,11 +165,10 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         engine.state.phase_index = 3
         self._priority_for(session, "A")
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "c", "card": signet.ref, "declared_cost": {"GENERIC": 0}},
         )
-        self.assertFalse(result.ok)
         self.assertIn("does not match authoritative cost", result.summary)
         self.assertEqual("hand", signet.zone)
         self.assertIsNotNone(engine.permissions.capability_for("pilot:A"))
@@ -300,11 +296,10 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
             any(source.object_id == opal.object_id for source in engine.available_mana_sources("A"))
         )
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "x", "source": opal.ref, "ability": "ab1", "mana_choice": "U"},
         )
-        self.assertFalse(result.ok)
         self.assertIn("requires_3_artifacts", result.summary)
 
         for name in ("Sensei's Divining Top", "Arcane Signet"):

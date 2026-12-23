@@ -1,5 +1,6 @@
 """Native evidence for a temporary requirement to attack a specific player."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.declaration_costs import parse_declaration_cost_line
 from quorune.declaration_fragments import DeclarationCostTemplate, DeclarationRequirementTemplate
@@ -25,17 +27,11 @@ ORIGINAL = "Alluring Siren"
 
 
 class TemporaryAttackRequiredPlayerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "temporary-attack-required-player.sqlite3"
-        fixture = ROOT / "tests/fixtures/temporary-attack-required-player-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Temporary specific defender", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="temporary-attack-required-player.sqlite3",
+        sources=("temporary-attack-required-player-cards.json",),
+        deck_name="Temporary specific defender",
+    )
 
     def program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -161,8 +157,7 @@ class TemporaryAttackRequiredPlayerTests(InheritedNativeFixture, unittest.TestCa
         ]
         for source in (primary, other, fixed):
             self.assert_closed(game, source)
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.ready_attackers(game)
 
         payload = game.state.pending_decision.payload_by_actor["B"]
@@ -246,8 +241,7 @@ class TemporaryAttackRequiredPlayerTests(InheritedNativeFixture, unittest.TestCa
                     response = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
                     self.add(game.engine, "Plains", seat="B")
                     self.assert_closed(game, response)
-                self.prepare(game, actor="B", active="B")
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B")
                 original = bear.logical_object_id
                 self.activate(game, siren, bear)
                 self.resolve_top(game)

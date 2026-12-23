@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
 from quorune.creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
@@ -18,16 +20,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CreatureSubtypeSetResultsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "creature-subtype-set-results.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/creature-subtype-set-results-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Temporary creature types", [DeckEntry(commander, 1, "commander"),
-                                                             DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="creature-subtype-set-results.sqlite3",
+        sources=("creature-subtype-set-results-cards.json",),
+        deck_name="Temporary creature types",
+    )
 
     def types(self, game, card):
         return game.engine._effective_type_parts(game.state.cards[card.object_id])
@@ -53,9 +50,7 @@ class CreatureSubtypeSetResultsTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(205030101 + add)
                 source = self.add(game.engine, "Amoeboid Changeling")
                 target = self.add(game.engine, "Ornithopter") if add else source
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 action = "gains all creature types" if add else "loses all creature types"
                 ability, = [row for row in game.engine._activated_abilities(source) if action in row.effect_text.casefold()]
                 result = game.act("pilot:A", {"action_id": "activate:" + source.ref + ":" + ability.ability_id,
@@ -75,9 +70,7 @@ class CreatureSubtypeSetResultsTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Nameless Inversion", zone="hand")
         bear = self.add(game.engine, "Grizzly Bears")
         self.attach(game, "Holy Strength", bear)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "B": 1})
         self.cast_for(game, "A", spell, [bear.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual((6, 1), self.stats(game, bear))
@@ -116,9 +109,7 @@ class CreatureSubtypeSetResultsTests(InheritedNativeFixture, unittest.TestCase):
         bear = self.add(game.engine, "Grizzly Bears")
         self.attach(game, "Bonesplitter", bear)
         bear.counters["+1/+1"] = 1
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "U": 1})
         self.cast_for(game, "A", spell, [bear.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual((7, 5), self.stats(game, bear))

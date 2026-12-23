@@ -2,6 +2,7 @@
 Zero new capabilities; reuses damage.prevention.persistent_amount,
 zone.mill.fixed, and zone.change.destination_replacement.
 """
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -10,8 +11,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
@@ -31,21 +34,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FamilyStaticP1MindskinnerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-static-p1-mindskinner.sqlite3"
-        build_fixture_database(
-            [ROOT / "tests/fixtures/fam-static-p1-mindskinner.json"], path
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Family D P1 Mindskinner fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="fam-static-p1-mindskinner.sqlite3",
+        sources=("fam-static-p1-mindskinner.json",),
+        deck_name="Family D P1 Mindskinner fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -54,22 +47,10 @@ class FamilyStaticP1MindskinnerTests(InheritedNativeFixture, unittest.TestCase):
 
     def _assert_mindskinner_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=demoted,
-            capability_profile="commander_review",
+        assert_demoted_capability_blocks_card(
+            self, raw, record, capability_id,
+            lambda: CapabilityRegistry, lambda: compile_oracle_card,
         )
-        self.assertNotEqual(
-            "exact",
-            ir.status,
-            f"{record.name} should fail closed without {capability_id}",
-        )
-        self.assertTrue(ir.material_residuals)
 
     def test_fam_static_p1_mindskinner_exact_trusted_and_fail_closed(self):
         record = self.db.lookup("The Mindskinner", fuzzy=False)
@@ -139,9 +120,7 @@ class FamilyStaticP1MindskinnerTests(InheritedNativeFixture, unittest.TestCase):
         )
         self.assert_closed(game, mindskinner)
         bolt = self.add(game.engine, "Lightning Bolt", seat="A", ref="bolt", zone="hand")
-        self.assert_closed(game, bolt)
-        self.prepare(game, actor="A", active="A", mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, bolt, actor="A", active="A", mana={"R": 1})
 
         active_seats = list(game.engine.active_seats)
         opponents = [s for s in active_seats if s != "A"]
@@ -179,8 +158,7 @@ class FamilyStaticP1MindskinnerTests(InheritedNativeFixture, unittest.TestCase):
         game1.state.config.semantic_policy = "trusted_only"
         self.add(game1.engine, "The Mindskinner", seat="A", ref="ms1")
         bolt1 = self.add(game1.engine, "Lightning Bolt", seat="A", ref="bolt1", zone="hand")
-        self.prepare(game1, actor="A", active="A", mana={"R": 1})
-        self.checkpoint(game1)
+        scenario.prepare_checkpoint(self, game1, actor="A", active="A", mana={"R": 1})
         life_a = game1.state.players["A"].life
         libs_before = {
             s: sum(1 for c in game1.state.cards.values() if c.owner == s and c.zone == "library")
@@ -202,8 +180,7 @@ class FamilyStaticP1MindskinnerTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game2.engine, "The Mindskinner", seat="A", ref="ms2")
         bears = self.add(game2.engine, "Grizzly Bears", seat="B", ref="bears")
         bolt2 = self.add(game2.engine, "Lightning Bolt", seat="A", ref="bolt2", zone="hand")
-        self.prepare(game2, actor="A", active="A", mana={"R": 1})
-        self.checkpoint(game2)
+        scenario.prepare_checkpoint(self, game2, actor="A", active="A", mana={"R": 1})
         libs_before2 = {
             s: sum(1 for c in game2.state.cards.values() if c.owner == s and c.zone == "library")
             for s in game2.engine.active_seats
@@ -223,8 +200,7 @@ class FamilyStaticP1MindskinnerTests(InheritedNativeFixture, unittest.TestCase):
         game3.state.config.semantic_policy = "trusted_only"
         self.add(game3.engine, "The Mindskinner", seat="A", ref="ms3")
         shock = self.add(game3.engine, "Shock", seat="B", ref="shock", zone="hand")
-        self.prepare(game3, actor="B", active="B", mana={"R": 1})
-        self.checkpoint(game3)
+        scenario.prepare_checkpoint(self, game3, actor="B", active="B", mana={"R": 1})
         other_opp = next(s for s in game3.engine.active_seats if s not in {"A", "B"})
         life_other = game3.state.players[other_opp].life
         libs_before3 = {

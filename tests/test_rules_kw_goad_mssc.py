@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.compiler.goad_templates import fixed_goad_effect_template
 from quorune.crew import CrewAbilityError, OrdinaryCrewAbilitySpec
 from quorune.goad_instruction import goad_block_prohibition_effect, validate_fixed_goad
@@ -58,7 +59,7 @@ def _card(
     color_identity: tuple[str, ...] = (),
     keywords: tuple[str, ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oracle_id,
         name=name,
         mana_cost=mana_cost,
@@ -68,16 +69,9 @@ def _card(
         power=power,
         toughness=toughness,
         loyalty=loyalty,
-        defense=None,
         colors=colors,
         color_identity=color_identity,
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

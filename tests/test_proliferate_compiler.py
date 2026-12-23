@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.counter_placement_event_model import PROLIFERATE_ORDER_VERSION_FIELD
 from quorune.compiler.proliferate_templates import (
@@ -38,7 +39,7 @@ def proliferate_record(
     mana_value: float = 2.0,
     keywords: tuple[str, ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-9000-{suffix:012d}",
         name=name or f"Generic Proliferate Fixture {suffix}",
         mana_cost=mana_cost,
@@ -47,17 +48,7 @@ def proliferate_record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

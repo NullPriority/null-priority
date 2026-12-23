@@ -19,6 +19,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation
 
 
 def _eligible_refs(query, seat: str, raw_candidates: tuple[str, ...]) -> tuple[str, ...]:
@@ -61,10 +62,9 @@ class ThousandMoonsSmithyTransformChoiceHandler:
         source_ref = effect.get("source_ref")
         candidates = _eligible_refs(context.query, actor, tuple(effect.get("candidates") or ()))
         if len(candidates) < REQUIRED_TAP_COUNT:
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(effect),
-                auto_continue=AutoContinue("Fewer than five untapped artifacts and/or creatures are available."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Fewer than five untapped artifacts and/or creatures are available.",
             )
         continuation = FrozenMap({
             "op": TRANSFORM_OPERATION,
@@ -90,7 +90,7 @@ class ThousandMoonsSmithyTransformChoiceHandler:
         candidates = set(eff["_candidates"])
         raw = response.get("tap_refs")
         if raw == "decline" or raw == () or raw == []:
-            return SemanticChoiceCompletion(prepend_effects=())
+            return SemanticChoiceCompletion()
         if not isinstance(raw, (list, tuple)):
             raise SemanticChoiceError("Thousand Moons Smithy requires 'decline' or five permanent refs")
         if len(raw) != REQUIRED_TAP_COUNT or len(set(raw)) != REQUIRED_TAP_COUNT:

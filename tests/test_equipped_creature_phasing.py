@@ -1,5 +1,6 @@
 """The ordinary phase-out owner receives the original Equipment's attachment reference."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -43,12 +44,7 @@ class EquippedCreaturePhasingTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "equipped-phasing.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(ROBE, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Robe of Stars', land='Generic Bound Plains')
 
     def test_robe_of_stars_phases_the_equipped_creature_through_current_and_last_known_attachment(self):
         for index, response in enumerate((None, "Disenchant", "Unsummon")):

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -219,8 +220,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
                 offer = self.ready(session, source, {})
                 self.assertEqual(f"play-land:{source.ref}", offer["id"])
                 self.checkpoint(session)
-                result = session.act("pilot:A", {"action_id": offer["id"]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
                 self.assertEqual("replacement.order", session.state.pending_decision.kind)
                 self.assertEqual("hand", session.state.cards[source.object_id].zone)
                 self.assertEqual(("pilot:A",), tuple(session.pending_principals()))
@@ -281,8 +281,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         action = self.ready(session, source, {'U':1,'C':3})
         self.checkpoint(session)
         before = len(session.state.players['A'].zones['hand'])
-        accepted = session.act('pilot:A', {'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':action['id'],'pay':'auto'})
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
         self.assertEqual('replacement.order', decision.kind)
@@ -325,8 +324,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         self.add(engine, 'Generic Bound Counter Doubler', ref='copy-entry-doubler')
         action = self.ready(session, source, {'U':1,'C':3})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':action['id'],'pay':'auto'})
         self.assertEqual('replacement.order', self.resolve(session).kind)
         options = session.packet('pilot:A',full=True)['decision']['ctx']['options']
         choice = next(c for c in options if target.ref in c['id'] and not c['id'].startswith('decline:'))
@@ -366,8 +364,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         actions = session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         activation = next(a for a in actions if a['id'].startswith('activate:'+current.ref+':'))
         amount = session.state.players['A'].mana_pool.get('C',0)
-        accepted = session.act('pilot:A', {'action_id':activation['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':activation['id'],'pay':'auto'})
         self.assertEqual(amount+2,session.state.players['A'].mana_pool.get('C',0))
         self.assertTrue(current.tapped)
         self.replay(session,load=True)
@@ -384,8 +381,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
                 target.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics('morph')
             action = self.ready(session,source,{'U':1,'C':3})
             self.checkpoint(session)
-            accepted = session.act('pilot:A', {'action_id':action['id'],'pay':'auto'})
-            self.assertTrue(accepted.ok,accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':action['id'],'pay':'auto'})
             self.assertEqual('replacement.order',self.resolve(session).kind)
             options = session.packet('pilot:A',full=True)['decision']['ctx']['options']
             choice = next(c for c in options if c['id'].startswith('decline:') == (not face_down))
@@ -414,8 +410,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         foreign = self.add(engine,'Hill Giant',seat='B',ref='foreign-copy-source')
         action = self.ready(session,source,{'U':1,'C':2})
         self.checkpoint(session)
-        accepted = session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertEqual('replacement.order',self.resolve(session).kind)
         options = session.packet('pilot:A',full=True)['decision']['ctx']['options']
         self.assertTrue(any(own.ref in c['id'] for c in options))
@@ -449,8 +444,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         attach_objects(engine.state.cards, aura, body, source_timestamp=engine._next_zone_timestamp())
         action = self.ready(session,source,{'U':2,'C':1})
         self.checkpoint(session)
-        accepted = session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertEqual('replacement.order',self.resolve(session).kind)
         options = session.packet('pilot:A',full=True)['decision']['ctx']['options']
         choice = next(c for c in options if aura.ref in c['id'] and not c['id'].startswith('decline:'))
@@ -466,8 +460,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         rejected = session.act('pilot:C',{'action_id':'choose','aura_target':body.ref})
         self.assertFalse(rejected.ok)
         self.assertEqual(unchanged,authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A',{'action_id':'choose','aura_target':body.ref})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','aura_target':body.ref})
         self.resolve(session)
         current = session.state.cards[source.object_id]
         self.assertEqual('battlefield',current.zone)
@@ -954,7 +947,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        first = session.act(
+        first = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "pass",
@@ -962,8 +955,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
                 "reason": "Pass priority to test copy-object replay.",
             },
         )
-        self.assertTrue(first.ok, first.summary)
-        second = session.act(
+        second = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "pass",
@@ -971,7 +963,6 @@ class CopyObjectLifecycleTests(unittest.TestCase):
                 "reason": "Allow the copied spell to resolve.",
             },
         )
-        self.assertTrue(second.ok, second.summary)
         self.assertEqual("outside", copy_object.zone)
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -1031,8 +1022,7 @@ class EntryCopySelectorRuntimeTests(unittest.TestCase):
         private = self.add(engine, 'Generic Bound Body', seat='C', zone='hand', ref='copy-private-hand')
         action = self.ready(session, source, {'C': 2})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.assertEqual('replacement.order', self.resolve(session).kind)
         session = self.replay(session, load=True)
         engine = session.engine
@@ -1122,8 +1112,7 @@ class EntryCopySelectorRuntimeTests(unittest.TestCase):
             self.assertTrue(session.act(session.pending_principals()[0], {'action_id': 'pass'}).ok)
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         cast = next(row for row in actions if row.get('card') == source.ref and row['id'].startswith('cast:'))
-        accepted = session.act('pilot:A', {'action_id': cast['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': cast['id'], 'pay': 'auto'})
         self.assertEqual('replacement.order', self.resolve(session).kind)
         session = self.replay(session, load=True)
         engine = session.engine

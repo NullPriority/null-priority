@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ import uuid
 from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardRecord
 from quorune.compiler.program_generation import register_generated_programs
@@ -38,26 +40,16 @@ REGISTRY_PATH = Path(__file__).parents[1] / "quorune" / "rules" / "capability-re
 
 
 def base_surveil_record() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="fixture:fixed-surveil-base",
         name="Fixed Surveil Base",
         mana_cost="{1}{U}",
         mana_value=2.0,
         type_line="Sorcery",
         oracle_text="Surveil 2.",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
         keywords=("Surveil",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -405,11 +397,10 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
                 session.initial_checkpoint = checkpoint_envelope(engine.state)
                 session.commands.clear()
                 session.decisions.clear()
-                result = session.act("pilot:A", {
+                result = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": "choose",
                     "cards": {"top": top, "graveyard": buried},
                 })
-                self.assertTrue(result.ok, result.summary)
                 zones = engine.state.players["A"].zones
                 self.assertEqual(
                     tuple(top) + refs[4:],
@@ -447,11 +438,10 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
 
         def reject(last):
             before = authoritative_state_hash(engine.state)
-            result = session.act("pilot:A", {
+            result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
                 "action_id": "choose",
                 "cards": {"top": [second, first], "graveyard": [third, last]},
             })
-            self.assertFalse(result.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
         reject(unseen)
@@ -485,8 +475,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             commit.assert_called_once()
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        accepted = session.act("pilot:A", answer)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", answer)
         events = [e for e in engine.state.events if e.code == "library.surveil"]
         self.assertEqual([[extra, second]], [e.details["objects"] for e in events])
 
@@ -501,11 +490,10 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             "B", name="", copy_of=source.ref, reason="Surveil replacement witness",
         )
         first, extra, unseen = self._modified_window(session, count=1)[:3]
-        accepted = session.act("pilot:A", {
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "choose",
             "cards": {"top": [first], "graveyard": [extra]},
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertFalse(any(e.code == "library.surveil" for e in engine.state.events))
         projector = StateProjector(self.db, engine.state)
@@ -515,10 +503,9 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             for ref in (first, extra, unseen):
                 self.assertNotIn(ref, view)
         choice = projector._decision("pilot:A")["ctx"]["options"][0]["id"]
-        accepted = session.act("pilot:A", {
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "choose", "choices": {"replacement": choice},
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         moved = next(card for card in engine.state.cards.values() if card.ref == extra)
         self.assertEqual(("exile", 1), (moved.zone, moved.counters["void"]))
         library = engine.state.players["A"].zones["library"]
@@ -542,12 +529,10 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
         original = library[:]
         library[-1], library[-3] = library[-3], library[-1]
         before = authoritative_state_hash(engine.state)
-        rejected = session.act("pilot:A", answer)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", answer)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         engine.state.players["A"].zones["library"][:] = original
-        accepted = session.act("pilot:A", answer)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", answer)
         library = engine.state.players["A"].zones["library"]
         self.assertEqual(
             [extra, first],
@@ -558,11 +543,10 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
         session = self.session(7012527)
         engine = session.engine
         first, extra, unseen = self._modified_window(session, count=1)[:3]
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "choose",
             "cards": {"top": [], "graveyard": [extra, first]},
         })
-        self.assertTrue(result.ok, result.summary)
         zones = engine.state.players["A"].zones
         self.assertEqual(unseen, engine.state.cards[zones["library"][-1]].ref)
         self.assertEqual(
@@ -581,11 +565,10 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
         for key in engine.state.players["A"].zones["library"][:-2]:
             engine.move_card(key, "graveyard", log=False)
         first, second = self._modified_window(session)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "choose",
             "cards": {"top": [second], "graveyard": [first]},
         })
-        self.assertTrue(result.ok, result.summary)
         event = next(e for e in reversed(engine.state.events) if e.code == "library.surveil")
         self.assertEqual((3, 2), (event.details["count"], event.details["looked_count"]))
         self.assertEqual([first], event.details["objects"])
@@ -625,7 +608,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -635,7 +618,6 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(
             list(top),
             [
@@ -693,14 +675,13 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             engine.move_card(object_id, "graveyard", log=False)
         expected = self.begin_surveil(short, count=5)
         self.assertEqual(2, len(expected))
-        accepted = short.act(
+        accepted = scenario.accepted_action(self, short.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"top": list(expected), "graveyard": []},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         event = next(
             event
             for event in reversed(engine.state.events)
@@ -731,14 +712,13 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
         engine.move_card(top.object_id, "hand", log=False)
         engine.move_card(top.object_id, "library", position="top", log=False)
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"top": list(expected), "graveyard": []},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         with self.assertRaises((SurveilError, TypeError, ValueError)):
             SurveilLibraryIntent(
@@ -767,14 +747,13 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             reason="Surveil replacement-order witness",
         )
         expected = self.begin_surveil(session, count=1)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"top": [], "graveyard": list(expected)},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         selected = next(
             card for card in engine.state.cards.values() if card.ref == expected[0]
@@ -789,14 +768,13 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
         projected = StateProjector(self.db, engine.state)._decision("pilot:A")
         self.assertNotIn(selected.object_id, json.dumps(projected, sort_keys=True))
         replacement = projected["ctx"]["options"][0]["id"]
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": replacement},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("exile", selected.zone)
         self.assertEqual(1, selected.counters["void"])
 
@@ -816,7 +794,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             ),
         )
         hand_before = len(engine.state.players["A"].zones["hand"])
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -826,7 +804,6 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("graveyard", next(
             card for card in engine.state.cards.values() if card.ref == expected[0]
         ).zone)
@@ -947,14 +924,13 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             engine.move_card(top.object_id, "hand", log=False)
             engine.move_card(top.object_id, "library", position="top", log=False)
             before = authoritative_state_hash(engine.state)
-            result = session.act(
+            result = scenario.rejected_action_without_message(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
                     "cards": {"top": list(expected), "graveyard": []},
                 },
             )
-            self.assertFalse(result.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
         stale_rejection(7012506)

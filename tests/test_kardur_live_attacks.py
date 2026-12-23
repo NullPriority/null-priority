@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousEffectError
@@ -27,17 +29,11 @@ BIDENT_ID = "e1afaef7-9fa3-4662-a95f-adfb0da9fd11"
 
 
 class KardurLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "kardur.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/kardur-live-attack-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Live next-turn attack requirements", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="kardur.sqlite3",
+        sources=("kardur-live-attack-cards.json",),
+        deck_name="Live next-turn attack requirements",
+    )
 
     def attack_window(self, game, seat):
         self.until(game, lambda current: current.state.pending_decision is not None
@@ -61,8 +57,7 @@ class KardurLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
         for seat, lands in (("B", 1), ("D", 2)):
             for index in range(lands):
                 self.add(host, "Mountain", seat=seat, ref=f"kardur-mountain-{seat}-{index}")
-        self.prepare(game, mana={"C": 2, "B": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 1, "R": 1})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.until(game, lambda current: self.trigger_count(current, source) == 1)
@@ -73,8 +68,7 @@ class KardurLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
                     and getattr(effect, "expires_on_next_turn_of", None) == "A"]
         self.assertEqual(("A",), initial.live_query.excluded_controllers)
         self.attack_window(game, "A")
-        own_pass = game.act("pilot:A", {"action_id": "attack", "attackers": {}})
-        self.assertTrue(own_pass.ok, own_pass.summary)
+        own_pass = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": {}})
         self.until(game, lambda current: current.state.active_player == "B"
                    and current.state.phase == "precombat_main" and current.state.priority_player == "B")
         self.cast_for(game, "B", late)
@@ -87,8 +81,7 @@ class KardurLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         before = authoritative_state_hash(game.state)
         for targets in ({}, {late.ref: "A"}):
-            denied = game.act("pilot:B", {"action_id": "attack", "attackers": targets})
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, game.act, "pilot:B", {"action_id": "attack", "attackers": targets})
             self.assertEqual(before, authoritative_state_hash(game.state))
         accepted = game.act("pilot:B", {"action_id": "attack", "attackers": {late.ref: "C"}})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -136,27 +129,15 @@ class KardurLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
 class BidentLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
     attack_window = KardurLiveAttackTests.attack_window
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bident.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database(
-            [
-                fixtures / "bident-live-attack-cards.json",
-                fixtures / "kardur-live-attack-cards.json",
-                fixtures / "source-attack-alone-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Live current-turn attack requirements",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="bident.sqlite3",
+        sources=(
+            "bident-live-attack-cards.json",
+            "kardur-live-attack-cards.json",
+            "source-attack-alone-cards.json",
+        ),
+        deck_name="Live current-turn attack requirements",
+    )
 
     def bident(self, game, *, zone="battlefield"):
         source = self.add(game.engine, "Bident of Thassa", zone=zone)
@@ -174,8 +155,7 @@ class BidentLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": offer["id"], "pay": "auto"}
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual("activated_ability", game.state.stack[-1].kind)
         self.assertFalse(game.state.stack[-1].targets)
@@ -199,8 +179,7 @@ class BidentLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Plains", seat="A", ref="bident-generic-mana")
         self.add(game.engine, "Plains", seat="C", ref="removal-white-mana")
         self.add(game.engine, "Plains", seat="C", ref="removal-generic-mana")
-        self.prepare(game, actor="B", active="B", mana={"R": 1, "G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"R": 1, "G": 1, "C": 1})
 
         self.activate_bident(game, source)
         self.cast_for(game, "C", disenchant, [source.ref])
@@ -228,17 +207,14 @@ class BidentLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         before = authoritative_state_hash(game.state)
         for partial in ({}, {ready.ref: "A"}, {late.ref: "A"}):
-            denied = game.act("pilot:B", {"action_id": "attack", "attackers": partial})
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, game.act, "pilot:B", {"action_id": "attack", "attackers": partial})
             self.assertEqual(before, authoritative_state_hash(game.state))
         command = {"action_id": "attack", "attackers": {ready.ref: "A", late.ref: "A"}}
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual({ready.object_id, late.object_id}, set(game.state.combat.attackers))
         self.attack_window(game, "C")
         self.assertNotIn(rule.effect_id, {effect.effect_id for effect in game.state.continuous_effects})
-        accepted = game.act("pilot:C", {"action_id": "attack", "attackers": {}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "attack", "attackers": {}})
         self.replay(game, load=True)
 
     def test_actual_bident_keeps_private_optional_draw_and_own_creature_is_exempt(self):
@@ -250,8 +226,7 @@ class BidentLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
         idle.acquired_control_turn_count = -1
         self.add(game.engine, "Island", seat="A")
         self.add(game.engine, "Plains", seat="A")
-        self.prepare(game, mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 2})
         offer = self.action(game, "A", source)
         cast = game.act("pilot:A", {"action_id": offer["id"], "pay": "manual", "payment": {"C": 2, "U": 2}})
         self.assertTrue(cast.ok, cast.summary)
@@ -271,8 +246,7 @@ class BidentLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIn(drawn, game.state.players["A"].zones["hand"])
         for seat in "BCD":
             self.assertNotIn(game.state.cards[drawn].ref, json.dumps(game.packet("pilot:" + seat, full=True)))

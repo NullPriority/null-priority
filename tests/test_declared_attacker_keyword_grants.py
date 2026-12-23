@@ -1,4 +1,5 @@
 """Whole-card declaration-time filters and attacker-bound keyword grants."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -129,8 +130,7 @@ class DeclaredAttackerKeywordGrantNativeTests(InheritedNativeFixture, unittest.T
 
         for card in (provider, shrink):
             self.assert_closed(game, card)
-        self.prepare(game, active='D', actor='D')
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active='D', actor='D')
         self.cast(game, 'A', provider)
         self.assertIsNone(self.resolve(game))
         for _ in game.state.turn_order:
@@ -182,8 +182,7 @@ class DeclaredAttackerKeywordGrantNativeTests(InheritedNativeFixture, unittest.T
         for card in (provider, aura, equipment, *answers):
             self.assert_closed(game, card)
 
-        self.prepare(game, mana={'R': 1, 'W': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'R': 1, 'W': 1})
         self.cast(game, 'A', provider)
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(bearer, 'B'), (ordinary, 'C')])

@@ -16,6 +16,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _choice_candidates(query, actor):
@@ -38,29 +39,25 @@ def prepare_chosen_creature_departure(effect, context):
         raise SemanticChoiceError("Expected the exact resolving creature choice")
     rows = _choice_candidates(context.query, context.actor)
     if not rows:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(
-                reason="No opponent controls an eligible creature",
-                prepend_effects=(FrozenMap(linked_creature_debuff_result(None, context.stack_ref)),),
-            ),
+            reason="No opponent controls an eligible creature",
+            prepend_effects=(FrozenMap(linked_creature_debuff_result(None, context.stack_ref)),),
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose a creature an opponent controls.",
-            choice=ObjectChoice(
-                field_name="objects", zones=("battlefield",), legal_refs=tuple(row.ref for row in rows),
-                minimum=1, maximum=1,
-            ),
-            public_context=FrozenMap({
-                "stack": context.stack_ref,
-                "objects": [
-                    {"id": row.ref, "name": row.printed_name if row.known_to_actor else "Face-down creature"}
-                    for row in rows
-                ],
-            }),
+    return requested_preparation(
+        prompt="Choose a creature an opponent controls.",
+        choice=ObjectChoice(
+            field_name="objects",
+            zones=("battlefield",),
+            legal_refs=tuple(row.ref for row in rows),
         ),
+        public_context=FrozenMap({
+            "stack": context.stack_ref,
+            "objects": [
+                {"id": row.ref, "name": row.printed_name if row.known_to_actor else "Face-down creature"}
+                for row in rows
+            ],
+        }),
         continuation_effect=FrozenMap({
             **dict(effect),
             CHOSEN_CREATURE_CANDIDATES: {row.ref: row.logical_object_id for row in rows},

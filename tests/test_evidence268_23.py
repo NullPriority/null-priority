@@ -1,4 +1,5 @@
 """Independent occurrence, zone and timing checks for CR 702."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import unittest
@@ -30,8 +31,7 @@ class KeywordWindows(unittest.TestCase):
                     if "level counter" in a.effect_text)
         command = {"action_id": f"activate:{mage.ref}:{ability.ability_id}"}
         for previous in (0, 1):
-            result = game.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", command)
             f.pass_until(game, lambda: tuple(game.pending_principals()) == ("pilot:A",))
             self.assertEqual(1, len(game.state.stack))
             self.assertEqual(previous, game.state.cards[mage.object_id].counters.get("level", 0))
@@ -109,8 +109,7 @@ class KeywordWindows(unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:A", {"action_id": "order", "triggers": refs[:1] * 2}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
                 self.assertEqual(2, f.trigger_count(game, spell))
                 if branch == "stifle":
                     f.cast_for(game, "B", response, [game.state.stack[-1].ref])
@@ -154,8 +153,7 @@ class KeywordWindows(unittest.TestCase):
             self.assertFalse(game.act("pilot:A", dict(command, cost_option=option)).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = f.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, game.state.stack[-1].context["mana_spent_total"])
         self.assertIsNone(f.resolve(game))
         self.assertEqual("graveyard", game.state.cards[extras["artifact"].object_id].zone)

@@ -13,6 +13,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _pending_attackers(query):
@@ -33,17 +34,15 @@ def _prepare_next(base_effect, pending, context_actor, stack_ref, query):
         recipients = _recipients(query, card)
         values = ("decline", *recipients)
         remaining = pending[index + 1:]
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Choose what attacking creature {ref} attacks, or decline.",
-                choice=ScalarChoice(field_name="choice", legal_values=values),
-                public_context=FrozenMap({
-                    "stack": stack_ref,
-                    "operation": "choose_option",
-                    "attacker": ref,
-                    "options": [{"id": opt, "label": opt} for opt in values],
-                }),
-            ),
+        return requested_preparation(
+            prompt=f"Choose what attacking creature {ref} attacks, or decline.",
+            choice=ScalarChoice(field_name="choice", legal_values=values),
+            public_context=FrozenMap({
+                "stack": stack_ref,
+                "operation": "choose_option",
+                "attacker": ref,
+                "options": [{"id": opt, "label": opt} for opt in values],
+            }),
             continuation_effect=FrozenMap({
                 **base_effect,
                 "_choice_actor": context_actor,
@@ -55,10 +54,9 @@ def _prepare_next(base_effect, pending, context_actor, stack_ref, query):
                 "_pending_attackers": remaining,
             }),
         )
-    return SemanticChoicePreparation(
-        request=None,
+    return automatic_preparation(
         continuation_effect=FrozenMap(base_effect),
-        auto_continue=AutoContinue(reason="There are no attacking creatures left to reselect."),
+        reason="There are no attacking creatures left to reselect.",
     )
 
 

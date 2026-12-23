@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from contextvars import ContextVar
 from .damage_death_exile_model import ResolvedDamageDeathExile
@@ -158,12 +159,7 @@ class ResolutionEffectSource:
                 )
 
     def to_dict(self) -> dict[str, str | None]:
-        return {
-            "stack_ref": self.stack_ref,
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "card_ref": self.card_ref,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_effect(

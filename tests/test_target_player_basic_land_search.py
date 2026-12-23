@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -16,23 +17,20 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TargetPlayerBasicLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "target-player-basic-land-search.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/external-entry-tapped-cards.json",
-            ROOT / "tests/fixtures/library-search-dispatch-cards.json",
-            ROOT / "tests/fixtures/library-search-rules-cards.json",
-            ROOT / "tests/fixtures/target-player-basic-land-search-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Target player basic land search", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 24),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="target-player-basic-land-search.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "external-entry-tapped-cards.json",
+            "library-search-dispatch-cards.json",
+            "library-search-rules-cards.json",
+            "target-player-basic-land-search-cards.json",
+        ),
+        deck_name="Target player basic land search",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+        land_count=24,
+    )
 
     def source(self, game, *, cast=False, counters=2):
         card = self.add(game.engine, "Fertilid", zone="hand" if cast else "battlefield")

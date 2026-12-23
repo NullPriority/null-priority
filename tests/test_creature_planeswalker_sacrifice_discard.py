@@ -1,5 +1,7 @@
 """Actual public sacrifice and later private discard through ordinary APNAP."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -23,18 +25,11 @@ PROFILE = "commander_review"
 
 
 class CreaturePlaneswalkerSacrificeDiscardTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "creature-planeswalker-sacrifice-discard.sqlite3"
-        fixture = ROOT / "tests/fixtures/creature-planeswalker-sacrifice-discard-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Public sacrifice and private fallback", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='creature-planeswalker-sacrifice-discard.sqlite3',
+        sources=('creature-planeswalker-sacrifice-discard-cards.json',),
+        deck_name='Public sacrifice and private fallback',
+    )
 
     def empty_hand(self, game, *seats):
         for seat in seats:
@@ -47,8 +42,7 @@ class CreaturePlaneswalkerSacrificeDiscardTests(InheritedNativeFixture, unittest
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool["U"] = 1
         game.state.players["C"].mana_pool.update({"U": 1, "C": 1})
-        self.prepare(game, mana={"C": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 1})
 
     def entry(self, game, spell):
         self.cast(game, "A", spell)

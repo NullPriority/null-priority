@@ -35,6 +35,9 @@ from quorune.rules.p2_sa_65 import (
     resolve_infested_thrinax_death_trigger,
 )
 from common import resolve_pinned_card_db
+from capability_registry_fixture import (
+    promote_fragment_capabilities,
+)
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_65_capabilities.json")
@@ -46,42 +49,11 @@ def _load_raw_registry() -> dict:
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(c for c in (caps if isinstance(caps, list) else caps.values()) if c.get("status") == "trusted")
-    existing_ids = {entry["id"] for entry in caps} if isinstance(caps, list) else set(caps)
-    for entry in frag["capabilities"]:
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field] = tests
-        if isinstance(caps, list):
-            if promoted["id"] in existing_ids:
-                caps[:] = [promoted if c["id"] == promoted["id"] else c for c in caps]
-            else:
-                caps.append(promoted)
-                existing_ids.add(promoted["id"])
-        else:
-            caps[promoted["id"]] = promoted
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return promote_fragment_capabilities(
+        base, _load_raw_registry(),
+        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
+        registry_type=CapabilityRegistry,
+    )
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:

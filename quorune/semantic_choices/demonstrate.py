@@ -6,6 +6,7 @@ from ..rules.event_spell_copy_source import EventSpellCopySource
 from ..replacement.immutable import FrozenMap
 from .model import (AutoContinue, ScalarChoice, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, requested_preparation
 
 _STATE = 'demonstrate_state'
 
@@ -58,13 +59,17 @@ def prepare_demonstrate(effect, context):
     else:
         values = _opponents(state, context.query)
         if not values:
-            return SemanticChoicePreparation(request=None, continuation_effect=saved,
-                auto_continue=AutoContinue(reason='No opponent remains to copy the spell'))
+            return automatic_preparation(
+                continuation_effect=saved,
+                reason='No opponent remains to copy the spell',
+            )
         prompt = 'Choose an opponent to copy the original spell.'
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt=prompt,
+    return requested_preparation(
+        prompt=prompt,
         choice=ScalarChoice(field_name='choice', legal_values=values),
-        public_context=FrozenMap({'stack': context.stack_ref, 'operation': 'choose_objects'})),
-        continuation_effect=saved)
+        public_context=FrozenMap({'stack': context.stack_ref, 'operation': 'choose_objects'}),
+        continuation_effect=saved,
+    )
 
 
 def complete_demonstrate(continuation, response, query):

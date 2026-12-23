@@ -1,4 +1,5 @@
 """Pinned CR107.3m/702.156: X entry counters and independent draw threshold."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
@@ -133,8 +134,7 @@ class RavenousNativeTests(InheritedNativeFixture,unittest.TestCase):
         source=self.add(s.engine,'Aberrant',zone='hand')
         blink=self.add(s.engine,'Cloudshift',zone='hand')
         land=self.add(s.engine,'Plains')
-        self.assert_closed(s,source);self.assert_closed(s,blink)
-        self.prepare(s,mana={'G':1,'C':6});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, blink, mana={'G':1,'C':6})
         self.cast_x(s,source,5);self.resolve_top(s)
         self.assertEqual(1,len(s.state.stack));old=s.state.cards[source.object_id].logical_object_id
         actions=s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
@@ -152,8 +152,7 @@ class RavenousNativeTests(InheritedNativeFixture,unittest.TestCase):
         s=self.session(702156211)
         observer=self.add(s.engine,'Reflections of Littjara');observer.annotations['chosen_creature_type']='tyranid'
         source=self.add(s.engine,'Aberrant',zone='hand')
-        self.assert_closed(s,observer);self.assert_closed(s,source)
-        self.prepare(s,mana={'G':1,'C':6});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, observer, source, mana={'G':1,'C':6})
         hand=len(s.state.players['A'].zones['hand']);casts=len(s.engine._current_turn_history('spell_cast'))
         self.cast_x(s,source,5);self.resolve_top(s)
         copies=[item for item in s.state.stack if item.kind=='spell_copy'];self.assertEqual(1,len(copies))

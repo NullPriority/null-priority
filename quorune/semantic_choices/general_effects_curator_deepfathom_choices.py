@@ -56,6 +56,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_scalar_str(response: Any, field_name: str) -> str:
@@ -94,10 +95,8 @@ class CuratorDiscoverAgainChoiceHandler:
         discover_value = extract_discover_value(item, effect)
 
         if not curator_can_trigger_this_turn(host_or_query, controller, source_key, turn_seq):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="once_per_turn_used"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="once_per_turn_used",
             )
 
         hit_ref, skipped_refs = scan_discover_library(host_or_query, controller, discover_value)
@@ -110,11 +109,9 @@ class CuratorDiscoverAgainChoiceHandler:
                 decision="none",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_qualifying_card"),
-                preparation_intents=(intent,),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_qualifying_card",
+                intent=intent,
             )
 
         request = SemanticChoiceRequest(
@@ -174,7 +171,7 @@ class CuratorDiscoverAgainChoiceHandler:
             decision=decision,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -215,11 +212,10 @@ class DeepfathomEchoExploreChoiceHandler:
                 placement=DEEPFATHOM_PLACEMENT_NONE,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_library", prepend_effects=(copy_step,)),
-                preparation_intents=(intent,),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="empty_library",
+                prepend_effects=(copy_step,),
+                intent=intent,
             )
 
         if _is_land(host_or_query, top_card):
@@ -230,11 +226,10 @@ class DeepfathomEchoExploreChoiceHandler:
                 placement=DEEPFATHOM_PLACEMENT_HAND,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="explored_land", prepend_effects=(copy_step,)),
-                preparation_intents=(intent,),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="explored_land",
+                prepend_effects=(copy_step,),
+                intent=intent,
             )
 
         revealed_ref = str(getattr(top_card, "ref", ""))
@@ -295,7 +290,7 @@ class DeepfathomEchoExploreChoiceHandler:
         copy_step = FrozenMap(
             make_deepfathom_copy_effect(controller, source_ref, source_object_id, turn_seq)
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(copy_step,))
+        return intent_completion(intent=intent, prepend_effects=(copy_step,))
 
 
 @dataclass(frozen=True)
@@ -329,10 +324,8 @@ class DeepfathomEchoCopyChoiceHandler:
             source_object_id or source_ref,
         )
         if not others:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_other_controlled_creature"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_other_controlled_creature",
             )
 
         request = SemanticChoiceRequest(
@@ -393,7 +386,7 @@ class DeepfathomEchoCopyChoiceHandler:
             copy_target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B6_16_CHOICE_HANDLERS = (

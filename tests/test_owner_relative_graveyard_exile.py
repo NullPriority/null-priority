@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """Public graveyard exile preserves the selecting controller's owner relation."""
 
 import json
@@ -176,9 +177,7 @@ class OwnerRelativeGraveyardExileRuntimeTests(unittest.TestCase):
         first = self.add(session.engine, 'Generic Optional Ground', zone='graveyard', ref='own-first-set-target')
         second = self.add(session.engine, 'Generic Optional Ground', zone='graveyard', ref='own-second-set-target')
         foreign = self.add(session.engine, 'Generic Optional Ground', seat='B', zone='graveyard', ref='foreign-set-target')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'W': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'W': 2})
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         offered, = [row for row in actions if row['id'] == 'cast:' + source.ref]
         self.assertEqual({first.ref, second.ref}, set(offered['target_schema']['legal_refs']))

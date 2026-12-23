@@ -1,4 +1,5 @@
 """Paid Eerie triggers and current stun-counter permissions."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
@@ -83,9 +84,7 @@ class EerieStunTests(unittest.TestCase):
         source = self.add(game.engine, NAME, zone="hand")
         bear = self.add(game.engine, "Grizzly Bears", seat="B")
         private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 5, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 5, "U": 1})
         self.cast(game, "A", source)
         self.assertEqual("semantic.target", self.resolve(game).kind)
         self.reject(game, "choose", targets=[private.ref])
@@ -120,9 +119,7 @@ class EerieStunTests(unittest.TestCase):
         bear = self.add(game.engine, "Grizzly Bears", seat="B")
         bear.tapped = True
         room = self.add(game.engine, "Bottomless Pool // Locker Room", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "U": 2})
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in offers if row.get("card") == room.ref and row.get("face") == "Bottomless Pool")
         result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto", "reserve": {"C": 4, "U": 1}})

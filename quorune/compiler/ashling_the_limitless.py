@@ -63,16 +63,12 @@ def compile_ashling_the_limitless_faces(
 
         span0 = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
         text0 = face.oracle_text[span0.start:span0.end]
-        blocked0 = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text0,
-                span=span0,
-                reason="Ashling, the Limitless requires granted evoke {4} for Elemental permanents cast from hand.",
-                blockers=grant_gate.blockers,
-            ),
-        ) if grant_gate.blockers else ()
+        blocked0 = grant_gate.blocked_residuals(
+            residuals,
+            text=text0,
+            span=span0,
+            reason="Ashling, the Limitless requires granted evoke {4} for Elemental permanents cast from hand.",
+        )
         closure0 = grant_gate.closure
         from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
         from ..semantic_runtime.battlefield_evoke_grants import BattlefieldEvokeGrantHandler
@@ -97,24 +93,17 @@ def compile_ashling_the_limitless_faces(
                 "cr-601-2-casting-spells",
             ),
             residual_ids=blocked0,
-            capability_dependencies=grant_gate.capabilities,
-            capability_closure=closure0.reachable if closure0 else (),
-            capability_profile=closure0.profile if closure0 else None,
-            capability_fingerprint=closure0.fingerprint if closure0 else None,
+            **grant_gate.node_capabilities(),
         )
 
         span1 = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
         text1 = face.oracle_text[span1.start:span1.end]
-        blocked1 = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text1,
-                span=span1,
-                reason="Ashling, the Limitless requires nontoken Elemental sacrifice token-copy with haste and delayed {W}{U}{B}{R}{G} sacrifice-unless-pay.",
-                blockers=trigger_gate.blockers,
-            ),
-        ) if trigger_gate.blockers else ()
+        blocked1 = trigger_gate.blocked_residuals(
+            residuals,
+            text=text1,
+            span=span1,
+            reason="Ashling, the Limitless requires nontoken Elemental sacrifice token-copy with haste and delayed {W}{U}{B}{R}{G} sacrifice-unless-pay.",
+        )
         closure1 = trigger_gate.closure
         trigger_node = OracleNode(
             node_id=f"{face.face_id}:n2",
@@ -135,10 +124,7 @@ def compile_ashling_the_limitless_faces(
                 "cr-707-2-copyable-values",
             ),
             residual_ids=blocked1,
-            capability_dependencies=trigger_gate.capabilities,
-            capability_closure=closure1.reachable if closure1 else (),
-            capability_profile=closure1.profile if closure1 else None,
-            capability_fingerprint=closure1.fingerprint if closure1 else None,
+            **trigger_gate.node_capabilities(),
         )
 
         updated.append(

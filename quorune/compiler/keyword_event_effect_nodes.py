@@ -358,11 +358,10 @@ def fixed_keyword_event_effect_node(
             capability_registry=capability_registry, capability_profile=capability_profile,
         )
         closure = gate.closure
-        residual_ids = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
+        residual_ids = gate.blocked_residuals(
+            residuals, text=line, span=span,
             reason="Keyword completion observer requires reviewed event ownership",
-            blockers=gate.blockers,
-        ),) if gate.blockers else ()
+        )
         return OracleNode(
             node_id=node_id, kind="triggered_ability", text=line, span=span,
             active_zone="battlefield", event=listener.event,

@@ -1,4 +1,5 @@
 """Measure the hand on resolution and retain only the original creature cohort."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -21,20 +23,16 @@ from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class ControllerHandBaseStatsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controller-hand-base-stats.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "controller-hand-base-stats-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Hand count base stats", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="controller-hand-base-stats.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "controller-hand-base-stats-cards.json",
+        ),
+        deck_name="Hand count base stats",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_jolrael_sets_only_current_creatures_to_hand_size_after_a_real_response(self):
         game = self.session(60363239)
@@ -49,8 +47,7 @@ class ControllerHandBaseStatsTests(InheritedNativeFixture, unittest.TestCase):
         for object_id in tuple(game.state.players["A"].zones["hand"]):
             if object_id not in {later.object_id, growth.object_id}:
                 game.engine.move_card(object_id, "outside", log=False, semantic_events=False)
-        self.prepare(game, mana={"C": 5, "G": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 4})
 
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         ability, = (row for row in actions if row["id"].startswith(f"activate:{jolrael.ref}:"))

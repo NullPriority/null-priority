@@ -1,5 +1,6 @@
 """Native enchantment-count land animation on an ordinary paid activation."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
@@ -29,22 +31,15 @@ class DestinySpinnerLandAnimationTests(InheritedNativeFixture, unittest.TestCase
     activate = movement.FixedOneCounterMovementTests.activate
     reject = movement.FixedOneCounterMovementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "destiny-spinner.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "same-entrant-land-advantage-cards.json",
-            fixtures / "destiny-spinner-land-animation-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Destiny Spinner", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="destiny-spinner.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "same-entrant-land-advantage-cards.json",
+            "destiny-spinner-land-animation-cards.json",
+        ),
+        deck_name="Destiny Spinner",
+    )
 
     def test_exact_printed_result_requires_its_target_quantity_and_price(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -85,8 +80,7 @@ class DestinySpinnerLandAnimationTests(InheritedNativeFixture, unittest.TestCase
         for card in (source, before, after):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="A", mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 3, "G": 1})
         command = {"action_id": f"activate:{source.ref}:ab2", "pay": "auto"}
         for candidate in (foreign_land, source):
             self.reject(game, "A", {**command, "targets": [candidate.ref]})

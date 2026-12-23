@@ -78,9 +78,8 @@ def repeat_plains_search_entry_node(*, node_id, line, material_line, span, card_
     gate = dependency_gate(mechanics=mechanics, effects=effects, target_schema=None, trusted_mechanics=frozenset(),
         capability_registry=capability_registry, capability_profile=capability_profile,
         explicit_capabilities=(SHUFFLE_CAPABILITY, "trigger.condition.fixed_public_state", "condition.player.opponent_greater_metric"))
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Repeated Plains search requires its public intervening condition and both optional search owners",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Repeated Plains search requires its public intervening condition and both optional search owners",)
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -88,7 +87,5 @@ def repeat_plains_search_entry_node(*, node_id, line, material_line, span, card_
         lowerable=True, exact=not blocked, template_id=REPEAT_PLAINS_SEARCH_TEMPLATE, residual_ids=blocked,
         mechanics=mechanics,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, FIXED_PUBLIC_STATE_INTERVENING_COVERAGE, "intervening_condition"),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

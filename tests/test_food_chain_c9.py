@@ -1,4 +1,5 @@
 """Selected creature exile uses the moved object's value and creature-only mana."""
+import scenario_protocol_fixture as scenario
 import json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -51,9 +52,7 @@ class FoodChainC9Tests(InheritedNativeFixture,unittest.TestCase):
         original = self.add(game.engine, 'Frost Lynx', seat='B')
         creature.annotations['copy_overrides'] = game.engine._copyable_characteristics(original)
         self.assertEqual(3, game.engine._effective_card_data(creature)['mana_value'])
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.priority(game, 'A')
         ability, = game.engine._activated_abilities(source)
         result = game.act('pilot:A', {'action_id': f'activate:{source.ref}:{ability.ability_id}',

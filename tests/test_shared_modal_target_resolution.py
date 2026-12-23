@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from types import SimpleNamespace
 import json
@@ -96,8 +97,7 @@ class SharedModalTargetRuntimeTests(unittest.TestCase):
                 source=self.add(engine,'Requisition Raid',zone='hand')
                 target=self.target(engine,shield=shield)
                 private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='shared-private')
-                self.assert_closed(session,source)
-                self.prepare(session,mana={'C':2,'W':1});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C':2,'W':1})
                 action=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row['id']=='cast:'+source.ref)
                 targets=[target.ref,target.ref]
                 self.reject(session,action['id'],'C',modes=['mode_1','mode_2'],targets=targets,pay='auto')
@@ -115,8 +115,7 @@ class SharedModalTargetRuntimeTests(unittest.TestCase):
         session=self.session(60802412);engine=session.engine
         source=self.add(engine,"Kolaghan's Command",zone='hand')
         target=self.target(engine,creature=True)
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':1,'B':1,'R':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':1,'B':1,'R':1})
         life={seat:player.life for seat,player in session.state.players.items()}
         action=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row['id']=='cast:'+source.ref)
         result=session.act('pilot:A',{'action_id':action['id'],'modes':['mode_3','mode_4'],'targets':[target.ref,target.ref],'pay':'auto'})
@@ -133,8 +132,7 @@ class SharedModalTargetRuntimeTests(unittest.TestCase):
         session=self.session(60802413);engine=session.engine
         source=self.add(engine,'Requisition Raid',zone='hand')
         ref=engine.create_token('B',name='Artifact only',characteristics={'type_line':'Artifact'})[0]
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':2,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':2,'W':1})
         action=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row['id']=='cast:'+source.ref)
         for targets in ([ref,ref],['missing-shared-target','missing-shared-target']):
             self.reject(session,action['id'],modes=['mode_1','mode_2'],targets=targets,pay='auto')

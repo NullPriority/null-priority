@@ -40,6 +40,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_optional_str(response: Any, *keys: str) -> str | None:
@@ -119,8 +120,7 @@ class MarvelBoyCounterChoiceHandler:
             trigger_ref=trigger_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": MARVEL_BOY_OP,
@@ -132,11 +132,8 @@ class MarvelBoyCounterChoiceHandler:
                     "trigger_ref": trigger_ref,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="put_plus_one_counter_on_marvel_boy",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="put_plus_one_counter_on_marvel_boy",
         )
 
     def complete(
@@ -159,7 +156,7 @@ class MarvelBoyCounterChoiceHandler:
             trigger_ref=trigger_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -254,8 +251,7 @@ class PantherPounceChoiceHandler:
                 ),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": PANTHER_POUNCE_OP,
@@ -269,11 +265,8 @@ class PantherPounceChoiceHandler:
                         ),
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_targets",
             )
 
         if not legal_creatures:
@@ -290,8 +283,7 @@ class PantherPounceChoiceHandler:
                 expected_creature_logical_object_id=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": PANTHER_POUNCE_OP,
@@ -303,11 +295,8 @@ class PantherPounceChoiceHandler:
                         "expected_creature_logical_object_id": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_target",
             )
 
         request = SemanticChoiceRequest(
@@ -316,9 +305,6 @@ class PantherPounceChoiceHandler:
                 field_name="target_creature_ref",
                 legal_refs=legal_creatures,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -345,7 +331,6 @@ class PantherPounceChoiceHandler:
                     ),
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -407,7 +392,7 @@ class PantherPounceChoiceHandler:
             ),
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_22_CHOICE_HANDLERS: tuple[Any, ...] = (

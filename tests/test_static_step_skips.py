@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -57,20 +59,14 @@ class StaticStepSkipCompilerTests(unittest.TestCase):
 
 
 class StaticStepSkipNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "static-step-skips.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/static-step-skip-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Static step skips", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 32),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='static-step-skips.sqlite3',
+        sources=('bound-effect-program-cards.json', 'static-step-skip-cards.json'),
+        deck_name='Static step skips',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=32,
+    )
 
     def end_step_before(self, session, seat):
         previous = session.state.turn_order[session.state.turn_order.index(seat) - 1]
@@ -146,8 +142,7 @@ class StaticStepSkipNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(self.began(session, "upkeep"))
         self.assertTrue(session.state.cards[lands["A"].object_id].tapped)
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[stasis.object_id].zone)
         self.first_main(session, "B")
@@ -181,8 +176,7 @@ class StaticStepSkipNativeTests(InheritedNativeFixture, unittest.TestCase):
                     before = authoritative_state_hash(session.state)
                     self.assertFalse(session.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
-                    result = session.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(session))
                     self.assertEqual(39, session.state.players["A"].life)
                     self.assertEqual("graveyard", session.state.cards[private.object_id].zone)
@@ -280,8 +274,7 @@ class StaticStepSkipNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act("pilot:A", {**command, "replacement": "stale"}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.first_main(session, "A")
         self.assertFalse(self.began(session, "upkeep"))
         self.assertEqual([other], session.state.scheduled_turn_skips)
@@ -352,8 +345,7 @@ class StaticStepSkipNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.until(session, lambda s: s.state.pending_decision.kind == "replacement.order")
         options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         static, = [option["id"] for option in options if option["source"] == hub.ref]
-        result = session.act("pilot:A", {"action_id": "choose", "replacement": static})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "replacement": static})
         self.first_main(session, "A")
         self.assertFalse(self.began(session, "upkeep"))
         self.assertTrue(self.began(session, "draw"))
@@ -389,8 +381,7 @@ class StaticStepSkipNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(session.act("pilot:B", command).ok)
                 self.assertFalse(session.act("pilot:A", {**command, "replacement": "stale"}).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.first_main(session, "B")
                 self.assertEqual([grant], session.state.scheduled_turn_skips)
                 self.assertEqual(37 if use_rider else 40, session.state.players["A"].life)

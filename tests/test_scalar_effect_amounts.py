@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.1b/107.2/113.7a/608.2h: bound scalar information, not printed constants.
@@ -1040,8 +1041,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
             principal = session.pending_principals()[0]
             decision = session.packet(principal, full=True)["decision"]
             self.assertEqual("priority", decision["kind"])
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("graveyard", session.state.cards[victim.object_id].zone)
         self.assertEqual("graveyard", session.state.cards[spell.object_id].zone)
         self.assertEqual(1, len(session.state.stack))
@@ -1069,8 +1069,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
                 break
             session.engine.pump()
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(1, len(session.state.stack))
         self.assertEqual(context, session.state.stack[0].context)
         self.assertTrue(session.state.cards[source.object_id].phased_out)
@@ -1107,8 +1106,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
             else:
                 self.assertEqual("priority",decision["kind"])
                 response={"action_id":"pass"}
-            result=session.act(principal,response)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,response)
         self.fail("Scalar fixture did not finish")
 
     def test_trusted_scalar_actions_controller_privacy_and_replay(self):
@@ -1149,8 +1147,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
                 break
             session.engine.pump()
             principal=session.pending_principals()[0]
-            result=session.act(principal,{"action_id":"pass"})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,{"action_id":"pass"})
         self.assertEqual(4,session.engine._numeric_stat(source.object_id,"power"))
         self.cast(session,response,[source.ref])
         for _ in range(20):
@@ -1158,8 +1155,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
                 break
             session.engine.pump()
             principal=session.pending_principals()[0]
-            result=session.act(principal,{"action_id":"pass"})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,{"action_id":"pass"})
         self.assertNotEqual(old_identity,session.state.cards[source.object_id].logical_object_id)
         self.finish(session)
         self.assertEqual(before_life+4,session.state.players["A"].life)
@@ -1293,8 +1289,7 @@ class EventPlayerSubjectActionTests(unittest.TestCase):
                 response = {'action_id': 'order', 'triggers': [item.ref for item in session.state.pending_trigger_batches[0].items]}
             else:
                 self.fail('Unexpected subject-control decision ' + decision.kind)
-            result = session.act(session.pending_principals()[0], response)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], response)
         self.fail('Subject-control action did not reach the required state')
 
     def cast_at_priority(self, session, seat, card, targets):

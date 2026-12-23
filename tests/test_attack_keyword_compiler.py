@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from common import DB_PATH, ROOT
+from common import minimal_card_record
 from quorune.ability_fragments import (
     CombatKeywordTriggerKind,
     ability_fragment_from_dict,
@@ -26,7 +27,7 @@ from quorune.rules.token_creation_capability_shapes import token_definition_payl
 
 
 def _keyword_card(keyword: str, oracle_text: str, suffix: int) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"Generic {keyword} Fixture",
         mana_cost="{2}{W}",
@@ -35,17 +36,9 @@ def _keyword_card(keyword: str, oracle_text: str, suffix: int) -> CardRecord:
         oracle_text=oracle_text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
         colors=("W",),
         color_identity=("W",),
         keywords=(keyword,),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

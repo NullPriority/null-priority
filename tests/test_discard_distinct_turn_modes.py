@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_distinct_turn_trigger_modes as modal_witnesses
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -34,24 +35,19 @@ class DiscardDistinctTurnModesTests(InheritedNativeFixture, unittest.TestCase):
     _reject = modal_witnesses.DistinctTurnTriggerModeTests._reject
     _mode_events = modal_witnesses.DistinctTurnTriggerModeTests._mode_events
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "discard-distinct-turn-modes.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "counted-spell-additional-costs.json",
-            fixtures / "mana-discard-payment-cards.json",
-            fixtures / "activation-public-state-cards.json",
-            fixtures / "discard-distinct-turn-modes-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Discard distinct turn modes", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="discard-distinct-turn-modes.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "counted-spell-additional-costs.json",
+            "mana-discard-payment-cards.json",
+            "activation-public-state-cards.json",
+            "discard-distinct-turn-modes-cards.json",
+        ),
+        deck_name="Discard distinct turn modes",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def discard_to_cast(self, game, seat, spell, *payments):
         self.priority(game, seat)

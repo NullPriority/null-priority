@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -263,15 +264,13 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                     ("A", {"action_id": "cast", "card": unrelated.ref, "targets": ["B"]}),
                     ("A", {"action_id": "cast", "x": 2, "targets": ["B"]}),
                 ):
-                    rejected = game.act("pilot:" + actor, payload)
-                    self.assertFalse(rejected.ok, rejected.summary)
+                    rejected = scenario.rejected_action(self, game.act, "pilot:" + actor, payload)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 life = game.state.players["B"].life
-                result = game.act("pilot:A", {
+                result = scenario.accepted_action(self, game.act, "pilot:A", {
                     "action_id": "cast" if cast else "decline",
                     **({"targets": ["B"]} if cast else {}),
                 })
-                self.assertTrue(result.ok, result.summary)
                 if cast:
                     item = game.state.stack[-1]
                     self.assertEqual(("spell", copy.object_id), (item.kind, item.card_object_id))
@@ -288,8 +287,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         if cost_option is not None:
             self.assertIn(cost_option, [row["id"] for row in offer["cost_options"]])
             command["cost_option"] = cost_option
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def _choice(self, session, *, optional):
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -302,9 +300,8 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         return packet["ctx"]["cast_options"]
 
     def _cast_copy(self, session, option, targets=()):
-        accepted = session.act("pilot:A", {"action_id": "choose", "choice": "cast",
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "cast",
             "cast": {"cost_option": option["id"], "targets": list(targets)}})
-        self.assertTrue(accepted.ok, accepted.summary)
 
     def _relative_target_offer(self, session, source, expected):
         packet = session.packet("pilot:A", full=True)["decision"]
@@ -436,9 +433,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(engine, "Lightning Bolt", seat="B", zone="graveyard")
                 blink = self.add(engine, "Ephemerate", zone="hand")
                 self.add(engine, "Generic Bound Plains")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 7, "U": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 7, "U": 2})
                 if prototype:
                     action_id = f"cast-prototype:{source.ref}"
                     actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -477,9 +472,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(engine, "Swamp", seat="B")
         self.add(engine, "Fervor")
         self.add(engine, "Doubling Season")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.attack(session, [(source, "C")])
         self._relative_target_offer(session, source, [chosen.ref])
         before = authoritative_state_hash(session.state)
@@ -531,9 +524,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(engine, "Swamp", seat="B")
                 self.add(engine, "Island", seat="B")
                 self.add(engine, "Fervor")
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.attack(session, [(source, "C")])
                 self._relative_target_offer(session, source, [original.ref])
                 self.target(session, "A", [original.ref])
@@ -570,9 +561,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         zero = self.add(engine, "Ancestral Vision", zone="graveyard")
         self.add(engine, "Lightning Bolt", zone="graveyard")
         self.add(engine, "Elesh Norn, Grand Cenobite", seat="B")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 1, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 1, "U": 2})
         result = session.act("pilot:A", {"action_id": f"cast-prototype:{source.ref}", "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.target", self.resolve(session).kind)
@@ -589,8 +578,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(70712051)
         source = self.add(session.engine, "Mnemonic Deluge", zone="hand")
         original = self.add(session.engine, "Lightning Bolt", seat="B", zone="graveyard")
-        self.prepare(session, mana={"C": 6, "U": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 6, "U": 3})
         self._announce(session, source, [original.ref])
         first, middle, third = self._choice(session, optional=True)
         by_ref = {card.ref: card for card in session.state.cards.values()}
@@ -617,18 +605,16 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             ("A", {"cost_option": remaining[1]["id"], "card": middle["card"]}),
             ("A", {"cost_option": remaining[1]["id"], "x": 1}),
         ):
-            rejected = session.act("pilot:" + actor, {
+            rejected = scenario.rejected_action(self, session.act, "pilot:" + actor, {
                 "action_id": "choose", "choice": "cast", "cast": {**fields, "targets": ["D"]},
             })
-            self.assertFalse(rejected.ok, rejected.summary)
             self.assertEqual(before, (authoritative_state_hash(session.state), len(session.commands)))
 
         self._cast_copy(session, remaining[1], ["D"])
         last, = self._choice(session, optional=True)
         self.assertEqual(middle["card"], last["card"])
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual([copies[0].object_id, copies[2].object_id],
                          [spell.card_object_id for spell in session.state.stack])
         for spell in session.state.stack:
@@ -645,9 +631,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(33886701)
         source = self.add(session.engine, "Mnemonic Deluge", zone="hand")
         original = self.add(session.engine, "Lightning Bolt", seat="B", zone="graveyard")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 6, "U": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 6, "U": 3})
         self._announce(session, source, [original.ref])
         options = self._choice(session, optional=True)
         self.assertEqual(3, len({row["card"] for row in options}))
@@ -661,8 +645,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self._cast_copy(session, options[0], ["D"])
         option, = self._choice(session, optional=True)
         self.assertTrue(option["card"])
-        declined = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual("exile", session.state.cards[source.object_id].zone)
         self.assertEqual(2, len(session.state.stack))
         self.assertIsNone(self.resolve(session))
@@ -680,8 +663,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(70712052)
         source = self.add(session.engine, "Mnemonic Deluge", zone="hand")
         original = self.add(session.engine, "Lightning Bolt", seat="B", zone="graveyard")
-        self.prepare(session, mana={"C": 6, "U": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 6, "U": 3})
         self._announce(session, source, [original.ref])
         option, sibling, _ = self._choice(session, optional=True)
         engine = session.engine
@@ -735,8 +717,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(session.state))
         self._cast_copy(session, option, ["C"])
         self._choice(session, optional=True)
-        declined = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         spell, = session.state.stack
         self.assertEqual(card.object_id, spell.card_object_id)
         session = self.replay(session, load=True)
@@ -825,9 +806,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         sacrifice = self.add(engine, "Hill Giant")
         first = self.add(engine, "Lightning Bolt", seat="B", zone="graveyard", ref="forgery-B")
         second = self.add(engine, "Lightning Bolt", seat="C", zone="graveyard", ref="forgery-C")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 4, "U": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 4, "U": 4})
         self.cast_casualty(session, source, sacrifice, [first.ref])
         self.assertEqual("semantic.storm", self.resolve(session).kind)
         self.choose_copy(session, [second.ref])
@@ -853,10 +832,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(engine, "Thunderherd Migration", seat="B", zone="graveyard")
         hidden = self.add(engine, "Colossal Dreadmaw", zone="hand", ref="copy-private-dinosaur")
         initial_viewers = tuple(hidden.revealed_to)
-        self.assert_closed(session, source)
-        self.assert_closed(session, other)
-        self.prepare(session, mana={"C": 5, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, other, mana={"C": 5, "U": 1})
         self._announce(session, source, {"clause_0": [own.ref], "clause_1": [other.ref]})
         options = self._choice(session, optional=False)
         self.assertEqual(2, len(options))
@@ -868,8 +844,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         for seat in "BCD":
             self.assertNotIn(hidden.ref, json.dumps(session.packet(f"pilot:{seat}", full=True)))
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("hand", session.state.cards[hidden.object_id].zone)
         self.assertEqual(initial_viewers, tuple(session.state.cards[hidden.object_id].revealed_to))
@@ -886,9 +861,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 second = self.add(session.engine, "Divination", zone="graveyard")
                 control = self.add(session.engine, "Generic Bound Body", zone="graveyard")
                 other = self.add(session.engine, "Lightning Bolt", seat="B", zone="graveyard", ref="mastery-opponent")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 5, "R": 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 5, "R": 3})
                 self._announce(session, source, [] if overloaded else [first.ref],
                                cost_option="overload" if overloaded else "normal")
                 self.assertEqual([] if overloaded else [first.ref], session.state.stack[-1].targets)

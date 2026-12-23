@@ -1,5 +1,6 @@
 """Native evidence for one committed creature sacrifice and its last known toughness."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -26,17 +28,11 @@ ORIGINAL = "Doomgape"
 
 
 class UpkeepSacrificeCreatureToughnessLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "upkeep-sacrifice-creature-toughness-life.sqlite3"
-        fixture = ROOT / "tests/fixtures/upkeep-sacrifice-creature-toughness-life-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Upkeep sacrifice toughness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="upkeep-sacrifice-creature-toughness-life.sqlite3",
+        sources=("upkeep-sacrifice-creature-toughness-life-cards.json",),
+        deck_name="Upkeep sacrifice toughness",
+    )
 
     def program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -158,8 +154,7 @@ class UpkeepSacrificeCreatureToughnessLifeTests(InheritedNativeFixture, unittest
         heron = self.add(game.engine, "Dreamtail Heron", zone="hand")
         for card in (source, bear, heron):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1})
         mutate_witnesses.MutateCastNativeTests.mutate(self, game, heron, bear)
         game = mutate_witnesses.MutateCastNativeTests.choose_merge(self, game, "bottom")
         self.assertIsNone(self.resolve(game))

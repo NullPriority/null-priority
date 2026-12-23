@@ -1,6 +1,7 @@
 """Unchanged-owner action reproductions; entry-event capture is diagnostic only."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from pathlib import Path
 import tempfile
@@ -32,8 +33,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
         principal = session.pending_principals()[0]
         projected = session.packet(principal, full=True)["decision"]
         refs = [row["id"] for row in projected["ctx"]["triggers"]]
-        result = session.act(principal, {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, principal, {"action_id": "order", "triggers": refs})
 
     def finish(self, session):
         for _ in range(80):
@@ -46,8 +46,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
             principal = session.pending_principals()[0]
             decision = session.packet(principal, full=True)["decision"]
             self.assertEqual("priority", decision["kind"])
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.fail("Token-entry action did not finish")
 
     def advance_to_next_upkeep(self, session):
@@ -67,8 +66,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
                 action = {"action_id": "block", "blocks": []}
             else:
                 self.fail(f"Unexpected turn-advance decision: {kind}")
-            result = session.act(principal, action)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, action)
         self.fail("Token-entry action did not reach the next upkeep")
 
     @classmethod
@@ -121,8 +119,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
             principal = session.pending_principals()[0]
             decision = session.packet(principal, full=True)["decision"]
             self.assertEqual("priority", decision["kind"])
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.fail("Creation spell did not finish")
 
     def test_simultaneous_copies_see_the_complete_entry_history(self):
@@ -264,8 +261,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
             if session.state.pending_decision.kind == "replacement.order":
                 break
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         else:
             self.fail("Creation replacement choice was not offered")
         kinds = []

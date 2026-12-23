@@ -1,4 +1,5 @@
 """CR 714/712.14: source-pinned terminal chapters return the physical back face."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -147,8 +148,7 @@ class TransformingSagaNativeTests(TransformingSagaFixture, InheritedNativeFixtur
         blink = self.add(session.engine, 'Flicker of Fate', zone='hand')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand', ref='terminal-private-hand')
         for card in (source, plan, blink):self.assert_closed(session, card)
-        self.prepare(session, mana={'C':2,'U':1,'W':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':2,'U':1,'W':1})
         self.cast(session,'A',plan)
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         self.assertEqual(['A'], session.state.pending_decision.actors)
@@ -157,8 +157,7 @@ class TransformingSagaNativeTests(TransformingSagaFixture, InheritedNativeFixtur
         self.assertFalse(session.act('pilot:B',choice).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act('pilot:A', choice)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', choice)
         self.assertEqual(3, session.state.cards[source.object_id].counters['lore'])
         return session, source, blink, private
 
@@ -205,9 +204,7 @@ class TransformingSagaNativeTests(TransformingSagaFixture, InheritedNativeFixtur
         opposing_land = self.add(game.engine, 'Forest', seat='B', ref='azusa-opposing-land')
         opposing_land.tapped = True
         blocker = self.add(game.engine, 'Grizzly Bears', seat='B')
-        self.assert_closed(game, source)
-        self.prepare(game, mana={'C': 3, 'G': 1, 'U': 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={'C': 3, 'G': 1, 'U': 2})
 
         starting_life = game.state.players['A'].life
         self.cast(game, 'A', source)
@@ -218,8 +215,7 @@ class TransformingSagaNativeTests(TransformingSagaFixture, InheritedNativeFixtur
         original_identity = front.logical_object_id
         self.priority(game, 'A')
         for land in held_lands[:2]:
-            result = game.act('pilot:A', {'action_id': 'play-land:' + land.ref})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'play-land:' + land.ref})
         actions = game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         third = 'play-land:' + held_lands[2].ref
         self.assertNotIn(third, [action['id'] for action in actions])
@@ -248,8 +244,7 @@ class TransformingSagaNativeTests(TransformingSagaFixture, InheritedNativeFixtur
             decision = game.packet('pilot:A', full=True)['decision']
             action, = (row for row in decision['ctx']['legal']['actions']
                        if row['id'].startswith('activate:' + current.ref + ':'))
-            result = game.act('pilot:A', {'action_id': action['id']})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': action['id']})
             self.assertTrue(game.state.cards[land.object_id].tapped)
         self.attack(game, [(returned, 'B')])
         self.until(
@@ -269,8 +264,7 @@ class TransformingSagaNativeTests(TransformingSagaFixture, InheritedNativeFixtur
             self.assertFalse(result.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act('pilot:A', {'action_id': 'choose','objects': refs[:3]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'choose','objects': refs[:3]})
         self.assertEqual(
             [False, False, False, True],
             [game.state.cards[land.object_id].tapped for land in lands],

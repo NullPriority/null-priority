@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -109,18 +111,13 @@ class SourceTapCompilerTests(unittest.TestCase):
 class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
     until = history.QualifiedPublicHistoryNativeTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        fixtures = ROOT / 'tests/fixtures'
-        path = Path(cls.temporary.name) / 'source-tap-duration.sqlite3'
-        build_fixture_database([fixtures / 'bound-effect-program-cards.json',
-                                fixtures / 'source-tap-duration-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Tapped source witnesses', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-tap-duration.sqlite3',
+        sources=('bound-effect-program-cards.json', 'source-tap-duration-cards.json'),
+        deck_name='Tapped source witnesses',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def activation(self, session, seat, card):
         self.priority(session, seat)
@@ -132,8 +129,7 @@ class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
         command = {'action_id': action['id'], 'pay': 'auto'}
         if targets:
             command['targets'] = [target.ref for target in targets]
-        result = session.act('pilot:' + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:' + seat, command)
 
     def stats(self, session, card):
         current = session.state.cards[card.object_id]
@@ -171,8 +167,7 @@ class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn(private.ref, str(s.packet(f'pilot:{seat}', full=True)))
         for seat in 'BCD':
             self.assertIsNone(s.packet(f'pilot:{seat}', full=True)['decision'])
-        result = s.act('pilot:A', {'action_id': 'choose', 'refs': [source.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'refs': [source.ref]})
         self.assertFalse(s.state.cards[source.object_id].tapped)
         self.assertTrue(s.state.cards[held.object_id].tapped)
         self.assertFalse(any(isinstance(effect, ResolvedSourceUntapRestraint) for effect in s.state.continuous_effects))
@@ -232,10 +227,7 @@ class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
         rival = self.add(s.engine, 'Voltaic Key', seat='B')
         late = self.add(s.engine, 'Sky Diamond', zone='hand')
         wrong = self.add(s.engine, 'Generic Bound Body', seat='D')
-        self.assert_closed(s, source)
-        self.assert_closed(s, late)
-        self.prepare(s, mana={'C': 4})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, late, mana={'C': 4})
         self.activate(s, 'A', source)
         self.resolve_top(s)
         effect = next(effect for effect in s.state.continuous_effects if isinstance(effect, ResolvedSourceUntapRestraint))
@@ -283,9 +275,7 @@ class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(s.engine, 'Deluge', zone='hand')
         ground = self.add(s.engine, 'Generic Bound Body', seat='B')
         flying = self.add(s.engine, 'Wind Drake', seat='D')
-        self.assert_closed(s, spell)
-        self.prepare(s, mana={'C': 2, 'U': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, spell, mana={'C': 2, 'U': 1})
         self.cast_for(s, 'A', spell)
         self.resolve_top(s)
         self.assertTrue(s.state.cards[ground.object_id].tapped)
@@ -298,9 +288,7 @@ class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
         ground = self.add(s.engine, 'Generic Bound Body', seat='B', ref='attacks-controller')
         other = self.add(s.engine, 'Generic Bound Body', seat='B', ref='attacks-other-player')
         flying = self.add(s.engine, 'Wind Drake', seat='B')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={})
         self.until(s, lambda game: game.state.active_player == 'B' and game.state.pending_decision.kind == 'combat.attackers')
         result = s.act('pilot:B', {'action_id': 'attack', 'attackers': {ground.ref: 'A', other.ref: 'C', flying.ref: 'A'}})
         self.assertTrue(result.ok, result.summary)
@@ -328,8 +316,7 @@ class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.attack(s, [(source, 'B')])
         self.until(s, lambda game: game.state.pending_decision.kind == 'semantic.target')
         s = self.replay(s, load=True)
-        result = s.act('pilot:A', {'action_id': 'choose', 'targets': [held.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'targets': [held.ref]})
         self.resolve_top(s)
         self.assertTrue(s.state.cards[held.object_id].tapped)
         self.until(s, lambda game: game.state.active_player == 'B' and game.state.pending_decision.kind == 'priority')
@@ -351,9 +338,7 @@ class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
         tapper = self.add(s.engine, 'Icy Manipulator', seat='B')
         for index in range(2):
             self.add(s.engine, 'Generic Bound Plains', seat='B', ref=f'timing-plains-{index}')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 3})
         initial = self.stats(s, target)
         action = self.activation(s, 'A', source)
         refs = action['target_schema']['legal_refs']
@@ -393,8 +378,7 @@ class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
         key = self.add(s.engine, 'Voltaic Key', seat='B')
         tapper = self.add(s.engine, 'Icy Manipulator', seat='B')
         s.state.players['B'].mana_pool['C'] = 2
-        self.prepare(s, mana={'C': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 3})
         initial = self.stats(s, target)
         self.activate(s, 'A', source, (target,))
         for instrument in (key, tapper):
@@ -438,9 +422,7 @@ class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(s.engine, 'Thran Weaponry')
         present = self.add(s.engine, 'Generic Bound Body', seat='D')
         late = self.add(s.engine, 'Llanowar Elves', zone='hand')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'G': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'G': 3})
         original = self.stats(s, present)
         self.activate(s, 'A', source)
         self.resolve_top(s)
@@ -460,9 +442,7 @@ class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
         token = s.engine.create_token('A', name='Calibration Artifact',
                                       characteristics={'type_line': 'Token Artifact'})[0]
         s.state.players['B'].mana_pool['C'] = 1
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 1, 'U': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 1, 'U': 1})
         action = self.activation(s, 'A', source)
         refs = action['target_schema']['legal_refs']
         self.assertIn(target.ref, refs)

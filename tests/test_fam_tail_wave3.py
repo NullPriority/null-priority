@@ -1,4 +1,5 @@
 """Wave 3 unlocks for fam_tail_other: Wild Slash and Unstable Footing."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -128,8 +129,7 @@ class FamTailWave3Tests(InheritedNativeFixture, unittest.TestCase):
         self.add(g_off.engine, "Grizzly Bears", seat="A", ref="ws-bear")
         self.assert_closed(g_off, ws)
         life_b = g_off.state.players["B"].life
-        self.prepare(g_off, actor="A", active="A", mana={"R": 1})
-        self.checkpoint(g_off)
+        scenario.prepare_checkpoint(self, g_off, actor="A", active="A", mana={"R": 1})
         self.cast_for(g_off, "A", ws, targets=["B"])
         self.assertIsNone(self.resolve(g_off))
         self.assertEqual(life_b - 2, g_off.state.players["B"].life)
@@ -142,8 +142,7 @@ class FamTailWave3Tests(InheritedNativeFixture, unittest.TestCase):
         ws2 = self.add(g_on.engine, "Wild Slash", seat="A", zone="hand", ref="ws-on")
         self.add(g_on.engine, "Craw Wurm", seat="A", ref="ws-wurm")
         life_b2 = g_on.state.players["B"].life
-        self.prepare(g_on, actor="A", active="A", mana={"R": 1})
-        self.checkpoint(g_on)
+        scenario.prepare_checkpoint(self, g_on, actor="A", active="A", mana={"R": 1})
         self.cast_for(g_on, "A", ws2, targets=["B"])
         self.assertIsNone(self.resolve(g_on))
         self.assertEqual(life_b2 - 2, g_on.state.players["B"].life)
@@ -157,12 +156,10 @@ class FamTailWave3Tests(InheritedNativeFixture, unittest.TestCase):
         uf = self.add(g_un.engine, "Unstable Footing", seat="A", zone="hand", ref="uf-un")
         self.assert_closed(g_un, uf)
         life_b = g_un.state.players["B"].life
-        self.prepare(g_un, actor="A", active="A", mana={"R": 2, "C": 3})
-        self.checkpoint(g_un)
+        scenario.prepare_checkpoint(self, g_un, actor="A", active="A", mana={"R": 2, "C": 3})
         actions = g_un.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast_act = next(a for a in actions if uf.ref in str(a.get("id", "")))
-        res = g_un.act("pilot:A", {"action_id": cast_act["id"]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, g_un.act, "pilot:A", {"action_id": cast_act["id"]})
         self.assertIsNone(self.resolve(g_un))
         self.assertEqual(life_b, g_un.state.players["B"].life)
         self.assertTrue(any(e.code == "damage.prevention.prohibition.created" for e in g_un.state.events))
@@ -173,13 +170,12 @@ class FamTailWave3Tests(InheritedNativeFixture, unittest.TestCase):
         g_k.state.config.semantic_policy = "trusted_only"
         uf_k = self.add(g_k.engine, "Unstable Footing", seat="A", zone="hand", ref="uf-k")
         life_b2 = g_k.state.players["B"].life
-        self.prepare(g_k, actor="A", active="A", mana={"R": 2, "C": 3})
-        self.checkpoint(g_k)
+        scenario.prepare_checkpoint(self, g_k, actor="A", active="A", mana={"R": 2, "C": 3})
         actions = g_k.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast_act_k = next(a for a in actions if uf_k.ref in str(a.get("id", "")))
         cost_opts = cast_act_k.get("cost_options") or []
         kicker_opt = next(o["id"] for o in cost_opts if "kicker" in str(o.get("id", "")).casefold() or "kicked" in str(o).casefold())
-        res_k = g_k.act(
+        res_k = scenario.accepted_action(self, g_k.act,
             "pilot:A",
             {
                 "action_id": cast_act_k["id"],
@@ -187,7 +183,6 @@ class FamTailWave3Tests(InheritedNativeFixture, unittest.TestCase):
                 "targets": [{"group": "target_1", "ref": "B"}],
             },
         )
-        self.assertTrue(res_k.ok, res_k.summary)
         self.assertIsNone(self.resolve(g_k))
         self.assertEqual(life_b2 - 5, g_k.state.players["B"].life)
         self.assertTrue(any(e.code == "damage.prevention.prohibition.created" for e in g_k.state.events))

@@ -28,6 +28,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -67,8 +68,7 @@ class InvigorateAltCostOpponentChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal opponent {preselected!r} for {INVIGORATE_NAME} alternative cost"
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -77,20 +77,17 @@ class InvigorateAltCostOpponentChoiceHandler:
                         "legal_opponents": tuple(legal_opponents),
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="alt_cost_opponent_already_selected",
-                    prepend_effects=(
-                        {
-                            "use_alternative_cost": True,
-                            "opponent_seat": preselected,
-                            "life_gain": INVIGORATE_ALT_COST_LIFE_GAIN,
-                        },
-                    ),
+                reason="alt_cost_opponent_already_selected",
+                prepend_effects=(
+                    {
+                        "use_alternative_cost": True,
+                        "opponent_seat": preselected,
+                        "life_gain": INVIGORATE_ALT_COST_LIFE_GAIN,
+                    },
                 ),
             )
         if not has_forest:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -99,19 +96,16 @@ class InvigorateAltCostOpponentChoiceHandler:
                         "legal_opponents": (),
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="no_forest_controlled",
-                    prepend_effects=(
-                        {
-                            "use_alternative_cost": False,
-                            "opponent_seat": "",
-                        },
-                    ),
+                reason="no_forest_controlled",
+                prepend_effects=(
+                    {
+                        "use_alternative_cost": False,
+                        "opponent_seat": "",
+                    },
                 ),
             )
         if not legal_opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -120,35 +114,31 @@ class InvigorateAltCostOpponentChoiceHandler:
                         "legal_opponents": (),
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="no_opponent_can_gain_life",
-                    prepend_effects=(
-                        {
-                            "use_alternative_cost": False,
-                            "opponent_seat": "",
-                        },
-                    ),
+                reason="no_opponent_can_gain_life",
+                prepend_effects=(
+                    {
+                        "use_alternative_cost": False,
+                        "opponent_seat": "",
+                    },
                 ),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{INVIGORATE_NAME}: choose an opponent to gain "
-                    f"{INVIGORATE_ALT_COST_LIFE_GAIN} life for alternative cost."
-                ),
-                choice=ScalarChoice(
-                    field_name="opponent_seat",
-                    legal_values=tuple(legal_opponents),
-                    nonempty=True,
-                ),
-                public_context={
-                    "handler_id": self.handler_id,
-                    "actor": controller,
-                    "operation": self.operation,
-                    "source_ref": source_ref,
-                    "legal_opponents": list(legal_opponents),
-                },
+        return requested_preparation(
+            prompt=(
+                f"{INVIGORATE_NAME}: choose an opponent to gain "
+                f"{INVIGORATE_ALT_COST_LIFE_GAIN} life for alternative cost."
             ),
+            choice=ScalarChoice(
+                field_name="opponent_seat",
+                legal_values=tuple(legal_opponents),
+                nonempty=True,
+            ),
+            public_context={
+                "handler_id": self.handler_id,
+                "actor": controller,
+                "operation": self.operation,
+                "source_ref": source_ref,
+                "legal_opponents": list(legal_opponents),
+            },
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -222,8 +212,7 @@ class InvigorateTargetCreatureChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal creature target {preselected!r} for {INVIGORATE_NAME}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -232,14 +221,11 @@ class InvigorateTargetCreatureChoiceHandler:
                         "legal_targets": tuple(legal_targets),
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="target_already_selected",
-                    prepend_effects=({"target_ref": preselected},),
-                ),
+                reason="target_already_selected",
+                prepend_effects=({"target_ref": preselected},),
             )
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -248,27 +234,23 @@ class InvigorateTargetCreatureChoiceHandler:
                         "legal_targets": (),
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=({"target_ref": ""},),
-                ),
+                reason="no_legal_targets",
+                prepend_effects=({"target_ref": ""},),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{INVIGORATE_NAME}: choose target creature to get +4/+4 until end of turn.",
-                choice=ScalarChoice(
-                    field_name="target_ref",
-                    legal_values=tuple(legal_targets),
-                    nonempty=True,
-                ),
-                public_context={
-                    "handler_id": self.handler_id,
-                    "actor": controller,
-                    "operation": self.operation,
-                    "source_ref": source_ref,
-                    "legal_targets": list(legal_targets),
-                },
+        return requested_preparation(
+            prompt=f"{INVIGORATE_NAME}: choose target creature to get +4/+4 until end of turn.",
+            choice=ScalarChoice(
+                field_name="target_ref",
+                legal_values=tuple(legal_targets),
+                nonempty=True,
             ),
+            public_context={
+                "handler_id": self.handler_id,
+                "actor": controller,
+                "operation": self.operation,
+                "source_ref": source_ref,
+                "legal_targets": list(legal_targets),
+            },
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,

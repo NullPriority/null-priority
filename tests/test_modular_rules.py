@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance
@@ -387,16 +389,7 @@ class ModularRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(self, engine, *, seat, name, ref, zone="battlefield"):
         record = self.db.lookup(name)
@@ -626,8 +619,7 @@ class ModularRuntimeTests(unittest.TestCase):
             semantic_events=True,
         )
         engine._stabilize()
-        result = self._act_pending(session, target_ref=target.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._act_pending, session, target_ref=target.ref)
         self.assertEqual(3, target.counters.get("+1/+1"))
         self.assertEqual("graveyard", source.zone)
 
@@ -661,12 +653,11 @@ class ModularRuntimeTests(unittest.TestCase):
         )
         engine._stabilize()
         self.assertEqual(["pilot:B"], session.pending_principals())
-        result = self._act_pending(
+        result = scenario.accepted_action(self, self._act_pending,
             session,
             target_ref=target.ref,
             actor="B",
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, target.counters.get("+1/+1"))
 
         handler = ModularCounterTransferHandler()
@@ -780,8 +771,7 @@ class ModularRuntimeTests(unittest.TestCase):
             hidden.ref,
             json.dumps(projected._decision("pilot:A"), sort_keys=True),
         )
-        result = self._act_pending(session, target_ref=target.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._act_pending, session, target_ref=target.ref)
         self.assertEqual(2, target.counters.get("+1/+1"))
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:

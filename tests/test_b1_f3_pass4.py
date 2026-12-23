@@ -1,6 +1,7 @@
 """Focused F3 Pass #4 tests for Conspiracy Theorist nonland discard exile-cast."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -68,8 +69,7 @@ class F3Pass4ConspiracyTheoristTests(InheritedNativeFixture, unittest.TestCase):
                     return
                 raise AssertionError(f"Unexpected pending decision: {decision.kind}")
             seat = decision.actors[0]
-            result = game.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
         raise AssertionError("Stack did not empty within 40 passes")
 
     def test_conspiracy_theorist_compiles_strict_and_rejects_mutations(self) -> None:
@@ -122,11 +122,7 @@ class F3Pass4ConspiracyTheoristTests(InheritedNativeFixture, unittest.TestCase):
         shock = self.add(game.engine, "Shock", seat="A", zone="hand", ref="hand-shock")
         land = self.add(game.engine, "Plains", seat="A", zone="hand", ref="hand-land")
 
-        self.assert_closed(game, theorist)
-        self.assert_closed(game, shock)
-        self.assert_closed(game, land)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, theorist, shock, land, mana={}, active="A")
 
         # Simultaneous discard of 1 land + 1 nonland triggers once and offers ONLY the nonland.
         ZoneTransitionOwner(game.engine).move_cards_simultaneously(
@@ -146,8 +142,7 @@ class F3Pass4ConspiracyTheoristTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(shock.ref, serialized)
         self.assertNotIn(land.ref, serialized)
 
-        chosen = game.act("pilot:A", {"action_id": "choose", "objects": [shock.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [shock.ref]})
         self.pass_stack(game)
 
         exiled = game.state.cards[shock.object_id]
@@ -171,10 +166,7 @@ class F3Pass4ConspiracyTheoristTests(InheritedNativeFixture, unittest.TestCase):
         game = self.playing(61606002)
         theorist = self.add(game.engine, "Conspiracy Theorist", seat="A", ref="theorist-b")
         hidden_shock = self.add(game.engine, "Shock", seat="A", zone="hand", ref="hidden-shock")
-        self.assert_closed(game, theorist)
-        self.assert_closed(game, hidden_shock)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, theorist, hidden_shock, mana={}, active="A")
 
         # Simulate a Library of Leng-style discard redirected to top of library (concealed zone).
         from quorune.replacement.immutable import FrozenMap
@@ -215,11 +207,7 @@ class F3Pass4ConspiracyTheoristTests(InheritedNativeFixture, unittest.TestCase):
         theorist = self.add(game.engine, "Conspiracy Theorist", seat="A", ref="theorist-c")
         land = self.add(game.engine, "Plains", seat="A", zone="hand", ref="only-land")
         shock = self.add(game.engine, "Shock", seat="A", zone="hand", ref="decline-shock")
-        self.assert_closed(game, theorist)
-        self.assert_closed(game, land)
-        self.assert_closed(game, shock)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, theorist, land, shock, mana={}, active="A")
 
         ZoneTransitionOwner(game.engine).move_cards_simultaneously(
             ((land.object_id, "graveyard"),),
@@ -237,8 +225,7 @@ class F3Pass4ConspiracyTheoristTests(InheritedNativeFixture, unittest.TestCase):
         begin_pending_trigger_batch(game.engine)
         self.assertEqual(1, len(game.state.stack))
         self.pass_stack(game, stop_for_decision=True)
-        decline = game.act("pilot:A", {"action_id": "choose", "objects": []})
-        self.assertTrue(decline.ok, decline.summary)
+        decline = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": []})
         self.pass_stack(game)
         self.assertEqual("graveyard", game.state.cards[shock.object_id].zone)
         self.assertNotIn("temporary_play_permission", game.state.cards[shock.object_id].annotations)

@@ -21,6 +21,7 @@ from .model import (
     AutoContinue, CastOrDeclineChoice, IntentResultObjects, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _offer(actor, scope, cards):
@@ -114,13 +115,16 @@ def _prepare_exile(effect, context):
     if any(row is None or row.token or not row.logical_object_id for row in rows):
         raise SemanticChoiceError("Graveyard copy preparation requires current original cards")
     if not rows and scope != RANDOM_NONLAND_SCOPE:
-        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("There are no cards to copy"))
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason="There are no cards to copy")
     originals = tuple(LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref) for row in rows)
     intent = ExileGraveyardCopiesIntent(context.actor, context.stack_ref, scope, effect["copies"], originals)
-    return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(intent,), auto_continue=AutoContinue(
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intent=intent,
         reason="Exile the original cards and create their copies together",
-        prepend_effects=(_offer(context.actor, scope, ()),), objects_from_result=IntentResultObjects(0, 0),
-    ))
+        prepend_effects=(_offer(context.actor, scope, ()),),
+        objects_from_result=IntentResultObjects(0, 0),
+    )
 
 
 def _offer_refs(effect):
@@ -149,11 +153,11 @@ def _prepare_offer(effect, context):
         raise SemanticChoiceError("Only the resolving controller can cast the copies")
     options = tuple(context.query.authorized_cast_options())
     if not options:
-        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No remaining copy can be cast"))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(prompt="Choose the next copy to cast without paying its mana cost.",
-            choice=CastOrDeclineChoice(options, allow_decline=_can_finish(effect, options)),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": GRAVEYARD_COPY_OFFER, "cast_options": options})),
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No remaining copy can be cast")
+    return requested_preparation(
+        prompt="Choose the next copy to cast without paying its mana cost.",
+        choice=CastOrDeclineChoice(options, allow_decline=_can_finish(effect, options)),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": GRAVEYARD_COPY_OFFER, "cast_options": options}),
         continuation_effect=FrozenMap({**effect, "_stack_ref": context.stack_ref,
                                        "_options_fingerprint": discover_options_fingerprint(options)}),
     )
@@ -183,8 +187,9 @@ def _complete_offer(continuation, response, query):
                                              refs=refs, options=options, cast=cast, query=query)
     except ValueError as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoiceCompletion(
-        intents=(intent,), prepend_effects=(_offer(actor, effect["scope"], remaining),) if remaining else (),
+    return intent_completion(
+        intent=intent,
+        prepend_effects=(_offer(actor, effect["scope"], remaining),) if remaining else (),
     )
 
 

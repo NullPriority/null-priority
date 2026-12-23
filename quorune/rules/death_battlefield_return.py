@@ -1,6 +1,7 @@
 """Return the exact physical cards of a qualified creature death together."""
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 
@@ -56,10 +57,7 @@ class DeathBattlefieldArrival:
             raise ValueError("Death return requires an exact public card incarnation and its owner")
 
     def to_dict(self) -> dict[str, str | int]:
-        return {
-            "object_id": self.object_id, "reference": self.reference,
-            "zone_change_counter": self.zone_change_counter, "owner": self.owner,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: object) -> DeathBattlefieldArrival:

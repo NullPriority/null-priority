@@ -1,4 +1,5 @@
 """Independent contracts for fixed creature tokens following graveyard exile."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -309,8 +310,7 @@ class GraveyardExileTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNotNone(offered)
         command = {'action_id': offered['id'], 'targets': [target.ref], 'pay': 'auto'}
         self.reject(session, 'D', command)
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     @staticmethod
     def tokens(session, name):
@@ -327,8 +327,7 @@ class GraveyardExileTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         mountain = self.add(session.engine, 'Mountain', seat='B')
         for card in (source, land, artifact_creature, fervor, answer, mountain):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 4, 'G': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'G': 3})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(4, sum(session.state.players['A'].mana_pool.values()))
@@ -368,8 +367,7 @@ class GraveyardExileTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         target = self.add(session.engine, 'Grizzly Bears', seat='C', zone='graveyard')
         for card in (source, legendary, target):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 2, 'W': 2, 'B': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'W': 2, 'B': 2})
         self.assertNotIn('indestructible', session.engine._combat_keywords(legendary))
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
@@ -407,8 +405,7 @@ class GraveyardExileTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
                     answer = self.add(session.engine, 'Cremate', seat='B', zone='hand')
                     self.assert_closed(session, answer)
                     session.state.players['B'].mana_pool['B'] = 1
-                self.prepare(session, mana={'C': 3, 'G': 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 3, 'G': 2})
                 self.cast(session, 'A', source)
                 self.assertIsNone(self.resolve(session))
                 if sealed:
@@ -442,8 +439,7 @@ class GraveyardExileTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         target = self.add(session.engine, 'Memnite', seat='B', zone='graveyard')
         for card in (source, target):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 3, 'G': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'G': 2})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         self.activate_for(session, source, target)
@@ -468,8 +464,7 @@ class GraveyardExileTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual('graveyard', session.state.cards[target.object_id].zone)
         self.assertEqual([], self.tokens(session, 'Pest Token'))
         session = self.replay(session, load=True)
-        retry = session.act('pilot:D', command)
-        self.assertTrue(retry.ok, retry.summary)
+        retry = scenario.accepted_action(self, session.act, 'pilot:D', command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('exile', session.state.cards[target.object_id].zone)
         self.assertEqual(1, len(self.tokens(session, 'Pest Token')))
@@ -486,8 +481,7 @@ class GraveyardExileTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
             target = self.add(session.engine, 'Memnite', seat='B', zone='graveyard')
             for card in (source, target):
                 self.assert_closed(session, card)
-            self.prepare(session, mana={'C': 3, 'G': 2})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 3, 'G': 2})
             self.cast(session, 'A', source)
             self.assertIsNone(self.resolve(session))
             self.activate_for(session, source, target)

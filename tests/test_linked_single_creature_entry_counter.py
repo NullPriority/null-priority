@@ -1,5 +1,6 @@
 """A single linked original returns with a +1/+1 counter only as a creature."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_linked_return_entry_type_counters as native
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -28,16 +30,11 @@ class LinkedSingleCreatureEntryCounterTests(InheritedNativeFixture, unittest.Tes
     current = native.LinkedReturnEntryTypeCounterTests.current
     next_end = native.LinkedReturnEntryTypeCounterTests.next_end
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-single-creature-entry-counter.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/linked-single-creature-entry-counter-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked single prospective creature return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="linked-single-creature-entry-counter.sqlite3",
+        sources=("linked-single-creature-entry-counter-cards.json",),
+        deck_name="Linked single prospective creature return",
+    )
 
     def test_complete_time_twist_requires_one_controlled_permanent_and_the_creature_only_mode(self):
         report, semantic = register_card(self.db, self.registry, "Teferi's Time Twist")
@@ -73,8 +70,7 @@ class LinkedSingleCreatureEntryCounterTests(InheritedNativeFixture, unittest.Tes
                     self.assert_closed(game, card)
                 if name == "Jace Beleren":
                     target.counters["loyalty"] = 6
-                self.prepare(game, actor="A", active="A", mana={"U": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"U": 2})
                 original = target.logical_object_id
                 self.cast_for(game, "A", twist, [target.ref])
                 self.assertIsNone(self.resolve(game))

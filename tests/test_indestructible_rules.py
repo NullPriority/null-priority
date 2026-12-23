@@ -4,7 +4,9 @@ from quorune.rules.capabilities import read_capability_registry_document
 import json
 import unittest
 
+from common import reset_rules_fixture_session
 from common import DB_PATH, ROOT, keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.destruction import (
@@ -41,7 +43,7 @@ def indestructible_card(
     type_line: str = "Artifact Creature — Golem",
     suffix: int = 702_012_001,
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name="Generic Indestructible Fixture",
         mana_cost="{3}",
@@ -50,17 +52,7 @@ def indestructible_card(
         oracle_text=text,
         power="3",
         toughness="3",
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -212,14 +204,7 @@ class IndestructibleRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def token(engine, controller: str, name: str, *, toughness: int = 3):

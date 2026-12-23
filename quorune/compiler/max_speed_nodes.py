@@ -52,10 +52,9 @@ def max_speed_nodes(*,record,face_id,node_id,line,material_line,span,source_name
     scope=StaticComponentScopeSpec(parent_semantic_key=f'{record.oracle_id}:{parent_id}',child_semantic_keys=(f'{record.oracle_id}:{child_id}',),keywords=(),
         applicability=StaticComponentApplicabilitySpec('controller_speed_equals','controller_speed',4))
     gate=explicit_capabilities_gate(tuple(sorted(caps)),capability_registry=capability_registry,capability_profile=capability_profile)
-    ids=(append_residual(residuals,kind='dependency_contract',text=line,span=span,reason='Max Speed child requires player speed and its independent inner program.',blockers=gate.blockers),) if gate.blockers else ()
+    ids=gate.blocked_residuals(residuals,text=line,span=span,reason='Max Speed child requires player speed and its independent inner program.',)
     parent=OracleNode(node_id=parent_node_id,kind='static_ability',text=line,span=span,active_zone='all',event='characteristics.evaluate',lowerable=True,exact=not ids,template_id='max-speed-component-scope-v1',
         handlers=({'handler_id':STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,'schema_version':1,'event':'characteristics.evaluate','fragment':ability_fragment_to_dict(scope)},),
-        mechanics=('max speed',),runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),residual_ids=ids,capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),capability_profile=gate.closure.profile if gate.closure else None,capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        mechanics=('max speed',),runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),residual_ids=ids,**gate.node_capabilities(),)
     child=replace(inner,node_id=node_id+':max-speed-child',text=line,runtime_coverage=tuple(dict.fromkeys((*inner.runtime_coverage,CURRENT_ABILITY_FRAGMENT_COVERAGE))))
     return parent,child

@@ -12,10 +12,9 @@ def activated_companion_node(*,record,node_id,line,material_line,span,capability
         return OracleNode(node_id=node_id,kind='keyword_ability',text=line,span=span,active_zone='all',event=EVENT,
             lowerable=False,exact=False,template_id=TEMPLATE,mechanics=('companion',),residual_ids=(residual,))
     gate=explicit_capability_gate(CAPABILITY,capability_registry=capability_registry,capability_profile=capability_profile)
-    residual_ids=(append_residual(residuals,kind='dependency_contract',text=line,span=span,
-        reason='Companion requires its starting-deck qualification and special-action owners.',blockers=gate.blockers),) if gate.blockers else ()
+    residual_ids=gate.blocked_residuals(residuals,text=line,span=span,
+        reason='Companion requires its starting-deck qualification and special-action owners.',)
     closure=gate.closure
     return OracleNode(node_id=node_id,kind='keyword_ability',text=line,span=span,active_zone='all',event=EVENT,
         lowerable=True,exact=not residual_ids,template_id=TEMPLATE,mechanics=('companion',),residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,capability_fingerprint=closure.fingerprint if closure else None)
+        **gate.node_capabilities(),)

@@ -15,6 +15,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -133,14 +134,7 @@ class GambitCombatDirective:
     must_attack_if_able: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "source_ref": self.source_ref,
-            "affected_attacker_ids": list(self.affected_attacker_ids),
-            "forbidden_player": self.forbidden_player,
-            "forbidden_planeswalker_controller": self.forbidden_planeswalker_controller,
-            "additional_combat_phase": self.additional_combat_phase,
-            "must_attack_if_able": self.must_attack_if_able,
-        }
+        return _value_record_to_dict(self, __class__, convert={'affected_attacker_ids': 'list'})
 
 
 def resolve_illusionists_gambit(

@@ -2,6 +2,7 @@
 from ..replacement.immutable import FrozenMap
 from ..rules.gravestorm import decode_resolving_gravestorm
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 GRAVESTORM_COUNT_FIELD = '_gravestorm_copies'
 
@@ -40,6 +41,8 @@ def prepare_prior_cast_copy(effect, context):
 def prepare_cast_occurrence_copies(effect, context, source, count, *, reason):
     copy = FrozenMap({'op': 'copy_stack_item', 'player': context.actor,
         'stack': source.item().ref, 'copy_source': source.to_dict()})
-    return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue(reason=reason,
-            prepend_effects=tuple(copy for _ in range(count))))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason=reason,
+        prepend_effects=tuple(copy for _ in range(count)),
+    )

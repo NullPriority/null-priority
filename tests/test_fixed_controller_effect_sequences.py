@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -105,8 +106,7 @@ class FixedRecruitRuntimeTests(unittest.TestCase):
             selected = harness.add(self, engine, "Mire Salvager", zone="graveyard", ref="private-dredge-discard")
         action = harness.ready(self, session, source, {"W": 1})
         harness.checkpoint(self, session)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         player = engine.state.players["A"]
         before = set(player.zones["hand"])
         library = set(player.zones["library"])
@@ -156,8 +156,7 @@ class FixedRecruitRuntimeTests(unittest.TestCase):
         session = replay(self, session, load=True)
         options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         action = {"action_id": "choose", "choice": next(option["id"] for option in options if "Dredge" in option["label"])}
-        result = session.act("pilot:A", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", action)
         self.assertEqual("semantic.choice", session.state.pending_decision.kind)
         result = session.act("pilot:A", {"action_id": "choose", "cards": [selected.ref]})
         self.assertTrue(result.ok, result.summary)
@@ -232,14 +231,12 @@ class FixedRecruitRuntimeTests(unittest.TestCase):
             principal, = session.pending_principals()
             if principal == f"pilot:{actor}":
                 break
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         else:
             self.fail(f"Expected a priority offer for {actor}")
         actions = session.packet(principal, full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row.get("card") == source.ref)
-        result = session.act(principal, {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, principal, {"action_id": offer["id"], "pay": "auto"})
 
     def test_qualified_cast_recruit_counts_each_opponent_and_replays_private_discard(self):
         harness = FixedConniveRuntimeTests
@@ -431,8 +428,7 @@ class FixedConniveRuntimeTests(unittest.TestCase):
         result=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertTrue(result.ok,result.summary);self.resolve(session)
         self.assertEqual(hand_before+1,len(engine.state.players['A'].zones['hand']))
-        result=session.act('pilot:A',{'action_id':'choose','cards':[selected.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[selected.ref]})
         self.assertEqual('replacement.order',session.state.pending_decision.kind)
         self.assertEqual('semantic_intent_completion',session.state.pending_decision.continuation['replacement_resume_kind'])
         self.assertEqual('hand',engine.state.cards[selected.object_id].zone)
@@ -461,8 +457,7 @@ class FixedConniveRuntimeTests(unittest.TestCase):
                 action=self.ready(session,source,mana)
                 self.checkpoint(session)
                 before_hand=len(engine.state.players['A'].zones['hand'])
-                result=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-                self.assertTrue(result.ok,result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
                 decision=self.resolve(session)
                 self.assertEqual('semantic.choice',decision.kind)
                 self.assertEqual(['A'],list(decision.actors))
@@ -503,10 +498,8 @@ class FixedConniveRuntimeTests(unittest.TestCase):
         # its source's control before resolution without changing stack control.
         action=self.ready(session,conniver,{'C':3,'U':1})
         self.checkpoint(session)
-        result=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
-        result=session.act('pilot:A',{'action_id':'pass'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'pass'})
         # Current controller at departure is established in a checkpoint that
         # retains the real activation and its immutable A controller.
         engine.change_control(conniver.object_id,'B',reason='fixture later control')
@@ -537,8 +530,7 @@ class FixedConniveRuntimeTests(unittest.TestCase):
         rejected=session.act('pilot:A',{'action_id':'choose','cards':[selected.ref]})
         self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(session.state))
         resumed=self.replay(session,load=True)
-        result=resumed.act('pilot:B',{'action_id':'choose','cards':[selected.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, resumed.act, 'pilot:B',{'action_id':'choose','cards':[selected.ref]})
         complete=next(event for event in resumed.state.events if event.code=='connive.complete')
         self.assertEqual(('B',identity),(complete.details['player'],complete.details['conniver_logical_object_id']))
         self.assertEqual(0,resumed.state.cards[conniver.object_id].counters.get('+1/+1',0))
@@ -554,8 +546,7 @@ class FixedConniveRuntimeTests(unittest.TestCase):
         self.assertTrue(result.ok,result.summary);decision=self.resolve(session)
         self.assertEqual(['B'],list(decision.actors))
         self.assertIsNone(session.packet('pilot:A',full=True).get('decision'))
-        result=session.act('pilot:B',{'action_id':'choose','cards':[selected.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B',{'action_id':'choose','cards':[selected.ref]})
         self.assertEqual(1,engine.state.cards[target.object_id].counters.get('+1/+1',0))
         self.replay(session)
 
@@ -627,12 +618,10 @@ class FixedConniveRuntimeTests(unittest.TestCase):
         resumed=self.replay(session,load=True)
         packet=resumed.packet('pilot:A',full=True)['decision']
         option=next(row for row in packet['ctx']['options'] if 'Dredge' in row['label'])
-        result=resumed.act('pilot:A',{'action_id':'choose','choice':option['id']})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, resumed.act, 'pilot:A',{'action_id':'choose','choice':option['id']})
         self.assertEqual('semantic.choice',resumed.state.pending_decision.kind)
         self.assertIn(dredge.ref,resumed.packet('pilot:A',full=True)['decision']['legal_actions'][0]['choice_schema']['legal_refs'])
-        result=resumed.act('pilot:A',{'action_id':'choose','cards':[dredge.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, resumed.act, 'pilot:A',{'action_id':'choose','cards':[dredge.ref]})
         self.assertEqual(1,resumed.state.cards[source.object_id].counters.get('+1/+1',0))
         self.assertEqual(library_before-2,len(resumed.state.players['A'].zones['library']))
         self.assertEqual(hand_before,len(resumed.state.players['A'].zones['hand']))
@@ -648,14 +637,12 @@ class FixedConniveRuntimeTests(unittest.TestCase):
         action=self.ready(session,source,{})
         before_life=engine.state.players['A'].life
         self.checkpoint(session)
-        result=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertEqual('graveyard',engine.state.cards[source.object_id].zone)
         decision=self.resolve(session)
         self.assertEqual('semantic.choice',decision.kind)
         self.assertEqual(['A'],list(decision.actors))
-        result=session.act('pilot:A',{'action_id':'choose','cards':[selected.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[selected.ref]})
         self.resolve(session)
         self.assertEqual(before_life+1,engine.state.players['A'].life)
         self.assertEqual({},engine.state.cards[source.object_id].counters)
@@ -800,26 +787,15 @@ class FixedControllerEffectSequenceCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.capabilities = load_default_capability_registry()
-        cls.base = CardRecord(
+        cls.base = minimal_card_record(
             oracle_id="fixture:fixed-controller-sequence",
             name="Fixed Controller Sequence",
             mana_cost="{1}{U}",
             mana_value=2.0,
             type_line="Sorcery",
             oracle_text="Scry 2, then draw a card.",
-            power=None,
-            toughness=None,
-            loyalty=None,
-            defense=None,
             colors=("U",),
             color_identity=("U",),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
 
     def fixture(
@@ -1478,14 +1454,13 @@ class FixedControllerEffectSequenceRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         session.initial_checkpoint = checkpoint_envelope(engine.state)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"top": [expected[1]], "bottom": [expected[0]]},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(
             hand_before + 1 - int(starting_zone == "hand"),
             len(engine.state.players["A"].zones["hand"]),
@@ -1531,14 +1506,13 @@ class FixedControllerEffectSequenceRuntimeTests(unittest.TestCase):
             ),
         )
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"top": [expected[1]], "bottom": [expected[0]]},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual(library_before, tuple(engine.state.players["A"].zones["library"]))
         self.assertEqual(life_before, engine.state.players["A"].life)
@@ -1581,8 +1555,7 @@ class FixedControllerEffectSequenceRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = self.choose(session, "A", [drawn_refs[0]])
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, self.choose, session, "A", [drawn_refs[0]])
         self.assertEqual(
             "exile",
             engine._resolve_object("A", drawn_refs[0]).zone,
@@ -1623,8 +1596,7 @@ class FixedControllerEffectSequenceRuntimeTests(unittest.TestCase):
                 for event in engine.state.events[event_start:]
             )
         )
-        accepted = self.choose(session, "A", [discarded.ref])
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, self.choose, session, "A", [discarded.ref])
         self.assertEqual("graveyard", discarded.zone)
         relevant = [
             event.code
@@ -1653,14 +1625,13 @@ class FixedControllerEffectSequenceRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(engine.state)
         event_count = len(engine.state.events)
 
-        rejected = self.choose(session, "A", [stale.ref])
-
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, self.choose, session, "A", [stale.ref])
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual(event_count, len(engine.state.events))
 
 
 from common import ROOT
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 
 
@@ -1724,8 +1695,7 @@ class PaidConvokedConniveTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(prior, authoritative_state_hash(game.state))
         if pay_with_creatures:
             command["convoke_cards"] = [row.ref for row in victims]
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game, victims, unrelated, discard
 
     def _verify_paid(self):
@@ -1748,8 +1718,7 @@ class PaidConvokedConniveTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {**command, "cards": [row.ref for row in paid]}).ok)
         self.assertEqual(prior, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        ordered = game.act("pilot:A", command)
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, game.act, "pilot:A", command)
         for index, tool in enumerate(discard):
             before = game.state.players["A"].zones["hand"]
             self.assertIn(tool.object_id, before)

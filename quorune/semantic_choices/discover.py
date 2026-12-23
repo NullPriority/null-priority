@@ -18,6 +18,7 @@ from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .discover_cast import DiscoverCastChoiceHandler
 from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 def _identity(row):
@@ -25,9 +26,12 @@ def _identity(row):
 
 
 def _automatic(effect, follow=None, intents=(), *, reason='Continue the current Discover procedure.'):
-    return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
-        preparation_intents=tuple(intents),auto_continue=AutoContinue(
-            reason=reason, prepend_effects=(FrozenMap(follow),) if follow is not None else ()))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=tuple(intents),
+        reason=reason,
+        prepend_effects=(FrozenMap(follow),) if follow is not None else (),
+    )
 
 
 def _after_pending(progress,pending,query,actor):

@@ -1,5 +1,6 @@
 """Native Ral cast coin and transformed-entry-loyalty rules."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -146,8 +147,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act(principal, {"action_id": "choose", "choice": "apply"}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         command = {"action_id": "choose", "choice": "decline"}
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         game = self.replay(game, load=True)
         after = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
@@ -167,8 +167,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         returned = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", "A", BACK), (returned.zone, returned.controller, returned.active_face))
         self.assertEqual(4, returned.counters["loyalty"])
@@ -180,8 +179,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         game, source, _ = self.game_with_flip(self.ordinary_scene, won=True)
         incarnation = game.state.cards[source.object_id].logical_object_id
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        declined = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         current = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", FRONT, incarnation), (current.zone, current.active_face, current.logical_object_id))
         self.assertEqual(1, len(self.flip_events(game)))
@@ -202,8 +200,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         original = self.add_ral(game, owner="B", controller="B")
         clone = self.add(game.engine, "Clone", zone="hand")
         draw = self.add(game.engine, "Divination", zone="hand")
-        self.prepare(game, mana={"C": 4, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 2})
         self.cast_for(game, "A", clone)
         pending = self.resolve(game)
         self.assertEqual("replacement.order", pending.kind)
@@ -220,8 +217,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         game, clone, original = self.game_with_flip(self.clone_scene, won=True)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         exiled = game.state.cards[clone.object_id]
         self.assertEqual(("exile", "Clone"), (exiled.zone, exiled.printed_name))
         self.assertEqual("battlefield", game.state.cards[original.object_id].zone)

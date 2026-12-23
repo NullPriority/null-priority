@@ -29,6 +29,7 @@ from ..semantic_runtime.draw_library_anoint_compleat_runtime import (
     legal_battlefield_creatures,
     legal_controlled_battlefield_creatures,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -37,20 +38,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 @dataclass(frozen=True)
@@ -72,18 +63,15 @@ class AnointWithAfflictionChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_battlefield_creatures(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{ANOINT_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -94,10 +82,6 @@ class AnointWithAfflictionChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -115,13 +99,11 @@ class AnointWithAfflictionChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target creature for {ANOINT_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                AnointWithAfflictionIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                ),
+        return intent_completion(
+            intent=AnointWithAfflictionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
             ),
         )
 
@@ -145,18 +127,15 @@ class CompleatDevotionChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_controlled_battlefield_creatures(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_controlled_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_controlled_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{COMPLEAT_NAME}: Choose target creature you control.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -167,10 +146,6 @@ class CompleatDevotionChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -188,15 +163,13 @@ class CompleatDevotionChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal controlled creature target for {COMPLEAT_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                CompleatDevotionIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    power_bonus=2,
-                    toughness_bonus=2,
-                ),
+        return intent_completion(
+            intent=CompleatDevotionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                power_bonus=2,
+                toughness_bonus=2,
             ),
         )
 

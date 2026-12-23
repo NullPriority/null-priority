@@ -53,16 +53,12 @@ def compile_thousand_moons_smithy_faces(
                 closure = gate.closure
                 span1 = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
                 text1 = face.oracle_text[span1.start:span1.end]
-                blocked1 = (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=text1,
-                        span=span1,
-                        reason="Thousand Moons Smithy requires Gnome Soldier */* CDA token creation authority.",
-                        blockers=gate.blockers,
-                    ),
-                ) if gate.blockers else ()
+                blocked1 = gate.blocked_residuals(
+                    residuals,
+                    text=text1,
+                    span=span1,
+                    reason="Thousand Moons Smithy requires Gnome Soldier */* CDA token creation authority.",
+                )
                 etb_node = OracleNode(
                     node_id=f"{face.face_id}:n1",
                     kind="triggered_ability",
@@ -81,24 +77,17 @@ def compile_thousand_moons_smithy_faces(
                         "cr-604-3-cda",
                     ),
                     residual_ids=blocked1,
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure else (),
-                    capability_profile=closure.profile if closure else None,
-                    capability_fingerprint=closure.fingerprint if closure else None,
+                    **gate.node_capabilities(),
                 )
 
                 span2 = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
                 text2 = face.oracle_text[span2.start:span2.end]
-                blocked2 = (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=text2,
-                        span=span2,
-                        reason="Thousand Moons Smithy requires optional tap-five artifacts/creatures transform authority.",
-                        blockers=gate.blockers,
-                    ),
-                ) if gate.blockers else ()
+                blocked2 = gate.blocked_residuals(
+                    residuals,
+                    text=text2,
+                    span=span2,
+                    reason="Thousand Moons Smithy requires optional tap-five artifacts/creatures transform authority.",
+                )
                 main_node = OracleNode(
                     node_id=f"{face.face_id}:n2",
                     kind="triggered_ability",
@@ -118,10 +107,7 @@ def compile_thousand_moons_smithy_faces(
                         "cr-701-21-tap",
                     ),
                     residual_ids=blocked2,
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure else (),
-                    capability_profile=closure.profile if closure else None,
-                    capability_fingerprint=closure.fingerprint if closure else None,
+                    **gate.node_capabilities(),
                 )
                 updated.append(
                     OracleFaceIR(

@@ -42,6 +42,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -126,18 +127,14 @@ class EssenceBacklashChoiceHandler:
         if not target_spell_ref:
             targets = legal_creature_spell_targets(host_or_query, exclude_ref=source_ref)
             if not targets:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="essence_backlash_no_legal_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        EssenceBacklashIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_spell_ref="",
-                            had_target=False,
-                            target_illegal=True,
-                        ),
+                return automatic_preparation(
+                    reason="essence_backlash_no_legal_target",
+                    intent=EssenceBacklashIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_spell_ref="",
+                        had_target=False,
+                        target_illegal=True,
                     ),
                 )
             continuation = {
@@ -165,26 +162,20 @@ class EssenceBacklashChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         target_item = find_stack_item_by_ref(host_or_query, target_spell_ref)
         if target_illegal or target_item is None or not is_creature_spell(host_or_query, target_item):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="essence_backlash_target_illegal"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    EssenceBacklashIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_spell_ref=target_spell_ref,
-                        prevented_damage=prevented_damage,
-                        had_target=had_target,
-                        target_illegal=True,
-                    ),
+            return automatic_preparation(
+                reason="essence_backlash_target_illegal",
+                intent=EssenceBacklashIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_spell_ref=target_spell_ref,
+                    prevented_damage=prevented_damage,
+                    had_target=had_target,
+                    target_illegal=True,
                 ),
             )
 
@@ -192,30 +183,24 @@ class EssenceBacklashChoiceHandler:
         uncounterable = is_spell_uncounterable(host_or_query, target_item)
         spell_power = resolve_creature_spell_power(host_or_query, target_item, effect)
         damage_dealt = max(0, max(0, spell_power) - max(0, prevented_damage))
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason=(
-                    "essence_backlash_uncounterable_damage_only"
-                    if uncounterable
-                    else "essence_backlash_counter_and_damage"
-                )
+        return automatic_preparation(
+            reason=(
+                "essence_backlash_uncounterable_damage_only"
+                if uncounterable
+                else "essence_backlash_counter_and_damage"
             ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                EssenceBacklashIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_spell_ref=target_spell_ref,
-                    target_controller=target_controller,
-                    spell_power=spell_power,
-                    damage_dealt=damage_dealt,
-                    prevented_damage=max(0, prevented_damage),
-                    countered=not uncounterable,
-                    uncounterable=uncounterable,
-                    had_target=had_target,
-                    target_illegal=False,
-                ),
+            intent=EssenceBacklashIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_spell_ref=target_spell_ref,
+                target_controller=target_controller,
+                spell_power=spell_power,
+                damage_dealt=damage_dealt,
+                prevented_damage=max(0, prevented_damage),
+                countered=not uncounterable,
+                uncounterable=uncounterable,
+                had_target=had_target,
+                target_illegal=False,
             ),
         )
 
@@ -239,16 +224,14 @@ class EssenceBacklashChoiceHandler:
             )
         target_item = find_stack_item_by_ref(host_or_query, chosen)
         if target_item is None or not is_creature_spell(host_or_query, target_item):
-            return SemanticChoiceCompletion(
-                intents=(
-                    EssenceBacklashIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_spell_ref=chosen,
-                        prevented_damage=max(0, prevented_damage),
-                        had_target=True,
-                        target_illegal=True,
-                    ),
+            return intent_completion(
+                intent=EssenceBacklashIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_spell_ref=chosen,
+                    prevented_damage=max(0, prevented_damage),
+                    had_target=True,
+                    target_illegal=True,
                 ),
             )
         target_controller = str(getattr(target_item, "controller", "") or "")
@@ -257,21 +240,19 @@ class EssenceBacklashChoiceHandler:
             host_or_query, target_item, continuation_effect
         )
         damage_dealt = max(0, max(0, spell_power) - max(0, prevented_damage))
-        return SemanticChoiceCompletion(
-            intents=(
-                EssenceBacklashIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_spell_ref=chosen,
-                    target_controller=target_controller,
-                    spell_power=spell_power,
-                    damage_dealt=damage_dealt,
-                    prevented_damage=max(0, prevented_damage),
-                    countered=not uncounterable,
-                    uncounterable=uncounterable,
-                    had_target=True,
-                    target_illegal=False,
-                ),
+        return intent_completion(
+            intent=EssenceBacklashIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_spell_ref=chosen,
+                target_controller=target_controller,
+                spell_power=spell_power,
+                damage_dealt=damage_dealt,
+                prevented_damage=max(0, prevented_damage),
+                countered=not uncounterable,
+                uncounterable=uncounterable,
+                had_target=True,
+                target_illegal=False,
             ),
         )
 
@@ -306,16 +287,12 @@ class TabletOfTheGuildsChooseColorsHandler:
 
         if "chosen_colors" in effect:
             chosen = _extract_color_pair({"chosen_colors": effect.get("chosen_colors")})
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="tablet_colors_already_chosen"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    TabletOfTheGuildsChooseColorsIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        chosen_colors=chosen,
-                    ),
+            return automatic_preparation(
+                reason="tablet_colors_already_chosen",
+                intent=TabletOfTheGuildsChooseColorsIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    chosen_colors=chosen,
                 ),
             )
 
@@ -356,9 +333,7 @@ class TabletOfTheGuildsChooseColorsHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         continuation = {
@@ -385,9 +360,7 @@ class TabletOfTheGuildsChooseColorsHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -405,13 +378,11 @@ class TabletOfTheGuildsChooseColorsHandler:
             # Allow direct two-color submission or single first_color step.
             if isinstance(response, Mapping) and "chosen_colors" in response:
                 chosen = _extract_color_pair(response)
-                return SemanticChoiceCompletion(
-                    intents=(
-                        TabletOfTheGuildsChooseColorsIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            chosen_colors=chosen,
-                        ),
+                return intent_completion(
+                    intent=TabletOfTheGuildsChooseColorsIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        chosen_colors=chosen,
                     ),
                 )
             raw_first = _extract_str(response, "first_color", "color", "value", "choice")
@@ -447,13 +418,11 @@ class TabletOfTheGuildsChooseColorsHandler:
                 f"{TABLET_OF_THE_GUILDS_NAME}: must choose two different colors, "
                 f"got duplicate {second_code!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                TabletOfTheGuildsChooseColorsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    chosen_colors=(first_code, second_code),
-                ),
+        return intent_completion(
+            intent=TabletOfTheGuildsChooseColorsIntent(
+                controller=controller,
+                source_ref=source_ref,
+                chosen_colors=(first_code, second_code),
             ),
         )
 
@@ -496,44 +465,34 @@ class TabletOfTheGuildsCastLifegainHandler:
         spell_colors = resolve_spell_colors(host_or_query, item, effect)
 
         if caster != controller or not chosen:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="tablet_trigger_not_applicable"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    TabletOfTheGuildsCastLifegainIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        caster=caster,
-                        spell_ref=spell_ref,
-                        chosen_colors=chosen,
-                        spell_colors=spell_colors,
-                        matching_colors=(),
-                        life_gained=0,
-                        triggered=False,
-                    ),
-                ),
-            )
-
-        matching, life_gained = evaluate_tablet_lifegain(chosen, spell_colors)
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason="tablet_life_gain" if life_gained > 0 else "tablet_no_color_match"
-            ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                TabletOfTheGuildsCastLifegainIntent(
+            return automatic_preparation(
+                reason="tablet_trigger_not_applicable",
+                intent=TabletOfTheGuildsCastLifegainIntent(
                     controller=controller,
                     source_ref=source_ref,
                     caster=caster,
                     spell_ref=spell_ref,
                     chosen_colors=chosen,
                     spell_colors=spell_colors,
-                    matching_colors=matching,
-                    life_gained=life_gained,
-                    triggered=life_gained > 0,
+                    matching_colors=(),
+                    life_gained=0,
+                    triggered=False,
                 ),
+            )
+
+        matching, life_gained = evaluate_tablet_lifegain(chosen, spell_colors)
+        return automatic_preparation(
+            reason="tablet_life_gain" if life_gained > 0 else "tablet_no_color_match",
+            intent=TabletOfTheGuildsCastLifegainIntent(
+                controller=controller,
+                source_ref=source_ref,
+                caster=caster,
+                spell_ref=spell_ref,
+                chosen_colors=chosen,
+                spell_colors=spell_colors,
+                matching_colors=matching,
+                life_gained=life_gained,
+                triggered=life_gained > 0,
             ),
         )
 

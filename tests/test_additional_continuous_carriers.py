@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -91,8 +92,7 @@ class AdditionalContinuousCarrierTests(unittest.TestCase):
                 command = {'action_id':'choose','replacement':choices[0]['id']}
             else:
                 return decision
-            result = s.act(principal,command)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, s.act, principal,command)
         self.fail('Additional carrier stack did not settle')
 
     def test_all_six_normally_bind_complete_current_trusted_programs(self):
@@ -155,8 +155,7 @@ class AdditionalContinuousCarrierTests(unittest.TestCase):
         green = self.add(s.engine,'Grizzly Bears',seat='B',ref='veto-green-blocker')
         colorless = self.add(s.engine,'Ornithopter',seat='B')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s,mana={'C':2,'R':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':2,'R':1})
         self.cast(s,source,payment={'C':2,'R':1})
         self.assertIsNone(self.resolve(s))
         self.attack(s,{attacker.ref:'B'})
@@ -195,8 +194,7 @@ class AdditionalContinuousCarrierTests(unittest.TestCase):
         s = self.session(828030)
         area,wolf,aura,bear,other,wall,foreign_wall,blocker,plains,private = self.band_setup(s,paid=True)
         haste = self.add(s.engine,'Expedite',zone='hand')
-        self.prepare(s,mana={'C':5,'G':1,'W':3,'R':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':5,'G':1,'W':3,'R':1})
         self.cast(s,wolf,payment={'C':2,'G':1}); self.assertIsNone(self.resolve(s))
         self.assertNotIn('banding',self.keywords(s,wolf))
         command = {'action_id':'play-land:'+plains.ref}
@@ -233,8 +231,7 @@ class AdditionalContinuousCarrierTests(unittest.TestCase):
         area,wolf,aura,bear,other,wall,foreign_wall,blocker,plains,private = self.band_setup(s,paid=False)
         bounces = [self.add(s.engine,'Boomerang',zone='hand',ref='carrier-bounce-'+str(i)) for i in range(3)]
         lands = [self.add(s.engine,'Island',ref='carrier-blue-land-'+str(i)) for i in range(6)]
-        self.prepare(s,mana={'C':2,'W':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':2,'W':1})
         self.cast(s,aura,[bear.ref],payment={'C':2,'W':1}); self.assertIsNone(self.resolve(s))
         for c in lands[:2]:self.activate(s,c)
         self.cast(s,bounces[0],[area.ref],payment={'U':2}); self.assertIsNone(self.resolve(s))
@@ -273,8 +270,7 @@ class AdditionalContinuousCarrierTests(unittest.TestCase):
         self.add(s.engine,'Generic Bound Commander',seat='D',zone='hand',ref='carrier-commander-registration')
         commander = next(s.state.cards[oid] for oid in s.state.players['A'].zones['command'])
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s,mana={'C':5,'U':2,'W':2,'R':2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':5,'U':2,'W':2,'R':2})
         self.cast(s,kraken,payment={'C':3,'U':2}); self.assertIsNone(self.settle(s))
         self.cast(s,sky,payment={'C':2,'W':1}); self.assertIsNone(self.settle(s))
         self.assertEqual(5,self.stat(s,kraken))
@@ -291,8 +287,7 @@ class AdditionalContinuousCarrierTests(unittest.TestCase):
         self.block(s,{blocker.ref:sky.ref},valid=False)
         self.block(s,{blocker.ref:kraken.ref})
         while s.state.pending_decision is not None and s.state.pending_decision.kind == 'combat.blockers':
-            result = s.act(s.pending_principals()[0],{'action_id':'block','blocks':{}})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, s.act, s.pending_principals()[0],{'action_id':'block','blocks':{}})
         self.assertTrue(s.state.stack)
         self.activate(s,foreign_island,seat='B')
         self.reject(s,{'action_id':'cast:'+hostile.ref,'targets':[kraken.ref],'pay':'auto'},'B')

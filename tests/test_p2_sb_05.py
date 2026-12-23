@@ -30,6 +30,7 @@ import _quorune_rules_native
 from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage import damage_proposal, resolve_damage_batch
 from quorune.deck import DeckDefinition, DeckEntry
@@ -228,7 +229,7 @@ def _add_synthetic(
     is_token: bool = False,
 ) -> CardInstance:
     mv = sum(int(x) for x in re.findall(r"\{(\d+)\}", mana_cost)) + len(re.findall(r"\{[WUBRGC]\}", mana_cost))
-    rec = CardRecord(
+    rec = minimal_card_record(
         oracle_id=f"synth-sb05-{name.lower().replace(' ', '-')}-{mv}",
         name=name,
         mana_cost=mana_cost,
@@ -237,17 +238,10 @@ def _add_synthetic(
         oracle_text="",
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
         colors=colors,
         color_identity=colors,
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
         released_at="2024-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
     engine._p2_sb05_synth[rec.oracle_id] = rec  # type: ignore[attr-defined]
     return _attach_card(engine, rec, seat, zone, is_token=is_token)

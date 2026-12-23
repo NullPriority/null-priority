@@ -85,6 +85,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_20_choices ===
@@ -144,20 +145,15 @@ class BrimazIncubateChoiceHandler:
             raise SemanticChoiceError("Brimaz incubate requires a valid actor")
         amount = max(0, int(effect.get("_mana_value", 0) or 0))
         source_ref = str(effect.get("_source_ref") or BRIMAZ_NAME)
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(
-                BrimazIncubateIntent(
-                    actor=actor,
-                    amount=amount,
-                    source_ref=source_ref,
-                    reason=BRIMAZ_NAME,
-                ),
+            intent=BrimazIncubateIntent(
+                actor=actor,
+                amount=amount,
+                source_ref=source_ref,
+                reason=BRIMAZ_NAME,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{BRIMAZ_NAME}: incubate {amount}.",
-            ),
+            reason=f"{BRIMAZ_NAME}: incubate {amount}.",
         )
 
     def complete(
@@ -202,33 +198,26 @@ class BrimazProliferateChoiceHandler:
             raise SemanticChoiceError("Brimaz proliferate requires a valid actor")
         candidates = _eligible_counter_permanents(context.query)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    BrimazProliferateIntent(actor=actor, reason=BRIMAZ_NAME),
-                ),
-                auto_continue=AutoContinue(
-                    reason="No permanents with counters to proliferate.",
-                ),
+                intent=BrimazProliferateIntent(actor=actor, reason=BRIMAZ_NAME),
+                reason="No permanents with counters to proliferate.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{BRIMAZ_NAME}: Choose any number of permanents with counters to proliferate.",
-                choice=ObjectChoice(
-                    "permanents",
-                    candidates,
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=len(candidates),
-                    optional=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": BRIMAZ_NAME,
-                        "optional": True,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{BRIMAZ_NAME}: Choose any number of permanents with counters to proliferate.",
+            choice=ObjectChoice(
+                "permanents",
+                candidates,
+                ("battlefield",),
+                minimum=0,
+                maximum=len(candidates),
+                optional=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": BRIMAZ_NAME,
+                    "optional": True,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -268,14 +257,12 @@ class BrimazProliferateChoiceHandler:
                 raise SemanticChoiceError(f"Permanent {ref!r} is not eligible to proliferate")
             if ref not in chosen:
                 chosen.append(ref)
-        return SemanticChoiceCompletion(
-            intents=(
-                BrimazProliferateIntent(
-                    actor=actor,
-                    permanent_refs=tuple(chosen),
-                    reason=BRIMAZ_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=BrimazProliferateIntent(
+                actor=actor,
+                permanent_refs=tuple(chosen),
+                reason=BRIMAZ_NAME,
+            ),
         )
 
 
@@ -338,23 +325,21 @@ class DromokasCommandChoiceHandler:
         ):
             candidates = _sacrificable_enchantment_refs(context.query, str(sacrifice_player))
             if len(candidates) > 1:
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=f"{DROMOKAS_COMMAND_NAME}: Choose an enchantment you control to sacrifice.",
-                        choice=ObjectChoice(
-                            "enchantment",
-                            candidates,
-                            ("battlefield",),
-                            minimum=1,
-                            maximum=1,
-                            optional=False,
-                        ),
-                        public_context=FrozenMap(
-                            {
-                                "card_name": DROMOKAS_COMMAND_NAME,
-                                "modes": ordered_modes,
-                            }
-                        ),
+                return requested_preparation(
+                    prompt=f"{DROMOKAS_COMMAND_NAME}: Choose an enchantment you control to sacrifice.",
+                    choice=ObjectChoice(
+                        "enchantment",
+                        candidates,
+                        ("battlefield",),
+                        minimum=1,
+                        maximum=1,
+                        optional=False,
+                    ),
+                    public_context=FrozenMap(
+                        {
+                            "card_name": DROMOKAS_COMMAND_NAME,
+                            "modes": ordered_modes,
+                        }
                     ),
                     continuation_effect=FrozenMap(
                         {
@@ -368,26 +353,21 @@ class DromokasCommandChoiceHandler:
             if len(candidates) == 1:
                 sacrifice_ench_ref = candidates[0]
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(
-                DromokasCommandIntent(
-                    actor=actor,
-                    modes=ordered_modes,
-                    prevent_spell_stack_id=effect.get("_prevent_spell_stack_id"),
-                    sacrifice_player=sacrifice_player,
-                    sacrifice_enchantment_ref=sacrifice_ench_ref,
-                    counter_creature_ref=effect.get("_counter_creature_ref"),
-                    fight_own_creature_ref=effect.get("_fight_own_creature_ref"),
-                    fight_opposing_creature_ref=effect.get("_fight_opposing_creature_ref"),
-                    source_object_id=effect.get("_source_object_id"),
-                    reason=DROMOKAS_COMMAND_NAME,
-                ),
+            intent=DromokasCommandIntent(
+                actor=actor,
+                modes=ordered_modes,
+                prevent_spell_stack_id=effect.get("_prevent_spell_stack_id"),
+                sacrifice_player=sacrifice_player,
+                sacrifice_enchantment_ref=sacrifice_ench_ref,
+                counter_creature_ref=effect.get("_counter_creature_ref"),
+                fight_own_creature_ref=effect.get("_fight_own_creature_ref"),
+                fight_opposing_creature_ref=effect.get("_fight_opposing_creature_ref"),
+                source_object_id=effect.get("_source_object_id"),
+                reason=DROMOKAS_COMMAND_NAME,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{DROMOKAS_COMMAND_NAME}: resolving modes {', '.join(ordered_modes)}.",
-            ),
+            reason=f"{DROMOKAS_COMMAND_NAME}: resolving modes {', '.join(ordered_modes)}.",
         )
 
     def complete(
@@ -416,21 +396,19 @@ class DromokasCommandChoiceHandler:
         if type(ref) is not str or ref not in set(candidates):
             raise SemanticChoiceError(f"Enchantment {ref!r} is not a valid sacrifice choice")
         ordered_modes = tuple(m for m in DROMOKAS_MODE_ORDER if m in raw_modes)
-        return SemanticChoiceCompletion(
-            intents=(
-                DromokasCommandIntent(
-                    actor=actor,
-                    modes=ordered_modes,
-                    prevent_spell_stack_id=effect.get("_prevent_spell_stack_id"),
-                    sacrifice_player=effect.get("_sacrifice_player"),
-                    sacrifice_enchantment_ref=ref,
-                    counter_creature_ref=effect.get("_counter_creature_ref"),
-                    fight_own_creature_ref=effect.get("_fight_own_creature_ref"),
-                    fight_opposing_creature_ref=effect.get("_fight_opposing_creature_ref"),
-                    source_object_id=effect.get("_source_object_id"),
-                    reason=DROMOKAS_COMMAND_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=DromokasCommandIntent(
+                actor=actor,
+                modes=ordered_modes,
+                prevent_spell_stack_id=effect.get("_prevent_spell_stack_id"),
+                sacrifice_player=effect.get("_sacrifice_player"),
+                sacrifice_enchantment_ref=ref,
+                counter_creature_ref=effect.get("_counter_creature_ref"),
+                fight_own_creature_ref=effect.get("_fight_own_creature_ref"),
+                fight_opposing_creature_ref=effect.get("_fight_opposing_creature_ref"),
+                source_object_id=effect.get("_source_object_id"),
+                reason=DROMOKAS_COMMAND_NAME,
+            ),
         )
 
 
@@ -453,13 +431,9 @@ class DromokasCommandModeDescriptorChoiceHandler:
         del context
         if effect.get("p2_b3_20_version") != 1:
             raise SemanticChoiceError("Dromoka's Command mode descriptor version is invalid")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(),
-            auto_continue=AutoContinue(
-                reason=f"{DROMOKAS_COMMAND_NAME}: mode descriptor executed via modal handler.",
-            ),
+            reason=f"{DROMOKAS_COMMAND_NAME}: mode descriptor executed via modal handler.",
         )
 
     def complete(
@@ -611,14 +585,10 @@ class ManholeMissileChoiceHandler:
                 damage=damage,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -627,9 +597,6 @@ class ManholeMissileChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -644,7 +611,6 @@ class ManholeMissileChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -686,7 +652,7 @@ class ManholeMissileChoiceHandler:
                 "turn_sequence": turn_seq,
             }
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(followup,))
+        return intent_completion(intent=intent, prepend_effects=(followup,))
 
 
 # ---------------------------------------------------------------------------
@@ -716,13 +682,9 @@ class ManholeMissileTuckChoiceHandler:
         if effect.get("p2_b5_40_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_40_version for {MANHOLE_MISSILE_NAME}")
         if effect.get("damage_fizzled"):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="target_fizzled_skip_tuck_draw",
-                    prepend_effects=(),
-                ),
+                reason="target_fizzled_skip_tuck_draw",
             )
         actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
@@ -735,13 +697,9 @@ class ManholeMissileTuckChoiceHandler:
         )
 
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="no_card_in_hand_to_tuck",
-                    prepend_effects=(),
-                ),
+                reason="no_card_in_hand_to_tuck",
             )
 
         continuation = FrozenMap(
@@ -761,8 +719,6 @@ class ManholeMissileTuckChoiceHandler:
                 legal_refs=legal,
                 zones=("hand",),
                 minimum=0,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -777,7 +733,6 @@ class ManholeMissileTuckChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -806,7 +761,7 @@ class ManholeMissileTuckChoiceHandler:
             card_ref=card_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -843,10 +798,9 @@ class MikeyMonaEtbChoiceHandler:
             else legal_in_game_players(context)
         )
         if not players:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(reason="no_in_game_players", prepend_effects=()),
+                reason="no_in_game_players",
             )
         modes = MIKEY_MONA_ALL_MODES if len(players) >= 2 else MIKEY_MONA_SINGLE_MODES
         continuation = FrozenMap(
@@ -877,7 +831,6 @@ class MikeyMonaEtbChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -914,7 +867,7 @@ class MikeyMonaEtbChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             )
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(followup,))
+            return SemanticChoiceCompletion(prepend_effects=(followup,))
 
         if mode == MIKEY_MONA_MODE_REGROW:
             followup = FrozenMap(
@@ -927,7 +880,7 @@ class MikeyMonaEtbChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             )
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(followup,))
+            return SemanticChoiceCompletion(prepend_effects=(followup,))
 
         # mode == "both": chain regrow AFTER counters target player is chosen so
         # the second mode explicitly excludes the first mode's target player.
@@ -943,7 +896,7 @@ class MikeyMonaEtbChoiceHandler:
                 "turn_sequence": turn_seq,
             }
         )
-        return SemanticChoiceCompletion(intents=(), prepend_effects=(followup,))
+        return SemanticChoiceCompletion(prepend_effects=(followup,))
 
 
 # ---------------------------------------------------------------------------
@@ -987,10 +940,9 @@ class MikeyMonaCountersChoiceHandler:
         )
 
         if not legal_players:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(reason="no_legal_target_player", prepend_effects=()),
+                reason="no_legal_target_player",
             )
 
         continuation = FrozenMap(
@@ -1025,7 +977,6 @@ class MikeyMonaCountersChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1077,7 +1028,7 @@ class MikeyMonaCountersChoiceHandler:
                 }
             )
             followups.append(regrow_effect)
-        return SemanticChoiceCompletion(intents=(), prepend_effects=tuple(followups))
+        return SemanticChoiceCompletion(prepend_effects=tuple(followups))
 
 
 @dataclass(frozen=True, slots=True)
@@ -1136,14 +1087,10 @@ class MikeyMonaCountersPickChoiceHandler:
                 counter_count=counter_count,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="target_player_controls_no_creatures",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="target_player_controls_no_creatures",
             )
 
         request = SemanticChoiceRequest(
@@ -1152,9 +1099,6 @@ class MikeyMonaCountersPickChoiceHandler:
                 field_name="creature_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1170,7 +1114,6 @@ class MikeyMonaCountersPickChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1203,7 +1146,7 @@ class MikeyMonaCountersPickChoiceHandler:
             counter_count=counter_count,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1243,10 +1186,9 @@ class MikeyMonaRegrowChoiceHandler:
         )
 
         if not legal_players:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(reason="no_legal_target_player", prepend_effects=()),
+                reason="no_legal_target_player",
             )
 
         continuation = FrozenMap(
@@ -1279,7 +1221,6 @@ class MikeyMonaRegrowChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1315,7 +1256,7 @@ class MikeyMonaRegrowChoiceHandler:
                 "turn_sequence": turn_seq,
             }
         )
-        return SemanticChoiceCompletion(intents=(), prepend_effects=(pick_effect,))
+        return SemanticChoiceCompletion(prepend_effects=(pick_effect,))
 
 
 @dataclass(frozen=True, slots=True)
@@ -1370,14 +1311,10 @@ class MikeyMonaRegrowPickChoiceHandler:
                 card_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="target_player_no_creature_or_land_in_graveyard",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="target_player_no_creature_or_land_in_graveyard",
             )
 
         request = SemanticChoiceRequest(
@@ -1386,9 +1323,6 @@ class MikeyMonaRegrowPickChoiceHandler:
                 field_name="card_ref",
                 legal_refs=legal,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1404,7 +1338,6 @@ class MikeyMonaRegrowPickChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1435,7 +1368,7 @@ class MikeyMonaRegrowPickChoiceHandler:
             card_ref=card_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_40_CHOICE_HANDLERS = (

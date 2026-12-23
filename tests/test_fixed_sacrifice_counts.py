@@ -1,4 +1,5 @@
 """Printed sacrifice counts use existing APNAP choices and ordered results."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -136,8 +137,7 @@ class FixedSacrificeCountNativeTests(InheritedNativeFixture, unittest.TestCase):
         if count > 1:
             self.reject(s, seat, {**command, 'cards': refs[:-1]})
             self.reject(s, seat, {**command, 'cards': [refs[0]]*count})
-        result = s.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:'+seat, command)
 
     def token_scene(self, name, count, *, replaced=False, finish=True):
         bodies = {}
@@ -211,8 +211,7 @@ class FixedSacrificeCountNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         session, source, private = self.start("Blasphemous Edict", before=before)
         cast = {"action_id": f"cast:{source.ref}", "cost_option": "plain-alternative-ab1", "pay": "auto"}
-        result = session.act("pilot:A", cast)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", cast)
         self.assertIsNotNone(self.resolve(session))
         selected = {"A": bodies["A"][:13], "B": bodies["B"], "D": bodies["D"]}
         earlier = {}
@@ -255,8 +254,7 @@ class FixedSacrificeCountNativeTests(InheritedNativeFixture, unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "injected final ordered sacrifice failure"):
                         session.act("pilot:" + owner, command)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-            result = session.act("pilot:" + owner, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:" + owner, command)
             if owner == "A":
                 self.assertTrue(all(session.state.cards[card.object_id].zone == "battlefield"
                                     for rows in bodies.values() for card in rows))
@@ -309,8 +307,7 @@ class FixedSacrificeCountNativeTests(InheritedNativeFixture, unittest.TestCase):
                    if row['id'].startswith('activate:'+source.ref+':'))
         command = {'action_id': row['id'], 'pay': 'auto'}
         self.reject(s, 'D', command)
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertIsNotNone(self.resolve(s))
         self.assertEqual(3, s.state.cards[source.object_id].counters['+1/+1'])
         self.assertEqual(3, s.state.cards[source.object_id].monstrous_value)
@@ -318,8 +315,7 @@ class FixedSacrificeCountNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.choice(s, 'B', lands['B'], 2)
         self.assertIsNone(self.resolve(s))
         self.priority(s, 'A')
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertIsNone(self.resolve(s))
         self.assertEqual(3, s.state.cards[source.object_id].counters['+1/+1'])
         self.assertEqual('battlefield', s.state.cards[lands['A'][-1].object_id].zone)
@@ -363,8 +359,7 @@ class FixedSacrificeCountNativeTests(InheritedNativeFixture, unittest.TestCase):
                    if row['id'].startswith('activate:'+source.ref+':'))
         command = {'action_id': row['id'], 'pay': 'auto', 'cost_cards': [c.ref for c in bodies['A']]}
         self.reject(s, 'D', command)
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertTrue(all(s.state.cards[c.object_id].zone == 'graveyard' for c in bodies['A']))
         self.assertIsNotNone(self.resolve(s))
         self.target(s, 'A', ['B'])

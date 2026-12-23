@@ -1,4 +1,5 @@
 """P1 Wizard's Rockets: {X}, {T}, Sacrifice self for X mana in any combination of colors."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
@@ -215,8 +216,7 @@ class FamTailP1WizardsRocketsTests(InheritedNativeFixture, unittest.TestCase):
             game.state.config.semantic_policy = "trusted_only"
             rockets = self.add(game.engine, "Wizard's Rockets", seat="A", zone="hand", ref="rockets")
             self._assert_bound_extended(game, rockets)
-            self.prepare(game, actor="A", active="A", mana={"C": 1})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 1})
             self.cast(game, "A", rockets)
             self.resolve(game)
             self.assertEqual("battlefield", game.state.cards[rockets.object_id].zone)

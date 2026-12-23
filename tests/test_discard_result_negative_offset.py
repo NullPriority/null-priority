@@ -1,4 +1,5 @@
 """Pinned CR107.1b/121.2c/701.9: each committed discard count minus one."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from types import SimpleNamespace
 import json,unittest
@@ -276,8 +277,7 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
                 incoming = {seat: [game.state.cards[oid]
                                    for oid in game.state.players[seat].zones["hand"] if oid != source.object_id]
                             for seat in "ABCD"}
-                self.prepare(game, mana={"C": 3, "B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 1})
                 self.cast(game, "A", source)
                 self.assertEqual("choice.apnap", self.resolve(game).kind)
                 self.assertEqual(["pilot:B"], game.pending_principals())
@@ -319,9 +319,7 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         game = self.session(715117)
         self.hands(game, {"A": 1})
         source = self.add(game.engine, "Syphon Mind", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "B": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([1, 0, 0, 0], [len(game.state.players[seat].zones["hand"]) for seat in "ABCD"])
@@ -335,9 +333,7 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.hands(game, {"B": 1, "C": 1})
         self.add(game.engine, "Lightning Bolt", seat="D", zone="hand")
         source = self.add(game.engine, "Scythe Specter")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "B")])
         self.assertEqual(0, self.trigger_count(game, source))
         self.until(game, lambda current: self.trigger_count(current, source) == 1)
@@ -375,9 +371,7 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
                 source = self.add(game.engine, "Night Patrol")
                 if redirect:
                     self.add(game.engine, "Rest in Peace", seat="D")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(source, "B")])
                 self.assertEqual(1, self.trigger_count(game, source))
                 result = self.resolve(game)

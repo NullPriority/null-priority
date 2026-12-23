@@ -1,4 +1,5 @@
 """Native timing and legality for a selected opponent's next-turn protection."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_personal_turn_protection as retained
 
 from quorune.attachments import attach_objects
@@ -36,22 +38,16 @@ class TargetedOpponentProtectionTests(InheritedNativeFixture, unittest.TestCase)
     until_following_turn = retained.NextPersonalTurnProtectionTests.until_following_turn
     reject = retained.NextPersonalTurnProtectionTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-protection.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/additional-beginning-originals-cards.json",
-            ROOT / "tests/fixtures/next-personal-turn-protection-cards.json",
-            ROOT / "tests/fixtures/static-step-skip-cards.json",
-            ROOT / "tests/fixtures/targeted-opponent-protection-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Target opponent protection", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opponent-protection.sqlite3",
+        sources=(
+            "additional-beginning-originals-cards.json",
+            "next-personal-turn-protection-cards.json",
+            "static-step-skip-cards.json",
+            "targeted-opponent-protection-cards.json",
+        ),
+        deck_name="Target opponent protection",
+    )
 
     def test_exact_oracle_rejects_withdrawal_and_material_neighbors(self):
         card = self.db.lookup(SOURCE, fuzzy=False)
@@ -203,8 +199,7 @@ class TargetedOpponentProtectionTests(InheritedNativeFixture, unittest.TestCase)
             self.add(game.engine, "Plains", seat="C", ref=f"skip-payment-{number}")
         for card in (source, stasis, disenchant):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
         self.cast(game, "A", source, ["C"])
         self.resolve_top(game)
         self.assertTrue(game.state.players["C"].stats.get(PROTECTION))

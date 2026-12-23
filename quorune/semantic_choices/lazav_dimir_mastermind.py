@@ -18,6 +18,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,10 +43,9 @@ class LazavCopyChoiceHandler:
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("Lazav requires a resolved controller seat")
         if type(source_ref) is not str or not source_ref:
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(effect),
-                auto_continue=AutoContinue("Lazav is no longer on the battlefield."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Lazav is no longer on the battlefield.",
             )
         continuation = FrozenMap({
             "op": COPY_OPERATION,

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -57,8 +58,7 @@ class SessionTests(unittest.TestCase):
     def test_nested_declarations_rollback(self):
         session = self.session(70256082)
         source = self.add(session.engine, "Pyromatics", zone="hand", ref="pay282")
-        self.prepare(session, mana={"C": 2, "R": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "R": 2})
         for claim in ({"field": "using_teamwork"}, {"kind": "teamwork"}, {"teamwork_power": 4}):
             self.reject(session, "cast:" + source.ref, targets=["D"], pay="auto",
                         choice_schema={"choices": [claim]})

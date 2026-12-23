@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import FrozenInstanceError
 import json
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from quorune import permanent_exile as exile_module
@@ -80,14 +82,7 @@ class PermanentExileRuleTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def permanent(engine, seat: str, *, card_type: str = "creature"):
@@ -393,7 +388,7 @@ class PermanentExileRuleTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -402,10 +397,9 @@ class PermanentExileRuleTests(unittest.TestCase):
                 "payment": {"C": 7},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -414,7 +408,6 @@ class PermanentExileRuleTests(unittest.TestCase):
                 "payment": {"C": 7},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
 
         committed_target = engine.state.cards[target.object_id]
@@ -481,7 +474,7 @@ class PermanentExileRuleTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -490,10 +483,9 @@ class PermanentExileRuleTests(unittest.TestCase):
                 "payment": {"C": 2, "W": 1},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -502,7 +494,6 @@ class PermanentExileRuleTests(unittest.TestCase):
                 "payment": {"C": 2, "W": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         exile_events = sum(
             event.code == "permanent.exile" for event in engine.state.events
         )

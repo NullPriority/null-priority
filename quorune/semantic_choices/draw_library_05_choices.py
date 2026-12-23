@@ -113,6 +113,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b3_59_choices ===
@@ -150,13 +151,10 @@ class StitchInTimeChoiceHandler:
             source_ref=source_ref,
             reason=STITCH_IN_TIME_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{STITCH_IN_TIME_NAME}: flip a coin for an extra turn",
-            ),
+            intent=intent,
+            reason=f"{STITCH_IN_TIME_NAME}: flip a coin for an extra turn",
         )
 
     def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> Any:
@@ -197,13 +195,10 @@ class CollisionOfRealmsChoiceHandler:
             source_ref=source_ref,
             reason=COLLISION_OF_REALMS_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{COLLISION_OF_REALMS_NAME}: shuffle owned creatures and reveal creature cards",
-            ),
+            intent=intent,
+            reason=f"{COLLISION_OF_REALMS_NAME}: shuffle owned creatures and reveal creature cards",
         )
 
     def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> Any:
@@ -312,8 +307,7 @@ class TaleOfKataraAndTophChoiceHandler:
             amount=amount,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": KATARA_TOPH_OP,
@@ -325,11 +319,8 @@ class TaleOfKataraAndTophChoiceHandler:
                     "amount": amount,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="mandatory_counter_trigger",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="mandatory_counter_trigger",
         )
 
     def complete(
@@ -358,7 +349,7 @@ class TaleOfKataraAndTophChoiceHandler:
             amount=amount,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -422,8 +413,7 @@ class TaleOfMomoCostReductionChoiceHandler:
             creature_left_bf=left_bf,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": TALE_OF_MOMO_COST_OP,
@@ -435,11 +425,8 @@ class TaleOfMomoCostReductionChoiceHandler:
                     "creature_left_bf": left_bf,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="deterministic_cost_reduction",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="deterministic_cost_reduction",
         )
 
     def complete(
@@ -466,7 +453,7 @@ class TaleOfMomoCostReductionChoiceHandler:
             creature_left_bf=left_bf,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -540,8 +527,7 @@ class TaleOfMomoChoiceHandler:
                 searched_library=searched_library,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TALE_OF_MOMO_OP,
@@ -553,11 +539,8 @@ class TaleOfMomoChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_search_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_search_choice",
             )
 
         if not legal:
@@ -569,8 +552,7 @@ class TaleOfMomoChoiceHandler:
                 searched_library=searched_library,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TALE_OF_MOMO_OP,
@@ -582,11 +564,8 @@ class TaleOfMomoChoiceHandler:
                         "target_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_ally_creatures_in_searched_zones",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_ally_creatures_in_searched_zones",
             )
 
         zones = _zones_for_mode(search_mode)
@@ -600,9 +579,7 @@ class TaleOfMomoChoiceHandler:
                 legal_refs=legal,
                 zones=zones,
                 minimum=0,
-                maximum=1,
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -627,7 +604,6 @@ class TaleOfMomoChoiceHandler:
                     "searched_library": searched_library,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -668,7 +644,7 @@ class TaleOfMomoChoiceHandler:
             searched_library=searched_library,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_51_CHOICE_HANDLERS = (
@@ -744,11 +720,9 @@ class CryOfTheCarnariumHandler:
             source_ref=source_ref,
             source_object_id=source_object_id,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="cry_of_the_carnarium_no_choice"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason="cry_of_the_carnarium_no_choice",
+            intent=intent,
         )
 
     def complete(
@@ -765,15 +739,12 @@ class CryOfTheCarnariumHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                CryOfTheCarnariumIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                ),
+        return intent_completion(
+            intent=CryOfTheCarnariumIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
             ),
-            prepend_effects=(),
         )
 
 
@@ -814,11 +785,8 @@ class TestOfTalentsTargetHandler:
         if prebound_target and prebound_target in legal_refs:
             legal_refs = (prebound_target,)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_instant_or_sorcery_spell_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="no_legal_instant_or_sorcery_spell_target",
             )
         request = SemanticChoiceRequest(
             prompt=f"{TEST_NAME}: choose target instant or sorcery spell to counter.",
@@ -826,7 +794,6 @@ class TestOfTalentsTargetHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("stack",),
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -840,7 +807,6 @@ class TestOfTalentsTargetHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": TEST_OP,
@@ -849,7 +815,6 @@ class TestOfTalentsTargetHandler:
                     "source_object_id": source_object_id,
                 }
             ),
-            preparation_intents=(),
         )
 
     def complete(
@@ -917,8 +882,8 @@ class TestOfTalentsTargetHandler:
             "target_player": target_controller,
             "target_name": target_name,
         }
-        return SemanticChoiceCompletion(
-            intents=(counter_intent,),
+        return intent_completion(
+            intent=counter_intent,
             prepend_effects=(exile_effect,),
         )
 
@@ -961,11 +926,9 @@ class TestOfTalentsExileChoiceHandler:
                 target_name=target_name,
                 selected_refs=(),
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_matching_cards_to_exile"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="no_matching_cards_to_exile",
+                intent=intent,
             )
         request = SemanticChoiceRequest(
             prompt=f"{TEST_NAME}: choose any number of cards named '{target_name}' in {target_player}'s graveyard, hand, and library to exile.",
@@ -988,7 +951,6 @@ class TestOfTalentsExileChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": TEST_EXILE_OP,
@@ -999,7 +961,6 @@ class TestOfTalentsExileChoiceHandler:
                     "target_name": target_name,
                 }
             ),
-            preparation_intents=(),
         )
 
     def complete(
@@ -1033,9 +994,8 @@ class TestOfTalentsExileChoiceHandler:
             target_name=target_name,
             selected_refs=tuple(selected_refs),
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1131,9 +1091,8 @@ class MomirVigGreenChoiceHandler:
         creature_refs = _library_creature_refs(host_or_query, controller)
         cont["legal_creature_refs"] = creature_refs
         if not creature_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_creature_cards_in_library"),
+            return automatic_preparation(
+                reason="no_creature_cards_in_library",
                 continuation_effect=FrozenMap(cont),
             )
         request = SemanticChoiceRequest(
@@ -1206,7 +1165,7 @@ class MomirVigGreenChoiceHandler:
             searched=searched,
             selected_ref=selected_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 class MomirVigBlueChoiceHandler:
@@ -1236,9 +1195,8 @@ class MomirVigBlueChoiceHandler:
             cont["source_object_id"] = source_object_id
         if spell_ref:
             cont["spell_ref"] = spell_ref
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="resolve_momir_vig_blue_reveal"),
+        return automatic_preparation(
+            reason="resolve_momir_vig_blue_reveal",
             continuation_effect=FrozenMap(cont),
         )
 
@@ -1261,7 +1219,7 @@ class MomirVigBlueChoiceHandler:
             source_object_id=source_object_id,
             spell_ref=spell_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 class OrzhovPontiffHauntChoiceHandler:
@@ -1296,18 +1254,16 @@ class OrzhovPontiffHauntChoiceHandler:
             cont["source_object_id"] = source_object_id
         if bound_target:
             cont["target_ref"] = bound_target
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="haunt_target_bound"),
+            return automatic_preparation(
+                reason="haunt_target_bound",
                 continuation_effect=FrozenMap(cont),
             )
 
         legal_refs = _battlefield_creature_refs(host_or_query)
         cont["legal_creature_refs"] = legal_refs
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_target_creature_to_haunt"),
+            return automatic_preparation(
+                reason="no_target_creature_to_haunt",
                 continuation_effect=FrozenMap(cont),
             )
         request = SemanticChoiceRequest(
@@ -1316,7 +1272,6 @@ class OrzhovPontiffHauntChoiceHandler:
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1359,7 +1314,7 @@ class OrzhovPontiffHauntChoiceHandler:
             source_object_id=source_object_id,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 class OrzhovPontiffModalChoiceHandler:
@@ -1398,9 +1353,8 @@ class OrzhovPontiffModalChoiceHandler:
             cont["trigger_reason"] = trigger_reason
         if mode is not None:
             cont["mode"] = mode
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="mode_already_chosen"),
+            return automatic_preparation(
+                reason="mode_already_chosen",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -1454,7 +1408,7 @@ class OrzhovPontiffModalChoiceHandler:
             mode=mode,
             trigger_reason=trigger_reason,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B7_37_CHOICE_HANDLERS: tuple[Any, ...] = (

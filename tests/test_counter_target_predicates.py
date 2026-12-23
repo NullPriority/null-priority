@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.compiler.counter_placement_templates import (
@@ -411,14 +413,7 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     def add_permanent(
         self,
@@ -795,25 +790,22 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [illegal.ref]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         # Transaction rollback restores an isolated authoritative state tree;
         # discard pre-rollback object aliases before asserting later mutation.
         legal = engine.state.cards[legal.object_id]
         illegal = engine.state.cards[illegal.object_id]
         missing_counter = engine.state.cards[missing_counter.object_id]
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [legal.ref]},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         for seat in engine.seats:
-            passed = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual(
             2,
             legal.counters.get("+1/+1", 0),

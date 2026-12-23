@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
+from compiler_contract_fixture import assert_pinned_card_program_closed
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import destruction
@@ -59,23 +60,11 @@ class Batch14Wave2Tests(InheritedNativeFixture, unittest.TestCase):
         for name in WAVE2_CARDS:
             with self.subTest(card=name):
                 record = self.pinned_db.lookup(name, fuzzy=False)
-                ir = compile_oracle_card(
-                    record, capability_registry=self.registry, capability_profile="commander_review",
+                assert_pinned_card_program_closed(
+                    self, record, name,
+                    lambda: compile_oracle_card, lambda: compile_best_available_card_program,
+                    lambda: SemanticRegistry, lambda: bind_card_program_runtime,
                 )
-                self.assertEqual("exact", ir.status, (name, ir.material_residuals))
-                self.assertEqual((), ir.material_residuals, name)
-                program = compile_best_available_card_program(
-                    self.pinned_db, record,
-                    semantic_registry=SemanticRegistry(),
-                    capability_registry=self.registry,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"), name)
-                self.assertEqual([], program.trust_closure.get("blockers"), name)
-                bound = bind_card_program_runtime(
-                    program, capability_registry=self.registry, profile="commander_review",
-                )
-                self.assertEqual([], bound.get("blockers"), name)
 
     def test_b14w2_bereavement_previous_controller_discard_guards_and_replay(self):
         record = self.pinned_db.lookup("Bereavement", fuzzy=False)

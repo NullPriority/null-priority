@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 import test_chosen_creature_type_destruction as fixtures
 import json
@@ -17,8 +18,7 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
         bear = self.add(game.engine, "Grizzly Bears", seat="D")
         private = self.add(game.engine, "Generic Bound Growth", seat="B", zone="hand",
                            ref="compound-choice-private")
-        self.prepare(game, mana={"C": 4, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 1})
         self.cast(game, "A", spell)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)

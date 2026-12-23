@@ -14,6 +14,7 @@ from .model import (
     AutoContinue, CastOrDeclineChoice, ScalarChoice, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _COPY = "copy_committed_hand_spell"
 _CHECK_DRAW = "check_artifact_reveal_draw"
@@ -24,8 +25,12 @@ def _draw(player):
 
 
 def _auto(effect, reason, *, effects=(), intents=()):
-    return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=intents,
-                                     auto_continue=AutoContinue(reason, prepend_effects=effects))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=intents,
+        reason=reason,
+        prepend_effects=effects,
+    )
 
 
 def _source_counters(effect, query):
@@ -66,11 +71,11 @@ class RevealChoice:
         top = query.object(refs[0], zones=("library",))
         if top is None or not top.logical_object_id:
             raise SemanticChoiceError("The surveilled library changed")
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest("Reveal the top card of your library?",
-                                  ScalarChoice("choice", ("reveal", "decline")),
-                                  FrozenMap({"operation": self.operation})),
-            FrozenMap({**effect, "_top": top.logical_object_id}),
+        return requested_preparation(
+            prompt="Reveal the top card of your library?",
+            choice=ScalarChoice("choice", ("reveal", "decline")),
+            public_context=FrozenMap({"operation": self.operation}),
+            continuation_effect=FrozenMap({**effect, "_top": top.logical_object_id}),
         )
 
     def complete(self, continuation, response, query):
@@ -89,7 +94,7 @@ class RevealChoice:
             return SemanticChoiceCompletion(intents=(reveal, *_source_counters(effect, query)))
         check = FrozenMap({"op": _CHECK_DRAW, "player": actor, "source_id": effect["source_id"],
                            "incarnation": effect["incarnation"], "_draw_count": len(query.drawn_this_turn(actor))})
-        return SemanticChoiceCompletion(intents=(reveal,), prepend_effects=(_draw(actor), check))
+        return intent_completion(intent=reveal, prepend_effects=(_draw(actor), check))
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,10 +131,11 @@ class HandCastChoice:
         options = tuple(context.query.authorized_cast_options())
         if not options:
             return _auto(effect, "No legal spell to cast", effects=(_draw(context.stack_controller),))
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest("Cast a spell from your hand without paying its mana cost?",
-                                  CastOrDeclineChoice(options), FrozenMap({"operation": self.operation})),
-            FrozenMap({**effect, "_options_fingerprint": discover_options_fingerprint(options)}),
+        return requested_preparation(
+            prompt="Cast a spell from your hand without paying its mana cost?",
+            choice=CastOrDeclineChoice(options),
+            public_context=FrozenMap({"operation": self.operation}),
+            continuation_effect=FrozenMap({**effect, "_options_fingerprint": discover_options_fingerprint(options)}),
         )
 
     def complete(self, continuation, response, query):
@@ -150,7 +156,7 @@ class HandCastChoice:
             raise SemanticChoiceError("Choose one spell from your own hand")
         cast = HandCastIntent(actor, continuation.stack_ref, fingerprint, submitted)
         copy = FrozenMap({"op": _COPY, "player": beneficiary, "_caster": actor, "_cast_id": card.object_id})
-        return SemanticChoiceCompletion(intents=(cast,), prepend_effects=(copy,))
+        return intent_completion(intent=cast, prepend_effects=(copy,))
 
 
 CONDITIONAL_ACTIVATION_CHOICE_HANDLERS = (

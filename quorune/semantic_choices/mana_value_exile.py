@@ -7,12 +7,16 @@ from ..discover_model import discover_zone_counter
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 def _automatic(effect,follow=None,intents=()):
-    return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=tuple(intents),
-        auto_continue=AutoContinue('Continue the current total mana-value exile instruction.',
-            prepend_effects=(FrozenMap(follow),) if follow is not None else ()))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=tuple(intents),
+        reason='Continue the current total mana-value exile instruction.',
+        prepend_effects=(FrozenMap(follow),) if follow is not None else (),
+    )
 
 
 def _append_actual_exile(progress, pending, query, owner):

@@ -1,4 +1,6 @@
 """Native self-exile activation and the selected-target shuffle boundary."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -26,18 +28,16 @@ FIXTURE = ROOT / "tests/fixtures/own-graveyard-shuffle-cards.json"
 
 
 class OwnGraveyardShuffleTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "own-graveyard-shuffle.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE,
-                                ROOT / "tests/fixtures/spell-creature-graveyard-shuffle.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Own graveyard targets", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='own-graveyard-shuffle.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'own-graveyard-shuffle-cards.json',
+            'spell-creature-graveyard-shuffle.json',
+        ),
+        deck_name='Own graveyard targets',
+        land='Generic Bound Plains',
+    )
 
     def world(self, seed):
         game = self.session(seed)
@@ -133,8 +133,7 @@ class OwnGraveyardShuffleTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_creature_shuffle_accepts_an_empty_announcement(self):
         game = self.session(7012408)
         source = self.add(game.engine, "Renewing Touch", zone="hand")
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         before = self.shuffle_count(game)
         original = tuple(game.state.players["A"].zones["library"])
         self.cast_for(game, "A", source, [])

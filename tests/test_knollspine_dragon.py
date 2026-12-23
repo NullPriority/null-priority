@@ -1,5 +1,6 @@
 """Knollspine Dragon reads actual turn damage to its announced opponent for one optional redraw."""
 
+import native_database_fixture as native_fixture
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,21 +21,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class KnollspineDragonTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "knollspine.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "knollspine-dragon-cards.json"], database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Knollspine Dragon",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='knollspine.sqlite3',
+        sources=('bound-effect-program-cards.json', 'knollspine-dragon-cards.json'),
+        deck_name='Knollspine Dragon',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

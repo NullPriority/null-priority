@@ -1,5 +1,6 @@
 """Resolution counts use only committed, current-turn departure facts."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -125,8 +126,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         altar = self.add(engine, "Ashnod's Altar")
         for card in (gadrak, zubera):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 1})
         self.sacrifice(session, "A", altar, zubera)
         self.assertIsNone(self.resolve(session))
         spirit, = [card for card in session.state.cards.values() if card.zone == "battlefield" and card.is_token]
@@ -148,9 +148,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         ember = self.add(engine, "Ember-Fist Zubera")
         dream = self.add(engine, "Floating-Dream Zubera")
         altar = self.add(engine, "Ashnod's Altar")
-        self.assert_closed(session, ember)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, ember)
         life = session.state.players["B"].life
         self.sacrifice(session, "A", altar, ember)
         self.target(session, "A", ["B"])
@@ -171,8 +169,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         altar_b = self.add(engine, "Ashnod's Altar", seat="B", ref="foreign-altar")
         for card in (bearer, theft):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 2, "R": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "R": 1, "B": 1})
         self.cast(session, "A", theft, [stolen.ref])
         self.assertIsNone(self.resolve(session))
         self.sacrifice(session, "A", altar_a, stolen)
@@ -210,8 +207,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         altar = self.add(engine, "Ashnod's Altar")
         session.state.turn_history.permanent_death_history_version = None
         session.state.turn_history.death_name_history_version = None
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.sacrifice(session, "A", altar, body)
         session = self.replay(session, load=True)
         history = session.state.turn_history.to_dict()

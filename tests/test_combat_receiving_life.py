@@ -1,5 +1,6 @@
 """Native grouped combat receiving, original attacking seat, and replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from hashlib import file_digest
 import json
@@ -10,6 +11,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -28,19 +30,16 @@ PROFILE = "commander_review"
 
 
 class CombatReceivingLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "combat-receiving-life.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "combat-receiving-life-cards.json"], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Grouped combat receiving",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="combat-receiving-life.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "combat-receiving-life-cards.json",
+        ),
+        deck_name="Grouped combat receiving",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def _record(self, game, name):
         directory = os.environ.get("QUORUNE_SOULS_RECORD_PARENT")
@@ -131,8 +130,7 @@ class CombatReceivingLifeTests(InheritedNativeFixture, unittest.TestCase):
                 for card in (souls, permit):
                     self.assert_closed(game, card)
                 souls.acquired_control_turn_count = -1
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self._combat(game, [souls], blocker)
                 trigger, receipt = self._receive(game, souls)
                 self.assertEqual(("A", 2), (trigger.controller, receipt.amount))
@@ -157,8 +155,7 @@ class CombatReceivingLifeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (souls, bolt, fog):
             self.assert_closed(game, card)
         attacker.acquired_control_turn_count = -1
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self.cast_for(game, "A", bolt, [souls.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(3, game.state.cards[souls.object_id].marked_damage)

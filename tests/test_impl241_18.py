@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -59,8 +60,7 @@ class UntapBoundaryTests(unittest.TestCase):
         engine.pump()
         self.checkpoint(game)
         for seat in "ABCD":
-            result = game.act("pilot:" + seat, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "pass"})
         self.assertEqual("B", game.state.active_player)
 
     @staticmethod
@@ -83,8 +83,7 @@ class UntapBoundaryTests(unittest.TestCase):
         order = [refs[label] for label in labels]
         self.reject(game, "order", "D", triggers=order)
         self.reject(game, "order", "B", triggers=order[:-1])
-        result = game.act("pilot:B", {"action_id": "order", "triggers": order})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "order", "triggers": order})
         self.assertEqual("B", game.state.priority_player)
 
     def test_phase_cohort_and_held_trigger_survive_two_distinct_resumes(self):
@@ -222,12 +221,10 @@ class UntapBoundaryTests(unittest.TestCase):
             self.assertNotIn(instant.ref, json.dumps(paused.packet("pilot:" + seat, full=True)))
         # A positive control for each exact command rules out mere malformed
         # action rejection. Use separate continuations of the same boundary.
-        activated = game.act("pilot:B", {"action_id": activation})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": activation})
         self.assertTrue(game.state.cards[forest.object_id].tapped)
         self.assertEqual(1, game.state.players["B"].mana_pool.get("G"))
-        announced = paused.act("pilot:B", {"action_id": cast, **payment})
-        self.assertTrue(announced.ok, announced.summary)
+        announced = scenario.accepted_action(self, paused.act, "pilot:B", {"action_id": cast, **payment})
         self.assertEqual("stack", paused.state.cards[instant.object_id].zone)
         self.replay(game, load=True)
         self.replay(paused, load=True)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -136,8 +137,7 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         vehicle = self.add(engine, "Cultivator's Caravan")
         opposing_mount = self.add(engine, "Brightfield Glider", seat="B", ref="opposing-mount")
         self.assertTrue(self.binding(session, captain)["strict_capability_ready"])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assertEqual((2, 2), self.stats(session, mount))
         self.assertEqual((1, 1), self.stats(session, opposing_mount))
         self.assertEqual((2, 3), self.stats(session, captain))
@@ -162,15 +162,13 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         for index in range(2):
             self.add(engine, "Generic Bound Plains", seat="B", ref=f"miriam-removal-mana-{index}")
         self.assertTrue(self.binding(session, miriam)["strict_capability_ready"])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
 
         self.priority(session, "B")
         offered = next(action for action in self.actions(session, "B") if action["id"] == f"cast:{removal.ref}")
         command = {"action_id": offered["id"], "targets": [vehicle.ref], "pay": "auto"}
         before = authoritative_state_hash(session.state)
-        result = session.act("pilot:B", command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:B", command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
         self.attack(session, ((mount, "B"), (dual, "C"), (ordinary, "D")))
@@ -182,8 +180,7 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         self.until(session, lambda game: game.state.active_player == "B" and game.state.phase == "precombat_main")
         self.priority(session, "B")
         offered = next(action for action in self.actions(session, "B") if action["id"] == f"cast:{removal.ref}")
-        result = session.act("pilot:B", {**command, "action_id": offered["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {**command, "action_id": offered["id"]})
         self.assertIsNone(self.settle(session))
         self.assertEqual("graveyard", session.state.cards[vehicle.object_id].zone)
         self.replay(session, load=True)
@@ -197,8 +194,7 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         vehicle = self.add(engine, "Cultivator's Caravan", seat="B")
         helper = self.add(engine, "Generic Bound Body")
         self.assertTrue(self.binding(session, lagorin)["strict_capability_ready"])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         saddle = next(action for action in self.actions(session, "A")
             if action["id"].startswith(f"activate:{lagorin.ref}:"))
         paid = session.act("pilot:A", {"action_id": saddle["id"], "cost_cards": [helper.ref]})

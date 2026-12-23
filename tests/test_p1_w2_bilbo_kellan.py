@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import os
 from pathlib import Path
@@ -143,8 +144,7 @@ class NonhandPermanentCastTests(InheritedNativeFixture, unittest.TestCase):
                 if branch != "no_permanent":
                     artifact = self.add(game.engine, "Sol Ring", zone="hand", ref="private-permanent")
                 game.state.players["A"].land_plays_remaining = 0
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": 1})
                 self.cast(game, "A", commander)
                 self.assertEqual(2, len(game.state.stack))
                 self.assertEqual("semantic.choice", self.resolve(game).kind)

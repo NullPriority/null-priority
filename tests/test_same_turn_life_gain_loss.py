@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -14,20 +15,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SameTurnLifeGainLossTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "same-turn-life-gain-loss.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/same-turn-life-gain-loss-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Life gain subscriptions", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="same-turn-life-gain-loss.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "same-turn-life-gain-loss-cards.json",
+        ),
+        deck_name="Life gain subscriptions",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_native_life_watch_template_validates_the_complete_second_activation(self):
         record = self.db.lookup("Vizkopa Guildmage", fuzzy=False)

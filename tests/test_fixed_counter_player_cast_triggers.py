@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -11,6 +12,7 @@ from unittest.mock import patch
 from fixed_trigger_runtime_fixture import FixedTriggerRuntimeFixture
 from common import ROOT, pass_current
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import commit_continuous_effect
@@ -189,11 +191,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 "triggers"
             ]
         ]
-        ordered = session.act(
+        ordered = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "order", "triggers": refs},
         )
-        self.assertTrue(ordered.ok, ordered.summary)
         self.assertEqual(
             {draw_source.object_id, second_source.object_id},
             {item.source_object_id for item in engine.state.stack[-2:]},
@@ -727,11 +728,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                         "A"
                     ]["triggers"]
                 ]
-                ordered = current_session.act(
+                ordered = scenario.accepted_action(self, current_session.act,
                     "pilot:A",
                     {"action_id": "order", "triggers": refs},
                 )
-                self.assertTrue(ordered.ok, ordered.summary)
             return spell
 
         session = self.session(121010, players=4)
@@ -964,7 +964,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         self.resolve_top(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         self.assertEqual("battlefield", source.zone)
-        applied = session.act(
+        applied = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -972,8 +972,6 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 "reason": "Apply the represented source-return choice.",
             },
         )
-
-        self.assertTrue(applied.ok, applied.summary)
         self.assertEqual("hand", source.zone)
         self.assertNotEqual(previous_identity, source.logical_object_id)
         self.assertIn(
@@ -1013,7 +1011,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         self.assertNotIn(source.ref, legal_refs)
         self.assertIn(legal_target.ref, legal_refs)
         before_rejection = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1023,7 +1021,6 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 "payment": {"R": 1},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(
             before_rejection,
             authoritative_state_hash(engine.state),
@@ -1079,11 +1076,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        declared = session.act(
+        declared = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {source.ref: "B"}},
         )
-        self.assertTrue(declared.ok, declared.summary)
         item = next(
             value
             for value in engine.state.stack
@@ -1147,11 +1143,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             zone="battlefield",
         )
         attack_engine._issue_attackers()
-        declared = attack_session.act(
+        declared = scenario.accepted_action(self, attack_session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-        self.assertTrue(declared.ok, declared.summary)
         attack_items = [
             item
             for item in attack_engine.state.stack
@@ -1216,11 +1211,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             defending_players=["B"],
         )
         block_engine._begin_blocker_decisions()
-        blocked = block_session.act(
+        blocked = scenario.accepted_action(self, block_session.act,
             "pilot:B",
             {"a": "block", "blk": {blocker.ref: block_attacker.ref}},
         )
-        self.assertTrue(blocked.ok, blocked.summary)
         block_item = next(
             item
             for item in block_engine.state.stack
@@ -1279,7 +1273,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             becomes_engine._resolve_object("B", ref)
             for ref in blocker_refs
         ]
-        becomes_result = becomes_session.act(
+        becomes_result = scenario.accepted_action(self, becomes_session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -1289,7 +1283,6 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 },
             },
         )
-        self.assertTrue(becomes_result.ok, becomes_result.summary)
         becomes_items = [
             item
             for item in becomes_engine.state.stack
@@ -1378,8 +1371,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         engine._grant_priority("A")
         engine.pump()
         action_id = f"activate:{source.ref}:ab3"
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         engine._stabilize()
         self.assertEqual("graveyard", source.zone)
         cycle_item = next(
@@ -1442,12 +1434,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         engine._grant_priority("A")
         engine.pump()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{source.ref}:ab2"},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", source.zone)
         cycle_item = next(
             item
@@ -1494,14 +1484,12 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             for value in engine._priority_action_hints("B")["actions"]
             if value["id"] == f"cast-morph:{source.ref}"
         )
-        result = session.act("pilot:B", {"action_id": cast_action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": cast_action["id"]})
         for _ in range(12):
             if source.zone != "stack":
                 break
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("battlefield", source.zone)
         self.assertTrue(source.face_down)
         action = next(
@@ -1510,9 +1498,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             if value["id"] == f"turn-face-up:{source.ref}"
         )
 
-        result = session.act("pilot:B", {"action_id": action["id"]})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertFalse(source.face_down)
         item = next(
             value
@@ -1661,11 +1647,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(
             any(item.semantic_key == program.key for item in engine.state.stack)
         )
@@ -1753,12 +1738,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         session.commands.clear()
         session.decisions.clear()
 
-        declared = session.act(
+        declared = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-
-        self.assertTrue(declared.ok, declared.summary)
         items = [
             item
             for item in engine.state.stack
@@ -1828,12 +1811,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         ]
         engine._issue_attackers()
 
-        declared = session.act(
+        declared = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-
-        self.assertTrue(declared.ok, declared.summary)
         item = next(
             item
             for item in engine.state.stack
@@ -1850,7 +1831,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         session.commands.clear()
         session.decisions.clear()
 
-        applied = session.act(
+        applied = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -1858,8 +1839,6 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 "reason": "Apply the represented attached attack Mill effect.",
             },
         )
-
-        self.assertTrue(applied.ok, applied.summary)
         self.assertEqual(
             ["graveyard", "graveyard"],
             [card.zone for card in top_objects],
@@ -2225,15 +2204,13 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         session.commands.clear()
         session.decisions.clear()
 
-        declared = session.act(
+        declared = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
                 "atk": {card.ref: "B" for card in attackers},
             },
         )
-
-        self.assertTrue(declared.ok, declared.summary)
         items = [
             item
             for item in engine.state.stack
@@ -2288,11 +2265,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             zone="battlefield",
         )
         negative_engine._issue_attackers()
-        result = negative_session.act(
+        result = scenario.accepted_action(self, negative_session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(
             any(
                 item.semantic_key == negative_program.key
@@ -2524,11 +2500,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 "triggers"
             ]
         ]
-        ordered = session.act(
+        ordered = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "order", "triggers": trigger_refs},
         )
-        self.assertTrue(ordered.ok, ordered.summary)
         damage_items = [
             item
             for item in engine.state.stack
@@ -2904,11 +2879,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 "A"
             ]["triggers"]
         ]
-        ordered = apnap_session.act(
+        ordered = scenario.accepted_action(self, apnap_session.act,
             "pilot:A",
             {"action_id": "order", "triggers": refs},
         )
-        self.assertTrue(ordered.ok, ordered.summary)
         apnap_items = [
             item
             for item in apnap_engine.state.stack
@@ -2938,8 +2912,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             if not apnap_engine.state.stack:
                 break
             principal = apnap_session.pending_principals()[0]
-            passed = apnap_session.act(principal, {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, apnap_session.act, principal, {"action_id": "pass"})
         self.assertFalse(apnap_engine.state.stack)
         tokens_after = sum(
             card.is_token and card.zone == "battlefield"
@@ -3013,7 +2986,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
@@ -3021,8 +2994,6 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 "targets": ["B"],
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", land.zone)
         trigger = next(
             item
@@ -3227,14 +3198,13 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         )
         attack_session.commands.clear()
         attack_session.decisions.clear()
-        declared = attack_session.act(
+        declared = scenario.accepted_action(self, attack_session.act,
             "pilot:A",
             {
                 "a": "attack",
                 "atk": {attacker.ref: "B", muted.ref: "B"},
             },
         )
-        self.assertTrue(declared.ok, declared.summary)
         attack_item = next(
             item
             for item in attack_engine.state.stack
@@ -3474,12 +3444,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         cycle_engine._grant_priority("A")
         cycle_engine.pump()
 
-        cycle_result = cycle_session.act(
+        cycle_result = scenario.accepted_action(self, cycle_session.act,
             "pilot:A",
             {"action_id": f"activate:{cycled.ref}:ab3"},
         )
-
-        self.assertTrue(cycle_result.ok, cycle_result.summary)
         cycle_engine._stabilize()
         cycle_items = [
             item
@@ -3606,11 +3574,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             defending_players=["B"],
         )
         block_engine._begin_blocker_decisions()
-        block_result = block_session.act(
+        block_result = scenario.accepted_action(self, block_session.act,
             "pilot:B",
             {"a": "block", "blk": {blocker.ref: blocked.ref}},
         )
-        self.assertTrue(block_result.ok, block_result.summary)
         blocked_item = next(
             item
             for item in block_engine.state.stack
@@ -3641,11 +3608,10 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         program = self.register_trigger(engine, source)
 
         engine._issue_attackers()
-        declared = session.act(
+        declared = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {source.ref: "B"}},
         )
-        self.assertTrue(declared.ok, declared.summary)
         item = next(
             value
             for value in engine.state.stack
@@ -3689,23 +3655,18 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
 
 
 class QualifiedSacrificeRuntimeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "qualified-sacrifices.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/qualified-sacrifice-cards.json",
-            ROOT / "tests/fixtures/activated-self-transform-cards.json",
-            ROOT / "tests/fixtures/source-explore-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Qualified sacrifices",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="qualified-sacrifices.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "qualified-sacrifice-cards.json",
+            "activated-self-transform-cards.json",
+            "source-explore-cards.json",
+        ),
+        deck_name="Qualified sacrifices",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def token(self, engine, seat, name):
         ref, = engine.create_token(
@@ -3798,8 +3759,7 @@ class QualifiedSacrificeRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         clue = self.token(engine, "A", "Clue")
         for source in (hypnotist, cadaver):
             self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
 
         self.sacrifice(session, "A", ironworks, card)
         self.assertIsNone(self.resolve(session))
@@ -3831,9 +3791,7 @@ class QualifiedSacrificeRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         first = self.add(engine, "Generic Clue Food Artifact", ref="tolls-first")
         second = self.add(engine, "Generic Clue Food Artifact", ref="tolls-second")
         third = self.add(engine, "Generic Clue Food Artifact", ref="tolls-third")
-        self.assert_closed(session, tolls)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, tolls)
 
         self.sacrifice(session, "A", ironworks, first)
         self.assertIsNone(self.resolve(session))
@@ -3882,9 +3840,7 @@ class QualifiedSacrificeRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         engine = session.engine
         kingpin = self.add(engine, "Kingpin, Wilson Fisk")
         altar = self.add(engine, "Ashnod's Altar")
-        self.assert_closed(session, kingpin)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, kingpin)
         prior_identity = kingpin.logical_object_id
 
         self.sacrifice(session, "A", altar, kingpin)

@@ -20,6 +20,8 @@ from ..rules.capabilities import (
     capability_dependencies_for_node,
 )
 
+from .ir_model import OracleResidual, SourceSpan, append_residual
+
 
 _PROWESS_MECHANIC = "prowess"
 _AFTERLIFE_MECHANIC = "afterlife"
@@ -30,6 +32,41 @@ class DependencyGate:
     blockers: tuple[str, ...]
     capabilities: tuple[str, ...] = ()
     closure: CapabilityClosure | None = None
+
+
+    def node_capabilities(self, *, closure_is_not_none: bool = False) -> dict[str, Any]:
+        """Project this gate's exact capability closure into OracleNode fields."""
+        closure = self.closure
+        has_closure = closure is not None if closure_is_not_none else bool(closure)
+        return {
+            "capability_dependencies": self.capabilities,
+            "capability_closure": closure.reachable if has_closure else (),
+            "capability_profile": closure.profile if has_closure else None,
+            "capability_fingerprint": closure.fingerprint if has_closure else None,
+        }
+
+    def blocked_residuals(
+        self,
+        residuals: list[OracleResidual],
+        *,
+        text: str,
+        span: SourceSpan,
+        reason: str,
+        kind: str = "dependency_contract",
+    ) -> tuple[str, ...]:
+        """Append the canonical diagnostic only when this gate has blockers."""
+        if not self.blockers:
+            return ()
+        return (
+            append_residual(
+                residuals,
+                kind=kind,
+                text=text,
+                span=span,
+                reason=reason,
+                blockers=self.blockers,
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

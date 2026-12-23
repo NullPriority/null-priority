@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 from functools import partial
@@ -9,8 +11,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import DB_PATH, ROOT, keep_all, load_assets, make_session
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.closed_effect_programs import (
@@ -47,7 +52,7 @@ def sequence_record(
     type_line: str = "Instant",
     name: str = "Fixed Clause Sequence",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"fixture:{abs(hash((text, type_line, name)))}",
         name=name,
         mana_cost="{2}{B}",
@@ -57,16 +62,8 @@ def sequence_record(
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
         loyalty="5" if "Planeswalker" in type_line else None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -513,14 +510,7 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, *, owner: str, name: str):
@@ -679,28 +669,26 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
             )
 
         before_invalid = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"top": [expected[0]], "bottom": []},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before_invalid, authoritative_state_hash(engine.state))
         self.assertEqual(
             before_tokens + 3,
             sum(card.is_token for card in engine.state.cards.values()),
         )
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"top": list(expected), "bottom": []},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_until_choice_or_empty(session)
         self.assertEqual(
             "graveyard",
@@ -740,18 +728,13 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
 
 
 class WitchOfTheMoorsOrderedChoiceTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "witch-end-step-sequence.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "fixed-effect-clause-sequence-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("End-step sequence", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='witch-end-step-sequence.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fixed-effect-clause-sequence-cards.json'),
+        deck_name='End-step sequence',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_witch_life_gain_gates_apnap_sacrifices_before_the_announced_return(self):
         for gained_life in (False, True):
@@ -765,9 +748,7 @@ class WitchOfTheMoorsOrderedChoiceTests(InheritedNativeFixture, unittest.TestCas
                                 for index in range(2)) for seat in "BC"
                 }
                 caress = self.add(game.engine, "Lich's Caress", zone="hand")
-                self.assert_closed(game, witch)
-                self.prepare(game, mana={"C": 3, "B": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, witch, mana={"C": 3, "B": 2})
                 if gained_life:
                     self.cast_for(game, "A", caress, [own_victim.ref])
                     self.resolve_top(game)
@@ -789,8 +770,7 @@ class WitchOfTheMoorsOrderedChoiceTests(InheritedNativeFixture, unittest.TestCas
                     state_hash = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:A", command).ok)
                     self.assertEqual(state_hash, authoritative_state_hash(game.state))
-                    accepted = game.act("pilot:" + seat, command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
                     if seat == "B":
                         self.assertEqual("graveyard", game.state.cards[returned.object_id].zone)
                         self.assertEqual("battlefield", game.state.cards[picked[seat].object_id].zone)
@@ -806,20 +786,15 @@ class WitchOfTheMoorsOrderedChoiceTests(InheritedNativeFixture, unittest.TestCas
 
 
 class OrderedTokenAbilityNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'ordered-token-abilities.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/typed-token-ability-program-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Ordered token abilities', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+    setUpClass = native_database_setup(
+        filename="ordered-token-abilities.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "typed-token-ability-program-cards.json",
+        ),
+        deck_name="Ordered token abilities",
+        land="Generic Bound Plains",
+    )
 
     def battlefield_tokens(self, session):
         return [card for card in session.state.cards.values() if card.is_token and card.zone == 'battlefield']
@@ -827,9 +802,7 @@ class OrderedTokenAbilityNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_growth_spasm_creates_a_native_mana_token_after_the_private_search(self):
         session = self.session(60877701)
         spell = self.add(session.engine, 'Growth Spasm', zone='hand')
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={'C': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={'C': 2, 'G': 1})
         self.cast_for(session, 'A', spell)
         self.assertEqual('semantic.search', self.resolve(session).kind)
         self.assertEqual([], self.battlefield_tokens(session))
@@ -841,8 +814,7 @@ class OrderedTokenAbilityNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:B', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        selected = session.act('pilot:A', command)
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.settle(session)
         land = next(card for card in session.state.cards.values() if card.ref == land_ref)
         self.assertEqual(('battlefield', True), (land.zone, land.tapped))
@@ -855,8 +827,7 @@ class OrderedTokenAbilityNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:C', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        paid = session.act('pilot:A', command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual(colorless + 1, session.state.players['A'].mana_pool.get('C', 0))
         self.assertEqual([], self.battlefield_tokens(session))
         self.assertFalse(session.state.stack)
@@ -868,9 +839,7 @@ class OrderedTokenAbilityNativeTests(InheritedNativeFixture, unittest.TestCase):
         blocker = self.add(session.engine, 'Grizzly Bears', seat='B')
         bounce = self.add(session.engine, 'Unsummon', seat='B', zone='hand')
         self.add(session.engine, 'Island', seat='B')
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={'C': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={'C': 1, 'R': 1})
         self.cast_for(session, 'A', spell, [blocker.ref])
         self.cast_for(session, 'B', bounce, [blocker.ref])
         self.resolve_top(session)
@@ -926,20 +895,16 @@ class OrderedTokenAbilityNativeTests(InheritedNativeFixture, unittest.TestCase):
 class PublicCountPreventionCompositionTests(InheritedNativeFixture, unittest.TestCase):
     originals = ('Respite', 'Riot Control', 'Blunt the Assault')
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'public-count-prevention.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/prevention-composition-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public-count prevention', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Generic Bound Commander'])
+    setUpClass = native_database_setup(
+        filename="public-count-prevention.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "prevention-composition-cards.json",
+        ),
+        deck_name="Public-count prevention",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def bound_original(self, name):
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -1038,9 +1003,7 @@ class PublicCountPreventionCompositionTests(InheritedNativeFixture, unittest.Tes
         shock = self.add(session.engine, 'Shock', seat='B', zone='hand', ref='combat-shock')
         expiry = self.add(session.engine, 'Shock', seat='B', zone='hand', ref='combat-expiry')
         private = self.add(session.engine, 'Shock', seat='D', zone='hand', ref='combat-private')
-        self.assert_closed(session, spell)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell)
         self.attack(session, [(attackers[0], 'B'), (attackers[1], 'C')])
         initial_life = session.state.players['A'].life
         expected_gain = 2 if name == 'Respite' else 5
@@ -1099,9 +1062,7 @@ class PublicCountPreventionCompositionTests(InheritedNativeFixture, unittest.Tes
             self.add(session.engine, 'Mountain', seat='B', ref='riot-mountain-' + str(i))
         shocks = [self.add(session.engine, 'Shock', seat='B', zone='hand', ref='riot-shock-' + str(i)) for i in range(5)]
         private = self.add(session.engine, 'Shock', seat='D', zone='hand', ref='riot-private')
-        self.assert_closed(session, spell)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell)
         initial_life = {seat: player.life for seat, player in session.state.players.items()}
         self.cast_for(session, 'A', spell)
         self.cast_for(session, 'B', shocks[0], [removed.ref])
@@ -1247,12 +1208,7 @@ class SharedUntilEndOfTurnSequenceTests(InheritedNativeFixture, unittest.TestCas
         }), encoding="utf-8")
         db_path = folder / "shared-eot.sqlite3"
         build_fixture_database([fixture], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Shared EOT", [
-            DeckEntry("Test Commander", 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], ["Test Commander"])
+        native_fixture.finish_native_database(cls, db_path, deck_name='Shared EOT', commander='Test Commander')
 
     def test_shared_until_end_of_turn_compiles_positive_and_rejects_bad_pairs(self):
         for name in ("Zealous Persecution", "Sigil Blessing"):
@@ -1300,9 +1256,7 @@ class SharedUntilEndOfTurnSequenceTests(InheritedNativeFixture, unittest.TestCas
         own_bear = self.add(session.engine, "Test Bear", seat="A", ref="zp-own-bear")
         opp_bear = self.add(session.engine, "Test Bear", seat="B", ref="zp-opp-bear")
         opp_soldier = self.add(session.engine, "Test Soldier", seat="C", ref="zp-opp-soldier")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"W": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"W": 1, "B": 1})
         self.cast_for(session, "A", spell)
         self.assertIsNone(self.resolve(session))
         self.assertEqual("battlefield", session.state.cards[own_bear.object_id].zone)

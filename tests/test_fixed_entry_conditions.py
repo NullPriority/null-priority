@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.activation_condition_model import (
     ACTIVATION_PUBLIC_QUERY_CAPABILITY,
 )
@@ -50,26 +52,14 @@ def _record(
     name: str = "Fixed Entry Condition",
     suffix: int = 1,
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{614120000 + suffix:012d}",
         name=name,
         mana_cost="",
         mana_value=0,
         type_line="Land",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
         produced_mana=("C",),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -621,8 +611,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.assertFalse(land.tapped)
         expected = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
@@ -678,8 +667,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
             session.initial_checkpoint = checkpoint_envelope(engine.state)
             session.commands.clear()
             session.decisions.clear()
-            accepted = session.act("pilot:A", {"action_id": action["id"]})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
 
         metric = FixedEntryMetric.CONTROLLER_PLANESWALKERS.value
         with (
@@ -776,8 +764,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
                     if item.get("action") == "play_land" and item.get("card") == land.ref
                 )
                 session.initial_checkpoint = checkpoint_envelope(engine.state)
-                accepted = session.act("pilot:A", {"action_id": action["id"]})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
                 self.assertEqual(turns_begun > 3, engine.state.cards[land.object_id].tapped)
                 expected = authoritative_state_hash(engine.state)
                 with tempfile.TemporaryDirectory() as temporary:
@@ -932,8 +919,7 @@ class ConditionalEntryLibraryTargetRuntimeTests(unittest.TestCase):
                 session.state.phase_index=TURN_STEPS.index(('precombat_main','main'))
                 action=self.ready(session,source,{'U':3,'B':1,'C':2})
                 self.checkpoint(session)
-                accepted=session.act('pilot:A',{'action_id':action['id']})
-                self.assertTrue(accepted.ok,accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id']})
                 self.assertEqual(count<3,source.tapped)
                 # Target choice is made on trigger placement, before priority.
                 for _ in range(8):

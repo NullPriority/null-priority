@@ -46,16 +46,12 @@ def compile_lazav_dimir_mastermind_faces(
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        blocked = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason="Lazav, Dimir Mastermind requires optional graveyard-creature self-copy authority with CR 707.9 exceptions.",
-                blockers=gate.blockers,
-            ),
-        ) if gate.blockers else ()
+        blocked = gate.blocked_residuals(
+            residuals,
+            text=text,
+            span=span,
+            reason="Lazav, Dimir Mastermind requires optional graveyard-creature self-copy authority with CR 707.9 exceptions.",
+        )
         closure = gate.closure
         copy_node = OracleNode(
             node_id=f"{face.face_id}:n2",
@@ -76,10 +72,7 @@ def compile_lazav_dimir_mastermind_faces(
                 "cr-707-9-copy-exceptions",
             ),
             residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
         updated.append(
             OracleFaceIR(

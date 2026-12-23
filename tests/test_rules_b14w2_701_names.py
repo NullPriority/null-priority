@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.amass import FixedAmassSpec
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -33,28 +35,16 @@ SLICER_CARD = SLICER_FRONT + " // " + SLICER_BACK
 class RulesB14W2Tests(InheritedNativeFixture, unittest.TestCase):
     register_fixture_cards_on_add = False
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b14w2_rules.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [
-                fixtures / "bound-effect-program-cards.json",
-                fixtures / "fixed-attachment-actions-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Rules B14-w2",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="b14w2_rules.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "fixed-attachment-actions-cards.json",
+        ),
+        deck_name="Rules B14-w2",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -213,28 +203,17 @@ class RulesB14W2Tests(InheritedNativeFixture, unittest.TestCase):
 class RulesB14W2SlicerDelayedConversionTests(InheritedNativeFixture, unittest.TestCase):
     start = hand_cast.BoundedHandCastRuntimeTests.start
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b14w2_slicer.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [
-                fixtures / "slicer-hired-muscle-cards.json",
-                fixtures / "bound-effect-program-cards.json",
-                fixtures / "bounded-hand-cast-cards.json",
-                fixtures / "damage-triggered-extra-combat-cards.json",
-                fixtures / "delayed-object-action-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Slicer b14w2 delayed conversion",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="b14w2_slicer.sqlite3",
+        sources=(
+            "slicer-hired-muscle-cards.json",
+            "bound-effect-program-cards.json",
+            "bounded-hand-cast-cards.json",
+            "damage-triggered-extra-combat-cards.json",
+            "delayed-object-action-cards.json",
+        ),
+        deck_name="Slicer b14w2 delayed conversion",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -246,8 +225,7 @@ class RulesB14W2SlicerDelayedConversionTests(InheritedNativeFixture, unittest.Te
         source = self.add(game.engine, SLICER_CARD, zone="hand", ref="b14w2-slicer")
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
 
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

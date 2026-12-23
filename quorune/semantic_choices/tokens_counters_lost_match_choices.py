@@ -40,6 +40,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_optional_str_ba64c083 as _extract_optional_str
@@ -106,8 +107,7 @@ class LostDaysChoiceHandler:
                 position=position,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LOST_DAYS_OP,
@@ -118,11 +118,8 @@ class LostDaysChoiceHandler:
                         "position": position,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target_and_position",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target_and_position",
             )
 
         if not legal:
@@ -133,8 +130,7 @@ class LostDaysChoiceHandler:
                 position=LOST_DAYS_POSITION_BOTTOM,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LOST_DAYS_OP,
@@ -145,11 +141,8 @@ class LostDaysChoiceHandler:
                         "position": LOST_DAYS_POSITION_BOTTOM,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         presupplied_target = (
@@ -170,7 +163,6 @@ class LostDaysChoiceHandler:
             choice=ScalarChoice(
                 field_name="position",
                 legal_values=LOST_DAYS_POSITIONS,
-                optional=False,
             ),
             public_context=FrozenMap(
                 {
@@ -194,7 +186,6 @@ class LostDaysChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(cont),
-            auto_continue=None,
         )
 
     def complete(
@@ -227,7 +218,7 @@ class LostDaysChoiceHandler:
             position=position,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -278,8 +269,7 @@ class MatchTheOddsChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": MATCH_THE_ODDS_OP,
@@ -288,11 +278,8 @@ class MatchTheOddsChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="deterministic_token_creation",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="deterministic_token_creation",
         )
 
     def complete(
@@ -313,7 +300,7 @@ class MatchTheOddsChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_49_CHOICE_HANDLERS = (

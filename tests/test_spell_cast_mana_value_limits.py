@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -141,8 +142,7 @@ class SpellCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         })
         action = matching[0]
         command = {"action_id": action["id"], "targets": list(targets), "pay": "auto", **cast_options}
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         return next(item for item in game.state.stack if item.card_object_id == card.object_id)
 
     def _assert_triggers(self, game, caster, mana_value, sources):
@@ -159,9 +159,7 @@ class SpellCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         originals = ("Wall of Stone", "Flame Elemental", "Serra Angel",
                      "Flayer of the Hatebound", "Stalking Vengeance")
         spells = [self.add(game.engine, name, zone="hand") for name in originals]
-        self.assert_closed(game, unsealing)
-        self.prepare(game, mana={"C": 18, "R": 7, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, unsealing, mana={"C": 18, "R": 7, "W": 2})
         for value, spell in zip(range(3, 8), spells):
             with self.subTest(mana_value=value):
                 spawn_before = sum(card.is_token and card.zone == "battlefield"
@@ -187,8 +185,7 @@ class SpellCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         over_limit = self.add(game.engine, "Blaze", zone="hand", ref="cast-limit-above")
         for card in (pillar, eidolon, seal, at_limit, over_limit):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 2, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 2, "C": 5})
         stack = self._cast(game, "A", at_limit, ["D"], x=2)
         self.assertEqual(2, stack.x_value)
         self._assert_triggers(game, "A", 3, (pillar, eidolon))
@@ -200,8 +197,7 @@ class SpellCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[pillar.object_id].zone)
         self._assert_triggers(game, "A", 3, (pillar, eidolon))
@@ -224,8 +220,7 @@ class SpellCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         kicked = self.add(game.engine, "Burst Lightning", zone="hand")
         for card in (pillar, eidolon, hidden, kicked):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 3, "C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 3, "C": 7})
         self._cast(game, "A", eidolon)
         self._assert_triggers(game, "A", 2, (pillar,))
         self.assertIsNone(self.resolve(game))
@@ -235,8 +230,7 @@ class SpellCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         action = "cast-morph:" + hidden.ref
         self.assertIn(action, {row["id"] for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]})
-        result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         morph = next(item for item in game.state.stack if item.card_object_id == hidden.object_id)
         self.assertEqual(3, morph.context["mana_spent_total"])
         self._assert_triggers(game, "A", 0, (pillar, eidolon))
@@ -265,8 +259,7 @@ class SpellCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Island", seat="B")
         for card in (viper, own, opponent):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1, "U": 4, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "U": 4, "C": 2})
         adventure = self._cast(game, "A", viper, [adventure_target.ref], face="Steam Clean")
         self.assertEqual("Steam Clean", adventure.chosen_face)
         self.assertIsNone(self.resolve(game))

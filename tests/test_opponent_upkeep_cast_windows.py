@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import GameConfig, GameState
@@ -24,17 +25,11 @@ ORIGINALS = (("Festival", "during_upkeep"), ("Reset", "after_upkeep"))
 
 
 class OpponentUpkeepCastWindowsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-upkeep-cast-windows.sqlite3"
-        fixture = ROOT / "tests/fixtures/opponent-upkeep-cast-windows-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opponent upkeep windows", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opponent-upkeep-cast-windows.sqlite3",
+        sources=("opponent-upkeep-cast-windows-cards.json",),
+        deck_name="Opponent upkeep windows",
+    )
 
     def components(self, name):
         card = self.db.lookup(name, fuzzy=False)

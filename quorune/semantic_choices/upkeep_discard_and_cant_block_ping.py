@@ -32,6 +32,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
@@ -132,8 +133,6 @@ class CreepingDreadChoiceHandler:
                     field_name="discard_ref",
                     legal_refs=hand_refs,
                     zones=("hand",),
-                    minimum=1,
-                    maximum=1,
                     visibility="actor_private",
                     owner_relation="self",
                 ),
@@ -147,21 +146,15 @@ class CreepingDreadChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="creeping_dread_all_discards_chosen"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                CreepingDreadDiscardIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    discard_by_player=tuple(resolved_pairs),
-                ),
+        return automatic_preparation(
+            reason="creeping_dread_all_discards_chosen",
+            intent=CreepingDreadDiscardIntent(
+                controller=controller,
+                source_ref=source_ref,
+                discard_by_player=tuple(resolved_pairs),
             ),
         )
 
@@ -200,13 +193,11 @@ class CreepingDreadChoiceHandler:
             prior[seat] = ""
 
         final_pairs = tuple((seat, prior.get(seat, "")) for seat in turn_order)
-        return SemanticChoiceCompletion(
-            intents=(
-                CreepingDreadDiscardIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    discard_by_player=final_pairs,
-                ),
+        return intent_completion(
+            intent=CreepingDreadDiscardIntent(
+                controller=controller,
+                source_ref=source_ref,
+                discard_by_player=final_pairs,
             ),
         )
 
@@ -297,36 +288,28 @@ class SparkmagesGambitChoiceHandler:
             had_targets = (
                 had_targets_override if had_targets_override is not None else bool(chosen)
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="sparkmages_gambit_explicit_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SparkmagesGambitIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=chosen,
-                        had_targets=had_targets,
-                        damage_prevented_refs=prevented,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="sparkmages_gambit_explicit_targets",
+                intent=SparkmagesGambitIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=chosen,
+                    had_targets=had_targets,
+                    damage_prevented_refs=prevented,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="sparkmages_gambit_no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SparkmagesGambitIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=(),
-                        had_targets=False,
-                        damage_prevented_refs=prevented,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="sparkmages_gambit_no_legal_creatures",
+                intent=SparkmagesGambitIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=(),
+                    had_targets=False,
+                    damage_prevented_refs=prevented,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -348,14 +331,11 @@ class SparkmagesGambitChoiceHandler:
                 zones=("battlefield",),
                 minimum=0,
                 maximum=min(SPARKMAGES_GAMBIT_MAX_TARGETS, len(legal_refs)),
-                distinct=True,
             ),
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -382,16 +362,14 @@ class SparkmagesGambitChoiceHandler:
             legal_refs,
             require_legal=True,
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                SparkmagesGambitIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_refs=chosen,
-                    had_targets=bool(chosen),
-                    damage_prevented_refs=prevented,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=SparkmagesGambitIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_refs=chosen,
+                had_targets=bool(chosen),
+                damage_prevented_refs=prevented,
+                turn_sequence=turn_seq,
             ),
         )
 

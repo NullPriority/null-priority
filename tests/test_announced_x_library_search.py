@@ -1,5 +1,7 @@
 """Announced and sealed entry X use the counted hidden-search owner."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -81,25 +83,21 @@ class AnnouncedXLibrarySearchModelTests(unittest.TestCase):
 
 
 class AnnouncedXLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "announced-x-library-search.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/scryfall-exact-lists.json",
-            ROOT / "tests/fixtures/source-entry-cast-cards.json",
-            ROOT / "tests/fixtures/kicked-entry-triggers.json",
-            ROOT / "tests/fixtures/state-based-destination-cards.json",
-            ROOT / "tests/fixtures/announced-x-library-search-cards.json",
-            ROOT / "tests/fixtures/untargeted-untap-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced X search", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='announced-x-library-search.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'scryfall-exact-lists.json',
+            'source-entry-cast-cards.json',
+            'kicked-entry-triggers.json',
+            'state-based-destination-cards.json',
+            'announced-x-library-search-cards.json',
+            'untargeted-untap-cards.json',
+        ),
+        deck_name='Announced X search',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def prepare(self, session, **kwargs):
         session.state.config.semantic_policy = "trusted_only"
@@ -127,8 +125,7 @@ class AnnouncedXLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitte
         self.prepare(session, mana={"G": 1})
         baseline = self.shuffles(session)
         self.checkpoint(session)
-        result = self.cast_x(session, spell, 0)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.cast_x, session, spell, 0)
         packet = self.search_packet(session, 0)
         self.assertEqual([dryad.ref], packet["legal_actions"][0]["choice_schema"]["legal_refs"])
         for viewer in "BCD":
@@ -167,8 +164,7 @@ class AnnouncedXLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitte
         schema = packet["legal_actions"][0]["choice_schema"]
         self.assertEqual([elf.ref], schema["legal_refs"])
         self.assertTrue(schema["rules_may_fail_to_find"])
-        result = session.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.settle(session)
         self.assertEqual("library", session.state.cards[elf.object_id].zone)
         self.assertEqual(baseline + 1, self.shuffles(session))
@@ -198,8 +194,7 @@ class AnnouncedXLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitte
         before = authoritative_state_hash(session.state)
         self.assertFalse(self.cast_x(session, spell, 1, sacrifice_cards=[foreign.ref]).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = self.cast_x(session, spell, 1, sacrifice_cards=[payment.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.cast_x, session, spell, 1, sacrifice_cards=[payment.ref])
         self.assertEqual("graveyard", session.state.cards[payment.object_id].zone)
         self.assertEqual("battlefield", session.state.cards[foreign.object_id].zone)
         packet = self.search_packet(session, 1)
@@ -224,8 +219,7 @@ class AnnouncedXLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitte
         session.state.players["B"].mana_pool["R"] = 1
         baseline = self.shuffles(session)
         self.checkpoint(session)
-        result = self.cast_x(session, rocco, 1)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.cast_x, session, rocco, 1)
         self.resolve_top(session)
         self.assertEqual("triggered_ability", session.state.stack[-1].kind)
         self.cast(session, "B", bolt, [rocco.ref])
@@ -234,8 +228,7 @@ class AnnouncedXLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitte
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertEqual(baseline, self.shuffles(session))
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         packet = self.search_packet(session, 1)
         self.assertEqual([elf.ref], packet["legal_actions"][0]["choice_schema"]["legal_refs"])
         result = session.act("pilot:A", {"action_id": "choose", "search_cards": [elf.ref]})
@@ -256,8 +249,7 @@ class AnnouncedXLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitte
         action_id = f"activate:{source.ref}:ab{slot}"
         offers = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(action_id, {offer["id"] for offer in offers})
-        result = session.act("pilot:A", {"action_id": action_id, **selection})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id, **selection})
 
     def test_original_tezzeret_plus_one_keeps_zero_one_and_partial_target_resolution(self):
         for index, (targets, destroy_target) in enumerate(((0, False), (1, False), (1, True), (2, True))):
@@ -334,10 +326,9 @@ class AnnouncedXLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitte
                     self.assertEqual(before, authoritative_state_hash(session.state))
 
                 session = self.replay(session, load=True)
-                result = session.act("pilot:A", {
+                result = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": "choose", "search_cards": [ring.ref] if amount else [],
                 })
-                self.assertTrue(result.ok, result.summary)
                 self.settle(session)
                 self.assertEqual("battlefield" if amount else "library", session.state.cards[ring.object_id].zone)
                 self.assertEqual("library", session.state.cards[citadel.object_id].zone)
@@ -352,8 +343,7 @@ class AnnouncedXLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitte
         late = self.add(session.engine, "Sol Ring", zone="hand")
         other = self.add(session.engine, "Sol Ring", seat="B", ref="tezzeret-other-ring")
         creature.counters["+1/+1"] = 1
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         self.activate_loyalty(session, source, 3)
         self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
         self.assertIsNone(self.resolve(session))

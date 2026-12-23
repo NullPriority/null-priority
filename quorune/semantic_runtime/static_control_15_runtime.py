@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 
 # === p2_b7_14_runtime ===
@@ -434,13 +435,7 @@ def bind_p2_b7_14_effect(
     op = raw_effect.get("op")
     if op not in P2_B7_14_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):
@@ -849,13 +844,7 @@ def bind_p2_b7_17_effect(
     op = raw_effect.get("op")
     if op not in P2_B7_17_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):
@@ -1264,15 +1253,7 @@ def bind_p2_b7_31_effect(
     op = raw_effect.get("op")
     if op not in P2_B7_31_OPS:
         return None
-    controller = str(
-        raw_effect.get("controller") or getattr(item, "controller", "") or ""
-    )
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     if op == WAKEROOT_ELEMENTAL_OP:
         target_ref = _extract_target_ref(item, bound)

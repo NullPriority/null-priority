@@ -58,6 +58,11 @@ from quorune.rules.p2_sa_30 import (
     resolve_willie_lumpkin_trigger,
     resolve_wkabi_attack_trigger,
 )
+from p2_wire_compiler_assertions import (
+    assert_wire_card_exact,
+    assert_wire_card_missing_capability,
+)
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -108,43 +113,24 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["602.2", "603.2", "608.2c", "613.1f"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=["602.2", "603.2", "608.2c", "613.1f"],
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune.compiler.p2_wire_sa_30",
                     "quorune.rules.p2_sa_30",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated sa-30 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical sa-30 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_30_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_30_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_30_preserves_exact_nodes"],
-                "multiplayer_tests": ["test_p2_wire_sa_30_ruling_willie_lumpkin_attack_lock"],
-                "privacy_tests": ["test_p2_wire_sa_30_ruling_conspicuous_snoop_rulings"],
-                "replay_tests": ["test_p2_wire_sa_30_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_30.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated sa-30 lowering for {card_name}.",
+                inputs=["oracle text matching canonical sa-30 clause"],
+                positive_tests=["test_p2_wire_sa_30_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_30_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_sa_30_preserves_exact_nodes"],
+                multiplayer_tests=["test_p2_wire_sa_30_ruling_willie_lumpkin_attack_lock"],
+                privacy_tests=["test_p2_wire_sa_30_ruling_conspicuous_snoop_rulings"],
+                replay_tests=["test_p2_wire_sa_30_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_30.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
@@ -184,30 +170,9 @@ class P2WireSA30CompilerTests(unittest.TestCase):
         for card_name in FAMILY_CARDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                assert_wire_card_exact(
+                    self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertIsInstance(programs, list)
-                for prog in programs:
-                    self.assertTrue(prog.key)
-                    self.assertTrue(prog.oracle_id)
-                for face in ir.faces:
-                    for node in face.nodes:
-                        self.assertTrue(node.exact)
-                        self.assertEqual(
-                            node.capability_dependencies,
-                            tuple(sorted(node.capability_dependencies)),
-                        )
 
     def test_p2_wire_sa_30_preserves_exact_nodes(self) -> None:
         wkabi_ir = compile_oracle_card(
@@ -272,27 +237,10 @@ class P2WireSA30CompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
-                ir_missing = compile_oracle_card(
-                    record,
-                    capability_registry=_registry_without_cap(cap_id),
-                    capability_profile="commander_review",
+                assert_wire_card_missing_capability(
+                    self, record, cap_id,
+                    lambda: compile_oracle_card, lambda: _registry_without_cap,
                 )
-                self.assertNotEqual(ir_missing.status, "exact")
-                blockers_missing = {
-                    b for res in ir_missing.material_residuals for b in res.blockers
-                }
-                self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
-
-                ir_none = compile_oracle_card(
-                    record,
-                    capability_registry=None,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_none.status, "exact")
-                blockers_none = {
-                    b for res in ir_none.material_residuals for b in res.blockers
-                }
-                self.assertIn(f"capability:{cap_id}", blockers_none)
 
     def test_p2_wire_sa_30_fragment_manifest_well_formed(self) -> None:
         fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))

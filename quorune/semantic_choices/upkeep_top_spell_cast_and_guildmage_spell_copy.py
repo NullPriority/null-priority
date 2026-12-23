@@ -39,6 +39,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
@@ -165,11 +166,9 @@ class GalvanothUpkeepTopSpellChoiceHandler:
                 "top_card_ref": "",
                 "cast_spell": False,
             }
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_library"),
+            return automatic_preparation(
+                reason="empty_library",
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         top_ref = str(getattr(top_card, "ref", "") or getattr(top_card, "object_id", "") or "")
@@ -187,11 +186,9 @@ class GalvanothUpkeepTopSpellChoiceHandler:
                         "top_card_ref": "",
                         "cast_spell": False,
                     }
-                    return SemanticChoicePreparation(
-                        request=None,
-                        auto_continue=AutoContinue(reason="declined_look"),
+                    return automatic_preparation(
+                        reason="declined_look",
                         continuation_effect=FrozenMap(continuation),
-                        preparation_intents=(),
                     )
                 stage = "cast"
             else:
@@ -220,9 +217,7 @@ class GalvanothUpkeepTopSpellChoiceHandler:
                 )
                 return SemanticChoicePreparation(
                     request=request,
-                    auto_continue=None,
                     continuation_effect=FrozenMap(continuation),
-                    preparation_intents=(),
                 )
 
         # Stage == "cast": controller looked privately at the top card.
@@ -237,11 +232,9 @@ class GalvanothUpkeepTopSpellChoiceHandler:
                 "top_card_ref": top_ref,
                 "cast_spell": False,
             }
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="top_card_not_instant_or_sorcery"),
+            return automatic_preparation(
+                reason="top_card_not_instant_or_sorcery",
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         has_x = card_has_x_in_mana_cost(host_or_query, top_card)
@@ -279,9 +272,7 @@ class GalvanothUpkeepTopSpellChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -297,43 +288,37 @@ class GalvanothUpkeepTopSpellChoiceHandler:
         top_ref = str(continuation_effect.get("top_card_ref") or "")
 
         if stage == "done":
-            return SemanticChoiceCompletion(
-                intents=(
-                    GalvanothUpkeepTopSpellIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        looked=bool(continuation_effect.get("looked", False)),
-                        top_card_ref=top_ref,
-                        cast_spell=False,
-                    ),
+            return intent_completion(
+                intent=GalvanothUpkeepTopSpellIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    looked=bool(continuation_effect.get("looked", False)),
+                    top_card_ref=top_ref,
+                    cast_spell=False,
                 ),
             )
 
         if stage == "look":
             looked = _parse_bool_choice(response, "look", GALVANOTH_NAME)
             if not looked:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        GalvanothUpkeepTopSpellIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            looked=False,
-                            top_card_ref="",
-                            cast_spell=False,
-                        ),
+                return intent_completion(
+                    intent=GalvanothUpkeepTopSpellIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        looked=False,
+                        top_card_ref="",
+                        cast_spell=False,
                     ),
                 )
             top_card = top_library_card(host_or_query, controller)
             if top_card is None or not is_instant_or_sorcery_card(host_or_query, top_card):
-                return SemanticChoiceCompletion(
-                    intents=(
-                        GalvanothUpkeepTopSpellIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            looked=True,
-                            top_card_ref=top_ref,
-                            cast_spell=False,
-                        ),
+                return intent_completion(
+                    intent=GalvanothUpkeepTopSpellIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        looked=True,
+                        top_card_ref=top_ref,
+                        cast_spell=False,
                     ),
                 )
             next_effect = {
@@ -345,22 +330,19 @@ class GalvanothUpkeepTopSpellChoiceHandler:
                 "top_card_ref": str(getattr(top_card, "ref", "") or getattr(top_card, "object_id", "") or ""),
             }
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(next_effect),),
             )
 
         # Stage == "cast"
         cast_spell = _parse_bool_choice(response, "cast", GALVANOTH_NAME)
         if not cast_spell:
-            return SemanticChoiceCompletion(
-                intents=(
-                    GalvanothUpkeepTopSpellIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        looked=True,
-                        top_card_ref=top_ref,
-                        cast_spell=False,
-                    ),
+            return intent_completion(
+                intent=GalvanothUpkeepTopSpellIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    looked=True,
+                    top_card_ref=top_ref,
+                    cast_spell=False,
                 ),
             )
 
@@ -389,18 +371,16 @@ class GalvanothUpkeepTopSpellChoiceHandler:
             response if isinstance(response, Mapping) and "targets" in response else continuation_effect,
             "targets",
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                GalvanothUpkeepTopSpellIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    looked=True,
-                    top_card_ref=top_ref,
-                    cast_spell=True,
-                    targets=targets,
-                    x_value=x_value,
-                    additional_costs_paid=paid_costs,
-                ),
+        return intent_completion(
+            intent=GalvanothUpkeepTopSpellIntent(
+                controller=controller,
+                source_ref=source_ref,
+                looked=True,
+                top_card_ref=top_ref,
+                cast_spell=True,
+                targets=targets,
+                x_value=x_value,
+                additional_costs_paid=paid_costs,
             ),
         )
 
@@ -501,11 +481,9 @@ class IzzetGuildmageCopySpellChoiceHandler:
                     "target_stack_ref": "",
                     "had_target": False,
                 }
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_legal_copy_target"),
+                return automatic_preparation(
+                    reason="no_legal_copy_target",
                     continuation_effect=FrozenMap(continuation),
-                    preparation_intents=(),
                 )
             continuation = {
                 "op": IZZET_GUILDMAGE_OP,
@@ -533,16 +511,11 @@ class IzzetGuildmageCopySpellChoiceHandler:
                     field_name="target_stack_ref",
                     legal_refs=legal_refs,
                     zones=("stack",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
                 ),
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # Target already supplied: validate or fizzle on resolution if gone.
@@ -560,11 +533,9 @@ class IzzetGuildmageCopySpellChoiceHandler:
                 "target_stack_ref": explicit_target,
                 "had_target": bool(explicit_target),
             }
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="copy_target_illegal_on_resolution"),
+            return automatic_preparation(
+                reason="copy_target_illegal_on_resolution",
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         orig_targets = tuple(str(t) for t in (getattr(target_item, "targets", None) or ()))
@@ -581,11 +552,9 @@ class IzzetGuildmageCopySpellChoiceHandler:
                 "had_target": True,
                 "new_targets": (),
             }
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="targetless_spell_copy"),
+            return automatic_preparation(
+                reason="targetless_spell_copy",
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         if "new_targets" in effect:
@@ -602,11 +571,9 @@ class IzzetGuildmageCopySpellChoiceHandler:
                 "had_target": True,
                 "new_targets": validated,
             }
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="new_targets_supplied"),
+            return automatic_preparation(
+                reason="new_targets_supplied",
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         continuation = {
@@ -639,14 +606,11 @@ class IzzetGuildmageCopySpellChoiceHandler:
                 zones=("battlefield", "stack", "players"),
                 minimum=len(orig_targets),
                 maximum=len(orig_targets),
-                visibility="public",
             ),
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -669,17 +633,15 @@ class IzzetGuildmageCopySpellChoiceHandler:
             new_targets = (
                 tuple(str(t) for t in raw_new) if isinstance(raw_new, (list, tuple)) else None
             )
-            return SemanticChoiceCompletion(
-                intents=(
-                    IzzetGuildmageCopySpellIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        required_spell_type=req_type,
-                        target_stack_ref=str(continuation_effect.get("target_stack_ref") or ""),
-                        max_mana_value=max_mv,
-                        new_targets=new_targets,
-                        had_target=bool(continuation_effect.get("had_target", False)),
-                    ),
+            return intent_completion(
+                intent=IzzetGuildmageCopySpellIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    required_spell_type=req_type,
+                    target_stack_ref=str(continuation_effect.get("target_stack_ref") or ""),
+                    max_mana_value=max_mv,
+                    new_targets=new_targets,
+                    had_target=bool(continuation_effect.get("had_target", False)),
                 ),
             )
 
@@ -691,17 +653,15 @@ class IzzetGuildmageCopySpellChoiceHandler:
             target_item = find_stack_item_by_ref(host_or_query, validated_ref)
             orig_targets = tuple(str(t) for t in (getattr(target_item, "targets", None) or ()))
             if not orig_targets:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        IzzetGuildmageCopySpellIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            required_spell_type=req_type,
-                            target_stack_ref=validated_ref,
-                            max_mana_value=max_mv,
-                            new_targets=(),
-                            had_target=True,
-                        ),
+                return intent_completion(
+                    intent=IzzetGuildmageCopySpellIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        required_spell_type=req_type,
+                        target_stack_ref=validated_ref,
+                        max_mana_value=max_mv,
+                        new_targets=(),
+                        had_target=True,
                     ),
                 )
             next_effect = {
@@ -715,7 +675,6 @@ class IzzetGuildmageCopySpellChoiceHandler:
                 "legal_new_targets": _extract_str_tuple(continuation_effect, "legal_new_targets"),
             }
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(next_effect),),
             )
 
@@ -726,17 +685,15 @@ class IzzetGuildmageCopySpellChoiceHandler:
         if not chosen and (response is None or (isinstance(response, Mapping) and "new_targets" not in response)):
             chosen = orig_targets
         validated = self._validate_new_targets(orig_targets, chosen, legal_new_targets)
-        return SemanticChoiceCompletion(
-            intents=(
-                IzzetGuildmageCopySpellIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    required_spell_type=req_type,
-                    target_stack_ref=str(continuation_effect.get("target_stack_ref") or ""),
-                    max_mana_value=max_mv,
-                    new_targets=validated,
-                    had_target=True,
-                ),
+        return intent_completion(
+            intent=IzzetGuildmageCopySpellIntent(
+                controller=controller,
+                source_ref=source_ref,
+                required_spell_type=req_type,
+                target_stack_ref=str(continuation_effect.get("target_stack_ref") or ""),
+                max_mana_value=max_mv,
+                new_targets=validated,
+                had_target=True,
             ),
         )
 

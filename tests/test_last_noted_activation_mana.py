@@ -1,5 +1,6 @@
 """Native paid mana note, counter cost, and replay tests."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -18,17 +20,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class LastNotedActivationManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "last-noted-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/last-noted-activation-mana-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Noted mana", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="last-noted-mana.sqlite3",
+        sources=("last-noted-activation-mana-cards.json",),
+        deck_name="Noted mana",
+    )
 
     def compile(self, record):
         return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
@@ -77,8 +73,7 @@ class LastNotedActivationManaTests(InheritedNativeFixture, unittest.TestCase):
         for card in (amulet, *untappers, charger, spell):
             if card:
                 self.assert_closed(game, card)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         return game, amulet, untappers, charger, spell, target
 
     def offer(self, game, card, ability):

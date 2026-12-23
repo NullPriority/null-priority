@@ -1,4 +1,5 @@
 """Printed follow-ups retain one announced homogeneous target set."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from quorune.oracle_ir import compile_oracle_card
@@ -145,9 +146,7 @@ class TargetSetResultSequenceNativeTests(InheritedNativeFixture,unittest.TestCas
                 creature = self.add(game.engine, "Phyrexian Walker", seat="B", ref="tap-and-stun-creature")
                 land = self.add(game.engine, "Plains", seat="B", ref="tap-and-stun-land")
                 creature.tapped = name == "Utrom Scientists"
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"U": 1, "C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"U": 1, "C": 3})
 
                 self.cast(game, "A", source)
                 self.resolve_top(game)
@@ -196,8 +195,7 @@ class TargetSetResultSequenceNativeTests(InheritedNativeFixture,unittest.TestCas
         copy=self.add(s.engine,'Reverberate',seat='B',zone='hand');s.state.players['B'].mana_pool.update({'R':2})
         targets={seat:self.add(s.engine,'Phyrexian Walker',seat=seat,ref='shared-copy-'+seat) for seat in 'ABCD'}
         for target in targets.values():target.tapped=True
-        self.assert_closed(s,spell);self.assert_closed(s,copy)
-        self.prepare(s,mana={'W':1,'C':2});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, spell, copy, mana={'W':1,'C':2})
         self.cast(s,'A',spell,[targets[p].ref for p in 'BC']);self.cast(s,'B',copy,[s.state.stack[-1].ref])
         decision=self.resolve(s);self.assertEqual('semantic.choice',decision.kind)
         self.reject(s,'B',{'action_id':'choose','targets':[targets['A'].ref]})
@@ -237,8 +235,7 @@ class TargetSetResultSequenceNativeTests(InheritedNativeFixture,unittest.TestCas
         binding = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(binding["strict"])
         self.assertIn(f"capability:undeclared_runtime_dependency:{required}", binding["blockers"])
-        self.prepare(session, mana={"C": 2, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 1})
         self.reject(session, "A", {"action_id": f"cast:{source.ref}", "targets": [first.ref, second.ref, other.ref], "pay": "auto"})
         self.cast(session, "A", source, [first.ref, second.ref])
         self.assertIsNone(self.resolve(session))
@@ -269,9 +266,7 @@ class TargetSetResultSequenceNativeTests(InheritedNativeFixture,unittest.TestCas
                 blink = self.add(engine, "Cloudshift", seat="B", zone="hand")
                 self.add(engine, "Plains", seat="B")
                 top = session.state.cards[session.state.players["A"].zones["library"][-1]].ref
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 3, "U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 3, "U": 1})
                 self.cast(session, "A", source, [removed.ref, survives.ref][:count])
                 if count:
                     self.cast(session, "B", blink, [removed.ref])
@@ -297,9 +292,7 @@ class TargetSetResultSequenceNativeTests(InheritedNativeFixture,unittest.TestCas
         source = self.add(session.engine, "Snow Day", zone="hand")
         private = self.add(session.engine, "Counterspell", zone="hand", ref="snow-day-private-discard")
         hand = len(session.state.players["A"].zones["hand"])
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 4, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 4, "U": 2})
         self.cast(session, "A", source, [])
         self.assertEqual("choice.apnap", self.resolve(session).kind)
         self.assertEqual(hand + 1, len(session.state.players["A"].zones["hand"]))
@@ -321,9 +314,7 @@ class TargetSetResultSequenceNativeTests(InheritedNativeFixture,unittest.TestCas
         source = self.add(session.engine, "Saiba Trespassers", zone="hand")
         own = self.add(session.engine, "Phyrexian Walker", ref="saiba-own-negative")
         target = self.add(session.engine, "Phyrexian Walker", seat="B", ref="saiba-legal-target")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 3, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 3, "U": 1})
         offer, = [row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if row["id"].startswith(f"activate:{source.ref}:")]
         self.reject(session, "A", {"action_id": offer["id"], "targets": [own.ref], "pay": "auto"})
@@ -346,9 +337,7 @@ class TargetSetResultSequenceNativeTests(InheritedNativeFixture,unittest.TestCas
         source.acquired_control_turn_count = -1
         target = self.add(session.engine, "Plains", seat="B", ref="skimmer-damaged-player-land")
         unrelated = self.add(session.engine, "Plains", seat="C", ref="skimmer-unrelated-land")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.attack(session, [(source, "B")])
         self.until(session, lambda game: game.state.pending_decision is not None and game.state.pending_decision.kind == "semantic.target")
         self.reject(session, "A", {"action_id": "choose", "targets": [unrelated.ref]})
@@ -362,9 +351,7 @@ class TargetSetResultSequenceNativeTests(InheritedNativeFixture,unittest.TestCas
     def test_adverse_conditions_with_zero_targets_creates_a_trusted_scion(self):
         session = self.session(608601323)
         source = self.add(session.engine, "Adverse Conditions", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 3, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 3, "U": 1})
         self.cast(session, "A", source, [])
         self.assertIsNone(self.resolve(session))
         token, = [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]

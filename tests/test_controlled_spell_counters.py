@@ -1,5 +1,6 @@
 """Native evidence for a controlled successful spell counter and optional loot."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -59,21 +60,18 @@ class ControlledSpellCounterCompilerTests(unittest.TestCase):
 
 
 class ControlledSpellCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-spell-counter.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "optional-draw-discard-sequences.json",
-            "targeted-counter-cards.json", "controlled-spell-counter-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Controlled spell counter", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='controlled-spell-counter.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'optional-draw-discard-sequences.json',
+            'targeted-counter-cards.json',
+            'controlled-spell-counter-cards.json',
+        ),
+        deck_name='Controlled spell counter',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def assert_act(self, game, seat, action_id, **fields):
         result = game.act("pilot:" + seat, {"action_id": action_id, **fields})

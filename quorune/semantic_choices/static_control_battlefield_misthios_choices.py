@@ -37,6 +37,7 @@ from ..semantic_runtime.static_control_battlefield_misthios_runtime import (
     legal_battlefield_creatures,
     legal_controlled_equipment,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -45,30 +46,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "creature_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -122,20 +103,15 @@ class BattlefieldImprovisationChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         creature_refs = legal_battlefield_creatures(host_or_query)
         if not creature_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BATTLEFIELD_IMPROVISATION_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=creature_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                controller_relation="any",
             ),
             public_context=FrozenMap(
                 {
@@ -145,10 +121,6 @@ class BattlefieldImprovisationChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -191,7 +163,7 @@ class BattlefieldImprovisationChoiceHandler:
                     }
                 ),
             )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=prepend)
+        return intent_completion(intent=intent, prepend_effects=prepend)
 
 
 @dataclass(frozen=True)
@@ -214,19 +186,15 @@ class BattlefieldImprovisationAttachChoiceHandler:
         target_ref = str(effect.get("target_ref") or "")
         target_card = _card_by_object_id_or_ref(host_or_query, target_ref)
         if target_card is None or not is_creature_attacking(host_or_query, target_card):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_not_attacking"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="target_not_attacking",
             )
         equip_refs = legal_controlled_equipment(host_or_query, controller)
         if not equip_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_controlled_equipment"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_controlled_equipment",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BATTLEFIELD_IMPROVISATION_NAME}: Choose any number of Equipment you control to attach.",
             choice=ObjectChoice(
                 field_name="equipment_refs",
@@ -245,10 +213,6 @@ class BattlefieldImprovisationAttachChoiceHandler:
                     "target_ref": target_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -275,7 +239,7 @@ class BattlefieldImprovisationAttachChoiceHandler:
             target_ref=target_ref,
             equipment_refs=selected,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -297,20 +261,15 @@ class MisthiossFuryChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         creature_refs = legal_battlefield_creatures(host_or_query)
         if not creature_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{MISTHIOSS_FURY_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=creature_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                controller_relation="any",
             ),
             public_context=FrozenMap(
                 {
@@ -320,10 +279,6 @@ class MisthiossFuryChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -347,7 +302,7 @@ class MisthiossFuryChoiceHandler:
             source_ref=source_ref,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_23_CHOICE_HANDLERS: tuple[Any, ...] = (

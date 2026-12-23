@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 import json
 import inspect
@@ -726,8 +727,7 @@ class GraveyardRuleTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertEqual("exile", victim.zone)
         self.assertEqual(1, victim.counters["void"])
@@ -850,8 +850,7 @@ class GraveyardRuleTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         decision = engine.state.pending_decision
         self.assertIsNotNone(decision)
@@ -868,15 +867,13 @@ class GraveyardRuleTests(unittest.TestCase):
         self.assertEqual(2, len(options))
         selected = options[0]["id"]
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "replacement": selected,
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("exile", victim.zone)
         self.assertEqual(1, victim.counters["void"])
         self.assertNotIn(

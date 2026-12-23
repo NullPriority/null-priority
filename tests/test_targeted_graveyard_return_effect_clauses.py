@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -11,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, without_direct_resolution_compiler
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 import test_fixed_conspire as conspire_tests
 from quorune.carddb import CardDatabase, CardRecord
@@ -50,7 +52,7 @@ def card_record(
     type_line: str = "Instant",
     name: str = "Graveyard Return Fixture",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000000231",
         name=name,
         mana_cost="{1}{G}",
@@ -59,17 +61,8 @@ def card_record(
         oracle_text=oracle_text,
         power="1" if "Creature" in type_line else None,
         toughness="1" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -723,9 +716,7 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 targets = [self.add(engine, "Generic Bound Body", seat="B", zone="graveyard", ref=f"return-body-{i}")
                            for i in range(count)]
                 result_target = self.add(engine, "Generic Bound Body", zone=target_zone, ref="return-result")
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 if name == "Spurnmage Advocate":
                     self.attack(session, [(result_target, "B")])
                     self.priority(session, "A")
@@ -775,8 +766,7 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 self.assertFalse(session.act("pilot:A", {**command, "targets": bad}).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 groups = {"clause_0": [card.ref for card in targets], "clause_1": [artifact.ref]}
-                result = session.act("pilot:A", {**command, "targets": groups})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": groups})
                 for spell, target in zip(exile, targets):
                     self.cast(session, "B", spell, [target.ref])
                 session = self.replay(session, load=True)
@@ -805,8 +795,7 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 offer = self._opposing_return_offer(session, source)
                 command = {"action_id": offer["id"], "pay": "auto",
                     "targets": {"clause_0": [returned.ref], "clause_1": [recipient.ref]}}
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 if stale:
                     self.cast(session, "B", murder, [recipient.ref])
                 waiting = self.resolve(session)
@@ -841,9 +830,7 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 copied = self.add(engine, copy_name, seat="C", zone="graveyard", ref="return-copy")
                 wrong = self.add(engine, "Forest", seat="B", zone="graveyard")
                 private = self.add(engine, "Generic Bound Growth", seat="D", zone="hand", ref="private-return-control")
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"C": 1, color: 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={"C": 1, color: 1})
 
                 offered = self.action(session, "A", spell)
                 action_id, option = self.conspire_option(session, spell)
@@ -906,17 +893,14 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
         engine = session.engine
         charm = self.add(engine, "Naya Charm", zone="hand")
         target = self.add(engine, "Generic Bound Growth", seat="C", zone="graveyard")
-        self.assert_closed(session, charm)
-        self.prepare(session, mana={"R": 1, "G": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, charm, mana={"R": 1, "G": 1, "W": 1})
         offered = self.action(session, "A", charm)
         self.assertIn("mode_2", offered["target_schema"]["legal_modes"])
         self.assertNotIn("mode_1", offered["target_schema"]["legal_modes"])
         self.reject(session, offered["id"], modes=["mode_2"], targets=["C"], pay="auto")
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": offered["id"], "modes": ["mode_2"], "targets": [target.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
         self.assertIn(target.object_id, session.state.players["C"].zones["hand"])
         self.replay(session, load=True)
@@ -1000,9 +984,7 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
                     kami = self.add(s.engine, "Hana Kami", seat="A", ref="kami-a")
                     arcane = self.add(s.engine, "Test Arcane Spell", seat="A", zone="graveyard", ref="arc-a")
                     non_arcane = self.add(s.engine, "Generic Bound Growth", seat="A", zone="graveyard", ref="nonarc-a")
-                    self.assert_closed(s, kami)
-                    self.prepare(s, mana={"C": 1, "G": 1})
-                    self.checkpoint(s)
+                    scenario.prepare_checkpoint(self, s, kami, mana={"C": 1, "G": 1})
                     actions = s.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                     act = next(r for r in actions if r["id"].startswith(f"activate:{kami.ref}:"))
                     legal = act["target_schema"]["legal_refs"]

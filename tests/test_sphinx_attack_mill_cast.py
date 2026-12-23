@@ -1,4 +1,5 @@
 """Declared Sphinx attackers and per-player actual Mill cast receipts."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -118,10 +119,7 @@ class SphinxAttackMillCastTests(InheritedNativeFixture,unittest.TestCase):
         rest = self.add(game.engine, "Rest in Peace", seat="D")
         spell = self.add(game.engine, "Milled Life Spell", zone="library", ref="sphinx-exile-spell")
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.assert_closed(game, rest)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, rest)
         self.attack(game, [(source, "B")])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.assertEqual("exile", game.state.cards[spell.object_id].zone)

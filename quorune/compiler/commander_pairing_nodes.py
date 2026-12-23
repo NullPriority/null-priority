@@ -60,21 +60,15 @@ def commander_pairing_keyword_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=(
-                    "Commander pairing eligibility depends on a blocked "
-                    "typed setup capability"
-                ),
-                blockers=gate.blockers,
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason=(
+                "Commander pairing eligibility depends on a blocked "
+                "typed setup capability"
             ),
         )
-        if gate.blockers
-        else ()
     )
     closure = gate.closure
     partner = partner_with_spec_for_material_line(material_line)
@@ -104,14 +98,7 @@ def commander_pairing_keyword_node(
         handlers=handlers,
         residual_ids=residual_ids,
         runtime_coverage=(COMMANDER_PAIRING_COVERAGE,),
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            closure.reachable if closure is not None else ()
-        ),
-        capability_profile=(closure.profile if closure is not None else None),
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -182,21 +169,15 @@ def partner_with_keyword_nodes(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=(
-                    "Partner with entry search lacks trusted target, trigger, "
-                    "or named-library-search capability closure"
-                ),
-                blockers=gate.blockers,
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason=(
+                "Partner with entry search lacks trusted target, trigger, "
+                "or named-library-search capability closure"
             ),
         )
-        if gate.blockers
-        else ()
     )
     closure = gate.closure
     search = OracleNode(
@@ -214,14 +195,7 @@ def partner_with_keyword_nodes(
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=trigger_mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            closure.reachable if closure is not None else ()
-        ),
-        capability_profile=(closure.profile if closure is not None else None),
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
     return setup, search
 

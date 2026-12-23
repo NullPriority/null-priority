@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune import token_creation as creation
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -16,16 +17,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "token-eligibility.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/graveyard-target-token-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Token eligibility", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="token-eligibility.sqlite3",
+        sources=("graveyard-target-token-copy-cards.json",),
+        deck_name="Token eligibility",
+    )
 
     def test_repair286_tokens_TokenTests_catalog(self):
         engine = self.session(286001).engine

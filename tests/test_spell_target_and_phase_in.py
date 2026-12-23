@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -98,8 +99,7 @@ class SpellTargetAndPhaseInTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def order(self, game, *, put_on_top=None):
         while game.state.pending_decision is not None and game.state.pending_decision.kind == "trigger.order":

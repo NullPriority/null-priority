@@ -15,15 +15,16 @@ from .model import (
     AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _order_request(effect, group, objects, stack_ref):
-    return SemanticChoicePreparation(
-        SemanticChoiceRequest("Order the cards entering your graveyard from bottom to top.",
-            OrderingChoice("cards", group.refs, visibility="actor_private",
-                           schema_extras=FrozenMap({"order": "bottom_to_top"})),
-            FrozenMap({"operation": OPERATION, "stack": stack_ref, "objects": objects})),
-        FrozenMap(effect),
+    return requested_preparation(
+        prompt="Order the cards entering your graveyard from bottom to top.",
+        choice=OrderingChoice("cards", group.refs, visibility="actor_private",
+                       schema_extras=FrozenMap({"order": "bottom_to_top"})),
+        public_context=FrozenMap({"operation": OPERATION, "stack": stack_ref, "objects": objects}),
+        continuation_effect=FrozenMap(effect),
     )
 
 
@@ -118,16 +119,22 @@ class OpponentLandPrefixChoiceHandler:
             raise SemanticChoiceError("Only the resolving controller can start the opponent reveal")
         if effect.get("prefix_published") is True:
             move = _intent(effect, stack_ref=context.stack_ref, reason=context.stack_label)
-            return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(move,),
-                auto_continue=AutoContinue(reason="Put all revealed cards into their owners' graveyards."))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=move,
+                reason="Put all revealed cards into their owners' graveyards.",
+            )
         groups = prefix_identities(effect[PREFIXES])
         reveals = tuple(RevealLibraryCardsIntent(
             owner, owner, owner, tuple(row.ref for row in rows), context.stack_label, public=True,
             announce_public_prefix=True, retain_public_top_visibility=True,
         ) for owner, rows in groups if rows)
-        return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=reveals,
-            auto_continue=AutoContinue(reason="Reveal the complete original opponent prefixes.",
-                prepend_effects=(FrozenMap({**effect, "prefix_published": True}),) if reveals else ()))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=reveals,
+            reason="Reveal the complete original opponent prefixes.",
+            prepend_effects=(FrozenMap({**effect, "prefix_published": True}),) if reveals else (),
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
@@ -143,9 +150,11 @@ class OpponentLandPrefixChoiceHandler:
                 return SemanticChoiceCompletion(repeat_effect=FrozenMap({
                     **effect, "player": updated.current_group.owner, "orders": updated.to_dict(),
                 }))
-            return SemanticChoiceCompletion(intents=(_intent(
-                effect, stack_ref=continuation.stack_ref,
-                reason=continuation.note or "Put the revealed library cards into their owners' graveyards.", orders=updated,
-            ),))
+            return intent_completion(
+                intent=_intent(
+                    effect, stack_ref=continuation.stack_ref,
+                    reason=continuation.note or "Put the revealed library cards into their owners' graveyards.", orders=updated,
+                ),
+            )
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc

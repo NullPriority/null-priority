@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,6 +6,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.excess_damage import PERMANENT_EXCESS_TREASURE_CAPABILITY
@@ -14,20 +16,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class BottleCapBlastTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bottle-cap-blast.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "bottle-cap-blast-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bottle-Cap Blast", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="bottle-cap-blast.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "bottle-cap-blast-cards.json",
+        ),
+        deck_name="Bottle-Cap Blast",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_blast_uses_only_the_actual_permanent_excess(self):
         for kind, expected in (("creature", 3), ("planeswalker", 2), ("player", 0), ("prevented", 0)):
@@ -43,9 +41,7 @@ class BottleCapBlastTests(InheritedNativeFixture, unittest.TestCase):
                 if kind == "prevented":
                     protection = self.add(session.engine, "Mending Hands", seat="B", zone="hand")
                     self.add(session.engine, "Generic Bound Plains", seat="B", ref="blast-prevention-mana")
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"C": 6, "R": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={"C": 6, "R": 1})
                 self.cast_for(session, "A", spell, ["B" if kind == "player" else target.ref])
                 if kind == "prevented":
                     self.cast_for(session, "B", protection, [target.ref])

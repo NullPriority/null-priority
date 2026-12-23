@@ -1,4 +1,5 @@
 """Actual destruction results create simultaneous tokens for the former controllers."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from collections import Counter
@@ -222,8 +223,7 @@ class DestructionControllerTokenTests(InheritedNativeFixture, unittest.TestCase)
         creature = self.add(game.engine, "Grizzly Bears", seat="D")
         for card in (doubler, redirect, both, darksteel):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
 
         self.cast(game, "A", rampage)
         self.assertEqual([], game.state.stack[-1].targets)

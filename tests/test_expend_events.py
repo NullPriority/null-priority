@@ -1,4 +1,5 @@
 """CR700.14: actual paid spell mana crosses a per-player current-turn threshold."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -203,8 +204,7 @@ class ExpendNativeTests(unittest.TestCase):
                 session.engine._add_mana_to_pool("A", {"C": 1}, snow_source=True)
                 session.engine._add_mana_to_pool("A", {"C": 1}, retention=retained.retention)
                 session.engine._add_mana_to_pool("A", {"C": 1}, restriction=forbidden.restriction)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 offered = self.action(session, "A", spell)
                 with patch("quorune.rules.casting.spell_mana_payments.capture_spell_mana_payment",
                            wraps=capture_spell_mana_payment) as capture:

@@ -14,14 +14,10 @@ def selected_exile_mana_node(ability,node_id,line,span,capability_registry,capab
         fixed_mana_outputs=(),color_set_mana_output=None,dynamic_mana_output=OUTPUT,mana_spend_restriction=RESTRICTION)
     validate_ability(lowered)
     gate=explicit_capabilities_gate((CAPABILITY,),capability_registry=capability_registry,capability_profile=capability_profile)
-    blocked=(append_residual(residuals,kind='dependency_contract',text=line,span=span,
-        reason='Selected creature exile requires its exact paid object, mana value and spending restriction',
-        blockers=gate.blockers),) if gate.blockers else ()
+    blocked=gate.blocked_residuals(residuals,text=line,span=span,
+        reason='Selected creature exile requires its exact paid object, mana value and spending restriction',)
     node=OracleNode(node_id=node_id,kind='mana_ability',text=line,span=span,active_zone='battlefield',event='activate',
         lowerable=True,exact=not gate.blockers,template_id='exile-creature-value-plus-one-mana-v1',
         cost=activated_ability_cost(lowered),handlers=({'handler_id':HANDLER,'schema_version':1,'event':'activate',
-            'ability':ExileCreatureValueManaSpec(lowered).to_dict()},),mechanics=(),residual_ids=blocked,capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+            'ability':ExileCreatureValueManaSpec(lowered).to_dict()},),mechanics=(),residual_ids=blocked,**gate.node_capabilities(),)
     return lowered,node

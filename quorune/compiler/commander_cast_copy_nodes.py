@@ -233,8 +233,8 @@ def _cast_copy_trigger_node(*, node_id, line, span, condition, effect, active_zo
     )
     gate = explicit_capabilities_gate(dependencies(program),
         capability_registry=capability_registry,capability_profile=capability_profile)
-    blocked = (append_residual(residuals,kind="dependency_contract",text=line,span=span,
-        reason=dependency_reason,blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals,text=line,span=span,
+        reason=dependency_reason,)
     closure = gate.closure
     return OracleNode(node_id=node_id,kind="triggered_ability",text=line,span=span,active_zone=active_zone,
         event="spell.cast",event_condition=condition,target_schema=None,effects=(effect,),
@@ -243,6 +243,4 @@ def _cast_copy_trigger_node(*, node_id, line, span, condition, effect, active_zo
         mechanics=mechanics if mechanics is not None else (
             FIXED_TOKEN_PRODUCTION_MECHANIC_ID,"fixed-token-copy","cr-707-copying-objects",
             "cr-111-tokens","trigger-event-normalized-spell-cast","cr-603-handling-triggered-abilities"),
-        capability_dependencies=gate.capabilities,capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        **gate.node_capabilities(),)

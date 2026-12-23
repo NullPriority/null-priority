@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -171,8 +172,7 @@ class CastColorAlternativePriceTests(InheritedNativeFixture, unittest.TestCase):
         return item
 
     def _choose(self, game, seat, **fields):
-        result = game.act("pilot:" + seat, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **fields})
 
     def _actual_casts(self, game):
         return [(event.actor, event.spell_colors) for event in game.state.turn_history.events
@@ -184,9 +184,8 @@ class CastColorAlternativePriceTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertNotIn(action_id, {row["id"] for row in actions})
         before = authoritative_state_hash(game.state)
-        refused = game.act("pilot:A", {"action_id": action_id, "targets": [target],
+        refused = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": action_id, "targets": [target],
                                        "cost_option": "plain-alternative-ab1", "pay": "auto"})
-        self.assertFalse(refused.ok, refused.summary)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_countered_blue_cast_enables_red_price_for_a_different_spell(self):
@@ -259,9 +258,8 @@ class CastColorAlternativePriceTests(InheritedNativeFixture, unittest.TestCase):
         game.state.players["A"].mana_pool.update({"U": 1, "R": 1})
         self.checkpoint(game)
 
-        cast = game.act("pilot:B", {"action_id": "cast-morph:" + morph.ref,
+        cast = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "cast-morph:" + morph.ref,
                                    "pay": "manual", "payment": {"C": 3}})
-        self.assertTrue(cast.ok, cast.summary)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[morph.object_id].face_down)
         self.assertEqual(2, game.state.players["B"].mana_pool["R"])

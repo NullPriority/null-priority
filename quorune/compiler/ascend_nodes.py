@@ -28,11 +28,8 @@ def ascend_keyword_node(*,record,face_id,node_id,line,material_line,span,mechani
             capability_profile=capability_profile,residuals=residuals,
             dependency_reason='Ascend requires its canonical public designation owner.')
     gate=explicit_capability_gate(CITYS_BLESSING_CAPABILITY,capability_registry=capability_registry,capability_profile=capability_profile)
-    ids=(append_residual(residuals,kind='dependency_contract',text=line,span=span,
-        reason='Spell Ascend requires its canonical public designation owner.',blockers=gate.blockers),) if gate.blockers else ()
+    ids=gate.blocked_residuals(residuals,text=line,span=span,
+        reason='Spell Ascend requires its canonical public designation owner.',)
     return OracleNode(node_id=node_id,kind='spell_ability',text=line,span=span,active_zone='stack',event='resolve',
         lowerable=True,exact=not ids,template_id='ascend-spell-v1',mechanics=mechanics,
-        effects=({'op':'ascend','player':'$controller'},),residual_ids=ids,capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure is not None else (),
-        capability_profile=gate.closure.profile if gate.closure is not None else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure is not None else None)
+        effects=({'op':'ascend','player':'$controller'},),residual_ids=ids,**gate.node_capabilities(closure_is_not_none=True),)

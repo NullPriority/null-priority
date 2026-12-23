@@ -1,4 +1,5 @@
 """Original target, distributed copy values, rollback and replay witnesses."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -59,9 +60,7 @@ class ExileDistributedCopyTests(InheritedNativeFixture, unittest.TestCase):
         model = self.add(game.engine, 'Copy Model', seat='B', ref='other-player-copy-model')
         model.counters['+1/+1'] = 2
         land = self.add(game.engine, 'Generic Bound Plains', seat='B', ref='illegal-land-model')
-        self.assert_closed(game, source)
-        self.prepare(game, mana={'C':3,'W':1,'U':1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={'C':3,'W':1,'U':1})
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act('pilot:A', {'action_id':'cast', 'card':source.ref, 'targets':[land.ref], 'pay':'auto'}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import random
 import tempfile
@@ -382,8 +383,7 @@ class DamagePreventionAftermathTests(DamageReplacementPipelineBase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            response = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(response.ok, response.summary)
+            response = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(38, engine.state.players["A"].life)
         self.assertEqual(40, engine.state.players["B"].life)
         expected_hash = authoritative_state_hash(engine.state)
@@ -737,8 +737,7 @@ class DamagePreventionAftermathTests(DamageReplacementPipelineBase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(41, engine.state.players["B"].life)
         expected_hash = authoritative_state_hash(engine.state)
 
@@ -891,8 +890,7 @@ class CombatPreventionTokenNativeTests(InheritedNativeFixture, unittest.TestCase
                         before = authoritative_state_hash(game.state)
                         self.assertFalse(game.act("pilot:C", command).ok)
                         self.assertEqual(before, authoritative_state_hash(game.state))
-                        result = game.act("pilot:B", command)
-                        self.assertTrue(result.ok, result.summary)
+                        result = scenario.accepted_action(self, game.act, "pilot:B", command)
                     self._damage_boundary(game)
                 self.assertEqual((life_b, life_c), (game.state.players["B"].life, game.state.players["C"].life))
                 tokens = self._inklings(game)

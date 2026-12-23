@@ -42,6 +42,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_optional_str(response: Any, *field_names: str) -> str | None:
@@ -129,8 +130,7 @@ class LoAndLiSearchChoiceHandler:
                 turn_sequence=turn_seq,
                 shuffle=True,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LO_AND_LI_SEARCH_OP,
@@ -141,8 +141,8 @@ class LoAndLiSearchChoiceHandler:
                         "card_ref": card_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="presupplied_card", prepend_effects=()),
+                intent=intent,
+                reason="presupplied_card",
             )
 
         if not legal:
@@ -153,8 +153,7 @@ class LoAndLiSearchChoiceHandler:
                 turn_sequence=turn_seq,
                 shuffle=True,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LO_AND_LI_SEARCH_OP,
@@ -165,8 +164,8 @@ class LoAndLiSearchChoiceHandler:
                         "card_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="no_lesson_or_noble_cards", prepend_effects=()),
+                intent=intent,
+                reason="no_lesson_or_noble_cards",
             )
 
         request = SemanticChoiceRequest(
@@ -179,9 +178,7 @@ class LoAndLiSearchChoiceHandler:
                 legal_refs=legal,
                 zones=("library",),
                 minimum=0,
-                maximum=1,
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -202,7 +199,6 @@ class LoAndLiSearchChoiceHandler:
                     "player": actor,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -238,7 +234,7 @@ class LoAndLiSearchChoiceHandler:
             turn_sequence=turn_seq,
             shuffle=True,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -291,8 +287,7 @@ class LoAndLiLifelinkStaticChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": LO_AND_LI_LIFELINK_STATIC_OP,
@@ -302,8 +297,8 @@ class LoAndLiLifelinkStaticChoiceHandler:
                     "player": actor,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(reason="static_lifelink_grant", prepend_effects=()),
+            intent=intent,
+            reason="static_lifelink_grant",
         )
 
     def complete(
@@ -325,7 +320,7 @@ class LoAndLiLifelinkStaticChoiceHandler:
             source_ref=source_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -381,8 +376,7 @@ class PipsqueakAttackRestrictionChoiceHandler:
             turn_sequence=turn_seq,
             attacker_ids=attacker_ids,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": PIPSQUEAK_OP,
@@ -393,8 +387,8 @@ class PipsqueakAttackRestrictionChoiceHandler:
                     "attacker_ids": attacker_ids,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(reason="static_attack_restriction", prepend_effects=()),
+            intent=intent,
+            reason="static_attack_restriction",
         )
 
     def complete(
@@ -418,7 +412,7 @@ class PipsqueakAttackRestrictionChoiceHandler:
             turn_sequence=turn_seq,
             attacker_ids=attacker_ids,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_55_CHOICE_HANDLERS = (

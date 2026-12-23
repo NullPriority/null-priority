@@ -26,6 +26,7 @@ from ..semantic_runtime.damage_removal_leonin_magus_runtime import (
     legal_magus_upkeep_targets,
     unpaid_leonin_arbiters_for_player,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -65,36 +66,11 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_39_choices ===
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "chosen_ref",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return None
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
 
 
 # ---------------------------------------------------------------------------
@@ -152,8 +128,7 @@ class LeoninArbiterIgnoreChoiceHandler:
                 mana_cost=LEONIN_ARBITER_IGNORE_COST,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LEONIN_ARBITER_OP,
@@ -161,8 +136,8 @@ class LeoninArbiterIgnoreChoiceHandler:
                         "payer": payer,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="explicit_arbiter_ref"),
+                intent=intent,
+                reason="explicit_arbiter_ref",
             )
 
         unpaid = unpaid_leonin_arbiters_for_player(
@@ -181,8 +156,7 @@ class LeoninArbiterIgnoreChoiceHandler:
                 mana_cost=LEONIN_ARBITER_IGNORE_COST,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LEONIN_ARBITER_OP,
@@ -190,8 +164,8 @@ class LeoninArbiterIgnoreChoiceHandler:
                         "payer": payer,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="single_unpaid_arbiter"),
+                intent=intent,
+                reason="single_unpaid_arbiter",
             )
 
         options = tuple(
@@ -204,8 +178,6 @@ class LeoninArbiterIgnoreChoiceHandler:
                 field_name="arbiter_ref",
                 legal_refs=options,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -224,7 +196,6 @@ class LeoninArbiterIgnoreChoiceHandler:
                     "payer": payer,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -262,7 +233,7 @@ class LeoninArbiterIgnoreChoiceHandler:
             mana_cost=LEONIN_ARBITER_IGNORE_COST,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -326,8 +297,7 @@ class MagusOfTheAbyssUpkeepChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": MAGUS_OF_THE_ABYSS_OP,
@@ -337,8 +307,8 @@ class MagusOfTheAbyssUpkeepChoiceHandler:
                         "upkeep_player": upkeep_player,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="no_legal_target"),
+                intent=intent,
+                reason="no_legal_target",
             )
 
         if "target_ref" in effect and effect["target_ref"] is not None:
@@ -354,8 +324,7 @@ class MagusOfTheAbyssUpkeepChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": MAGUS_OF_THE_ABYSS_OP,
@@ -365,8 +334,8 @@ class MagusOfTheAbyssUpkeepChoiceHandler:
                         "upkeep_player": upkeep_player,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="explicit_target_ref"),
+                intent=intent,
+                reason="explicit_target_ref",
             )
 
         request = SemanticChoiceRequest(
@@ -375,8 +344,6 @@ class MagusOfTheAbyssUpkeepChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -399,7 +366,6 @@ class MagusOfTheAbyssUpkeepChoiceHandler:
                     "upkeep_player": upkeep_player,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -439,7 +405,7 @@ class MagusOfTheAbyssUpkeepChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B4_39_CHOICE_HANDLERS = (
@@ -492,13 +458,12 @@ class DragonsFireDragonChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_dragons_fire_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=None,
             )
         options = legal_dragons_fire_dragon_options(host_or_query, controller)
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{DRAGONS_FIRE_NAME}: Optionally reveal a Dragon card from your hand or choose a Dragon you control.",
             choice=ScalarChoice(
                 field_name="dragon_choice",
@@ -512,10 +477,6 @@ class DragonsFireDragonChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -574,19 +535,16 @@ class DragonsFireTargetChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_dragons_fire_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{DRAGONS_FIRE_NAME}: Choose target creature or planeswalker.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=targets,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -598,10 +556,6 @@ class DragonsFireTargetChoiceHandler:
                     "dragon_ref": str(effect.get("dragon_ref") or ""),
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -630,7 +584,7 @@ class DragonsFireTargetChoiceHandler:
             dragon_ref=dragon_ref,
             recorded_power=recorded_power,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -652,19 +606,16 @@ class PigmentStormChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_pigment_storm_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{PIGMENT_STORM_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=targets,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -674,10 +625,6 @@ class PigmentStormChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -700,7 +647,7 @@ class PigmentStormChoiceHandler:
             target_ref=target_ref,
             total_damage=PIGMENT_STORM_BASE_DAMAGE,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_04_CHOICE_HANDLERS: tuple[Any, ...] = (

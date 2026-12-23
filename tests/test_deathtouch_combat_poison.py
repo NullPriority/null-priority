@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.native_rules import native
@@ -16,20 +18,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DeathtouchCombatPoisonTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "deathtouch-combat-poison.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/deathtouch-combat-poison-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Deathtouch combat", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="deathtouch-combat-poison.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "deathtouch-combat-poison-cards.json",
+        ),
+        deck_name="Deathtouch combat",
+        land="Generic Bound Plains",
+    )
 
     def test_pinned_deathtouch_combat_binding_is_exact_and_fail_closed(self):
         record = self.db.lookup("Fynn, the Fangbearer", fuzzy=False)
@@ -63,9 +60,7 @@ class DeathtouchCombatPoisonTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Island", seat="B")
         for attacker in (rats, bears):
             attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(rats, "B"), (bears, "C")])
         self.until(game, lambda current: self.trigger_count(current, source) > 0)
         trigger, = (item for item in game.state.stack if item.source_object_id == source.object_id)

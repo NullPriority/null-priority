@@ -1,5 +1,6 @@
 """Actual per-attacker results when a declared creature attacks an opponent."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -20,16 +22,11 @@ ORIGINALS = ("Briar Patch", "Calculating Lich", "Genestealer Locus", "Skyboon Ev
 
 
 class DeclaredAttackAgainstOpponentTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "declared-attack-against-opponent.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/declared-attack-against-opponent-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Declared attacks against an opponent", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="declared-attack-against-opponent.sqlite3",
+        sources=("declared-attack-against-opponent-cards.json",),
+        deck_name="Declared attacks against an opponent",
+    )
 
     def programs(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -73,8 +70,7 @@ class DeclaredAttackAgainstOpponentTests(InheritedNativeFixture, unittest.TestCa
         ]
         for card in (locus, lich, briar, walker, own, opponent, permanent):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(own, "B"), (opponent, "C"), (permanent, walker.ref)])
         self.assertEqual((2, 1, 1), tuple(self.trigger_count(game, card) for card in (locus, lich, briar)))
         game = self.replay(game, load=True)
@@ -98,8 +94,7 @@ class DeclaredAttackAgainstOpponentTests(InheritedNativeFixture, unittest.TestCa
         walker.counters["loyalty"] = 3
         for card in (source, walker, supported, nonstat, ordinary, to_walker):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 1, "C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 6})
         self.cast_for(game, "A", source)
         choice = self.resolve(game)
         self.assertEqual("semantic.target", choice.kind)

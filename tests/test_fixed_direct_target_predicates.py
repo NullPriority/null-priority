@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import json
@@ -7,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.destruction_templates import (
     targeted_destruction_effect_template,
@@ -31,7 +33,7 @@ def record(
     suffix: int,
     type_line: str = "Instant",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"Fixed Direct Target {suffix}",
         mana_cost="{1}{B}",
@@ -40,17 +42,8 @@ def record(
         type_line=type_line,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -840,8 +833,7 @@ class DirectTokenTargetRuntimeTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def _choose(self, session, **fields):
-        result = session.act("pilot:A", {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", **fields})
 
     def _trigger_targets(self, session):
         self.assertEqual("semantic.target", self.resolve(session).kind)
@@ -859,8 +851,7 @@ class DirectTokenTargetRuntimeTests(unittest.TestCase):
         })
         victim = engine._resolve_object("B", opposing, zones={"battlefield"})
         private = session.state.cards[session.state.players["D"].zones["hand"][0]]
-        self.prepare(session, mana={"B": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 1, "G": 1})
         self.pay_cast(session, source, payment={"B": 1, "G": 1})
         self.assertEqual({opposing, creature}, set(self._trigger_targets(session)))
         self.assertIsNone(session.packet("pilot:C", full=True)["decision"])
@@ -893,8 +884,7 @@ class DirectTokenTargetRuntimeTests(unittest.TestCase):
         opposing, = engine.create_token("C", name="Clue")
 
         self.assertTrue(self.binding(session, collector)["strict_capability_ready"])
-        self.prepare(session, mana={"B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 1})
         self.pay_cast(session, rites, payment={"B": 1}, sacrifice_cards=[collector.ref])
         self.assertEqual("graveyard", session.state.cards[collector.object_id].zone)
         self.assertEqual([ref], self._trigger_targets(session))
@@ -930,14 +920,12 @@ class DirectTokenTargetRuntimeTests(unittest.TestCase):
         target = engine._resolve_object("B", fresh, zones={"battlefield"})
         target.counters["charge"] = 1
         self.assertTrue(self.binding(session, source)["strict_capability_ready"])
-        self.prepare(session, mana={"C": 2, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 1})
         action, = [row for row in self.actions(session) if row["id"].startswith(f"activate:{source.ref}:")]
         self.assertEqual([fresh], action["target_schema"]["legal_refs"])
         command = {"action_id": action["id"], "targets": [fresh], "pay": "manual", "payment": {"C": 1}}
         self.reject(session, {**command, "targets": [older]}, seat="A")
-        activated = session.act("pilot:A", command)
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", command)
         valid = self.resume(session)
         self.assertIsNone(self.resolve(valid))
         copied, = [card for card in valid.state.cards.values() if card.is_token and card.owner == "A"]

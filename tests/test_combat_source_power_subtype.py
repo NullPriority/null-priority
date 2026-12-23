@@ -1,4 +1,5 @@
 """Combat source-power and individual own-turn subtype death witnesses."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -61,8 +62,7 @@ class CombatSourcePowerSubtypeTests(InheritedNativeFixture, unittest.TestCase):
         removal=self.add(game.engine,'Power Draw Removal',seat='B',zone='hand')
         self.assert_closed(game,source); self.assert_closed(game,removal)
         self.add(game.engine, 'Ordinary Probe Swamp', seat='B')
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game,lambda s:s.state.step=='beginning_combat' and s.state.pending_decision is not None
                    and s.state.pending_decision.kind=='semantic.target')
         schema=game.packet('pilot:A',full=True)['decision']['ctx']['target_schema']
@@ -82,8 +82,7 @@ class CombatSourcePowerSubtypeTests(InheritedNativeFixture, unittest.TestCase):
                 source=self.add(game.engine,'Jenova, Ancient Calamity')
                 victim=self.add(game.engine,'Four Power Mutant')
                 removal=self.add(game.engine,'Power Draw Removal',zone='hand')
-                self.assert_closed(game,source); self.assert_closed(game,removal)
-                self.prepare(game,active=active,mana={'B':1}); self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, removal, active=active, mana={'B':1})
                 before=len(game.state.players['A'].zones['hand'])
                 self.cast(game,'A',removal,[victim.ref])
                 self.assertIsNone(self.resolve(game))

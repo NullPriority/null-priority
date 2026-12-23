@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import random
@@ -183,8 +184,7 @@ class RedOrArtifactBonusNativeTests(unittest.TestCase):
                                 initial_checkpoint=checkpoint_envelope(state))
 
     def _act(self, game, seat, **fields):
-        result = game.act(f"pilot:{seat}", fields)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", fields)
 
     def _pass_until(self, game, predicate):
         for _ in range(20):
@@ -511,14 +511,13 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
             and action.get("ability") == ability.ability_id
         )
         stack_before_choice = tuple(item.ref for item in engine.state.stack)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": activate["id"],
                 "choices": {"mana_output": {"B": 1}},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertFalse(engine.state.cards[source.object_id].tapped)
         self.assertEqual(0, engine.state.players["B"].mana_pool["B"])
@@ -533,14 +532,13 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
             StateProjector(self.db, engine.state)._decision("pilot:A")
         )
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(engine.state.cards[source.object_id].tapped)
         self.assertEqual(1, engine.state.players["B"].mana_pool["B"])
         self.assertEqual(life_before_choice - 4, engine.state.players["B"].life)
@@ -612,14 +610,13 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(4, defender.marked_damage)
         self.assertIsNotNone(engine.state.pending_decision)
         self.assertEqual("priority", engine.state.pending_decision.kind)
@@ -693,11 +690,10 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
                 (assignments, list(reversed(assignments)))
             ):
                 candidate = CommanderSession.load(self.db, base)
-                accepted = candidate.act(
+                accepted = scenario.accepted_action(self, candidate.act,
                     "pilot:A",
                     {"a": "dmg", "assignments": submitted},
                 )
-                self.assertTrue(accepted.ok, accepted.summary)
                 decision = candidate.state.pending_decision
                 self.assertIsNotNone(decision)
                 self.assertEqual("replacement.order", decision.kind)
@@ -718,14 +714,13 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
                     },
                     sort_keys=True,
                 )
-                chosen = candidate.act(
+                chosen = scenario.accepted_action(self, candidate.act,
                     "pilot:B",
                     {
                         "action_id": "choose",
                         "choices": {"replacement": selected},
                     },
                 )
-                self.assertTrue(chosen.ok, chosen.summary)
                 assigned_event = next(
                     value
                     for value in candidate.state.events
@@ -806,8 +801,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(
             "replacement.order", engine.state.pending_decision.kind
         )
@@ -817,14 +811,13 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
             for option in projected["ctx"]["options"]
             if "fixed" in option["id"]
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(4, defender.marked_damage)
         expected_hash = authoritative_state_hash(engine.state)
 
@@ -896,8 +889,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         projected = StateProjector(self.db, engine.state)._decision("pilot:B")
         additive = next(
@@ -907,14 +899,13 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         )
         hidden = StateProjector(self.db, engine.state)._decision("pilot:A")
         self.assertIsNone(hidden)
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "choices": {"replacement": additive},
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertEqual(life_before - 6, engine.state.players["B"].life)
         expected_hash = authoritative_state_hash(engine.state)
 
@@ -1122,8 +1113,7 @@ class NamedSourceDamageModifierNativeTests(InheritedNativeFixture, unittest.Test
             self.add(game.engine, 'Generic Bound Plains', ref=f'counter-damage-land-{i}')
         for card in (modifier, opposing_modifier, friendly, foreign, retreat):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         if movement != 'stays':
             self.cast(game, 'A', retreat, [modifier.ref])
             self.assertIsNone(self.resolve(game))

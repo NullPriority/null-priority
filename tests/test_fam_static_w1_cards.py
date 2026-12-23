@@ -1,4 +1,5 @@
 """Family D Wave 1: plural 'with counters on them' continuous query (Winged Hive Tyrant + siblings)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -6,8 +7,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
 from quorune.compiler.public_state_queries import fixed_characteristic_battlefield_query_subject
@@ -18,19 +21,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FamilyStaticWave1Tests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-static-w1.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-static-w1-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Family D Wave 1 fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="fam-static-w1.sqlite3",
+        sources=("fam-static-w1-cards.json",),
+        deck_name="Family D Wave 1 fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -39,18 +34,10 @@ class FamilyStaticWave1Tests(InheritedNativeFixture, unittest.TestCase):
 
     def _assert_fam_static_w1_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=demoted,
-            capability_profile="commander_review",
+        assert_demoted_capability_blocks_card(
+            self, raw, record, capability_id,
+            lambda: CapabilityRegistry, lambda: compile_oracle_card,
         )
-        self.assertNotEqual("exact", ir.status, f"{record.name} should fail closed without {capability_id}")
-        self.assertTrue(ir.material_residuals)
 
     def test_fam_static_w1_cards_compile_exact_and_trusted_and_fail_closed(self):
         cases = (
@@ -110,8 +97,7 @@ class FamilyStaticWave1Tests(InheritedNativeFixture, unittest.TestCase):
         tyrant.counters["+1/+1"] = 1
         own_ctr.counters["+1/+1"] = 1
         opp_ctr.counters["+1/+1"] = 1
-        self.prepare(game, actor="A", active="A", mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
 
         def kws(card):
             return {k.casefold() for k in game.engine._combat_keywords(game.state.cards[card.object_id])}

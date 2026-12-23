@@ -38,6 +38,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
@@ -107,30 +108,22 @@ class EmrakulsEvangelChoiceHandler:
                 tuple(str(r) for r in raw if r is not None and str(r)),
                 legal_refs,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="emrakuls_evangel_explicit_sacrifices"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    EmrakulsEvangelSacrificeTokensIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        additional_sacrifice_refs=chosen,
-                    ),
+            return automatic_preparation(
+                reason="emrakuls_evangel_explicit_sacrifices",
+                intent=EmrakulsEvangelSacrificeTokensIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    additional_sacrifice_refs=chosen,
                 ),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="emrakuls_evangel_no_other_non_eldrazi_creatures"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    EmrakulsEvangelSacrificeTokensIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        additional_sacrifice_refs=(),
-                    ),
+            return automatic_preparation(
+                reason="emrakuls_evangel_no_other_non_eldrazi_creatures",
+                intent=EmrakulsEvangelSacrificeTokensIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    additional_sacrifice_refs=(),
                 ),
             )
 
@@ -154,9 +147,7 @@ class EmrakulsEvangelChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -174,13 +165,11 @@ class EmrakulsEvangelChoiceHandler:
             _extract_selected_refs(response, "additional_sacrifice_refs"),
             legal_refs,
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                EmrakulsEvangelSacrificeTokensIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    additional_sacrifice_refs=chosen,
-                ),
+        return intent_completion(
+            intent=EmrakulsEvangelSacrificeTokensIntent(
+                controller=controller,
+                source_ref=source_ref,
+                additional_sacrifice_refs=chosen,
             ),
         )
 
@@ -266,21 +255,17 @@ class ShredsOfSanityChoiceHandler:
         if not instant_decided:
             legal_inst = legal_graveyard_instant_refs(host_or_query, controller)
             if legal_inst:
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=(
-                            f"{SHREDS_OF_SANITY_NAME}: Choose up to one target instant "
-                            "card in your graveyard to return to your hand."
-                        ),
-                        choice=ObjectChoice(
-                            field_name="instant_target_ref",
-                            legal_refs=legal_inst,
-                            zones=("graveyard",),
-                            minimum=0,
-                            maximum=1,
-                        ),
+                return requested_preparation(
+                    prompt=(
+                        f"{SHREDS_OF_SANITY_NAME}: Choose up to one target instant "
+                        "card in your graveyard to return to your hand."
                     ),
-                    auto_continue=None,
+                    choice=ObjectChoice(
+                        field_name="instant_target_ref",
+                        legal_refs=legal_inst,
+                        zones=("graveyard",),
+                        minimum=0,
+                    ),
                     continuation_effect=FrozenMap(
                         {
                             "phase": "select_instant",
@@ -293,7 +278,6 @@ class ShredsOfSanityChoiceHandler:
                             "discard_provided": discard_provided,
                         }
                     ),
-                    preparation_intents=(),
                 )
             instant_decided = True
             instant_target_ref = ""
@@ -301,21 +285,17 @@ class ShredsOfSanityChoiceHandler:
         if not sorcery_decided:
             legal_sorc = legal_graveyard_sorcery_refs(host_or_query, controller)
             if legal_sorc:
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=(
-                            f"{SHREDS_OF_SANITY_NAME}: Choose up to one target sorcery "
-                            "card in your graveyard to return to your hand."
-                        ),
-                        choice=ObjectChoice(
-                            field_name="sorcery_target_ref",
-                            legal_refs=legal_sorc,
-                            zones=("graveyard",),
-                            minimum=0,
-                            maximum=1,
-                        ),
+                return requested_preparation(
+                    prompt=(
+                        f"{SHREDS_OF_SANITY_NAME}: Choose up to one target sorcery "
+                        "card in your graveyard to return to your hand."
                     ),
-                    auto_continue=None,
+                    choice=ObjectChoice(
+                        field_name="sorcery_target_ref",
+                        legal_refs=legal_sorc,
+                        zones=("graveyard",),
+                        minimum=0,
+                    ),
                     continuation_effect=FrozenMap(
                         {
                             "phase": "select_sorcery",
@@ -327,7 +307,6 @@ class ShredsOfSanityChoiceHandler:
                             "discard_provided": discard_provided,
                         }
                     ),
-                    preparation_intents=(),
                 )
             sorcery_decided = True
             sorcery_target_ref = ""
@@ -350,11 +329,9 @@ class ShredsOfSanityChoiceHandler:
                 had_targets=True,
                 fizzled=True,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="shreds_of_sanity_all_targets_illegal"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="shreds_of_sanity_all_targets_illegal",
+                intent=intent,
             )
 
         discard_candidates = _shreds_discard_candidates(
@@ -378,11 +355,9 @@ class ShredsOfSanityChoiceHandler:
                 had_targets=had_targets,
                 fizzled=False,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="shreds_of_sanity_explicit_discard"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="shreds_of_sanity_explicit_discard",
+                intent=intent,
             )
 
         if not discard_candidates:
@@ -395,25 +370,18 @@ class ShredsOfSanityChoiceHandler:
                 had_targets=had_targets,
                 fizzled=False,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="shreds_of_sanity_no_cards_to_discard"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="shreds_of_sanity_no_cards_to_discard",
+                intent=intent,
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{SHREDS_OF_SANITY_NAME}: Discard a card.",
-                choice=ObjectChoice(
-                    field_name="discard_ref",
-                    legal_refs=discard_candidates,
-                    zones=("hand", "graveyard"),
-                    minimum=1,
-                    maximum=1,
-                ),
+        return requested_preparation(
+            prompt=f"{SHREDS_OF_SANITY_NAME}: Discard a card.",
+            choice=ObjectChoice(
+                field_name="discard_ref",
+                legal_refs=discard_candidates,
+                zones=("hand", "graveyard"),
             ),
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "phase": "discard",
@@ -425,7 +393,6 @@ class ShredsOfSanityChoiceHandler:
                     "discard_candidates": discard_candidates,
                 }
             ),
-            preparation_intents=(),
         )
 
     def prepare(
@@ -530,21 +497,19 @@ class ShredsOfSanityChoiceHandler:
                 raise SemanticChoiceError(
                     f"{SHREDS_OF_SANITY_NAME}: illegal discard_ref {chosen!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    ShredsOfSanityIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        instant_target_ref=str(
-                            continuation_effect.get("instant_target_ref") or ""
-                        ),
-                        sorcery_target_ref=str(
-                            continuation_effect.get("sorcery_target_ref") or ""
-                        ),
-                        discard_ref=chosen,
-                        had_targets=bool(continuation_effect.get("had_targets")),
-                        fizzled=False,
+            return intent_completion(
+                intent=ShredsOfSanityIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    instant_target_ref=str(
+                        continuation_effect.get("instant_target_ref") or ""
                     ),
+                    sorcery_target_ref=str(
+                        continuation_effect.get("sorcery_target_ref") or ""
+                    ),
+                    discard_ref=chosen,
+                    had_targets=bool(continuation_effect.get("had_targets")),
+                    fizzled=False,
                 ),
             )
 

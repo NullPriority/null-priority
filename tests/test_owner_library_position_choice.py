@@ -1,4 +1,6 @@
 """A legal target's owner chooses its library position during the original resolution."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -83,8 +85,7 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertFalse(game.act("pilot:C", {**command, "choice": "hand"}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                response = game.act("pilot:C", command)
-                self.assertTrue(response.ok, response.summary)
+                response = scenario.accepted_action(self, game.act, "pilot:C", command)
                 self.assertIsNone(self.resolve(game))
                 after = tuple(game.state.players["C"].zones["library"])
                 expected = (*before_library, target.object_id) if position == "top" else (target.object_id, *before_library)
@@ -109,8 +110,7 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
         game, _, target, _ = self.scene(4003104, spell_name=self.followup)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["C"]), (pending.kind, pending.actors))
-        placed = game.act("pilot:C", {"action_id": "choose", "choice": "bottom"})
-        self.assertTrue(placed.ok, placed.summary)
+        placed = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "choice": "bottom"})
         self.assertEqual(target.object_id, game.state.players["C"].zones["library"][0])
         self.assertEqual("library", game.state.cards[target.object_id].zone)
         pending = self.resolve(game)
@@ -121,8 +121,7 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
         command = {"action_id": "choose", "cards": {"top": [], "graveyard": [top]}}
         self.assertFalse(game.act("pilot:C", command).ok)
         game = self.replay(game, load=True)
-        continued = game.act("pilot:A", command)
-        self.assertTrue(continued.ok, continued.summary)
+        continued = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[card_id].zone)
         self.replay(game, load=True)
@@ -156,25 +155,20 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
 
 
 class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        path = Path(cls.temporary.name) / "underdark-rift.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "source-counter-reflexive-cards.json",
-            fixtures / "source-optional-creature-unblockable-cards.json",
-            fixtures / "owner-library-position-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Underdark Rift", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='underdark-rift.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'source-counter-reflexive-cards.json',
+            'source-optional-creature-unblockable-cards.json',
+            'owner-library-position-cards.json',
+        ),
+        deck_name='Underdark Rift',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        cleanup_temporary=True,
+        cleanup_database=True,
+    )
 
     def scene(self, seed, *, target="Sol Ring", library_limit=None, active="A", mana=5):
         game = self.session(seed)
@@ -273,8 +267,7 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:C", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:C", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(face, self.assert_roll(game, item))
                 if decline:
@@ -289,9 +282,8 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(kwargs=kwargs):
                 game, source, victim, _ = self.scene(367918, **kwargs)
                 before = authoritative_state_hash(game.state)
-                result = game.act("pilot:A", {"action_id": self.ability(game, source),
+                result = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": self.ability(game, source),
                                             "targets": [victim.ref], "pay": "auto"})
-                self.assertFalse(result.ok, result.summary)
                 self.assertEqual(before, authoritative_state_hash(game.state))
         game, source, victim, response = self.scene(367919, target="Trial Refuge Creature")
         self.activate(game, source, victim)
@@ -396,9 +388,7 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
                             spell = self.add(s.engine, "Run Ashore", seat="A", zone="hand", ref="ra-a")
                             tuck = self.add(s.engine, "Test Run Ashore Creature", seat="B", ref="tuck-b")
                             bounce = self.add(s.engine, "Test Run Ashore Creature", seat="C", ref="bounce-c")
-                            self.assert_closed(s, spell)
-                            self.prepare(s, mana={"C": 4, "U": 2})
-                            self.checkpoint(s)
+                            scenario.prepare_checkpoint(self, s, spell, mana={"C": 4, "U": 2})
                             res = s.act("pilot:A", {
                                 "action_id": f"cast:{spell.ref}",
                                 "modes": ["mode_1", "mode_2"],

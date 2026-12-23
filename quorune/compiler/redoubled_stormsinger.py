@@ -78,10 +78,7 @@ def compile_redoubled_stormsinger_faces(
             ),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
         updated.append(OracleFaceIR(
             face_id=face.face_id,

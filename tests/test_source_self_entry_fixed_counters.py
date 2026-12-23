@@ -1,4 +1,5 @@
 """Counters belong to the sealed source entry, before entry observation and SBAs."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -200,9 +201,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
             with self.subTest(name=name):
                 game = self.session(614510 + index)
                 source = self.add(game.engine, name, zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
                 self.cast(game, "A", source)
                 self.assertIsNone(self.resolve(game))
                 current = game.state.cards[source.object_id]
@@ -216,9 +215,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
                 with self.subTest(name=name, active=active):
                     game = self.session(614520 + index)
                     source = self.add(game.engine, name, zone="hand")
-                    self.assert_closed(game, source)
-                    self.prepare(game, active=active, mana={"C": 5, "U": 2})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, source, active=active, mana={"C": 5, "U": 2})
                     self.cast(game, "A", source)
                     choice = self.resolve(game)
                     if choice is not None:
@@ -253,8 +250,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
                     self.assert_closed(game, card)
                 game.state.config.semantic_policy = "trusted_only"
                 game.state.players["B"].mana_pool["U"] = 1
-                self.prepare(game, mana={"C": 2, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
                 _, subtypes, _ = game.engine._type_parts(game.engine._effective_card_data(double_member.object_id)["type_line"])
                 self.assertTrue({"food", "squirrel"} <= subtypes)
                 self.cast(game, "A", source)
@@ -290,8 +286,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         norn = self.add(session.engine, 'Elesh Norn, Grand Cenobite', seat='B')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, norn):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 3, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1})
         self.activate(session, source)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -319,8 +314,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         self.add(session.engine, 'Generic Bound Plains', seat='B')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, donate, own[0]):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 2, 'U': 1, 'B': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1, 'B': 2})
         self.assertIsNone(self.offered(session, source))
         self.cast_for(session, 'A', donate, ['B', own[0].ref], reserve={'B': 2})
         self.assertIsNone(self.resolve(session))
@@ -363,9 +357,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
             source = self.add(session.engine, 'Razorlash Transmogrant', zone='graveyard')
             lands = [self.add(session.engine, 'Underground Sea', seat='B', ref='opposing-land-'+str(i)) for i in range(4)]
             lands[-1].phased_out = phased
-            self.assert_closed(session, source)
-            self.prepare(session, mana=mana)
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, source, mana=mana)
             self.assertIsNone(self.offered(session, source))
 
     def test_new_cost_capability_is_required_without_coverage_annotations(self):
@@ -394,8 +386,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
                 owner = self.add(session.engine, control)
                 private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
                 for card in (source, owner):self.assert_closed(session, card)
-                self.prepare(session, mana={'C': 3, 'B': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1})
                 self.activate(session, source)
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
@@ -408,8 +399,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         crypt = self.add(session.engine, "Tormod's Crypt", seat='B')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, crypt):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 3, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1})
         self.activate(session, source)
         self.priority(session, 'B')
         rows = session.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']

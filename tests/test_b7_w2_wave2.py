@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -121,8 +122,7 @@ class Batch7Wave2Tests(unittest.TestCase):
                 ctx = session.packet(principal, full=True)["decision"]["ctx"]
                 triggers = ctx.get("triggers") or ctx.get("items") or []
                 order = [row["id"] for row in triggers]
-                res = session.act(principal, {"action_id": "order", "order": order})
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, session.act, principal, {"action_id": "order", "order": order})
             else:
                 self.fail(f"Unexpected decision kind while draining stack: {decision.kind!r}")
         self.fail("Stack did not finish resolving")
@@ -265,8 +265,7 @@ class Batch7Wave2Tests(unittest.TestCase):
         atk = session.act("pilot:A", {"action_id": "attack", "attackers": {sower.ref: "B"}})
         self.assertTrue(atk.ok, atk.summary)
         self._advance_to_step(session, "combat", "declare_blockers")
-        blk = session.act("pilot:B", {"action_id": "block", "blocks": {}})
-        self.assertTrue(blk.ok, blk.summary)
+        blk = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "block", "blocks": {}})
         self._drain_stack(session)
 
         self.assertEqual(40, engine.state.players["A"].life)
@@ -346,8 +345,7 @@ class Batch7Wave2Tests(unittest.TestCase):
         prepare_fixture_main_phase(session, "A")
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
-        res = session.act("pilot:A", {"action_id": f"cast:{draw_spell.ref}"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"cast:{draw_spell.ref}"})
         self._drain_stack(session)
 
         self.assertEqual(2, source.counters.get("+1/+1", 0))      # 2 draws * 1 from vwk_other!
@@ -377,8 +375,7 @@ class Batch7Wave2Tests(unittest.TestCase):
         prepare_fixture_main_phase(session, "A")
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
-        res = session.act("pilot:A", {"action_id": f"cast:{draw_spell.ref}"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"cast:{draw_spell.ref}"})
         self._drain_stack(session)
         self.assertEqual(0, source.counters.get("+1/+1", 0))
         self.assertEqual(2, merfolk.counters.get("+1/+1", 0))

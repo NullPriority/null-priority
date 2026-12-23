@@ -9,6 +9,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _candidates(effect, query, stack_ref, controller):
@@ -49,17 +50,15 @@ class ChosenAttackTurnHandler:
             raise SemanticChoiceError("The chosen-attacker selection changed chooser or scope")
         choices = _candidates(effect, context.query, context.stack_ref, context.stack_controller)
         if not choices:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The targeted opponent has no creatures to select.",
-                                           prepend_effects=(_commit(effect, context.stack_ref, ()),)),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The targeted opponent has no creatures to select.",
+                prepend_effects=(_commit(effect, context.stack_ref, ()),),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose any number of creatures you control to attack next turn.",
-                choice=ObjectChoice(field_name="cards", legal_refs=tuple(choices), zones=("battlefield",),
-                                    minimum=0, maximum=len(choices), optional=True, controller_relation="actor"),
-            ),
+        return requested_preparation(
+            prompt="Choose any number of creatures you control to attack next turn.",
+            choice=ObjectChoice(field_name="cards", legal_refs=tuple(choices), zones=("battlefield",),
+                                minimum=0, maximum=len(choices), optional=True, controller_relation="actor"),
             continuation_effect=FrozenMap({**effect, "creatures": choices}),
         )
 

@@ -1,5 +1,6 @@
 """The chosen creature's last public toughness supplies the printed life result."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -25,25 +27,20 @@ PROFILE = "commander_review"
 
 
 class TargetSacrificeToughnessTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-sacrifice-toughness.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/target-selected-sacrifice-toughness-life-cards.json",
-                                ROOT / "tests/fixtures/precons-wave4-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Selected sacrifice toughness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="target-sacrifice-toughness.sqlite3",
+        sources=(
+            "target-selected-sacrifice-toughness-life-cards.json",
+            "precons-wave4-cards.json",
+        ),
+        deck_name="Selected sacrifice toughness",
+    )
 
     def start(self, game, *cards, mana):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def reject(self, game, seat, action):
         before = authoritative_state_hash(game.state)
@@ -58,8 +55,7 @@ class TargetSacrificeToughnessTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "cards": [card.ref]}
         self.reject(game, "A", command)
         game = self.replay(game, load=True)
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         self.assertIsNone(self.resolve(game))
         return game
 
@@ -160,16 +156,14 @@ class TargetSacrificeToughnessTests(InheritedNativeFixture, unittest.TestCase):
             else:
                 self.assertEqual("priority", decision.kind)
                 response = {"action_id": "pass"}
-            result = game.act(game.pending_principals()[0], response)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], response)
         else:
             self.fail("The real delayed Rebound trigger did not offer its cast")
         self.assertEqual(("A", "upkeep"), (game.state.active_player, game.state.step))
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         command = {"action_id": "cast", "targets": ["C"]}
         self.reject(game, "B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         game = self.choose(game, "C", bear)
         self.assertEqual(("graveyard", "graveyard"),
                          tuple(game.state.cards[card.object_id].zone for card in (spell, bear)))

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR122/601.2f: intrinsic prices count each current player/permanent counter."""
@@ -67,8 +68,7 @@ class AllCounterSelfCostTests(unittest.TestCase):
         growth = self.add(session.engine, 'Battlegrowth', zone='hand')
         body = self.add(session.engine, 'Generic Bound Body', seat='C')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'U': 2, 'G': 3, 'C': 12})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 2, 'G': 3, 'C': 12})
         self.assertEqual({'GENERIC': 10, 'G': 2}, self.price(session, source))
         self.cast(session, 'A', turtle)
         self.assertIsNone(self.resolve(session))
@@ -173,8 +173,7 @@ class AllCounterSelfCostTests(unittest.TestCase):
         session.state.players['B'].energy = 2
         session.state.players['C'].counters['experience'] = 2
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'G': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 2})
         self.assertEqual({'G': 2}, self.price(session, source))
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:A', {'action_id': 'cast:' + source.ref, 'pay': {}}).ok)
@@ -193,8 +192,7 @@ class AllCounterSelfCostTests(unittest.TestCase):
         foreign = self.add(session.engine, 'Generic Bound Body', seat='B')
         foreign.counters['charge'] = 3
         session.state.players['C'].energy = 2
-        self.prepare(session, mana={'U': 2, 'G': 2, 'C': 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 2, 'G': 2, 'C': 8})
         self.assertEqual({'GENERIC': 5, 'G': 2}, self.price(session, source))
         self.cast(session, 'A', bounce, [foreign.ref])
         self.assertIsNone(self.resolve(session))
@@ -214,8 +212,7 @@ class AllCounterSelfCostTests(unittest.TestCase):
         donor = self.add(session.engine, 'Wild Cantor')
         donor.counters['charge'] = 3
         session.state.players['B'].energy = 2
-        self.prepare(session, mana={'G': 1, 'C': 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1, 'C': 5})
         self.assertEqual({'GENERIC': 5, 'G': 2}, self.price(session, source))
         self.cast(session, 'A', source)
         self.assertEqual('graveyard', session.state.cards[donor.object_id].zone)

@@ -1,5 +1,6 @@
 """Native evidence for the selected-graveyard shuffle and library arrival trigger."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,20 +24,14 @@ NAME = "Gaea's Blessing"
 
 
 class GaeasBlessingTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "gaeas-blessing.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "gaeas-blessing-cards.json",
-            fixtures / "self-graveyard-arrival-owner-shuffle-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Graveyard shuffle", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="gaeas-blessing.sqlite3",
+        sources=(
+            "gaeas-blessing-cards.json",
+            "self-graveyard-arrival-owner-shuffle-cards.json",
+        ),
+        deck_name="Graveyard shuffle",
+    )
 
     def test_exact_source_and_malformed_library_scope(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -66,8 +62,7 @@ class GaeasBlessingTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(game.engine, "Plains", seat="C", zone="graveyard", ref="blessing-C")
                 self.assert_closed(game, spell)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, mana={"G": 1, "C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 1})
                 self.priority(game, "A")
                 legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action = next(row for row in legal if row["id"].startswith("cast:" + spell.ref))
@@ -114,8 +109,7 @@ class GaeasBlessingTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, source)
                 self.assert_closed(game, spell)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, actor="B", active="B", mana={"B": 1, "C": 2, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"B": 1, "C": 2, "U": 1})
                 self.cast_for(game, "B", spell, ["A"])
                 if origin == "hand":
                     pending = self.resolve(game)

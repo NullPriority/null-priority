@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -77,25 +79,22 @@ class FixedBlightRuntimeTests(unittest.TestCase):
     replay = Witnesses.replay
     assert_normal_admission = counter_witnesses.CounterCostReplacementChainTests.assert_normal_admission
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "blight.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/counter-prohibition-cards.json",
-            ROOT / "tests/fixtures/counter-replacement-cards.json",
-            ROOT / "tests/fixtures/blight-cards.json",
-            ROOT / "tests/fixtures/ward-sacrifice-cards.json",
-            ROOT / "tests/fixtures/fixed-mana-result-cards.json",
-            ROOT / "tests/fixtures/fixed-self-cost-surface-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Blight", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 16),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='blight.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'counter-prohibition-cards.json',
+            'counter-replacement-cards.json',
+            'blight-cards.json',
+            'ward-sacrifice-cards.json',
+            'fixed-mana-result-cards.json',
+            'fixed-self-cost-surface-cards.json',
+        ),
+        deck_name='Blight',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=16,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -105,10 +104,9 @@ class FixedBlightRuntimeTests(unittest.TestCase):
     def _cast(self, session, card):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row.get("card") == card.ref)
-        accepted = session.act("pilot:A", {
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": action["id"], "cost_option": action["cost_options"][0]["id"], "pay": "auto",
         })
-        self.assertTrue(accepted.ok, accepted.summary)
 
     def _choice_schema(self, session):
         self.assertEqual(["pilot:A"], session.pending_principals())
@@ -124,8 +122,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         private = self.add(engine, "Generic Bound Growth", seat="D", zone="hand")
         for card in (source, small, rival, season):
             self.assert_normal_admission(session, card)
-        self.prepare(session, mana={"C": 20, "B": 4, "R": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 20, "B": 4, "R": 4})
         self._cast(session, source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertFalse(session.state.stack[-1].targets)
@@ -176,8 +173,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         solemnity = self.add(session.engine, "Solemnity", seat="B")
         for card in (source, solemnity):
             self.assert_normal_admission(session, card)
-        self.prepare(session, mana={"C": 20, "B": 4, "R": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 20, "B": 4, "R": 4})
         self._cast(session, source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertEqual([], self._choice_schema(session)["legal_refs"])
@@ -198,8 +194,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         recipient = self.add(engine, "Generic Bound Body", ref="blight-haste-recipient")
         for card in (source, price, recipient):
             self.assert_normal_admission(session, card)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.advance_to(session, "semantic.choice")
         parent = session.state.stack[-1]
         self.assertFalse(parent.targets)
@@ -231,8 +226,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         engine.move_card(borrowed.object_id, "battlefield", controller="A", semantic_events=False)
         other = self.add(engine, "Ancient Brontodon", ref="other-brontodon")
         private = self.add(engine, "Ancient Brontodon", zone="hand", ref="private-brontodon")
-        self.prepare(session, mana={"C": 20, "B": 4, "R": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 20, "B": 4, "R": 4})
         self._cast(session, source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.choose(session, pay=False)
@@ -338,8 +332,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         season = self.add(engine, "Doubling Season")
         for card in (source, payer, season):
             self.assert_normal_admission(session, card)
-        self.prepare(session, mana={"C": 20, "B": 4, "R": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 20, "B": 4, "R": 4})
         self._cast(session, source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.choose(session, pay=False)
@@ -393,8 +386,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         # Successive opposing halves reduce two counters to one, then zero.
         self.add(engine, "Vorinclex, Monstrous Raider", seat="B", ref="halver-b")
         self.add(engine, "Vorinclex, Monstrous Raider", seat="C", ref="halver-c")
-        self.prepare(session, mana={"C": 20, "B": 4, "R": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 20, "B": 4, "R": 4})
         self._cast(session, source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.choose(session, pay=False)
@@ -435,8 +427,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         self.add(engine, "Warren Torchmaster")
         price = self.add(engine, "Gladecover Scout")
         self.add(engine, "Vorinclex, Monstrous Raider", seat="B")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.advance_to(session, "semantic.choice")
         parent = session.state.stack[-1].ref
         self.assertIn(price.ref, self._choice_schema(session)["legal_refs"])
@@ -480,8 +471,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         cost = self.add(engine, "Trial Empty Vessel", seat="C")
         engine.change_control(cost.object_id, "A", reason="Ward payer controls the selected creature")
         spell = self.add(engine, "Trial Ward Mark", zone="hand")
-        self.prepare(session, mana={"G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"G": 1})
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast = next(row for row in actions if row.get("card") == spell.ref)
         accepted = session.act("pilot:A", {"action_id": cast["id"], "targets": [ward.ref], "pay": "auto"})
@@ -509,8 +499,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         engine = session.engine
         source = self.add(engine, "Chaos Spewer", zone="hand")
         payer = self.add(engine, "Ancient Brontodon")
-        self.prepare(session, mana={"C": 20, "B": 4, "R": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 20, "B": 4, "R": 4})
         self._cast(session, source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         with patch.object(engine, "_dispatch_semantic_event", wraps=engine._dispatch_semantic_event) as events:
@@ -704,8 +693,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
                 subjects=(PreventionSubjectAllocation("A", 1),), label=f"Prevent {label}",
             )
             commit_prevention_shield_creation(engine, plan_prevention_shield_creation(engine, request))
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         action = self._activation_offer(session, source)
         self.assertIsNotNone(action)
         self.assertEqual({"GENERIC": 1, "R": 1}, action["cost_summary"]["m"])
@@ -726,12 +714,10 @@ class FixedBlightRuntimeTests(unittest.TestCase):
             ("pilot:A", {"cost_cards": [source.ref, payer.ref]}),
             ("pilot:A", {"mana": [], "payment": {"C": 1}}),
         ):
-            denied = session.act(principal, {**command, **change})
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, session.act, principal, {**command, **change})
             self.assertEqual(before, authoritative_state_hash(session.state))
         life = {seat: player.life for seat, player in session.state.players.items()}
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("replacement.order", session.state.pending_decision.kind)
         first = ReplacementContinuation.from_dict(session.state.pending_decision.continuation)
         self.assertEqual("mana_payment", first.resume_kind)
@@ -820,8 +806,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         self.prepare(session, mana={"C": 1})
         self.assertIsNone(self._activation_offer(session, source))
         engine.move_card(solemnity.object_id, "graveyard", reason="test removes counter prohibition")
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         action = self._activation_offer(session, source)
         self.assertIsNotNone(action)
         self.assertEqual([payer.ref], action["choice_schema"]["cost_cards"]["legal_refs"])
@@ -841,8 +826,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, "Gristle Glutton")
         discard = self.add(session.engine, "Generic Bound Growth", zone="hand")
         self.assert_normal_admission(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action = self._activation_offer(session, source)
         self.assertIsNotNone(action)
         self.assertIn(source.ref, action["choice_schema"]["cost_cards"]["legal_refs"])
@@ -907,8 +891,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         self.prepare(session, mana={"C": 1})
         self.assertIsNone(self._blight_spell_offer(session, spell))
         scout = self.add(engine, "Gladecover Scout")
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         action = self._blight_spell_offer(session, spell)
         self.assertIsNotNone(action)
         option, = action["cost_options"]
@@ -924,11 +907,9 @@ class FixedBlightRuntimeTests(unittest.TestCase):
             ("pilot:A", {"cost_option": "forged-branch"}),
             ("pilot:A", {"_blight_cast_payment": {"amount": 0}}),
         ):
-            rejected = session.act(principal, {**command, **changes})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, session.act, principal, {**command, **changes})
             self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("graveyard", session.state.cards[cantor.object_id].zone)
         self.assertEqual("graveyard", session.state.cards[scout.object_id].zone,
                          "The chosen creature must pay Blight")
@@ -944,8 +925,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         spell = self.add(engine, "Bogslither's Embrace", zone="hand")
         enemy = self.add(engine, "Generic Bound Body", seat="B")
         self.assert_normal_admission(session, spell)
-        self.prepare(session, mana={"B": 1, "C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 1, "C": 4})
         action = self._blight_spell_offer(session, spell)
         self.assertIsNotNone(action)
         option, = action["cost_options"]
@@ -953,11 +933,9 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         self.assertEqual((4, 1), (option["requirements"]["GENERIC"], option["requirements"]["B"]))
         command = {"action_id": action["id"], "cost_option": option["id"], "targets": [enemy.ref], "pay": "auto"}
         before = authoritative_state_hash(session.state)
-        denied = session.act("pilot:A", {**command, "counter_cost_card": enemy.ref})
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, session.act, "pilot:A", {**command, "counter_cost_card": enemy.ref})
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertFalse(any(session.state.players["A"].mana_pool.values()))
         self.assertFalse(any(event.code == "cost.counter_placement" for event in session.state.events))
         self.assertIsNone(self.resolve(session))
@@ -1015,8 +993,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
             "mana": [{"source": reef.ref, "bundle": {"U": 1}}], "payment": {"U": 2},
         }
         before = authoritative_state_hash(session.state)
-        denied = session.act("pilot:A", command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, session.act, "pilot:A", command)
         self.assertEqual(before, authoritative_state_hash(session.state))
         result = session.act("pilot:A", {**command, "cost_option": options["Blight 2"]["id"]})
         self.assertTrue(result.ok, result.summary)

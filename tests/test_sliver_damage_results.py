@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,17 +24,11 @@ PROFILE = "commander_review"
 
 
 class SliverDamageResultsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "sliver-damage.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/sliver-damage-results-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Committed damage and changing source control", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="sliver-damage.sqlite3",
+        sources=("sliver-damage-results-cards.json",),
+        deck_name="Committed damage and changing source control",
+    )
 
     def add_providers(self, game):
         providers = {name: self.add(game.engine, name, seat="A") for name in (BROOD, ESSENCE)}
@@ -68,8 +64,7 @@ class SliverDamageResultsTests(InheritedNativeFixture, unittest.TestCase):
         self.add(host, "Forest", seat="C")
         for index in range(2):
             self.add(host, "Island", seat="D", ref=f"bounce-island-{index}")
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         self.accept(game, "B", {"action_id": "attack", "attackers": {original.ref: "C"}})
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
@@ -133,8 +128,7 @@ class SliverDamageResultsTests(InheritedNativeFixture, unittest.TestCase):
         dealer.acquired_control_turn_count = -1
         bow = self.add(host, "Viridian Longbow", seat="B")
         victim = self.add(host, "Grizzly Bears", seat="C", ref="permanent-damage-recipient")
-        self.prepare(game, actor="B", active="B", mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 3})
         self.activate(game, "B", bow, dealer.ref)
         self.activate(game, "B", dealer, victim.ref)
         trigger, = game.state.stack

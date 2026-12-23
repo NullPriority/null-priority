@@ -1,5 +1,7 @@
 """Native coverage for the zero-or-one modal cast trigger and both returns."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -35,12 +37,7 @@ class OptionalCastTriggerModeTests(InheritedNativeFixture, unittest.TestCase):
         )
         db = Path(cls.temporary.name) / "modal-cast-owner-return.sqlite3"
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixture_names], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Optional cast modes", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, db, deck_name='Optional cast modes')
 
     def choose(self, game, *modes, targets=()):
         decision = game.state.pending_decision
@@ -275,8 +272,7 @@ class OptionalCastTriggerModeTests(InheritedNativeFixture, unittest.TestCase):
         safekeeper = self.add(game.engine, "Sylvan Safekeeper")
         lands = [self.add(game.engine, "Plains", ref=f"safekeeper-price-{index}") for index in range(2)]
         spell = self.add(game.engine, "Grizzly Bears", zone="hand")
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
         for target, land in zip((source, safekeeper), lands, strict=True):
             self.priority(game, "A")
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

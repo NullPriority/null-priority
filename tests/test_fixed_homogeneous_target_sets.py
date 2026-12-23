@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_homogeneous_target_sets import (
@@ -456,14 +458,7 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, seat: str, *, name: str | None = None, exclude=()):
@@ -525,17 +520,15 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
                     for option in projected["ctx"]["options"]
                     if option.get("decline")
                 )
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     principal,
                     {"action_id": "choose", "replacement": selected["id"]},
                 )
-                self.assertTrue(result.ok, result.summary)
                 continue
             if session.state.stack:
                 principals = session.pending_principals()
                 self.assertTrue(principals)
-                result = session.act(principals[0], {"action_id": "pass"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, principals[0], {"action_id": "pass"})
                 continue
             if decision is None or decision.kind == "priority":
                 return
@@ -583,7 +576,7 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -592,7 +585,6 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
                 "payment": {"B": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve_all(session)
         self.assertEqual("exile", b_first.zone)
         self.assertEqual("exile", b_second.zone)
@@ -650,7 +642,7 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
         _source, action = self.ready_spell(
             session, "Homogeneous Return", {"C": 1, "U": 1}
         )
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -659,7 +651,6 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
                 "payment": {"C": 1, "U": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         engine.move_card(first.object_id, "graveyard", log=False)
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
@@ -787,7 +778,7 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -796,7 +787,6 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
                 "payment": {"C": 2},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("graveyard", source.zone)
         self.resolve_all(session)
         self.assertTrue(first.tapped)
@@ -828,7 +818,7 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -837,7 +827,6 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
                 "payment": {"C": 1, "B": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve_all(session)
         self.assertEqual("graveyard", ordinary.zone)
         self.assertEqual("battlefield", shielded.zone)
@@ -1268,8 +1257,7 @@ class EmptyFixedTargetBatchRuntimeTests(unittest.TestCase):
         library = len(session.state.players['A'].zones['library'])
         for _ in range(8):
             if session.pending_principals()[0]=='pilot:C':break
-            result = session.act(session.pending_principals()[0], {'action_id':'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], {'action_id':'pass'})
         actions = session.packet('pilot:C', full=True)['decision']['ctx']['legal']['actions']
         reply = next(row for row in actions if row.get('card')==murder.ref)
         accepted = session.act('pilot:C', {'action_id':reply['id'], 'targets':[body.ref], 'pay':'auto'})

@@ -1,5 +1,6 @@
 """Playtest Chandra in the native loyalty and private-choice flows."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -94,8 +95,7 @@ class LoyaltySurveilStunTests(InheritedNativeFixture, unittest.TestCase):
         source = self.source(game)
         top = self.add(game.engine, "Naturalize", zone="library", ref="chill-private-top")
         decoy = self.add(game.engine, "Naturalize", zone="graveyard", ref="chill-older-graveyard")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.activate_surveil(game, source)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         for seat in "BCD":
@@ -120,8 +120,7 @@ class LoyaltySurveilStunTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(180110 + index)
                 source = self.source(game)
                 top = self.add(game.engine, name, zone="library", ref=f"chill-other-top-{index}")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.activate_surveil(game, source)
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 self.choose_surveil(game, card=top, into_graveyard=index < 2)
@@ -135,10 +134,7 @@ class LoyaltySurveilStunTests(InheritedNativeFixture, unittest.TestCase):
         voidwalker = self.add(game.engine, "Dauthi Voidwalker", seat="B")
         leyline = self.add(game.engine, "Leyline of the Void", seat="B")
         top = self.add(game.engine, "Naturalize", zone="library", ref="chill-diverted-top")
-        self.assert_closed(game, voidwalker)
-        self.assert_closed(game, leyline)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, voidwalker, leyline)
         self.activate_surveil(game, source)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.choose_surveil(game, card=top)
@@ -159,8 +155,7 @@ class LoyaltySurveilStunTests(InheritedNativeFixture, unittest.TestCase):
         source = self.source(game)
         target = self.add(game.engine, "Sol Ring", seat="B")
         wrong = self.add(game.engine, "Plains", seat="B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         action = self.ability(game, source, "tap target")
         for invalid in ({"x": -1, "targets": [target.ref]}, {"x": 5, "targets": [target.ref]},
                         {"x": 0, "targets": []}, {"x": 0, "targets": [wrong.ref]}):

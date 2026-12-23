@@ -1,5 +1,6 @@
 """Original controlled token cohorts and copiable additive-color aftercare."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -122,9 +123,7 @@ class ControlledTokenAndColorCopyWitnesses(InheritedNativeFixture, unittest.Test
         foreign = self.add(game.engine, "Crimson Courier", seat="B", ref="FOREIGN-MODEL")
         model.tapped = True
         model.counters["+1/+1"] = 3
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         old_ids = set(game.state.cards)
         offer, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if row["id"].startswith(f"activate:{source.ref}:")]

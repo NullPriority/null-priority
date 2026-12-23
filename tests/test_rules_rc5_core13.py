@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.ability_fragments import (
     ProtectionQualityKind,
     ProtectionSpec,
@@ -124,26 +125,16 @@ def _explore_ctx(
 
 
 def _aura_record(oracle_id: str, restriction: str = "creature") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oracle_id,
         name="RC5 Test Aura",
         mana_cost="{U}",
         mana_value=1,
         type_line="Enchantment — Aura",
         oracle_text=f"Enchant {restriction}\nEnchanted permanent gets +0/+0.",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
         keywords=("Enchant",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

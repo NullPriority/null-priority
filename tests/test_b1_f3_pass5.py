@@ -1,6 +1,7 @@
 """Focused F3 Pass #5 tests for Spelljack and Soul Partition."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -60,8 +61,7 @@ class F3Pass5CardsTests(InheritedNativeFixture, unittest.TestCase):
                 return
             decision = game.state.pending_decision
             seat = decision.actors[0]
-            result = game.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
         raise AssertionError("Stack did not empty within 40 passes")
 
     def advance_to(self, game, *, target_player: str, target_step: str) -> None:
@@ -133,23 +133,18 @@ class F3Pass5CardsTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Island", seat="A", ref=f"island-a-{i}")
             self.add(game.engine, "Plains", seat="A", ref=f"plains-a-{i}")
 
-        self.assert_closed(game, spelljack)
-        self.assert_closed(game, bears)
-        self.prepare(game, mana={}, active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spelljack, bears, mana={}, active="B")
 
         self.priority(game, "B")
-        cast_b = game.act("pilot:B", {"action_id": f"cast:{bears.ref}", "pay": "auto"})
-        self.assertTrue(cast_b.ok, cast_b.summary)
+        cast_b = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": f"cast:{bears.ref}", "pay": "auto"})
         target_stack_ref = game.state.stack[-1].ref
 
         self.priority(game, "A")
         sj_offer = self.action(game, "A", spelljack)
-        cast_sj = game.act(
+        cast_sj = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": sj_offer["id"], "targets": [target_stack_ref], "pay": "auto"},
         )
-        self.assertTrue(cast_sj.ok, cast_sj.summary)
         self.pass_stack(game)
 
         exiled = game.state.cards[bears.object_id]
@@ -168,11 +163,10 @@ class F3Pass5CardsTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         free_offer = self.action(game, "A", exiled)
         self.assertTrue(any(opt["id"] == "without_mana_cost" for opt in free_offer["cost_options"]))
-        cast_free = game.act(
+        cast_free = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": free_offer["id"], "cost_option": "without_mana_cost", "pay": "auto"},
         )
-        self.assertTrue(cast_free.ok, cast_free.summary)
         self.pass_stack(game)
         for i in range(3):
             self.assertFalse(game.state.cards[next(oid for oid, c in game.state.cards.items() if c.ref == f"island-a-{i}")].tapped)
@@ -232,16 +226,12 @@ class F3Pass5CardsTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Forest", seat="B", ref="b-forest")
         for i in range(3):
             self.add(game.engine, "Plains", seat="B", ref=f"b-plains-{i}")
-        self.assert_closed(game, partition)
-        self.assert_closed(game, bears)
-        self.prepare(game, mana={"C": 1, "W": 1}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, partition, bears, mana={"C": 1, "W": 1}, active="A")
 
-        cast_sp = game.act(
+        cast_sp = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": f"cast:{partition.ref}", "targets": [bears.ref], "pay": "auto"},
         )
-        self.assertTrue(cast_sp.ok, cast_sp.summary)
         self.pass_stack(game)
 
         exiled = game.state.cards[bears.object_id]
@@ -256,8 +246,7 @@ class F3Pass5CardsTests(InheritedNativeFixture, unittest.TestCase):
         normal, = [opt for opt in offer["cost_options"] if opt["id"] == "normal"]
         self.assertEqual(3, normal["requirements"]["GENERIC"])
         self.assertEqual(1, normal["requirements"]["G"])
-        recast = game.act("pilot:B", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(recast.ok, recast.summary)
+        recast = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
         self.pass_stack(game)
         self.assertEqual(("battlefield", "B"), (game.state.cards[bears.object_id].zone, game.state.cards[bears.object_id].controller))
         self.replay(game, load=True)
@@ -268,16 +257,12 @@ class F3Pass5CardsTests(InheritedNativeFixture, unittest.TestCase):
         bears2 = self.add(game2.engine, "Grizzly Bears", seat="A", ref="bears-self")
         self.add(game2.engine, "Forest", seat="A", ref="a-forest")
         self.add(game2.engine, "Plains", seat="A", ref="a-plains")
-        self.assert_closed(game2, partition2)
-        self.assert_closed(game2, bears2)
-        self.prepare(game2, mana={"C": 1, "W": 1}, active="A")
-        self.checkpoint(game2)
+        scenario.prepare_checkpoint(self, game2, partition2, bears2, mana={"C": 1, "W": 1}, active="A")
 
-        cast_sp2 = game2.act(
+        cast_sp2 = scenario.accepted_action(self, game2.act,
             "pilot:A",
             {"action_id": f"cast:{partition2.ref}", "targets": [bears2.ref], "pay": "auto"},
         )
-        self.assertTrue(cast_sp2.ok, cast_sp2.summary)
         self.pass_stack(game2)
 
         exiled2 = game2.state.cards[bears2.object_id]
@@ -287,8 +272,7 @@ class F3Pass5CardsTests(InheritedNativeFixture, unittest.TestCase):
         normal2, = [opt for opt in offer2["cost_options"] if opt["id"] == "normal"]
         self.assertEqual(1, normal2["requirements"]["GENERIC"])
         self.assertEqual(1, normal2["requirements"]["G"])
-        recast2 = game2.act("pilot:A", {"action_id": offer2["id"], "pay": "auto"})
-        self.assertTrue(recast2.ok, recast2.summary)
+        recast2 = scenario.accepted_action(self, game2.act, "pilot:A", {"action_id": offer2["id"], "pay": "auto"})
         self.pass_stack(game2)
         self.assertEqual(("battlefield", "A"), (game2.state.cards[bears2.object_id].zone, game2.state.cards[bears2.object_id].controller))
         self.replay(game2, load=True)

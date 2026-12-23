@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,16 +24,11 @@ DOMINUS = "Dominus of Fealty"
 class OptionalTargetedTemporaryControlTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-targeted-temporary-control.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/optional-targeted-temporary-control-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Optional target control", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="optional-targeted-temporary-control.sqlite3",
+        sources=("optional-targeted-temporary-control-cards.json",),
+        deck_name="Optional target control",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]

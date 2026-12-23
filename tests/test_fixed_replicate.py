@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.56: repeated additional payments and one copy trigger."""
@@ -248,8 +249,7 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
         bounce = self.add(engine, 'Unsummon', seat='B', zone='hand', ref='replicate-stale-bounce')
         self.assert_closed(session, source)
         engine.state.players['B'].mana_pool['U'] = 1
-        self.prepare(session, mana={'U': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 3})
         self.replicated_cast(session, source, 2, [first.ref])
         pending = self.resolve(session)
         self.assertEqual('semantic.storm', pending.kind)

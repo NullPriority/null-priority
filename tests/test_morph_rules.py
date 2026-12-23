@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -709,11 +710,10 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
                 )["actions"]
                 if value["id"] == f"cast-{method}:{card.ref}"
             )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{card.controller}",
             {"action_id": action["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_spell_with_passes(session, card)
         self.assertEqual("battlefield", card.zone)
         self.assertTrue(card.face_down)
@@ -753,8 +753,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             for action in engine._priority_action_hints("B")["actions"]
             if action["id"] == f"turn-face-up:{card.ref}"
         )
-        result = session.act("pilot:B", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": offer["id"]})
         self.assertFalse(card.face_down)
         self.assertEqual(1, card.counters.get("+1/+1", 0))
         self.assertEqual(0, witness.counters.get("+1/+1", 0))
@@ -825,8 +824,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
                     choice = {"action_id": "choose", "targets": ["A"]}
                     self.assertFalse(session.act("pilot:A", choice).ok)
                     self.assertEqual(before, authoritative_state_hash(engine.state))
-                    selected = session.act("pilot:B", choice)
-                    self.assertTrue(selected.ok, selected.summary)
+                    selected = scenario.accepted_action(self, session.act, "pilot:B", choice)
                 self.assertEqual(1, len(engine.state.stack))
                 self.pass_until(session, lambda: not engine.state.stack)
                 if damage:
@@ -874,11 +872,10 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         before_mana = sum(engine.state.players["B"].mana_pool.values())
         before_timestamp=engine.state.cards[card.object_id].zone_timestamp
         before_clock=engine.state.timestamp_sequence
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": f"turn-face-up:{card.ref}"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         current = engine.state.cards[card.object_id]
         self.assertTrue(current.face_down)
@@ -941,14 +938,13 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             session,
             lambda: session.pending_principals() == ["pilot:A"],
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"cast:{murder.ref}",
                 "targets": [card.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         ward_items = [
             item
             for item in engine.state.stack
@@ -985,11 +981,10 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             revealed_card,
             method=DISGUISE_CAST_METHOD,
         )
-        result = revealed.act(
+        result = scenario.accepted_action(self, revealed.act,
             "pilot:B",
             {"action_id": f"turn-face-up:{revealed_card.ref}"},
         )
-        self.assertTrue(result.ok, result.summary)
         item = StackItem(
             stack_id="fixture:post-disguise-target",
             ref="S-post-disguise-target",
@@ -1111,11 +1106,10 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         self.assertEqual("{3}", morph["cost"])
         self.assertEqual("morph", morph["cast_method"])
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": morph["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", card.zone)
         self.assertTrue(card.face_down)
         effective = engine._effective_card_data(card)
@@ -1157,11 +1151,10 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("{1}{W}", turn_offer["cost"])
         before_timestamp=card.zone_timestamp
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": turn_offer["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(card.face_down)
         if legacy_timestamp:self.assertEqual(before_timestamp,card.zone_timestamp)
         else:self.assertGreater(card.zone_timestamp,before_timestamp)
@@ -1384,8 +1377,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         hidden_packet = json.dumps(session.packet("pilot:D", full=True))
         self.assertNotIn(card.printed_name, hidden_packet)
         self.assertNotIn(hidden.ref, hidden_packet)
-        passed = session.act("pilot:B", {"action_id": "pass"})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "pass"})
         self.assertEqual(["pilot:C"], session.pending_principals())
         cast = session.act("pilot:C", {"action_id": f"cast:{spell.ref}", "targets": [card.ref]})
         self.assertTrue(cast.ok, cast.summary)
@@ -1593,8 +1585,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             if row["id"] == f"cast-morph:{card.ref}"
         )
         self.assertEqual(before, authoritative_state_hash(session.state))
-        cast = session.act("pilot:B", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
         self.resolve_spell_with_passes(session, card)
         self.assertTrue(card.face_down)
         self.assertNotIn(card.printed_name, json.dumps(session.packet("pilot:A", full=True)))
@@ -1603,8 +1594,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             row for row in session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
             if row["id"] == f"turn-face-up:{card.ref}"
         )
-        turned = session.act("pilot:B", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(turned.ok, turned.summary)
+        turned = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
         self.pass_until(session, lambda: bool(session.state.scheduled_turn_skips))
         self.assertEqual({"A", "C", "D"}, {grant.player for grant in session.state.scheduled_turn_skips})
         self.assertEqual(3, len(session.state.scheduled_turn_skips))
@@ -1682,9 +1672,8 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
                 self.prepare_priority(session)
                 session.initial_checkpoint=checkpoint_envelope(engine.state)
                 session.commands.clear();session.decisions.clear()
-                cast=session.act('pilot:B',{'action_id':'cast-disguise:'+card.ref,
+                cast = scenario.accepted_action(self, session.act, 'pilot:B',{'action_id':'cast-disguise:'+card.ref,
                     'pay':'manual','payment':{'C':3}})
-                self.assertTrue(cast.ok,cast.summary)
                 self.resolve_spell_with_passes(session,card)
                 self.assertTrue(card.face_down)
                 rows=engine._priority_action_hints('B')['actions']
@@ -1745,8 +1734,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         self.assertEqual('disguise',offers[0]['method'])
         self.assertIn(':disguise:',offers[0]['id'])
         self.assertEqual(2,offers[0]['requirements']['G'])
-        accepted=session.act('pilot:B',{'action_id':offers[0]['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B',{'action_id':offers[0]['id'],'pay':'auto'})
         self.assertFalse(card.face_down)
         self.assertFalse(engine.state.stack)
         self.assertEqual((6,7),(engine._numeric_stat(card.object_id,'power'),engine._numeric_stat(card.object_id,'toughness')))

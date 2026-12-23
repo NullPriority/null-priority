@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.drawing.restrictions import drawn_this_turn
@@ -15,22 +17,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class EntryPublicMaximaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-public-maxima.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "inherited-rule-composition-cards.json",
-            fixtures / "entry-public-maxima-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry maxima", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="entry-public-maxima.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "inherited-rule-composition-cards.json",
+            "entry-public-maxima-cards.json",
+        ),
+        deck_name="Entry maxima",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def pay_cast(self, game, seat, card, payment, targets=()):
         self.priority(game, seat)
@@ -72,8 +69,7 @@ class EntryPublicMaximaTests(InheritedNativeFixture, unittest.TestCase):
         for card in (sponge, *draws, removal):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 16, "U": 5, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 16, "U": 5, "B": 2})
         for card, recipient in zip(draws, "AABC", strict=True):
             self.pay_cast(game, "A", card, {"C": 3, "U": 1}, [recipient])
         self.assertEqual([4, 2, 2, 0], [drawn_this_turn(game.engine, seat) for seat in "ABCD"])

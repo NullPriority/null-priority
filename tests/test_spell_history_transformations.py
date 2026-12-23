@@ -1,4 +1,5 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -87,18 +88,13 @@ def focused_database(directory: str) -> CardDatabase:
 
 
 class DayboundSpellEntryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "daybound-spell-entry.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Daybound spell entry",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='daybound-spell-entry.sqlite3',
+        sources=('bound-effect-program-cards.json', 'spell-history-transformations-cards.json'),
+        deck_name='Daybound spell entry',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_actual_daybound_spell_prepares_the_face_that_enters(self):
         for night in (False, True):

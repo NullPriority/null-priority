@@ -149,18 +149,12 @@ def compile_theater_of_horrors_faces(
             span = SourceSpan(node.span.start, node.span.end, node.span.line)
             text = face.oracle_text[span.start : span.end]
             blocked = (
-                (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=text,
-                        span=span,
-                        reason=spec.reason,
-                        blockers=gate.blockers,
-                    ),
+                gate.blocked_residuals(
+                    residuals,
+                    text=text,
+                    span=span,
+                    reason=spec.reason,
                 )
-                if gate.blockers
-                else ()
             )
             wired.append(
                 OracleNode(
@@ -177,10 +171,7 @@ def compile_theater_of_horrors_faces(
                     effects=tuple(dict(e) for e in spec.effects),
                     mechanics=spec.mechanics,
                     residual_ids=blocked,
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure else (),
-                    capability_profile=closure.profile if closure else None,
-                    capability_fingerprint=closure.fingerprint if closure else None,
+                    **gate.node_capabilities(),
                 )
             )
         updated.append(

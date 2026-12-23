@@ -1,5 +1,6 @@
 """CR 608.2c. The affected player chooses only after the random discard commits."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -18,20 +20,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class RandomThenChosenDiscardTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "discard.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/random-then-chosen-discard-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Sequential discard", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="discard.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "random-then-chosen-discard-cards.json",
+        ),
+        deck_name="Sequential discard",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_mixed_discard_preserves_order_and_rejects_unrelated_siblings(self):
         card = self.db.lookup("Stupor")
@@ -53,8 +51,7 @@ class RandomThenChosenDiscardTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(bind_semantic_program_runtime(
             reversed_program, capability_registry=self.registry, profile="commander_review",
         )["strict"])
-        self.prepare(game, mana={"B": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1, "C": 2})
         before = authoritative_state_hash(game.state)
         result = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "targets": ["A"], "pay": "auto"})
         self.assertFalse(result.ok)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase
@@ -30,25 +32,20 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FoilTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        path = Path(cls.temporary.name) / "foil.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "ripple-cards.json",
-            fixtures / "committed-land-sacrifice-mana-cards.json",
-            fixtures / "scaled-public-count-cards.json",
-            fixtures / "per-player-query-damage-cards.json",
-            fixtures / "foil-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Foil witnesses", [
-            DeckEntry("Sliver Hivelord", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_database_setup(
+        filename="foil.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "ripple-cards.json",
+            "committed-land-sacrifice-mana-cards.json",
+            "scaled-public-count-cards.json",
+            "per-player-query-damage-cards.json",
+            "foil-cards.json",
+        ),
+        deck_name="Foil witnesses",
+        commander="Sliver Hivelord",
+        land="Generic Bound Plains",
+    )
 
     def _offer(self, session, foil):
         self.priority(session, "A")
@@ -58,8 +55,7 @@ class FoilTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, session, seat, response):
         before = authoritative_state_hash(session.state)
-        result = session.act("pilot:" + seat, response)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, "pilot:" + seat, response)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def _pending_command(self, session, seat):
@@ -76,8 +72,7 @@ class FoilTests(InheritedNativeFixture, unittest.TestCase):
                 return
             self.assertEqual("replacement.order", decision.kind)
             seat, = decision.actors
-            result = session.act("pilot:" + seat, self._pending_command(session, seat))
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:" + seat, self._pending_command(session, seat))
         self.fail("Foil stack did not finish")
 
     def test_actual_foil_alternate_uses_distinct_cards_and_resumes_one_atomic_discard_batch(self):
@@ -115,8 +110,7 @@ class FoilTests(InheritedNativeFixture, unittest.TestCase):
             self._reject(session, "A", {**base, "discard_cards": refs})
         self._reject(session, "A", {**base, "discard_cards": pair, "cost_cards": pair})
         self._reject(session, "D", {**base, "discard_cards": pair})
-        started = session.act("pilot:A", {**base, "discard_cards": pair})
-        self.assertTrue(started.ok, started.summary)
+        started = scenario.accepted_action(self, session.act, "pilot:A", {**base, "discard_cards": pair})
         sessions_with_replacements = 0
 
         for _ in range(6):
@@ -141,8 +135,7 @@ class FoilTests(InheritedNativeFixture, unittest.TestCase):
                 session = self.replay(session, load=True)
             command = self._pending_command(session, "A")
             self._reject(session, "D", command)
-            result = session.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", command)
             sessions_with_replacements += 1
 
         self.assertGreaterEqual(sessions_with_replacements, 2)

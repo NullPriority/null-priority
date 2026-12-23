@@ -1,5 +1,6 @@
 """CR 700 and 731. Observe paid choices, retained objects and committed arrivals."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -36,8 +37,7 @@ class MutateEntryTests(InheritedNativeFixture, unittest.TestCase):
         offer = self.action(game, "A", ordinary)
         self.assertIn("normal", [row["id"] for row in offer["cost_options"]])
         cast = {"action_id": offer["id"], "cost_option": "normal", "pay": "auto"}
-        accepted = game.act("pilot:A", cast)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", cast)
         self.assertEqual([], game.state.stack[-1].targets)
         self.assertEqual((1, 0, 1), symbols())
         self.assertIsNone(self.resolve(game))
@@ -131,8 +131,7 @@ class PaidSpreeTests(unittest.TestCase):
                 enchantment = self.add(game.engine, "Generic Spree Enchantment", seat="C")
                 for card in (source, grant):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2})
                 offer = self.action(game, source)
                 modes = ["mode_1", "mode_2"][:count]
                 quote, = (row for row in offer["cost_options"]
@@ -168,8 +167,7 @@ class CopiedModeTests(InheritedNativeFixture, unittest.TestCase):
         copier = self.add(game.engine, "Reverberate", seat="B", zone="hand")
         self.assert_closed(game, copier)
         game.state.players["B"].mana_pool["R"] = 2
-        self.prepare(game, mana={"C": 3, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 2})
         offer = self.action(game, "A", source)
         modes = ["mode_1", "mode_1_repeat_2", "mode_2"]
         price = self.option(offer, *modes)
@@ -215,16 +213,14 @@ class SacrificeHistoryTests(InheritedNativeFixture, unittest.TestCase):
                 spell = self.add(game.engine, "Village Rites", zone="hand")
                 if replaced:
                     self.add(game.engine, "Dauthi Voidwalker", seat="C")
-                self.prepare(game, mana={"B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"B": 1})
                 old_id = victim.logical_object_id
                 command = {"action_id": self.action(game, "A", spell)["id"],
                            "sacrifice_cards": [victim.ref], "pay": "auto"}
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:C", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 game = self.replay(game, load=True)
                 moved = game.state.cards[victim.object_id]
                 self.assertEqual("exile" if replaced else "graveyard", moved.zone)

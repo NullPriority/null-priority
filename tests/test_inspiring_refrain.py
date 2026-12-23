@@ -1,5 +1,6 @@
 """Inspiring Refrain exiles its own physical spell with three time counters."""
 
+import native_database_fixture as native_fixture
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -21,21 +22,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class InspiringRefrainTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "inspiring-refrain.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "inspiring-refrain-cards.json"], database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Inspiring Refrain",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='inspiring-refrain.sqlite3',
+        sources=('bound-effect-program-cards.json', 'inspiring-refrain-cards.json'),
+        deck_name='Inspiring Refrain',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -10,6 +11,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import CommandEnvelope, GameService, PROTOCOL_VERSION
 from quorune.abilities import CostChoice, parse_activated_abilities
@@ -63,7 +65,7 @@ def fixture_card(
     *,
     type_line: str = "Artifact",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"fixture:{name.casefold().replace(' ', '-')}",
         name=name,
         mana_cost="{0}",
@@ -72,17 +74,7 @@ def fixture_card(
         oracle_text=oracle_text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
         color_identity=("W", "U", "B", "R", "G"),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -682,8 +674,7 @@ class SourceRelativeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                     victim = self.add(game.engine, "Grizzly Bears", seat="B", ref="opponent")
                     if name == "Gas Guzzler":
                         game.state.players["A"].stats["speed"] = 4
-                    self.prepare(game, mana=mana)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana=mana)
                     ability, = [a for a in game.engine._activated_abilities(source)
                                 if a.choices and a.choices[0].predicate_union is not None]
                     aid = "activate:" + source.ref + ":" + ability.ability_id
@@ -721,9 +712,7 @@ class SourceRelativeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(7011751)
         source = self.add(game.engine, "Malevolent Noble")
         coating = self.add(game.engine, "Liquimetal Coating")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         before = authoritative_state_hash(game.state)
         action = self.select_action(game, source)
         denied = game.act("pilot:A", {"action_id": action["id"], "cost_cards": [source.ref], "pay": "auto"})
@@ -932,9 +921,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("graveyard", source.zone)
         self.assertEqual(1, len(engine.state.stack))
         self.assertEqual(
@@ -986,12 +973,10 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
             action["cost_summary"]["choose_cost"][0]["legal_refs"],
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [creature.ref]},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("exile", creature.zone)
         self.assertEqual("graveyard", noncreature.zone)
         self.assertTrue(engine.state.stack)
@@ -1104,8 +1089,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(code, submit(name, choices).code)
                 self.assertEqual(before, authoritative_state_hash(engine.state))
-        accepted = submit("valid", {"cost_cards": [fodder.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, submit, "valid", {"cost_cards": [fodder.ref]})
         self.assertEqual(
             "graveyard",
             engine.state.cards[fodder.object_id].zone,
@@ -1201,11 +1185,10 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
             token_ref,
             action["cost_summary"]["choose_cost"][0]["legal_refs"],
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [fodder.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", fodder.zone)
 
     def test_unqualified_graveyard_exile_uses_owner(self):
@@ -1249,11 +1232,10 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
             opposing.ref,
             action["cost_summary"]["choose_cost"][0]["legal_refs"],
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [owned.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("exile", owned.zone)
         self.assertEqual("graveyard", opposing.zone)
 
@@ -1277,9 +1259,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assert_private_replacement_choice(session)
         self.assertEqual("battlefield", source.zone)
         self.assertFalse(engine.state.stack)
@@ -1324,12 +1304,10 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [fodder.ref]},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assert_private_replacement_choice(session)
         self.assertEqual("battlefield", fodder.zone)
         self.assertFalse(engine.state.stack)

@@ -1,5 +1,6 @@
 """A current face-up exile target moves through its owner's canonical shuffle."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -19,16 +21,11 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class FaceUpExiledCardOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "face-up-exiled-card-owner-shuffle.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/face-up-exiled-card-owner-shuffle-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Exiled card owner shuffle", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="face-up-exiled-card-owner-shuffle.sqlite3",
+        sources=("face-up-exiled-card-owner-shuffle-cards.json",),
+        deck_name="Exiled card owner shuffle",
+    )
 
     def test_complete_original_has_one_face_up_exiled_card_and_one_owner_shuffle(self):
         admitted, semantics = register_card(self.db, self.registry, "Riftsweeper")
@@ -86,8 +83,7 @@ class FaceUpExiledCardOwnerShuffleTests(InheritedNativeFixture, unittest.TestCas
         self.begin_target(game, source)
         self.assertNotIn(hidden.printed_name, json.dumps(game.packet("pilot:A", full=True)))
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:A", {"action_id": "choose", "targets": [hidden.ref]})
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [hidden.ref]})
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         self.target(game, "A", [target.ref])
@@ -131,13 +127,11 @@ class FaceUpExiledCardOwnerShuffleTests(InheritedNativeFixture, unittest.TestCas
         suspended = self.add(game.engine, "Rift Bolt", zone="hand")
         for card in (source, suspended):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1, "R": 1})
         initial_counts = self.counts(game)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row.get("action") == "suspend" and row.get("card") == suspended.ref)
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         exiled = self.current(game, suspended)
         self.assertEqual(("exile", 1, False), (exiled.zone, exiled.counters.get("time"), exiled.face_down))
         original_identity = exiled.logical_object_id

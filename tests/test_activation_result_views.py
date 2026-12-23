@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -83,16 +84,14 @@ class ActivationResultViewTests(unittest.TestCase):
                     wrong = self.add(engine, "Generic Bound Plains", seat="C", ref="catalog-land-target")
                     self.add(engine, "Isamaru, Hound of Konda", ref="catalog-discount-legend")
                 self.assertTrue(self.binding(session, source)["strict_capability_ready"])
-                self.prepare(session, mana=mana)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana=mana)
                 rows = self.actions(session)
                 offer, = (row for row in rows if row["id"] == f"activate:{source.ref}:ab2")
                 command = {"action_id": offer["id"], "targets": [wrong.ref], "pay": "auto"}
                 self.reject(session, command)
                 command["targets"] = [target.ref]
                 self.reject(session, command, seat="D")
-                accepted = session.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertTrue(session.state.stack)
                 for color in mana:
                     self.assertEqual(0, session.state.players["A"].mana_pool.get(color, 0))
@@ -124,14 +123,12 @@ class ActivationResultViewTests(unittest.TestCase):
                 session = self.session(702_290_962 + index)
                 source = self.add(session.engine, name, zone="hand")
                 self.assertTrue(self.binding(session, source)["strict_capability_ready"])
-                self.prepare(session, mana={"C": 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 3})
                 before = set(session.state.players["A"].zones["hand"])
                 offer, = (row for row in self.actions(session) if row["id"].startswith("activate:" + source.ref + ":"))
                 command = {"action_id": offer["id"], "pay": "auto"}
                 self.reject(session, command, seat="B")
-                accepted = session.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
                 self.assertEqual(before - {source.object_id}, set(session.state.players["A"].zones["hand"]))
                 self.assertTrue(session.state.stack)
@@ -270,16 +267,14 @@ class ActivationResultViewTests(unittest.TestCase):
                 if departed:
                     bounce = self.add(s.engine, "Unsummon", seat="B", zone="hand", ref="torque-bounce")
                     s.state.players["B"].mana_pool["U"] = 1
-                self.prepare(s)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s)
                 row = next(row for row in self.actions(s, "A") if row["id"] == f"activate:{source.ref}:ab2")
                 command = {"action_id": row["id"], "targets": [target.ref]}
                 self.assertIn(target.ref, row["target_schema"]["legal_refs"])
                 self.assertNotIn(land_creature.ref, row["target_schema"]["legal_refs"])
                 self.reject(s, {**command, "targets": [land_creature.ref]}, seat="A")
                 self.reject(s, command, seat="D")
-                result = s.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, s.act, "pilot:A", command)
                 self.assertTrue(s.state.cards[source.object_id].tapped)
                 program = s.engine.semantics.get(s.state.stack[-1].semantic_key)
                 self.assertEqual(TARGET_CARD_TYPE_ADDITION_VERSION, program.effects[0]["schema_version"])
@@ -306,8 +301,7 @@ class ActivationResultViewTests(unittest.TestCase):
         nonartifact = self.add(s.engine, 'Generic Bound Growth', zone='hand', ref='transmuter-private-nonartifact')
         foreign = self.add(s.engine, 'Sol Ring', seat='B', zone='hand', ref='transmuter-foreign-hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='transmuter-private-control')
-        self.prepare(s, mana={'C': 3, 'U': 2, 'R': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 3, 'U': 2, 'R': 1})
         self.cast(s, source, payment={'C': 3, 'U': 1})
         self.assertIsNone(self.resolve(s))
         self.cast(s, haste, [source.ref], payment={'R': 1})
@@ -328,8 +322,7 @@ class ActivationResultViewTests(unittest.TestCase):
             self.assertNotIn(alternative.ref, json.dumps(s.packet('pilot:'+seat, full=True)))
         command = {'action_id': 'choose', 'card': source.ref}
         self.reject(s, command, seat='D')
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertIsNone(self.resolve(s))
         current = s.state.cards[source.object_id]
         self.assertEqual('battlefield', current.zone)
@@ -383,8 +376,7 @@ class ActivationResultViewTests(unittest.TestCase):
         source = self.add(s.engine, 'Cryogen Relic', zone='hand')
         elf = self.add(s.engine, 'Llanowar Elves', seat='B')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2, 'U': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'U': 2})
         hand = len(s.state.players['A'].zones['hand'])
         self.cast(s, source, payment={'C': 1, 'U': 1})
         self.assertIsNone(self.resolve(s))
@@ -406,8 +398,7 @@ class ActivationResultViewTests(unittest.TestCase):
         follower = self.add(s.engine, "Kiora's Follower", seat='B')
         elf.acquired_control_turn_count = follower.acquired_control_turn_count = -1
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2, 'U': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'U': 2})
         hand = len(s.state.players['A'].zones['hand'])
         self.cast(s, source, payment={'C': 1, 'U': 1})
         self.assertIsNone(self.resolve(s))
@@ -425,8 +416,7 @@ class ActivationResultViewTests(unittest.TestCase):
 
     def choose(self, s, command, *, seat='A'):
         self.reject(s, command, seat='D')
-        result = s.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:'+seat, command)
 
     def optional_search(self, s, *, accept):
         decision = self.resolve(s)
@@ -448,8 +438,7 @@ class ActivationResultViewTests(unittest.TestCase):
         foreign = self.add(s.engine, 'Sol Ring', seat='B', zone='graveyard', ref='engineer-foreign-target')
         expensive = self.add(s.engine, 'Vedalken Orrery', zone='graveyard', ref='engineer-too-expensive')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 1, 'R': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 1, 'R': 3})
         before = tuple(s.state.players['A'].zones['library'])
         self.cast(s, source, payment={'C': 1, 'R': 1})
         self.optional_search(s, accept=False)
@@ -478,8 +467,7 @@ class ActivationResultViewTests(unittest.TestCase):
         target = self.add(s.engine, 'Sol Ring', zone='graveyard', ref='engineer-fizzle-target')
         crypt = self.add(s.engine, "Tormod's Crypt", seat='B')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 1, 'R': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 1, 'R': 3})
         before = tuple(s.state.players['A'].zones['library'])
         self.cast(s, source, payment={'C': 1, 'R': 1})
         self.optional_search(s, accept=True)
@@ -510,8 +498,7 @@ class ActivationResultViewTests(unittest.TestCase):
         follower = self.add(s.engine, "Kiora's Follower")
         follower.acquired_control_turn_count = -1
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2, 'U': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'U': 2})
         hand = len(s.state.players['A'].zones['hand'])
         self.cast(s, source, payment={'C': 1, 'U': 1})
         self.assertIsNone(self.resolve(s))
@@ -538,8 +525,7 @@ class ActivationResultViewTests(unittest.TestCase):
         others = [self.add(s.engine, name, seat=seat, zone='graveyard', ref='lantern-opponent-'+seat)
             for seat, name in zip('BCD', ('Memnite', 'Sol Ring', 'Ornithopter'))]
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 1})
         self.cast(s, source, payment={'C': 1})
         decision = self.resolve(s)
         self.assertEqual('semantic.target', decision.kind)
@@ -563,8 +549,7 @@ class ActivationResultViewTests(unittest.TestCase):
         s = self.session(859131)
         source = self.add(s.engine, 'Soul-Guide Lantern', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2})
         self.cast(s, source, payment={'C': 1})
         self.assertIsNone(self.resolve(s))
         self.priority(s, 'A')
@@ -576,8 +561,7 @@ class ActivationResultViewTests(unittest.TestCase):
         before = set(s.state.players['A'].zones['hand'])
         command = {'action_id': row['id'], 'pay': 'auto'}
         self.reject(s, command, seat='D')
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         stack = s.packet('spectator', full=True)['state']['stack']
         self.assertNotIn('graveyard_interaction', stack[0])
         s = self.resume(s)

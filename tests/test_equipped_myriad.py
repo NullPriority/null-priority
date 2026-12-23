@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -17,20 +19,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class EquippedMyriadTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-myriad.sqlite3"
-        fixtures = [
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/equipped-myriad-cards.json",
-        ]
-        build_fixture_database(fixtures, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped Myriad", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='equipped-myriad.sqlite3',
+        sources=('bound-effect-program-cards.json', 'equipped-myriad-cards.json'),
+        deck_name='Equipped Myriad',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def myriad_grants(self, game, card):
         fragments = game.engine._effective_card_data(game.state.cards[card.object_id])["ability_fragments"]
@@ -40,8 +35,7 @@ class EquippedMyriadTests(InheritedNativeFixture, unittest.TestCase):
 
     def assert_rejected(self, game, seat, choice):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", choice)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", choice)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def equip(self, game, blade, bearer):
@@ -73,8 +67,7 @@ class EquippedMyriadTests(InheritedNativeFixture, unittest.TestCase):
             )
         for card in (blade, bearer, destroy):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6})
         self.cast(game, "A", blade)
         self.resolve_top(game)
         blade = game.state.cards[blade.object_id]
@@ -93,14 +86,12 @@ class EquippedMyriadTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_rejected(game, "D", choose)
         self.assert_rejected(game, "A", {"action_id": "choose", "attacking":
                              {"myriad:B": "create", "myriad:C": "create", "myriad:D": "create"}})
-        result = game.act("pilot:A", choose)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", choose)
         game = self.replay(game, load=True)
         destinations = {"action_id": "choose", "attacking": {"myriad:C:0": walkers["C"], "myriad:D:0": "D"}}
         self.assert_rejected(game, "A", {"action_id": "choose", "attacking":
                              {"myriad:C:0": walkers["B"], "myriad:D:0": "D"}})
-        result = game.act("pilot:A", destinations)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", destinations)
         copies = [card for card in game.state.cards.values()
                   if card.is_token and card.oracle_id == bearer.oracle_id and card.zone == "battlefield"]
         self.assertEqual(2, len({card.logical_object_id for card in copies}))

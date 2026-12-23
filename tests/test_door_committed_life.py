@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -68,9 +69,7 @@ class DoorCommittedLifeTests(InheritedNativeFixture, unittest.TestCase):
         friendly = self.add(game.engine, "Grizzly Bears", ref="door-friendly")
         target = self.add(game.engine, "Grizzly Bears", seat="C", ref="door-opponent")
         self.add(game.engine, "Grizzly Bears", seat="B", ref="door-second-opponent")
-        self.assert_closed(game, room)
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, room, mana={"C": 3, "B": 1})
         self.cast_door(game, room, "Cramped Vents")
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
         before = authoritative_state_hash(game.state)
@@ -89,8 +88,7 @@ class DoorCommittedLifeTests(InheritedNativeFixture, unittest.TestCase):
         target = self.add(game.engine, "Grizzly Bears", seat="B")
         protection = self.add(game.engine, "Mending Hands", seat="B", zone="hand")
         self.add(game.engine, "Generic Bound Plains", seat="B", ref="door-prevention-mana")
-        self.prepare(game, mana={"C": 8, "B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "B": 3})
         self.cast_door(game, room, "Access Maze", reserve={"C": 3, "B": 1})
         self.assertIsNone(self.resolve(game))
         offer = self.room_unlock_offer(game, game.state.cards[room.object_id], "Cramped Vents")
@@ -109,8 +107,7 @@ class DoorCommittedLifeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(762895)
         room = self.add(game.engine, NAME, zone="hand")
         self.add(game.engine, "Grizzly Bears")
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 1})
         self.cast_door(game, room, "Cramped Vents")
         self.assertIsNone(self.resolve(game))
         self.assertEqual(("Cramped Vents",), game.state.cards[room.object_id].shared_type_doors.unlocked)

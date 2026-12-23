@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.targeted_attack_die_copy import ROLL_CAPABILITY, ROLL_OPERATION, rolled_copy_effects
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,9 +30,10 @@ class TargetedAttackDieCopyHandler:
             effects = rolled_copy_effects(effect)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("Carry out the rolled token result.", prepend_effects=effects),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Carry out the rolled token result.",
+            prepend_effects=effects,
         )
 
     def complete(self, continuation, response, query):

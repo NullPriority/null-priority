@@ -1,5 +1,6 @@
 """Native end-of-combat results read the original source's current block pairs."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -28,21 +30,15 @@ PROFILE = "commander_review"
 
 
 class EndCombatCounterpartTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "end-combat-counterparts.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/end-combat-counterpart-cards.json",
-            ROOT / "tests/fixtures/counter-replacement-cards.json",
-            ROOT / "tests/fixtures/all-permanent-counter-removal-and-token-exile-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Live end-of-combat creatures", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="end-combat-counterparts.sqlite3",
+        sources=(
+            "end-combat-counterpart-cards.json",
+            "counter-replacement-cards.json",
+            "all-permanent-counter-removal-and-token-exile-cards.json",
+        ),
+        deck_name="Live end-of-combat creatures",
+    )
 
     def test_closed_originals_share_the_exact_step_and_reject_different_scopes(self):
         for name, operation in ((FROSTBEAST, "destroy_targets"), (WEREWOLF, "place_counters_on_targets")):
@@ -84,8 +80,7 @@ class EndCombatCounterpartTests(InheritedNativeFixture, unittest.TestCase):
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
         command = {"action_id": "block", "blocks": {card.ref: attacker.ref for card in blockers}}
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertFalse(game.state.stack)
 
     def end_combat(self, game, source, *, triggered=True):
@@ -106,9 +101,7 @@ class EndCombatCounterpartTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Cloudshift", seat="D", zone="hand")
         target.counters["+1/+1"] = 2
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.declare(game, source, (target,))
         self.end_combat(game, source)
         self.assertIn("Hexproof", game.engine._effective_card_data(target)["keywords"])
@@ -132,16 +125,13 @@ class EndCombatCounterpartTests(InheritedNativeFixture, unittest.TestCase):
         second = self.add(game.engine, "Wall of Stone", seat="B")
         unrelated = self.add(game.engine, "Wall of Ice", seat="C", ref="unrelated-ice")
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.declare(game, source, (first, second))
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.damage")
         command = {"action_id": "assign_damage", "assignments": [
             {"source": source.ref, "target": card.ref, "amount": 1} for card in (first, second)
         ]}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.end_combat(game, source)
         self.resolve_top(game)
         for blocker, toughness in ((first, 5), (second, 6)):
@@ -156,8 +146,7 @@ class EndCombatCounterpartTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Kjeldoran Frostbeast")
         blocker = self.add(game.engine, "Craw Wurm", seat="B")
         source.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.declare(game, source, (blocker,))
         self.end_combat(game, source, triggered=False)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
@@ -174,8 +163,7 @@ class EndCombatCounterpartTests(InheritedNativeFixture, unittest.TestCase):
                 reply = self.add(game.engine, "Cloudshift", seat=actor, zone="hand")
                 self.add(game.engine, "Plains", seat=actor, ref="blink-payment")
                 source.acquired_control_turn_count = -1
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.declare(game, source, (blocker,))
                 self.end_combat(game, source)
                 chosen = source if blink_source else blocker
@@ -197,11 +185,7 @@ class EndCombatCounterpartTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Cloudshift", seat="D", zone="hand")
         attacker.counters["+0/+1"] = 8
         attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.assert_closed(game, enhancer)
-        self.assert_closed(game, season)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, enhancer, season)
         self.declare(game, attacker, (source,))
         self.end_combat(game, source)
         pending = self.resolve(game)
@@ -216,8 +200,7 @@ class EndCombatCounterpartTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", pick).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", pick)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", pick)
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"+0/+1": 8, "-0/-2": 4}, game.state.cards[attacker.object_id].counters)
         self.assertEqual(3, game.engine._numeric_stat(attacker.object_id, "toughness"))

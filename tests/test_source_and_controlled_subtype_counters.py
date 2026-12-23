@@ -1,4 +1,5 @@
 """The original departure trigger, overlapping counter recipients and replay."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -150,8 +151,7 @@ class SourceAndControlledSubtypeCounterTests(InheritedNativeFixture, unittest.Te
         departed = self.add(game.engine, "Universal Automaton", seat="B", ref="graveyard-control")
         for card in (source, types, replacement, exile, destroy):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 3})
         self.cast_for(game, "A", types, ["A"], reserve={"W": 2})
         self.resolve_top(game)
         for card in (source, other):

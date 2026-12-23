@@ -1,5 +1,7 @@
 """A committed Tortoise Mill requires one current own land whenever possible."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -43,11 +45,7 @@ class BlossomingTortoiseTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "blossoming-tortoise.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(TORTOISE, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Blossoming Tortoise', land='Generic Bound Plains')
 
     def test_blossoming_tortoise_mills_on_entry_and_attack_before_required_current_graveyard_choice(self):
         for attack in (False, True):
@@ -59,8 +57,7 @@ class BlossomingTortoiseTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, source)
                 if attack:
                     source.acquired_control_turn_count = -1
-                self.prepare(game, mana={"C": 2, "G": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 2})
                 before_library = len(game.state.players["A"].zones["library"])
                 if attack:
                     self.attack(game, [(source, "B")])

@@ -1,4 +1,5 @@
 """Native evidence for a retained conditional copy of the Vanishing lifecycle."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_legendary_snow_copy_entry as copy_witnesses
 import test_vanishing_rules as vanishing_witnesses
 from quorune.carddb import CardDatabase
@@ -38,23 +40,18 @@ class ConditionalVanishingCopyEntryTests(InheritedNativeFixture, unittest.TestCa
     _offer = copy_witnesses.LegendarySnowCopyEntryTests._offer
     _choose = copy_witnesses.LegendarySnowCopyEntryTests._choose
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "conditional-vanishing-copy.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "conditional-vanishing-copy-entry-cards.json",
-            fixtures / "legendary-snow-copy-entry-cards.json",
-            fixtures / "vanishing-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Conditional copy Vanishing", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="conditional-vanishing-copy.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "conditional-vanishing-copy-entry-cards.json",
+            "legendary-snow-copy-entry-cards.json",
+            "vanishing-cards.json",
+        ),
+        deck_name="Conditional copy Vanishing",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def _enter_copy(self, game, options, target):
         pending = self._choose(game, options, target)
@@ -138,8 +135,7 @@ class ConditionalVanishingCopyEntryTests(InheritedNativeFixture, unittest.TestCa
         native = self.add(game.engine, self.ordinary, seat="B")
         mana = {name: self.copy_mana.get(name, 0) + self.echo_mana.get(name, 0)
                 for name in self.copy_mana.keys() | self.echo_mana.keys()}
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         self._enter_copy(game, self._offer(game, source), native)
         first = game.state.cards[source.object_id]
         self.assertEqual(3, first.counters.get("time"))

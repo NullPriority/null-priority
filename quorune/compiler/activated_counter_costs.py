@@ -71,19 +71,16 @@ def storage_node(ability, node_id, line, span, capability_registry, capability_p
         (CAPABILITY, *activated_ability_cost_capabilities(bound)),
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    residual_ids = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
-        reason="Storage mana requires its announced counter payment and split", blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Storage mana requires its announced counter payment and split",
+    )
     return bound, OracleNode(
         node_id=node_id, kind="mana_ability", text=line, span=span, active_zone="battlefield",
         event="activate", lowerable=True, exact=not gate.blockers, template_id="storage-split-mana-v1",
         cost=activated_ability_cost(bound), handlers=({
             "handler_id": HANDLER, "schema_version": 1, "event": "activate", "ability": bound.to_dict(),
-        },), mechanics=(), residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        },), mechanics=(), residual_ids=residual_ids, **gate.node_capabilities(),
     )
 
 

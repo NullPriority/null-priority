@@ -4,6 +4,7 @@ from _quorune_rules_native import native_loot_discard_answer, native_loot_discar
 from ..replacement.immutable import FrozenMap
 from ..rules.loot_spell_discard_life import CAPABILITY,OPERATION,LootSpellDiscardIntent
 from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import automatic_preparation, requested_preparation
 
 @dataclass(frozen=True,slots=True)
 class LootSpellDiscardLifeChoice:
@@ -24,16 +25,27 @@ class LootSpellDiscardLifeChoice:
             raise SemanticChoiceError('Loot discard lost its original resolving controller')
         if commit:
             intent=LootSpellDiscardIntent(context.actor,context.stack_ref,effect['ref'],effect['identity'])
-            return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=(intent,),
-                auto_continue=AutoContinue('Finish the actual discard result.',committed_effects_from_result=0))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=intent,
+                reason='Finish the actual discard result.',
+                committed_effects_from_result=0,
+            )
         rows=tuple(sorted(context.query.objects(zones=('hand',),owner=context.actor),key=lambda row:row.ref))
-        if not rows:return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('No hand card can be discarded.'))
-        return SemanticChoicePreparation(SemanticChoiceRequest('Discard one card.',
-            ObjectChoice(field_name='cards',legal_refs=tuple(row.ref for row in rows),zones=('hand',),
-                minimum=1,maximum=1,optional=False,visibility='actor_private',owner_relation='you'),
+        if not rows:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No hand card can be discarded.')
+        return requested_preparation(
+            prompt='Discard one card.',
+            choice=ObjectChoice(
+                field_name='cards',
+                legal_refs=tuple(row.ref for row in rows),
+                zones=('hand',),
+                visibility='actor_private',
+                owner_relation='you',
+            ),
             public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,
-                'cards':[{'ref':row.ref,'name':row.printed_name} for row in rows]})),
-            FrozenMap({**effect,'_stack_ref':context.stack_ref,'_hand':{row.ref:row.logical_object_id for row in rows}}))
+                'cards':[{'ref':row.ref,'name':row.printed_name} for row in rows]}),
+            continuation_effect=FrozenMap({**effect,'_stack_ref':context.stack_ref,'_hand':{row.ref:row.logical_object_id for row in rows}}),
+        )
     def complete(self,continuation,response,query):
         effect = continuation.effect
         selected = native_loot_discard_answer(effect, response, continuation.stack_ref)

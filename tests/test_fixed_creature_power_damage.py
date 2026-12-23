@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -8,7 +10,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from damage_replacement_support import quantity_descriptor
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
@@ -134,7 +138,7 @@ def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
 
 def card_record(text: str, *, type_line: str = "Sorcery") -> CardRecord:
     is_creature = "Creature" in type_line
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000000402",
         name="Power Damage Fixture",
         mana_cost="{1}{G}",
@@ -143,17 +147,8 @@ def card_record(text: str, *, type_line: str = "Sorcery") -> CardRecord:
         oracle_text=text,
         power="3" if is_creature else None,
         toughness="3" if is_creature else None,
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -483,14 +478,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def named_card(engine, name: str):
@@ -573,8 +561,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
             if not session.state.stack:
                 return None
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.fail("Resolution did not stabilize")
 
     def assert_replays(self, session, label: str) -> None:
@@ -636,11 +623,10 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertIsNone(self.resolve_all(session))
         self.assertEqual("graveyard", source.zone)
         self.assertEqual(4, target.marked_damage)
@@ -660,7 +646,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
             "Prepared Fight",
             {"C": 2, "G": 1},
         )
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -669,7 +655,6 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
                 "payment": {"C": 2, "G": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.assertIsNone(self.resolve_all(session))
         self.assertEqual(1, fighter.counters["+1/+1"])
         self.assertEqual(1, fighter.marked_damage)
@@ -829,7 +814,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -838,8 +823,6 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
                 "payment": {"C": 1, "G": 1},
             },
         )
-
-        self.assertTrue(cast.ok, cast.summary)
         self.assertIsNone(self.resolve_all(session))
         self.assertEqual(4, target.marked_damage)
         self.assertEqual(0, source.marked_damage)
@@ -876,12 +859,10 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": [target.ref]},
         )
-
-        self.assertTrue(activated.ok, activated.summary)
         self.assertTrue(source.tapped)
         self.assertIsNone(self.resolve_all(session))
         self.assertEqual(3, target.marked_damage)
@@ -1005,11 +986,10 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         life_before = engine.state.players["B"].life
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": ["B"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", source.zone)
         self.assertIn(
             CREATURE_POWER_DAMAGE_LKI_CONTEXT,
@@ -1037,7 +1017,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         life_before = engine.state.players["B"].life
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1046,7 +1026,6 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
                 "payment": {"C": 1, "R": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve_all(session))
         self.assertEqual(life_before - 3, engine.state.players["B"].life)
         self.assertEqual("graveyard", spell.zone)
@@ -1185,7 +1164,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         life_before = engine.state.players["B"].life
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1194,7 +1173,6 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
                 "payment": {"C": 1, "R": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         decision = self.resolve_all(session)
         self.assertIsNotNone(decision)
         assert decision is not None
@@ -1208,14 +1186,13 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
             options = packet["decision"]["ctx"]["options"]
             self.assertEqual(2, len(options))
             selected = options[0]["id"]
-            choice = loaded.act(
+            choice = scenario.accepted_action(self, loaded.act,
                 "pilot:B",
                 {
                     "action_id": "choose",
                     "choices": {"replacement": selected},
                 },
             )
-            self.assertTrue(choice.ok, choice.summary)
             self.assertIsNone(self.resolve_all(loaded))
             self.assertEqual(
                 life_before - 12,
@@ -1226,22 +1203,17 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         self.assertTrue(replay["ok"], replay)
 
 class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "occurrence-power.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "prepared-power-damage-cards.json",
-            FIXTURE_PATH,
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Occurrence power", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                 DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='occurrence-power.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'prepared-power-damage-cards.json',
+            'fixed-creature-power-damage-cards.json',
+        ),
+        deck_name='Occurrence power',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def cast_entrant(self, session, creature):
         self.cast(session, "A", creature)
@@ -1311,8 +1283,7 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
                 self.assertFalse(session.act("pilot:C", command).ok)
                 self.assertFalse(session.act("pilot:A", {**command, "targets": [creature.ref, creature.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.cast_for(session, "B", response, [creature.ref])
                 self.resolve_top(session)
                 current = session.state.cards[creature.object_id]
@@ -1339,8 +1310,7 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
                 self.assert_closed(session, watcher)
                 if response is not None:
                     self.assert_closed(session, response)
-                self.prepare(session, mana={"C": 1, "B": 1, "G": 1, "W": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 1, "G": 1, "W": 2})
                 life = {seat: session.state.players[seat].life for seat in "ABC"}
                 self.cast_entrant(session, creature)
                 original = session.state.cards[creature.object_id].logical_object_id
@@ -1375,8 +1345,7 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
         silver = self.add(session.engine, "Silver Knight", seat="B")
         for knight in (white, silver):
             self.assert_closed(session, knight)
-        self.prepare(session, mana={"C": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 1})
         before_life = session.state.players["A"].life
         self.cast_entrant(session, creature)
         decision = session.packet("pilot:A", full=True)["decision"]
@@ -1401,9 +1370,7 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
         creature = self.add(session.engine, "Child of Night")
         growth = self.add(session.engine, "Giant Growth", zone="hand")
         wrath = self.add(session.engine, "Wrath of God", zone="hand")
-        self.assert_closed(session, watcher)
-        self.prepare(session, mana={"C": 2, "W": 2, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, watcher, mana={"C": 2, "W": 2, "G": 1})
         original = creature.logical_object_id
         a_life, b_life = (session.state.players[seat].life for seat in "AB")
         self.cast(session, "A", growth, [creature.ref])
@@ -1426,13 +1393,10 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
         session = self.session(120822009)
         self.add(session.engine, "Warstorm Surge")
         card = self.add(session.engine, "Lumithread Field", zone="hand", ref="morph-entrant")
-        self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, card, mana={"C": 3})
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(action for action in actions if action["id"] == f"cast-morph:{card.ref}")
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.resolve_top(session)
         self.assertTrue(session.state.cards[card.object_id].face_down)
         self.target(session, "A", ["B"])
@@ -1456,8 +1420,7 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
         spell = self.add(session.engine, "Rise of the Dark Realms", seat="B", zone="hand")
         for card in (watcher, spell):
             self.assert_closed(session, card)
-        self.prepare(session, actor="B", active="B", mana={"C": 7, "B": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="B", active="B", mana={"C": 7, "B": 2})
         b_life, c_life = (session.state.players[seat].life for seat in "BC")
         self.cast(session, "B", spell)
         self.resolve_top(session)
@@ -1479,9 +1442,7 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
         growth = self.add(session.engine, "Giant Growth", zone="hand")
         self.add(session.engine, "Generic Bound Plains", zone="graveyard", ref="land-in-graveyard")
         self.add(session.engine, "Wrath of God", seat="B", zone="graveyard")
-        self.assert_closed(session, watcher)
-        self.prepare(session, mana={"C": 5, "R": 1, "G": 4, "B": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, watcher, mana={"C": 5, "R": 1, "G": 4, "B": 5})
         before = session.state.players["B"].life
         self.cast_entrant(session, watcher)
         self.assertEqual(2, session.engine._numeric_stat(watcher.object_id, "power"))
@@ -1502,9 +1463,7 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
                 session = self.session(120822007 + pay)
                 watcher = self.add(session.engine, "Electropotence")
                 creature = self.add(session.engine, "Child of Night", zone="hand")
-                self.assert_closed(session, watcher)
-                self.prepare(session, mana={"C": 3, "B": 1, "R": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, watcher, mana={"C": 3, "B": 1, "R": 1})
                 a_life, b_life = (session.state.players[seat].life for seat in "AB")
                 self.cast_entrant(session, creature)
                 self.target(session, "A", ["B"])
@@ -1512,8 +1471,7 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
                 self.assertEqual(["B"], session.state.stack[-1].targets)
                 self.assertEqual(b_life, session.state.players["B"].life)
                 session = self.replay(session, load=True)
-                result = session.act("pilot:A", {"action_id": "choose", "pay": pay})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": pay})
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual(a_life + (2 if pay else 0), session.state.players["A"].life)
                 self.assertEqual(b_life - (2 if pay else 0), session.state.players["B"].life)
@@ -1521,21 +1479,13 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
 
 
 class ApexAltisaurFightTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "apex-altisaur.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "apex-altisaur-cards.json"], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Optional source fights",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='apex-altisaur.sqlite3',
+        sources=('bound-effect-program-cards.json', 'apex-altisaur-cards.json'),
+        deck_name='Optional source fights',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_both_fight_nodes_keep_optional_targets_and_received_incarnation(self):
         record = self.db.lookup("Apex Altisaur")
@@ -1576,8 +1526,7 @@ class ApexAltisaurFightTests(InheritedNativeFixture, unittest.TestCase):
         second = self.add(game.engine, "Grizzly Bears", seat="C", ref="apex-second-bear")
         spare = self.add(game.engine, "Grizzly Bears", seat="D", ref="apex-spare-bear")
         friendly = self.add(game.engine, "Grizzly Bears", ref="apex-friendly-bear")
-        self.prepare(game, mana={"C": 7, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "G": 2})
 
         self.enter_altisaur(game, altisaur)
         before = authoritative_state_hash(game.state)
@@ -1611,8 +1560,7 @@ class ApexAltisaurFightTests(InheritedNativeFixture, unittest.TestCase):
                 seat = "A" if blink_source else "B"
                 cloudshift = self.add(game.engine, "Cloudshift", seat=seat, zone="hand")
                 self.add(game.engine, "Generic Bound Plains", seat=seat, ref="apex-response-plains")
-                self.prepare(game, mana={"C": 7, "G": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 7, "G": 2})
                 self.enter_altisaur(game, altisaur)
                 self.target(game, "A", [opponent.ref])
 
@@ -1640,19 +1588,17 @@ class ApexAltisaurFightTests(InheritedNativeFixture, unittest.TestCase):
                 opponent = self.add(game.engine, "Samite Healer" if prevent else "Wall of Omens", seat="B")
                 opponent.acquired_control_turn_count = -1
                 self.add(game.engine, "Grizzly Bears", seat="C", ref="apex-spare-trigger-target")
-                self.prepare(game, mana={"C": 7, "G": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 7, "G": 2})
                 self.enter_altisaur(game, altisaur)
                 self.target(game, "A", [opponent.ref])
                 if prevent:
                     self.priority(game, "B")
                     ability, = game.engine._activated_abilities(game.state.cards[opponent.object_id])
-                    result = game.act("pilot:B", {
+                    result = scenario.accepted_action(self, game.act, "pilot:B", {
                         "action_id": f"activate:{opponent.ref}:{ability.ability_id}",
                         "targets": [altisaur.ref],
                         "pay": "auto",
                     })
-                    self.assertTrue(result.ok, result.summary)
                     self.resolve_top(game)
                 self.resolve_top(game)
                 self.assertEqual("graveyard", game.state.cards[opponent.object_id].zone)
@@ -1772,9 +1718,7 @@ class ChampionOfThePathOpponentDamageTests(InheritedNativeFixture, unittest.Test
                 bear = self.add(game.engine, self.NON_ELEMENTAL_NAME, zone="hand", ref="bear-entrant")
                 bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
                 game.state.players["B"].mana_pool["U"] = 1
-                self.assert_closed(game, champion)
-                self.prepare(game, mana={"C": 3, "R": 1, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, champion, mana={"C": 3, "R": 1, "G": 1})
                 before = {seat: game.state.players[seat].life for seat in "ABCD"}
                 # Non-Elemental does NOT trigger Champion.
                 self.cast_for(game, "A", bear)

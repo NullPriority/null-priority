@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -132,9 +133,7 @@ class DefendingPlayerCreatureUntapTests(InheritedNativeFixture, unittest.TestCas
         for permanent in (blocker, stunned, other, artifact):
             permanent.tapped = True
         stunned.counters["stun"] = 1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(source, "B"), (stay_b, "B"), (attack_c, "C")])

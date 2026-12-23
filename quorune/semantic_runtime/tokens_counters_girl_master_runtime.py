@@ -29,6 +29,7 @@ from typing import Any, Mapping
 from ..replacement.immutable import FrozenMap, thaw_value
 from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card, template, capability, and op constants
@@ -386,14 +387,9 @@ def execute_girl_chapter_1_intent(sink: Any, intent: GirlChapter1TokenIntent) ->
     from ..entry_counter_model import EffectEntryCounter
     from ..token_creation import create_tokens
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Girl Chapter I requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Girl Chapter I requires its current resolving stack trigger'
+    )
 
     ensure_girl_noble_vanishing_programs(sink.semantics)
     created_refs = create_tokens(
@@ -563,14 +559,9 @@ def execute_girl_chapter_2_intent(sink: Any, intent: GirlChapter2TokenIntent) ->
     """Create the 2/2 white Horse token granting horsemanship to Doctors you control."""
     from ..token_creation import create_tokens
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Girl Chapter II requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Girl Chapter II requires its current resolving stack trigger'
+    )
 
     ensure_girl_horse_static_program(sink.semantics)
     created_refs = create_tokens(
@@ -635,14 +626,9 @@ def execute_girl_chapter_3_intent(sink: Any, intent: GirlChapter3DelayIntent) ->
     """Register the Chapter III delayed trigger: combat damage to a player this turn -> time travel."""
     from ..trigger_processing import schedule_delayed_trigger
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Girl Chapter III requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Girl Chapter III requires its current resolving stack trigger'
+    )
 
     delayed = schedule_delayed_trigger(
         sink,
@@ -943,14 +929,9 @@ def execute_gallifrey_token_copy_intent(sink: Any, intent: MasterGallifreyTokenC
     from ..token_creation import create_tokens
     from ..token_creation_identity import token_copy_snapshot
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Make Them Pay token copy requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Make Them Pay token copy requires its current resolving stack trigger'
+    )
 
     card = next(
         (

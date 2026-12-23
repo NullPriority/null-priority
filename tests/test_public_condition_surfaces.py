@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from collections.abc import Mapping
 from dataclasses import replace
@@ -171,8 +172,7 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         actions=session.packet('pilot:'+actor,full=True)['decision']['ctx']['legal']['actions']
         action=next(row for row in actions
             if row.get('action')=='activate' and row.get('source')==land.ref)
-        result=session.act('pilot:'+actor,{'action_id':action['id']})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:'+actor,{'action_id':action['id']})
 
     def test_actual_wrestlers_distinguish_one_land_creature_from_split_types_and_land_history(self):
         session = self.session(61135108)
@@ -201,8 +201,7 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         bounce = self.add(session.engine, 'Boomerang', zone='hand')
         land = self.add(session.engine, 'Forest', zone='hand', ref='actual-history-land')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='condition-private-negative')
-        self.prepare(session, mana={'U':2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':2})
         self.reject(session, 'cast:'+bounce.ref, 'B', targets=[living_land.ref], pay='auto')
         self.cast(session, bounce, (living_land.ref,))
         self.assertEqual('hand', session.state.cards[living_land.object_id].zone)
@@ -212,8 +211,7 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         offered = next(row for row in actions if row['id']=='play-land:'+land.ref)
         self.reject(session, offered['id'], 'D')
-        result = session.act('pilot:A', {'action_id':offered['id']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':offered['id']})
         self.assertEqual('battlefield', session.state.cards[land.object_id].zone)
         self.assertEqual(('4','4'), self.stats(session, source))
         self.assertIn('trample', session.engine._combat_keywords(session.state.cards[source.object_id]))
@@ -231,8 +229,7 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
                 ctx=session.packet(principal,full=True)['decision']['ctx']
                 command={'a':'discard','cards':[row['id'] for row in ctx['hand'][:ctx['count']]]}
             else: self.fail('Unexpected public-condition decision '+decision.kind)
-            result=session.act(principal,command)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,command)
         self.assertGreater(session.state.turn_sequence, turn)
         self.assertEqual(('3','4'), self.stats(session, source))
         self.assertNotIn('trample', session.engine._combat_keywords(session.state.cards[source.object_id]))
@@ -253,8 +250,7 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         self.assertEqual(('2','3'),tuple(session.engine._effective_card_data(source)[k]
             for k in ('power','toughness')))
         spell=self.add(session.engine,'Boomerang',zone='hand',ref='return-opponent-nonbasic')
-        self.assert_closed(session,spell)
-        self.prepare(session,mana={'U':2});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={'U':2})
         self.reject(session,'cast:'+spell.ref,'C',targets=[dual.ref],pay='auto')
         self.cast(session,spell,(dual.ref,))
         self.assertEqual('hand',session.state.cards[dual.object_id].zone)
@@ -292,8 +288,7 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         self.assertIn('vigilance',session.engine._combat_keywords(aang))
         self.assertEqual(('2','3'),self.stats(session,flyer))
         spell=self.add(session.engine,'Cremate',seat='B',zone='hand',ref='exile-own-lesson')
-        self.assert_closed(session,spell)
-        self.prepare(session,actor='B',active='A',mana={'B':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, actor='B', active='A', mana={'B':1})
         before=set(session.state.players['B'].zones['hand'])
         self.reject(session,'cast:'+spell.ref,'D',targets=[own.ref],pay='auto')
         self.cast(session,spell,(own.ref,),actor='B')
@@ -347,8 +342,7 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         support=self.add(session.engine,'Ornithopter',zone='hand',ref='own-colorless-support')
         bounce=self.add(session.engine,'Unsummon',zone='hand',ref='remove-haste-after-declaration')
         island=self.add(session.engine,'Island',ref='combat-response-mana')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':2,'R':1,'U':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':2,'R':1,'U':1})
         self.cast(session,source)
         current=session.state.cards[source.object_id]
         self.assertEqual([],session.engine._effective_card_data(current)['colors'])
@@ -369,8 +363,7 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         assert_condition(None)
         for _ in range(24):
             if session.state.pending_decision.kind=='combat.attackers':break
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.assertEqual('combat.attackers',session.state.pending_decision.kind)
         self.reject(session,'attack','B',attackers={source.ref:'B'})
         result=session.act('pilot:A',{'action_id':'attack','attackers':{source.ref:'B'}})
@@ -401,8 +394,7 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         self.reject(session,'cast:'+shock.ref,'B',targets=[body.ref],pay='auto')
         for _ in range(12):
             if session.state.turn_sequence!=turn:break
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.assertGreater(session.state.turn_sequence,turn)
         self.assertNotIn('hexproof',session.engine._combat_keywords(session.state.cards[body.object_id]))
         self.assertEqual(('2','2'),self.stats(session,body))

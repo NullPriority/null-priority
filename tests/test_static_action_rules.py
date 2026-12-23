@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.ability_fragments import StaticComponentSpec
 from quorune.attachments import attach_objects, attach_to_player, detach_object
 from quorune.card_programs import compile_card_program
@@ -54,26 +56,13 @@ class _NoRulingsDatabase:
 
 
 def _permanent(text: str, *, suffix: int) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name="Static Action Rule Fixture",
         mana_cost="{3}",
         mana_value=3.0,
         type_line="Artifact",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -347,11 +336,10 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             and action.get("card") == creature.ref
         )
         engine.move_card(timing.object_id, "graveyard", log=False)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"action_id": cast_action["id"], "pay": "auto"},
         )
-        self.assertFalse(result.ok)
         self.assertRegex(result.summary.casefold(), r"stale|timing")
 
         prohibited = self.session(116_323_002)
@@ -643,7 +631,7 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
         creature_target_id = creature_target.object_id
         engine.move_card(source_id, "graveyard", log=False)
         stale_before = authoritative_state_hash(engine.state)
-        stale = session.act(
+        stale = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {
                 "action_id": offered_creature_aura["id"],
@@ -651,7 +639,6 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertFalse(stale.ok)
         self.assertEqual(stale_before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", engine.state.cards[creature_aura_id].zone)
 
@@ -723,7 +710,7 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             for symbol in session.state.players["B"].mana_pool
         }
         insufficient_before = authoritative_state_hash(engine.state)
-        insufficient = session.act(
+        insufficient = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {
                 "action_id": payment_offer["id"],
@@ -732,7 +719,6 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
                 "payment": {},
             },
         )
-        self.assertFalse(insufficient.ok)
         self.assertEqual(
             insufficient_before,
             authoritative_state_hash(engine.state),
@@ -754,7 +740,7 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": cast_offer["id"],
@@ -762,13 +748,11 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         for _ in range(12):
             if not engine.state.stack:
                 break
             principal = session.pending_principals()[0]
-            passed = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertFalse(engine.state.stack)
         self.assertEqual(
             creature_target.object_id,
@@ -1077,11 +1061,10 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": action["id"], "pay": "auto"},
         )
-        self.assertTrue(result.ok, result.summary)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "static-action-rule-replay"
             session.save(record_dir)

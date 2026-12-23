@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -101,23 +103,19 @@ class SourceCounterPlacementGameplayTests(unittest.TestCase):
     replay = witnesses.replay
     assert_normal_admission = counter_witnesses.CounterCostReplacementChainTests.assert_normal_admission
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-counter-placement.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "counter-prohibition-cards.json",
-            fixtures / "counter-replacement-cards.json",
-            fixtures / "source-counter-placement-activation-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source counter payment", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 16),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-counter-placement.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'counter-prohibition-cards.json',
+            'counter-replacement-cards.json',
+            'source-counter-placement-activation-cards.json',
+        ),
+        deck_name='Source counter payment',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=16,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -133,8 +131,7 @@ class SourceCounterPlacementGameplayTests(unittest.TestCase):
         self.assertIsNotNone(offer)
         self.assertEqual(PRICE, offer["cost_summary"][SOURCE_COUNTER_PLACEMENT_OFFER_FIELD])
         self.assertNotIn("cost_cards", offer.get("choice_schema") or {})
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay":"auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay":"auto"})
 
     def scene(self, seed, name="Devoted Druid", replacements=(), initial_counter=0):
         game = self.session(seed)
@@ -144,8 +141,7 @@ class SourceCounterPlacementGameplayTests(unittest.TestCase):
             source.counters["-1/-1"] = initial_counter
         for permanent, seat in replacements:
             self.add(game.engine, permanent, seat=seat)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         return game, source
 
     def test_originals_pay_on_their_own_source_before_untap_and_replay(self):
@@ -290,8 +286,7 @@ class SourceCounterPlacementGameplayTests(unittest.TestCase):
         before = authoritative_state_hash(game.state)
         response = {"action_id":offer["id"],"pay":"auto"}
         for principal, extra in (("pilot:B", {}), ("pilot:A", {"cost_cards":[source.ref]})):
-            denied = game.act(principal, {**response, **extra})
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, game.act, principal, {**response, **extra})
             self.assertEqual(before, authoritative_state_hash(game.state))
 
         from quorune import counter_placement
@@ -303,8 +298,7 @@ class SourceCounterPlacementGameplayTests(unittest.TestCase):
             raise GameRuleError("Injected post-payment fault")
 
         with patch.object(counter_placement, "commit_prepared_counter_placements", side_effect=fail_after_counter):
-            denied = game.act("pilot:A", response)
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, game.act, "pilot:A", response)
             self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertFalse(game.state.stack)
         self.assertEqual({}, game.state.cards[source.object_id].counters)
@@ -411,8 +405,7 @@ class PageCounterActivationTests(InheritedNativeFixture, unittest.TestCase):
         if removal:
             self.add(game.engine, "Disenchant", seat="B", zone="hand", ref="removal")
             game.state.players["B"].mana_pool["W"] = 2
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(r for r in actions if r["id"] == "activate:tome:" + ability)
         self.assertEqual("page", action["cost_summary"]["place_source_counter"]["counter_name"])
@@ -420,8 +413,7 @@ class PageCounterActivationTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         live = game.state.cards[source.object_id]
         self.assertTrue(live.tapped)
         self.assertEqual(pages + 1, live.counters["page"])
@@ -469,8 +461,7 @@ class PageCounterActivationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "cards": {"top": [], "bottom": []}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(top, game.state.players["A"].zones["library"][0])
         self.replay(game)
 

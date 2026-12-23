@@ -1,5 +1,6 @@
 """Brave the Elements freezes its actual controlled white creature recipients."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from dataclasses import replace
@@ -45,11 +46,7 @@ class BraveTheElementsTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "brave-the-elements.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(BRAVE, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Brave the Elements', land='Generic Bound Plains')
 
     def _protection_colors(self, game, original):
         current = game.state.cards[original.object_id]

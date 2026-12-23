@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict, record_from_dict as _value_record_from_dict
 
 """Typed CR 903.9 commander movement boundaries."""
 
@@ -68,29 +69,17 @@ class CommanderZoneStateChoice:
             )
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "ref": self.ref,
-            "owner": self.owner,
-            "zone": self.zone,
-            "designation_id": self.designation_id,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Any) -> "CommanderZoneStateChoice":
-        if not isinstance(value, dict) or set(value) != {
-            "object_id",
-            "logical_object_id",
-            "ref",
-            "owner",
-            "zone",
-            "designation_id",
-        }:
-            raise CommanderZoneError(
-                "Commander zone choice fields are incomplete or unknown"
-            )
-        return cls(**value)
+        return _value_record_from_dict(
+            cls, value, __class__,
+            mapping_type=dict,
+            shape_error='Commander zone choice fields are incomplete or unknown',
+            error_type=CommanderZoneError,
+            unpack=True,
+        )
 
 
 def pending_commander_zone_state_choices(

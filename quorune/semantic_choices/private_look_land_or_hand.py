@@ -10,6 +10,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _LAND_QUERY = ObjectQuerySpec(zones=("library",), types_all=("land",))
@@ -30,17 +31,16 @@ def _legal_land_refs(rows):
 
 def _request(effect, context, rows, legal, *, reveal=()):
     land = effect["_land_hand_stage"] == "land"
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=("You may put a land onto the battlefield tapped." if land else "Choose a card to put into your hand."),
-            choice=ObjectChoice("cards", legal, zones=("library",), minimum=0 if land else 1,
-                                maximum=1, visibility="actor_private"),
-            public_context=FrozenMap({
-                "operation": effect["op"], "stack": context.stack_ref,
-                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
-            }),
-        ),
-        continuation_effect=FrozenMap(effect), preparation_intents=reveal,
+    return requested_preparation(
+        prompt=("You may put a land onto the battlefield tapped." if land else "Choose a card to put into your hand."),
+        choice=ObjectChoice("cards", legal, zones=("library",), minimum=0 if land else 1,
+                            maximum=1, visibility="actor_private"),
+        public_context=FrozenMap({
+            "operation": effect["op"], "stack": context.stack_ref,
+            "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
+        }),
+        continuation_effect=FrozenMap(effect),
+        preparation_intents=reveal,
     )
 
 
@@ -58,8 +58,10 @@ def prepare_private_land_hand(effect, context):
         count = validate_private_land_hand_start(effect, player=actor)
         rows, seen = _current_look(context.query, actor, count)
         if not rows:
-            return SemanticChoicePreparation(None, FrozenMap(effect),
-                auto_continue=AutoContinue("There are no available library cards"))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="There are no available library cards",
+            )
         lands = _legal_land_refs(rows)
         saved = {**effect, "_land_hand_stage": "land" if lands else "hand",
                  "_land_hand_stack": context.stack_ref, "_land_hand_looked": [row.to_dict() for row in seen]}
@@ -96,7 +98,9 @@ def complete_private_land_hand(continuation, response, query):
         )
     except (TypeError, KeyError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoiceCompletion(intents=(LibrarySelectionIntent(
-        actor, actor, arrangement, continuation.note or "Private library selection", continuation.stack_ref,
-        looked_are_public=False, selected_are_public=False,
-    ),))
+    return intent_completion(
+        intent=LibrarySelectionIntent(
+            actor, actor, arrangement, continuation.note or "Private library selection", continuation.stack_ref,
+            looked_are_public=False, selected_are_public=False,
+        ),
+    )

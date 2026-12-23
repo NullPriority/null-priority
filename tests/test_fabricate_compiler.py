@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 
 from common import DB_PATH, keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.oracle_ir import (
     ORACLE_COMPILER_VERSION,
@@ -23,7 +24,7 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def fabricate_record(text: str, suffix: int = 1) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name="Generic Fabricate Fixture",
         mana_cost="{2}",
@@ -32,17 +33,7 @@ def fabricate_record(text: str, suffix: int = 1) -> CardRecord:
         oracle_text=text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=("Fabricate",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

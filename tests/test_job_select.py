@@ -1,5 +1,7 @@
 """Pinned CR 702.182a /207.2d: Hero attachment and decorative Equip labels."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -78,17 +80,13 @@ class JobSelectRuntimeTests(unittest.TestCase):
     replay = controls.FixedCopyTypeExceptionRuntimeTests.replay
     assert_closed = controls.FixedCopyTypeExceptionRuntimeTests.assert_closed
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'job-select.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/job-select-cards.json',
-            ROOT / 'tests/fixtures/ascend-city-blessing-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Job select', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='job-select.sqlite3',
+        sources=('bound-effect-program-cards.json', 'job-select-cards.json', 'ascend-city-blessing-cards.json'),
+        deck_name='Job select',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -126,8 +124,7 @@ class JobSelectRuntimeTests(unittest.TestCase):
                 return
             principal = session.pending_principals()[0]
             session.packet(principal, full=True)
-            result = session.act(principal, {'action_id':'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {'action_id':'pass'})
         self.fail('Equipment did not resolve')
 
     def test_native_hero_and_flavored_equip_actions_resume_with_private_rollback(self):
@@ -154,12 +151,10 @@ class JobSelectRuntimeTests(unittest.TestCase):
         action = next(row for row in actions if row['id'].startswith('activate:' + session.state.cards[source.object_id].ref + ':'))
         command = {'action_id':action['id'], 'targets':[body.ref], 'pay':'auto'}
         unchanged = authoritative_state_hash(session.state)
-        rejected = session.act('pilot:C', command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, 'pilot:C', command)
         self.assertEqual(unchanged, authoritative_state_hash(session.state))
         mana = sum(session.state.players['A'].mana_pool.values())
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual(mana - 4, sum(session.state.players['A'].mana_pool.values()))
         self.assertIsNone(self.resolve(session))
         self.assertEqual(body.object_id, session.state.cards[source.object_id].attached_to)

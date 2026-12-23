@@ -98,9 +98,7 @@ def main_phase_opponent_mana_node(*, node_id, line, material_line, span, card_na
         effects=effects, target_schema=targets,
         mechanics=("cr-603-handling-triggered-abilities", "cr-115-targets"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_typed_event_effect_trigger"),
-        residual_ids=pending, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=pending, **gate.node_capabilities(),
     )
 
 

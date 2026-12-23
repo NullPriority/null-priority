@@ -1,4 +1,5 @@
 """Pinned CR608.2h/120.4: independent resolution counts, simultaneous damage."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 import json,unittest
@@ -254,8 +255,7 @@ class PerPlayerQueryDamageNativeTests(InheritedNativeFixture,unittest.TestCase):
                     self.assert_closed(game, card)
                 game.state.config.semantic_policy = "trusted_only"
                 game.state.players["B"].mana_pool.update({"U": 4, "W": 1})
-                self.prepare(game, mana={"C": 2, "R": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 2})
                 self.cast(game, "A", lynx)
                 self.resolve_top(game)
                 self.assertEqual(1, self.trigger_count(game, lynx))

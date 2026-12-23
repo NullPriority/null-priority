@@ -9,6 +9,7 @@ from ..rules.departure_counter_transfer import (
 )
 from ..semantic_runtime.intents import CounterPlacementAmount, PlaceCounterBatchIntent
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,24 +45,28 @@ class DepartureCounterTransferHandler:
         ref = effect["card"]
         card = context.query.object(ref, zones=("battlefield",)) if isinstance(ref, str) else None
         if card is None or card.phased_out or card.controller != context.actor:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The original recipient is unavailable"))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The original recipient is unavailable",
+            )
         if "recipient_identity" in effect and effect["recipient_identity"] != card.logical_object_id:
             raise SemanticChoiceError("The original recipient changed before counter placement resumed")
         pinned = FrozenMap({**effect, "recipient_identity": card.logical_object_id})
         placements = tuple(CounterPlacementAmount(name, amount) for name, amount in snapshot.items()
                            if kinds is None or name in kinds)
         if not placements:
-            return SemanticChoicePreparation(request=None, continuation_effect=pinned,
-                auto_continue=AutoContinue("No counters of the specified kinds were present"))
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=pinned,
-            preparation_intents=(PlaceCounterBatchIntent(
+            return automatic_preparation(
+                continuation_effect=pinned,
+                reason="No counters of the specified kinds were present",
+            )
+        return automatic_preparation(
+            continuation_effect=pinned,
+            intent=PlaceCounterBatchIntent(
                 actor=context.actor, object_ref=ref, placements=placements,
                 reason=context.stack_label, source_ref=context.stack_ref,
                 recipient_identity=card.logical_object_id,
-            ),),
-            auto_continue=AutoContinue("Place the departed permanent's counters"),
+            ),
+            reason="Place the departed permanent's counters",
         )
 
     def complete(self, continuation, response, query):

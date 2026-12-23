@@ -159,14 +159,7 @@ def _resolve_card_in_state(host_or_query: Any, ref: str) -> Any | None:
     return _card_by_ref(host_or_query, ref) if hasattr(host_or_query, "state") else None
 
 
-def _player_state_for(host_or_query: Any, seat: str) -> Any | None:
-    state = _resolve_state(host_or_query)
-    if state is None or not seat:
-        return None
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
+from .semantic_runtime_helpers_01 import shared_player_state as _player_state_for
 
 
 def _zone_id_list(pstate: Any, zone_name: str) -> list[str]:

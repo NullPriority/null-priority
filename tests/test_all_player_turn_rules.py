@@ -1,4 +1,5 @@
 """Witness all-player turn rules through a trusted cast and saved game."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -120,16 +121,14 @@ class AllPlayerTurnRuleTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(active, rules.loss_prohibited)
         self.priority(game, "A")
         concede = {"action_id": "concede", "choices": {"confirm_concede": True}}
-        result = game.act("pilot:A", concede)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", concede)
         game = self.replay(game, load=True)
         self.assertFalse(game.state.players["A"].in_game)
         self.resolve_top(game)
         self.assertIsNone(game.state.winner)
         for seat in "CD":
             self.priority(game, seat)
-            result = game.act("pilot:" + seat, concede)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, concede)
         self.assertEqual("B", game.state.winner)
         self.replay(game, load=True)
 
@@ -279,9 +278,7 @@ class GiftCardNativeTests(InheritedNativeFixture, unittest.TestCase):
                 guard = self.add(game.engine, "Grizzly Bears", ref="gift-guard")
                 other = self.add(game.engine, "Grizzly Bears", seat="B", ref="gift-other")
                 late = self.add(game.engine, "Grizzly Bears", zone="hand", ref="gift-late")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 2, "W": 1, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "W": 1, "G": 1})
 
                 offer = self.gift_offer(game, spell)
                 prices = {row["id"]: row["requirements"] for row in offer["cost_options"]}
@@ -290,10 +287,9 @@ class GiftCardNativeTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 for actor, option in (("B", "normal+gift:C"), ("A", "normal+gift:A"),
                                       ("A", "normal+gift:B+gift:C")):
-                    result = game.act("pilot:" + actor, {
+                    result = scenario.rejected_action_without_message(self, game.act, "pilot:" + actor, {
                         "action_id": offer["id"], "cost_option": option, "pay": "auto",
                     })
-                    self.assertFalse(result.ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 hands = {seat: set(game.state.players[seat].zones["hand"]) for seat in "BCD"}
                 self.gift_cast(game, spell, recipient)
@@ -403,8 +399,7 @@ class GiftCardNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.witnessed_match(174011)
         spell = self.add(game.engine, "Dawn's Truce", zone="hand")
         guard = self.add(game.engine, "Grizzly Bears")
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
         self.gift_cast(game, spell, "C")
         self.priority(game, "C")
         conceded = game.act("pilot:C", {"action_id": "concede", "choices": {"confirm_concede": True}})
@@ -472,8 +467,7 @@ class GiftFishNativeTests(InheritedNativeFixture, unittest.TestCase):
         offer=self.options(game, spell)
         option="normal" if recipient is None else f"normal+gift:{recipient}"
         action={"action_id":offer["id"],"cost_option":option,"targets":[target.ref],"pay":"auto"}
-        accepted=game.act("pilot:A", action)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", action)
         return game.state.stack[-1]
 
     def test_flood_maw_promise_changes_the_target_domain_and_fish_goes_first(self):
@@ -598,8 +592,7 @@ class GiftFishNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:C",{"action_id":"choose","targets":[arbor.ref]}).ok)
         self.assertEqual(before,authoritative_state_hash(game.state))
         game=self.replay(game,load=True)
-        accepted=game.act("pilot:C",{"action_id":"choose","targets":[artifact.ref]})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:C",{"action_id":"choose","targets":[artifact.ref]})
         game=self.replay(game,load=True)
         self.assertIsNone(self.resolve(game))
         fish,=tuple(card for card in game.state.cards.values() if card.is_token)
@@ -613,8 +606,7 @@ class GiftFishNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.witnessed_match(70217425)
         spell = self.add(game.engine, "Into the Flood Maw", zone="hand")
         artifact = self.add(game.engine, "Sol Ring", seat="B")
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
         self.cast_fish_gift(game, spell, artifact, "D")
         self.priority(game, "D")
         concede = game.act("pilot:D", {"action_id": "concede", "choices": {"confirm_concede": True}})
@@ -755,8 +747,7 @@ class GiftFishCounterReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("semantic.choice", ["C"]), (pending.kind, pending.actors))
         self.assertIsNone(game.packet("pilot:D", full=True)["decision"])
         self.save_replay(game, "parting-gust-copy-pending-game-record")
-        result = game.act("pilot:C", {"action_id": "choose", "targets": [target.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "targets": [target.ref]})
         observe = ZoneTransitionOwner._publish_simultaneous_zone_batch
         groups = []
 

@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.carddb_characteristics import choose_rules_name
 from quorune.conditional_copy_model import ConditionalCopyException, EMBALMED_DESIGNATION
 from quorune.entry_copy import EntryCopySpec, finalized_copy_event
@@ -28,26 +29,17 @@ def _record(
     type_line: str = "Creature",
     faces: tuple[dict, ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oracle_id,
         name=name,
         layout=layout,
         type_line=type_line,
         mana_cost="{2}",
         mana_value=2.0,
-        colors=(),
-        color_identity=(),
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         oracle_text="",
-        keywords=(),
-        produced_mana=(),
-        legalities={"commander": "legal"},
-        released_at="2026-01-01",
         faces=faces,
-        raw={},
     )
 
 

@@ -47,18 +47,15 @@ def _counter_transfer_entry_nodes(*, record, node_id, line, material_line, span,
 
     gate = explicit_capabilities_gate(ENTRY_COUNTER_TRANSFER_DEPENDENCIES,
         capability_registry=capability_registry, capability_profile=capability_profile)
-    blockers = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Entry counter transfer requires canonical removal, entry, and counter quantity owners",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blockers = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Entry counter transfer requires canonical removal, entry, and counter quantity owners",)
     closure = gate.closure
     return (OracleNode(
         node_id=node_id, kind="static_ability", text=line, span=span, active_zone="all", event="zone.change",
         lowerable=True, exact=not blockers, template_id=template_id,
         handlers=({"handler_id": handler_id, "schema_version": 1, "event": "zone.change"},),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blockers,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     ),)
 
 
@@ -88,20 +85,16 @@ def _tapped_entry_and_untap_prohibition(*, record, node_id, line, material_line,
             (capabilities,) if isinstance(capabilities, str) else capabilities,
             capability_registry=capability_registry, capability_profile=capability_profile,
         )
-        blocked = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
+        blocked = gate.blocked_residuals(
+            residuals, text=line, span=span,
             reason="Tapped entry and untap prohibition require their respective static owners",
-            blockers=gate.blockers,
-        ),) if gate.blockers else ()
+        )
         closure = gate.closure
         nodes.append(OracleNode(
             node_id=node_id+suffix, kind=kind, text=line, span=span, active_zone=active_zone,
             event=descriptor["event"], lowerable=True, exact=not blocked, template_id=template,
             handlers=(descriptor,), runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            residual_ids=blocked, capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            residual_ids=blocked, **gate.node_capabilities(),
         ))
     return tuple(nodes)
 

@@ -43,6 +43,7 @@ from ..semantic_runtime.damage_removal_druidic_faerie_runtime import (
     legal_battlefield_creatures,
     legal_graveyard_cards_of_type,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -52,6 +53,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -111,7 +113,7 @@ class DruidicRitualMillChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{DRUIDIC_RITUAL_NAME}: You may mill {DRUIDIC_RITUAL_MILL_COUNT} cards.",
             choice=ScalarChoice(
                 field_name="mill",
@@ -126,10 +128,6 @@ class DruidicRitualMillChoiceHandler:
                     "mill_count": DRUIDIC_RITUAL_MILL_COUNT,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -162,13 +160,11 @@ class DruidicRitualMillChoiceHandler:
             ),
         )
         if choice == DRUIDIC_RITUAL_OPTION_YES:
-            return SemanticChoiceCompletion(
-                intents=(
-                    DruidicRitualMillIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        count=DRUIDIC_RITUAL_MILL_COUNT,
-                    ),
+            return intent_completion(
+                intent=DruidicRitualMillIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    count=DRUIDIC_RITUAL_MILL_COUNT,
                 ),
                 prepend_effects=followups,
             )
@@ -194,12 +190,10 @@ class DruidicRitualReturnCreatureChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         creatures = legal_graveyard_cards_of_type(host_or_query, controller, "creature")
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_creature_card_in_graveyard"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_creature_card_in_graveyard",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{DRUIDIC_RITUAL_NAME}: Return up to one creature card from your graveyard to your hand.",
             choice=ObjectChoice(
                 field_name="creature_ref",
@@ -217,10 +211,6 @@ class DruidicRitualReturnCreatureChoiceHandler:
                     "required_type": "creature",
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -241,15 +231,13 @@ class DruidicRitualReturnCreatureChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal creature card choice for Druidic Ritual: {selected}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                DruidicRitualReturnIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_card_ref=selected,
-                    required_type="creature",
-                ),
-            )
+        return intent_completion(
+            intent=DruidicRitualReturnIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_card_ref=selected,
+                required_type="creature",
+            ),
         )
 
 
@@ -272,12 +260,10 @@ class DruidicRitualReturnLandChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         lands = legal_graveyard_cards_of_type(host_or_query, controller, "land")
         if not lands:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_land_card_in_graveyard"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_land_card_in_graveyard",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{DRUIDIC_RITUAL_NAME}: Return up to one land card from your graveyard to your hand.",
             choice=ObjectChoice(
                 field_name="land_ref",
@@ -295,10 +281,6 @@ class DruidicRitualReturnLandChoiceHandler:
                     "required_type": "land",
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -319,15 +301,13 @@ class DruidicRitualReturnLandChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal land card choice for Druidic Ritual: {selected}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                DruidicRitualReturnIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_card_ref=selected,
-                    required_type="land",
-                ),
-            )
+        return intent_completion(
+            intent=DruidicRitualReturnIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_card_ref=selected,
+                required_type="land",
+            ),
         )
 
 
@@ -354,10 +334,8 @@ class FaerieFencingChoiceHandler:
         )
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target_creature"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_target_creature",
             )
         request = SemanticChoiceRequest(
             prompt=f"{FAERIE_FENCING_NAME}: Choose target creature (X={x_value}).",
@@ -365,7 +343,6 @@ class FaerieFencingChoiceHandler:
                 field_name="target_creature_ref",
                 legal_refs=creatures,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(creatures)),
             ),
             public_context=FrozenMap(
@@ -408,17 +385,15 @@ class FaerieFencingChoiceHandler:
         legal = set(legal_battlefield_creatures(host_or_query))
         if target_ref not in legal:
             raise SemanticChoiceError(f"Illegal target creature for Faerie Fencing: {target_ref}")
-        return SemanticChoiceCompletion(
-            intents=(
-                FaerieFencingIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_creature_ref=target_ref,
-                    x_value=x_value,
-                    controlled_faerie=controlled_faerie,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
-            )
+        return intent_completion(
+            intent=FaerieFencingIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_creature_ref=target_ref,
+                x_value=x_value,
+                controlled_faerie=controlled_faerie,
+                turn_sequence=_current_turn_sequence(host_or_query),
+            ),
         )
 
 

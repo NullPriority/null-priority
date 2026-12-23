@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.native_rules import native
@@ -21,23 +23,18 @@ CARD = "Preston, the Vanisher"
 
 
 class NoncastEntryIllusionCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "noncast-entry-illusion-copy.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/noncast-entry-illusion-copy-cards.json",
-            ROOT / "tests/fixtures/counter-then-phase-out-cards.json",
-            ROOT / "tests/fixtures/conditional-copy-value-cards.json",
-            ROOT / "tests/fixtures/temporary-creature-copy-set-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Uncast entry Illusion copy", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="noncast-entry-illusion-copy.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "noncast-entry-illusion-copy-cards.json",
+            "counter-then-phase-out-cards.json",
+            "conditional-copy-value-cards.json",
+            "temporary-creature-copy-set-cards.json",
+        ),
+        deck_name="Uncast entry Illusion copy",
+        land="Generic Bound Plains",
+    )
 
     def test_printed_illusion_entry_requires_the_exact_native_qualifier_and_exception(self):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -66,8 +63,7 @@ class NoncastEntryIllusionCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Island", seat="B")
         for card in (source, cast, entry, spell, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1, "B": 1})
 
         self.cast(game, "A", cast)
         self.resolve_top(game)

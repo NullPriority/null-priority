@@ -1,4 +1,5 @@
 """Ordinary cast and replay proof for phasing up to X selected creatures."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -105,11 +106,9 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
                  "pay": "manual", "payment": {"U": 1}}
         before = authoritative_state_hash(session.state)
         for refs in ([one.ref, one.ref], [one.ref, two.ref, third.ref], [equipment.ref]):
-            denied = session.act("pilot:A", {**draft, "targets": refs})
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, session.act, "pilot:A", {**draft, "targets": refs})
             self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {**draft, "targets": [one.ref, two.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {**draft, "targets": [one.ref, two.ref]})
         self.assertEqual(2, session.state.stack[-1].x_value)
         self.assertEqual(2, session.state.stack[-1].context["target_schema_override"]["up_to"])
         session = self.replay(session, load=True)
@@ -141,13 +140,11 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
                 remaining = self.add(session.engine, "Generic Bound Body", seat="D", ref="phase-remaining")
                 kill = self.add(session.engine, "Murder", seat="C", zone="hand")
                 session.state.players["C"].mana_pool.update({"B": 2, "C": 1})
-                self.prepare(session, mana={"U": 1, "C": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"U": 1, "C": 2})
                 action = self.action(session, source)
                 answer = {"action_id": action["id"], "targets": [removed.ref, remaining.ref] if select else [],
                           "x": 2, "pay": "auto"}
-                result = session.act("pilot:A", answer)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", answer)
                 if select:
                     self.cast(session, "C", kill, [removed.ref])
                 session = self.replay(session, load=True)
@@ -165,11 +162,9 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
         copy_spell = self.add(session.engine, "Reverberate", zone="hand")
         one, two, three = (self.add(session.engine, "Generic Bound Body", seat=seat,
                                     ref="phase-copy-" + seat) for seat in "BCD")
-        self.prepare(session, mana={"U": 1, "C": 2, "R": 2})
-        self.checkpoint(session)
-        send = session.act("pilot:A", {"action_id": self.action(session, source)["id"],
+        scenario.prepare_checkpoint(self, session, mana={"U": 1, "C": 2, "R": 2})
+        send = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": self.action(session, source)["id"],
             "x": 2, "targets": [one.ref, two.ref], "pay": "manual", "payment": {"U": 1, "C": 2}})
-        self.assertTrue(send.ok, send.summary)
         original = session.state.stack[-1]
         self.cast(session, "A", copy_spell, [original.ref])
         pending = self.resolve(session)
@@ -178,8 +173,7 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
         rejected = session.act("pilot:A", {"action_id": "choose", "targets": [one.ref, two.ref, three.ref]})
         self.assertFalse(rejected.ok, rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        shorter = session.act("pilot:A", {"action_id": "choose", "targets": [one.ref]})
-        self.assertFalse(shorter.ok, shorter.summary)
+        shorter = scenario.rejected_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [one.ref]})
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
         accepted = session.act("pilot:A", {"action_id": "choose", "targets": [two.ref, three.ref]})
@@ -199,8 +193,7 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
         one = self.add(session.engine, "Generic Bound Body", seat="B", ref="phase-splice-b")
         two = self.add(session.engine, "Generic Bound Body", seat="C", ref="phase-splice-c")
         taxed = self.add(session.engine, "Boreal Elemental", seat="D", ref="phase-splice-taxed")
-        self.prepare(session, mana={"U": 2, "C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2, "C": 4})
         self.start_splice(session, source)
         self.add_splice(session, dream)
         option, = self.splice_actions(session)["cast"]["cost_options"]
@@ -208,9 +201,8 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
         self.assertEqual("x", option["target_schema"]["groups"][0]["maximum_from"])
         self.assertEqual({one.ref, two.ref, taxed.ref}, set(option["target_schema"]["legal_refs"]))
         library = len(session.state.players["A"].zones["library"])
-        result = session.act("pilot:A", {"action_id": "cast", "x": 2,
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast", "x": 2,
                                           "targets": [one.ref, two.ref], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, session.state.stack[-1].x_value)
         self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
         self.assertIsNone(self.resolve(session))

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -5,6 +6,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.reanimation_templates import fixed_target_reanimation_mana_value_loss_template
 from quorune.deck import DeckDefinition, DeckEntry
@@ -19,17 +21,11 @@ LIFE_DEATH = "Life // Death"
 
 
 class ReanimationManaValueLossTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "graveyard-mana-value-reanimation.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/graveyard-mana-value-reanimation-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Reanimation and life", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="graveyard-mana-value-reanimation.sqlite3",
+        sources=("graveyard-mana-value-reanimation-cards.json",),
+        deck_name="Reanimation and life",
+    )
 
     def reanimate(self, game, spell, card):
         self.assert_closed(game, spell)
@@ -70,9 +66,7 @@ class ReanimationManaValueLossTests(InheritedNativeFixture, unittest.TestCase):
         model = self.add(game.engine, "Dryad Arbor", seat="C")
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard")
         noncreature = self.add(game.engine, "Plains", zone="graveyard")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"B": 1, "C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"B": 1, "C": 1, "G": 1})
         offers = self.split_offers(game, spell)
         self.assertEqual({"Life", "Death"}, set(offers))
         self.assertEqual({target.ref}, set(offers["Death"]["target_schema"]["legal_refs"]))
@@ -81,8 +75,7 @@ class ReanimationManaValueLossTests(InheritedNativeFixture, unittest.TestCase):
         for ref in (foreign.ref, noncreature.ref):
             self.assertFalse(game.act("pilot:A", {**command, "targets": [ref]}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {**command, "targets": [target.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": [target.ref]})
         self.assertEqual("Death", game.state.stack[-1].label)
         self.assertEqual(40, game.state.players["A"].life)
         self.assertEqual([0, 0, 1], [game.state.players["A"].mana_pool[color] for color in "BCG"])
@@ -107,10 +100,7 @@ class ReanimationManaValueLossTests(InheritedNativeFixture, unittest.TestCase):
         target = self.add(game.engine, "Grizzly Bears", zone="graveyard")
         response = self.add(game.engine, "Cremate", seat="C", zone="hand")
         game.state.players["C"].mana_pool["B"] = 1
-        self.assert_closed(game, spell)
-        self.assert_closed(game, response)
-        self.prepare(game, mana={"B": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, response, mana={"B": 1, "C": 1})
         offer = self.split_offers(game, spell)["Death"]
         accepted = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto", "targets": [target.ref]})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -130,12 +120,9 @@ class ReanimationManaValueLossTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Plains", seat="B", ref="life-foreign-plains")
         body = self.add(game.engine, "Grizzly Bears")
         target = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="life-graveyard-bears")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"B": 1, "C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"B": 1, "C": 1, "G": 1})
         offer = self.split_offers(game, spell)["Life"]
-        accepted = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("Life", game.state.stack[-1].label)
         self.assertEqual([1, 1, 0], [game.state.players["A"].mana_pool[color] for color in "BCG"])
         self.assertIsNone(self.resolve(game))
@@ -157,8 +144,7 @@ class ReanimationManaValueLossTests(InheritedNativeFixture, unittest.TestCase):
         warden = self.add(game.engine, "Soul Warden")
         for card in (original, model, warden):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1})
         self.reanimate(game, spell, original)
         decision = self.resolve(game)
         self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
@@ -169,8 +155,7 @@ class ReanimationManaValueLossTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         entered = game.state.cards[original.object_id]
         self.assertEqual(("battlefield", "B", "A"), (entered.zone, entered.owner, entered.controller))
         self.assertEqual("Grizzly Bears", game.engine.display_name(entered.object_id))
@@ -186,9 +171,7 @@ class ReanimationManaValueLossTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(20203682)
         spell = self.add(game.engine, "Reanimate", zone="hand")
         original = self.add(game.engine, "Dryad Arbor", seat="D", zone="graveyard")
-        self.assert_closed(game, original)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, original, mana={"B": 1})
         self.reanimate(game, spell, original)
         self.assertIsNone(self.resolve(game))
         creature = game.state.cards[original.object_id]
@@ -203,8 +186,7 @@ class ReanimationManaValueLossTests(InheritedNativeFixture, unittest.TestCase):
         response = self.add(game.engine, "Cremate", seat="C", zone="hand")
         self.assert_closed(game, response)
         game.state.players["C"].mana_pool["B"] = 1
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1})
         self.reanimate(game, spell, original)
         self.cast_for(game, "C", response, [original.ref])
         self.resolve_top(game)

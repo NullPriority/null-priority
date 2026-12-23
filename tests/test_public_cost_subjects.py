@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 601.2f/i: spell ordinals count committed casts, with closed type unions."""
 
 import json
@@ -184,8 +185,7 @@ class PublicCostSubjectRuntimeTests(unittest.TestCase):
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand")
         for card in (first, second, gallery, sorcery, phase, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 3})
 
         # Mirror Gallery keeps both legendary providers in play.
         self.assertEqual(4, fixed_generic_reduction(game.engine, "A", sorcery))

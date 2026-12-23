@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.175: paying Offspring is distinct from copying a permanent."""
@@ -128,8 +129,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         command = {'action_id': action['id'], 'cost_option': option['id'], 'pay': 'auto'}
         self.assertFalse(session.act('pilot:C', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return option
 
     def test_offspring_fee_is_added_before_reduction_and_unaffordable_branch_rejects(self):
@@ -176,8 +176,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
     def test_client_cannot_supply_offspring_fact_for_an_unpaid_cast(self):
         session = self.session(421075)
         source = self.add(session.engine, 'Rust-Shield Rampager', zone='hand', ref='paid-copy-forged')
-        self.prepare(session, mana={'C': 5, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 5, 'G': 1})
         rows = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         action = next(row for row in rows if row.get('card') == source.ref and row['id'].startswith('cast:'))
         paid = next(row for row in action['cost_options'] if '+offspring:' in row['id'])
@@ -199,8 +198,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
                 session = self.session(421000 + paid)
                 source = self.add(session.engine, 'Rust-Shield Rampager', zone='hand', ref='paid-copy-rampager')
                 hidden = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='paid-copy-private')
-                self.prepare(session, mana={'C': 5, 'G': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 5, 'G': 1})
                 option = self.cast_offspring(session, source, paid=paid)
                 self.assertEqual(5 if paid else 3, option['requirements']['GENERIC'])
                 self.assertEqual(0 if paid else 2, session.state.players['A'].mana_pool['C'])
@@ -249,8 +247,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         session = self.session(421020)
         source = self.add(session.engine, 'Coruscation Mage', zone='hand', ref='paid-copy-mage')
         spell = self.add(session.engine, 'Generic Paid Entry Life', zone='hand', ref='paid-copy-life')
-        self.prepare(session, mana={'C': 3, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'R': 1})
         self.cast_offspring(session, source, paid=True)
         self.resolve(session)
         self.assertEqual(1, len(self.tokens(session, source)))
@@ -264,8 +261,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act('pilot:C', {'action_id': 'order', 'triggers': order}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        ordered = session.act('pilot:A', {'action_id': 'order', 'triggers': order})
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'order', 'triggers': order})
         self.resolve(session)
         self.assertEqual([38, 38, 38], [session.state.players[seat].life for seat in 'BCD'])
         self.assertEqual(41, session.state.players['A'].life)
@@ -276,8 +272,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         session = self.session(421040)
         source = self.add(session.engine, 'Agate Instigator', zone='hand', ref='paid-copy-agate')
         creature = self.add(session.engine, 'Generic Bound Body', zone='hand', ref='paid-copy-later-creature')
-        self.prepare(session, mana={'C': 4, 'R': 2, 'W': 2, 'G': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'R': 2, 'W': 2, 'G': 2})
         self.cast_offspring(session, source, paid=True)
         self.assertEqual(0, session.state.players['A'].mana_pool['R'])
         self.resolve(session)
@@ -291,8 +286,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         order = [row['id'] for row in session.packet('pilot:A', full=True)['decision']['ctx']['triggers']]
         self.assertEqual(2, len(order))
         session = self.replay(session, load=True)
-        result = session.act('pilot:A', {'action_id': 'order', 'triggers': order})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'order', 'triggers': order})
         self.resolve(session)
         self.assertEqual([37, 37, 37], [session.state.players[s].life for s in 'BCD'])
         self.assertEqual(1, len(self.tokens(session, source)))

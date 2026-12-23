@@ -1,4 +1,6 @@
 """Current source abilities with public damage and resolution-time choices."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,25 +14,20 @@ from scripts.build_test_database import build_fixture_database
 
 
 class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "damage.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                                ROOT / "tests/fixtures/public-damage-links.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Damage", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='damage.sqlite3',
+        sources=('bound-effect-program-cards.json', 'public-damage-links.json'),
+        deck_name='Damage',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_combat_recruit(self):
         game = self.session(8213)
         source = self.add(game.engine, "Lord of the Void")
         source.acquired_control_turn_count = -1
         creature = self.add(game.engine, "Cemetery Gatekeeper", seat="B", zone="library")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={})
         self.attack(game, [(source, "B")])
         self.until(game, lambda state: self.trigger_count(state, source) == 1)
         self.resolve(game)
@@ -47,8 +44,7 @@ class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
                 source.acquired_control_turn_count = -1
                 cards = [self.add(game.engine, "Generic Bound Body", seat="B", zone="library", ref=f"hit-{i}")
                          for i in range(number)]
-                self.prepare(game, mana={})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={})
                 self.attack(game, [(source, "B")])
                 self.until(game, lambda state: self.trigger_count(state, source) == 1)
                 decision = self.resolve(game)
@@ -59,8 +55,7 @@ class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
                     game = self.replay(game, load=True)
                     command = {"action_id": "choose", "choice": cards[1].ref}
                     self.assertFalse(game.act("pilot:B", command).ok)
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.resolve(game)
                     self.assertEqual("A", game.state.cards[cards[1].object_id].controller)
                 self.assertEqual(6 if number else 7, len(game.state.players["B"].zones["exile"]))
@@ -71,9 +66,7 @@ class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Vengeful Pharaoh", seat="B", zone="graveyard")
         attacker = self.add(game.engine, "Vial Smasher the Fierce")
         attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={})
         self.attack(game, [(attacker, "B")])
         self.target(game, "B", [attacker.ref])
         self.resolve(game)
@@ -86,8 +79,7 @@ class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Sower of Discord", zone="hand")
         self.assert_closed(game, source)
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
-        self.prepare(game, mana={"B": 8, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 8, "R": 1})
         self.cast(game, "A", source)
         choice = self.resolve(game)
         self.assertEqual("replacement.order", choice.kind)
@@ -107,8 +99,7 @@ class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Ojer Axonil, Deepest Might // Temple of Power", ref="god")
         self.assert_closed(game, source)
         bolts = [self.add(game.engine, "Lightning Bolt", zone="hand", ref=f"bolt{i}") for i in range(3)]
-        self.prepare(game, mana={"R": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 8})
         life = game.state.players["B"].life
         self.cast(game, "A", bolts[0], ["B"])
         self.assertIsNone(self.resolve(game))
@@ -132,8 +123,7 @@ class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
         source.active_face = "Temple of Power"
         source.acquired_control_turn_count = -1
         spells = [self.add(game.engine, "Lightning Bolt", zone="hand", ref=f"burn{i}") for i in range(2)]
-        self.prepare(game, mana={"R": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 8})
 
         def transforms():
             return [a for a in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -146,8 +136,7 @@ class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIsNone(self.resolve(game))
         self.assertEqual(life - 6, game.state.players["B"].life)
         offer, = transforms()
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual("Ojer Axonil, Deepest Might", game.state.cards[source.object_id].active_face)
@@ -160,8 +149,7 @@ class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
         for walker in walkers:
             walker.counters["loyalty"] = 3
         body = self.add(game.engine, "Generic Bound Body", zone="hand")
-        self.prepare(game, mana={"W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2})
         self.cast(game, "A", body)
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
@@ -172,8 +160,7 @@ class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "choice": "walker" + selected}
         self.assertFalse(game.act("pilot:" + selected, command).ok)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         for walker in walkers:
             self.assertEqual(2 if walker.controller == selected else 3,
@@ -185,8 +172,7 @@ class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Vial Smasher the Fierce")
         self.assert_closed(game, source)
         spells = [self.add(game.engine, "Generic Bound Body", zone="hand", ref=str(i)) for i in range(2)]
-        self.prepare(game, mana={"W": 10})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 10})
         before = [game.state.players[p].life for p in "ABCD"]
         for spell in spells:
             self.cast(game, "A", spell)

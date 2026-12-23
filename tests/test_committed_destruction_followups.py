@@ -1,4 +1,5 @@
 """CR 608.2c/h/i, 614.6, 701.8 and 730.3 for actual destruction quantities."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -295,8 +297,7 @@ class CommittedDestructionFollowupNativeTests(unittest.TestCase):
         before_rejection = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:A", command).ok)
         self.assertEqual(before_rejection, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", command)
         self.assertIsNone(self.resolve(session))
         returned = session.state.cards[held.object_id]
         self.assertEqual(("battlefield", survivor.object_id), (returned.zone, returned.attached_to))
@@ -317,8 +318,7 @@ class CommittedDestructionFollowupNativeTests(unittest.TestCase):
             session, root, commander, order, zone="graveyard", ordering_actor="A", action="choose",
         )
         self.assertEqual(before, len(session.state.players["C"].zones["hand"]))
-        result = session.act("pilot:A", {"action_id": "remain", "choice": "remain"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "remain", "choice": "remain"})
         self.assertIsNone(self.resolve(session))
         self.replay(session)
 
@@ -327,28 +327,20 @@ PROFILE = "commander_review"
 
 
 class DestroyedCreatureToughnessLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "destruction-toughness-life.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "committed-destruction-followup-cards.json",
-            fixtures / "announced-destruction-controller-tokens-cards.json",
-            fixtures / "activation-public-state-cards.json",
-            fixtures / "backup-cards.json",
-            fixtures / "fixed-qualified-stack-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Destroyed creature toughness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="destruction-toughness-life.sqlite3",
+        sources=(
+            "committed-destruction-followup-cards.json",
+            "announced-destruction-controller-tokens-cards.json",
+            "activation-public-state-cards.json",
+            "backup-cards.json",
+            "fixed-qualified-stack-copy-cards.json",
+        ),
+        deck_name="Destroyed creature toughness",
+    )
 
     def act_ok(self, game, seat, command):
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -519,8 +511,7 @@ class DestroyedCreatureToughnessLifeTests(InheritedNativeFixture, unittest.TestC
         game.state.config.semantic_policy = "trusted_only"
         for card in (source, blink, copier):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "B": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "B": 2, "W": 1})
         self.cast_for(game, "A", source, reserve={"C": 2, "W": 1})
         self.announce(game, victim)
         original = game.state.stack[-1]

@@ -5,6 +5,7 @@ as the fixed effect whose canonical shape it refines. Two controlled creatures
 draw two cards, not one and not the opponent's creatures. Generic fixtures use
 actual offers, payment, current-trusted programs and pre-action exact replay.
 """
+import native_database_fixture as native_fixture
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -39,13 +40,10 @@ def quantity_card(text):
 
 
 class PublicQueryRegistrationShapeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "query-shapes.sqlite3"
-        build_fixture_database([FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(
+        filename='query-shapes.sqlite3',
+        sources=('public-query-action-cards.json',),
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -118,17 +116,14 @@ class PublicQueryActionRegistrationTests(unittest.TestCase):
     resolve = helpers.BoundEffectProgramRuntimeTests.resolve
     replay = helpers.BoundEffectProgramRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "query-action.sqlite3"
-        build_fixture_database([helpers.FIXTURE, FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Generic Bound Deck", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='query-action.sqlite3',
+        sources=('bound-effect-program-cards.json', 'public-query-action-cards.json'),
+        deck_name='Generic Bound Deck',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=99,
+    )
 
     @classmethod
     def tearDownClass(cls):

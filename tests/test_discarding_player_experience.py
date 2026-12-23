@@ -1,4 +1,5 @@
 """A source attack counts committed distinct discarding players."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -163,13 +164,11 @@ class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.T
         if target is not None:
             payload["targets"] = [target.ref]
         self._reject_unchanged(game, "D", payload)
-        result = game.act("pilot:A", payload)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", payload)
 
     def _reject_unchanged(self, game, actor, payload):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{actor}", payload)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{actor}", payload)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _stats(self, game, card):
@@ -250,8 +249,7 @@ class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.T
         self.priority(game, "A")
         quote = {"action_id": f"cast:{larger.ref}", "x": 2, "pay": "auto"}
         self._reject_unchanged(game, "D", quote)
-        result = game.act("pilot:A", quote)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", quote)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(3, game.state.players["A"].counters["experience"], "the actual announced X must count")
@@ -293,8 +291,7 @@ class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.T
         game = self.replay(game, load=True)
         payload = {"action_id": "choose", "cards": [sacrifice.ref]}
         self._reject_unchanged(game, "A", payload)
-        accepted = game.act("pilot:B", payload)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", payload)
         self.assertEqual("graveyard", game.state.cards[sacrifice.object_id].zone)
         self.replay(game, load=True)
 
@@ -393,8 +390,7 @@ class DiscardingPlayerExperienceTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", response).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, response)
 
     def test_native_attack_counts_each_discarder_once_and_activation_uses_experience(self):
         for accepted, expected in ((True, 2), (False, 1)):
@@ -407,8 +403,7 @@ class DiscardingPlayerExperienceTests(InheritedNativeFixture, unittest.TestCase)
                 self.add(game.engine, "Mountain")
                 for card in (source, rot):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"B": 1, "C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"B": 1, "C": 2})
                 self.cast_for(game, "A", rot, ["B"])
                 pending = self.resolve(game)
                 self.assertEqual(("choice.apnap", ["B"]), (pending.kind, pending.actors))
@@ -678,9 +673,7 @@ class ExperienceCompoundActivationTests(InheritedNativeFixture, unittest.TestCas
                 source.acquired_control_turn_count = -1
                 if amount:
                     game.state.players['A'].counters['experience'] = amount
-                self.assert_closed(game, source)
-                self.prepare(game, mana={'C': 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={'C': 2})
                 hand_before = len(game.state.players['A'].zones['hand'])
                 life_before = {seat: game.state.players[seat].life for seat in 'ABCD'}
                 action, = [entry for entry in game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
@@ -697,8 +690,7 @@ class ExperienceCompoundActivationTests(InheritedNativeFixture, unittest.TestCas
                 self.assertFalse(game.act('pilot:B', command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                accepted = game.act('pilot:A', command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, 'pilot:A', command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(hand_before + amount - 1, len(game.state.players['A'].zones['hand']))
                 self.assertEqual(life_before['A'], game.state.players['A'].life)
@@ -768,9 +760,7 @@ class CombatCastExperienceNativeTests(InheritedNativeFixture, unittest.TestCase)
         their_combat = self.add(game.engine, 'Cinder Harbor Reprieve', seat='B', zone='hand', ref='their-combat-cast')
         source.acquired_control_turn_count = -1
         game.state.players['A'].counters['experience'] = 1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.cast(game, 'A', your_main)
         self.resolve_top(game)
         self.assertEqual(1, game.state.players['A'].counters['experience'])
@@ -882,10 +872,7 @@ class ScheduledAndGroupedExperienceNativeTests(InheritedNativeFixture, unittest.
         own = self.add(game.engine, "Mossbank Bear", ref="own-departure")
         foreign = self.add(game.engine, "Mossbank Bear", seat="C", ref="foreign-departure")
         sweep = self.add(game.engine, "Harbor Evacuation", zone="hand", ref="evacuation")
-        self.assert_closed(game, source)
-        self.assert_closed(game, sweep)
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, sweep, mana={"W": 1})
         self.cast(game, "A", source)
         self.assertEqual("semantic.target", self.resolve(game).kind)
         for targets in ([], [source.ref]):
@@ -947,10 +934,7 @@ class ScheduledAndGroupedExperienceNativeTests(InheritedNativeFixture, unittest.
         sweep = self.add(game.engine, "Marsh Fires", seat="C", zone="hand", ref="marsh-fires")
         for entrant in (first, second):
             entrant.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.assert_closed(game, sweep)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, sweep)
         self.attack(game, [(first, "B"), (second, "D")])
         self.assertEqual(1, self.trigger_count(game, source))
         self.assertIsNone(self.resolve(game))
@@ -1071,18 +1055,15 @@ class PairedKickerSourceCastNativeTests(InheritedNativeFixture, unittest.TestCas
                 opponent_artifact = self.add(game.engine, "Brass Receipt", seat="B", ref="foreign-receipt")
                 own_creature = self.add(game.engine, "Canal Otter", ref="own-otter")
                 opponent_creature = self.add(game.engine, "Canal Otter", seat="C", ref="foreign-otter")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 3, "R": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "R": 1, "U": 1})
                 cast = self.action(game, "A", source)
                 options = {row["id"]: row for row in cast["cost_options"]}
                 self.assertEqual({"normal", "paired-kicker:1", "paired-kicker:2", "paired-kicker:3"}, set(options))
                 self.assertNotIn("paired_kicker_paid", options["normal"])
-                result = game.act("pilot:A", {
+                result = scenario.accepted_action(self, game.act, "pilot:A", {
                     "action_id": cast["id"], "cost_option": "normal" if mask == 0 else f"paired-kicker:{mask}",
                     "pay": "auto",
                 })
-                self.assertTrue(result.ok, result.summary)
                 choices = []
                 for _ in range(mask.bit_count() + int(mask == 3)):
                     if len(choices) == mask.bit_count():

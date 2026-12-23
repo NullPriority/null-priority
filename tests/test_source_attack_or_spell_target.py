@@ -1,5 +1,7 @@
 """Native attack and spell-target occurrences with the printed Treasure grant."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -36,12 +38,7 @@ class SourceAttackOrSpellTargetTests(InheritedNativeFixture, unittest.TestCase):
         )
         path = Path(cls.temporary.name) / "attack-or-spell-target.sqlite3"
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixture_names], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Attack or spell target", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Attack or spell target')
 
     def treasures(self, game, controller="A"):
         return [card for card in game.state.cards.values()
@@ -122,8 +119,7 @@ class SourceAttackOrSpellTargetTests(InheritedNativeFixture, unittest.TestCase):
         own_hound = self.add(game.engine, "Goldhound", ref="own-goldhound")
         other_hound = self.add(game.engine, "Goldhound", seat="B", ref="foreign-goldhound")
         ordinary_land = self.add(game.engine, "Treasure Vault")
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.cast(game, "A", source)
         self.resolve_top(game)
         current = game.state.cards[source.object_id]
@@ -160,8 +156,7 @@ class SourceAttackOrSpellTargetTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand", ref="hidden-goldspan-control")
         game.state.players["B"].mana_pool["U"] = 2
         game.state.players["C"].mana_pool["U"] = 2
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.activate(game, "B", pinger, targets=[source.ref])
         self.assertEqual(0, self.trigger_count(game, source))
         self.resolve_top(game)
@@ -192,8 +187,7 @@ class SourceAttackOrSpellTargetTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(35903)
         source = self.add(game.engine, SOURCE)
         bounce = self.add(game.engine, "Unsummon", zone="hand")
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
         self.cast(game, "A", bounce, [source.ref])
         self.assertEqual(1, self.trigger_count(game, source))
         self.resolve_top(game)
@@ -216,8 +210,7 @@ class SourceAttackOrSpellTargetTests(InheritedNativeFixture, unittest.TestCase):
         copier = self.add(game.engine, "Twincast", seat="C", zone="hand")
         game.state.players["B"].mana_pool["U"] = 1
         game.state.players["C"].mana_pool["U"] = 2
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast(game, "B", bounce, [other.ref])
         original = game.state.stack[-1]
         self.assertEqual(0, self.trigger_count(game, source))

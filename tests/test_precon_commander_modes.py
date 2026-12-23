@@ -1,4 +1,5 @@
 """Commander modal regressions. Exercise cast authorization before resolving the selected mode."""
+import scenario_protocol_fixture as scenario
 import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
@@ -30,9 +31,7 @@ class PreconModeTests(InheritedNativeFixture, unittest.TestCase):
         if move:
             other = self.add(game.engine, "Generic Bound Mentor", zone="battlefield")
             creature.counters["shield"] = 1
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"U": 1, "B": 1, "R": 2, "G": 1, "C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"U": 1, "B": 1, "R": 2, "G": 1, "C": 6})
         self.priority(game, "A")
         offer = self.action(game, "A", spell)
         targets = ["B"] if recipient else [creature.ref] if creature else []
@@ -114,8 +113,7 @@ class PreconModeTests(InheritedNativeFixture, unittest.TestCase):
                 relic = self.add(game.engine, "Generic Bound Mentor", zone="battlefield")
                 if name == "Nexus Mentality":
                     body.counters["charge"] = 2
-                self.prepare(game, mana={"U": 1, "B": 1, "R": 2, "G": 1, "C": 6})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"U": 1, "B": 1, "R": 2, "G": 1, "C": 6})
                 self.priority(game, "A")
                 offer = self.action(game, "A", spell)
                 self.assertEqual(2, offer["target_schema"]["max_modes"])

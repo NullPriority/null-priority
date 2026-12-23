@@ -53,6 +53,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_03_choices ===
@@ -97,18 +98,16 @@ class TwelfthDoctorDemonstrateChoiceHandler:
             }
         )
         if stage == "self_copy":
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{TWELFTH_DOCTOR_NAME}: Copy this spell with demonstrate?",
-                    choice=ScalarChoice(field_name="choice", legal_values=("copy", "decline")),
-                    public_context=FrozenMap(
-                        {
-                            "stack": trigger_ref,
-                            "original_stack_ref": original_ref,
-                            "operation": TWELFTH_DOCTOR_DEMONSTRATE_OP,
-                            "stage": "self_copy",
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{TWELFTH_DOCTOR_NAME}: Copy this spell with demonstrate?",
+                choice=ScalarChoice(field_name="choice", legal_values=("copy", "decline")),
+                public_context=FrozenMap(
+                    {
+                        "stack": trigger_ref,
+                        "original_stack_ref": original_ref,
+                        "operation": TWELFTH_DOCTOR_DEMONSTRATE_OP,
+                        "stage": "self_copy",
+                    }
                 ),
                 continuation_effect=saved,
             )
@@ -131,18 +130,16 @@ class TwelfthDoctorDemonstrateChoiceHandler:
                         ),
                     ),
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{TWELFTH_DOCTOR_NAME}: Choose an opponent to also copy this spell.",
-                    choice=ScalarChoice(field_name="choice", legal_values=opponents),
-                    public_context=FrozenMap(
-                        {
-                            "stack": trigger_ref,
-                            "original_stack_ref": original_ref,
-                            "operation": TWELFTH_DOCTOR_DEMONSTRATE_OP,
-                            "stage": "opponent_copy",
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{TWELFTH_DOCTOR_NAME}: Choose an opponent to also copy this spell.",
+                choice=ScalarChoice(field_name="choice", legal_values=opponents),
+                public_context=FrozenMap(
+                    {
+                        "stack": trigger_ref,
+                        "original_stack_ref": original_ref,
+                        "operation": TWELFTH_DOCTOR_DEMONSTRATE_OP,
+                        "stage": "opponent_copy",
+                    }
                 ),
                 continuation_effect=saved,
             )
@@ -158,16 +155,14 @@ class TwelfthDoctorDemonstrateChoiceHandler:
 
         if stage == "self_copy":
             if choice == "decline":
-                return SemanticChoiceCompletion(
-                    intents=(
-                        TwelfthDoctorDemonstrateIntent(
-                            actor=actor,
-                            trigger_stack_ref=trigger_ref,
-                            original_stack_ref=original_ref,
-                            copy_spell=False,
-                            opponent_seat=None,
-                        ),
-                    )
+                return intent_completion(
+                    intent=TwelfthDoctorDemonstrateIntent(
+                        actor=actor,
+                        trigger_stack_ref=trigger_ref,
+                        original_stack_ref=original_ref,
+                        copy_spell=False,
+                        opponent_seat=None,
+                    ),
                 )
             if choice != "copy":
                 raise SemanticChoiceError("Demonstrate choice must be 'copy' or 'decline'")
@@ -178,16 +173,14 @@ class TwelfthDoctorDemonstrateChoiceHandler:
             opponents = _active_opponents(query, actor)
             if choice not in opponents:
                 raise SemanticChoiceError(f"Invalid demonstrate opponent seat: {choice!r}")
-            return SemanticChoiceCompletion(
-                intents=(
-                    TwelfthDoctorDemonstrateIntent(
-                        actor=actor,
-                        trigger_stack_ref=trigger_ref,
-                        original_stack_ref=original_ref,
-                        copy_spell=True,
-                        opponent_seat=str(choice),
-                    ),
-                )
+            return intent_completion(
+                intent=TwelfthDoctorDemonstrateIntent(
+                    actor=actor,
+                    trigger_stack_ref=trigger_ref,
+                    original_stack_ref=original_ref,
+                    copy_spell=True,
+                    opponent_seat=str(choice),
+                ),
             )
 
         raise SemanticChoiceError(f"Unknown demonstrate stage: {stage!r}")
@@ -217,22 +210,19 @@ class ValeyardExtraVoteChoiceHandler:
         bonus = max(0, int(effect.get("bonus_votes", 1)))
         saved = FrozenMap({**dict(effect), "player": actor, "bonus_votes": bonus})
         if bonus == 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=saved,
-                auto_continue=AutoContinue(reason="No active The Valeyard grants additional votes."),
+                reason="No active The Valeyard grants additional votes.",
             )
         legal = tuple(str(i) for i in range(0, bonus + 1))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{VALEYARD_NAME}: Choose how many additional votes to cast (0-{bonus}).",
-                choice=ScalarChoice(field_name="choice", legal_values=legal),
-                public_context=FrozenMap(
-                    {
-                        "operation": VALEYARD_VOTE_OP,
-                        "bonus_votes": bonus,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{VALEYARD_NAME}: Choose how many additional votes to cast (0-{bonus}).",
+            choice=ScalarChoice(field_name="choice", legal_values=legal),
+            public_context=FrozenMap(
+                {
+                    "operation": VALEYARD_VOTE_OP,
+                    "bonus_votes": bonus,
+                }
             ),
             continuation_effect=saved,
         )
@@ -323,12 +313,9 @@ class SigardianZealotCombatChoiceHandler:
         )
 
         if not is_own_turn:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(
-                    reason=f"{SIGARDIAN_ZEALOT_NAME} only triggers on your turn."
-                ),
+                reason=f"{SIGARDIAN_ZEALOT_NAME} only triggers on your turn.",
             )
 
         if chosen_refs or chosen_oids:
@@ -342,22 +329,16 @@ class SigardianZealotCombatChoiceHandler:
                 x_power=x_power,
                 reason=SIGARDIAN_ZEALOT_NAME,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{SIGARDIAN_ZEALOT_NAME} creatures are already chosen."
-                ),
+                intent=intent,
+                reason=f"{SIGARDIAN_ZEALOT_NAME} creatures are already chosen.",
             )
 
         if not eligible_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(
-                    reason=f"No creatures on the battlefield for {SIGARDIAN_ZEALOT_NAME}."
-                ),
+                reason=f"No creatures on the battlefield for {SIGARDIAN_ZEALOT_NAME}.",
             )
 
         max_distinct = len(set(eligible_powers)) if eligible_powers else len(eligible_refs)
@@ -372,8 +353,6 @@ class SigardianZealotCombatChoiceHandler:
                 zones=("battlefield",),
                 minimum=0,
                 maximum=max_distinct,
-                visibility="public",
-                controller_relation="any",
             ),
         )
         return SemanticChoicePreparation(request=request, continuation_effect=cont)
@@ -446,7 +425,7 @@ class SigardianZealotCombatChoiceHandler:
             x_power=x_power,
             reason=SIGARDIAN_ZEALOT_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -494,13 +473,10 @@ class UndeadAlchemistCombatMillChoiceHandler:
             target_kind=str(effect.get("target_kind") or "player"),
             reason=UNDEAD_ALCHEMIST_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{UNDEAD_ALCHEMIST_NAME}: replace Zombie combat damage with mill"
-            ),
+            intent=intent,
+            reason=f"{UNDEAD_ALCHEMIST_NAME}: replace Zombie combat damage with mill",
         )
 
     def complete(self, continuation: Any, response: Mapping[str, Any], context: Any) -> Any:
@@ -550,13 +526,10 @@ class UndeadAlchemistExileZombieChoiceHandler:
             card_owner=str(effect.get("card_owner") or ""),
             reason=UNDEAD_ALCHEMIST_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{UNDEAD_ALCHEMIST_NAME}: exile milled creature card and create a 2/2 Zombie token"
-            ),
+            intent=intent,
+            reason=f"{UNDEAD_ALCHEMIST_NAME}: exile milled creature card and create a 2/2 Zombie token",
         )
 
     def complete(self, continuation: Any, response: Mapping[str, Any], context: Any) -> Any:

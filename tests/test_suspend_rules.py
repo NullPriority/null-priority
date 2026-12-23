@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -8,7 +10,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 import test_fixed_reveal_additional_costs as reveal
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.deck import DeckDefinition, DeckEntry
@@ -120,7 +124,7 @@ def record(
     type_line: str = "Creature — Beast",
     mana_cost: str = "{4}{G}",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"18000000-0000-4000-8000-{suffix:012d}",
         name=f"Suspend Compiler Fixture {suffix}",
         mana_cost=mana_cost,
@@ -129,17 +133,9 @@ def record(
         oracle_text=text,
         power="5" if "Creature" in type_line else None,
         toughness="5" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
         keywords=("Suspend",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -312,15 +308,7 @@ class SuspendRuntimeTests(unittest.TestCase):
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def add_card(
         self,
@@ -390,11 +378,10 @@ class SuspendRuntimeTests(unittest.TestCase):
 
     def commit_suspend_action(self, session, card: CardInstance) -> None:
         action = self.suspend_action(session, card)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{card.owner}",
             {"action_id": action["id"], "pay": "auto"},
         )
-        self.assertTrue(result.ok, result.summary)
 
     def place_upkeep_trigger(self, session, card: CardInstance):
         engine = session.engine
@@ -480,8 +467,7 @@ class SuspendRuntimeTests(unittest.TestCase):
             raise GameRuleError("Injected suspend placement failure")
 
         with patch.object(suspend, "commit_prepared_counter_placements", side_effect=fail_after_placement) as fault:
-            result = session.act("pilot:A", response)
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, session.act, "pilot:A", response)
             fault.assert_called_once()
         self.assertEqual(before, authoritative_state_hash(session.state))
         restored = session.state.cards[card.object_id]
@@ -494,8 +480,7 @@ class SuspendRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act("pilot:A", response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", response)
         current = session.state.cards[card.object_id]
         self.assertEqual(("exile", {"time": 1}), (current.zone, current.counters))
         self.assertFalse(session.state.stack)
@@ -574,8 +559,7 @@ class SuspendRuntimeTests(unittest.TestCase):
                     self.assertEqual(["pilot:A"], session.pending_principals())
                     for seat in "BCD":
                         self.assertIsNone(session.packet(f"pilot:{seat}", full=True)["decision"])
-                    result = session.act("pilot:A", {"action_id": "decline"})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
                 current = session.state.cards[card.object_id]
                 self.assertEqual(("exile", 1), (current.zone, current.counters["time"]))
                 self.assertEqual(1, len(suspend_upkeep_trigger_items(engine, active_player="A")))
@@ -611,8 +595,7 @@ class SuspendRuntimeTests(unittest.TestCase):
                     self.assertEqual((), suspend_upkeep_trigger_items(engine, active_player="A"))
                 else:
                     self.assertEqual(["pilot:A"], session.pending_principals())
-                    accepted = session.act("pilot:A", {"action_id": "cast"})
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast"})
                     spell, = session.state.stack
                     self.assertEqual(("spell", card.object_id, "A"), (spell.kind, spell.card_object_id, spell.controller))
                     self.assertEqual("stack", session.state.cards[card.object_id].zone)
@@ -677,8 +660,7 @@ class SuspendRuntimeTests(unittest.TestCase):
         rejected = session.act("pilot:A", {"action_id": "cast", "cost_option": "normal"})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast"})
         self.assertEqual("stack", session.state.cards[card.object_id].zone)
         self.assertEqual(0, session.state.players["A"].mana_pool["C"])
 
@@ -732,8 +714,7 @@ class SuspendRuntimeTests(unittest.TestCase):
                 rejected = session.act("pilot:B", {"action_id": "cast"})
                 self.assertFalse(rejected.ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                result = session.act("pilot:A", {"action_id": choice})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": choice})
                 engine = session.engine
                 self.assertEqual("battlefield" if choice == "cast" else "exile", engine.state.cards[card.object_id].zone)
                 with tempfile.TemporaryDirectory() as directory:
@@ -897,11 +878,10 @@ class SuspendRuntimeTests(unittest.TestCase):
                 self.prepare_priority(session)
                 self.commit_suspend_action(session, card)
                 self.resolve_upkeep_to_cast_choice(session, card)
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {"action_id": choice},
                 )
-                self.assertTrue(result.ok, result.summary)
                 if choice == "decline":
                     self.assertEqual("exile", card.zone)
                     self.assertFalse(card.counters)
@@ -943,8 +923,7 @@ class SuspendRuntimeTests(unittest.TestCase):
         self.prepare_priority(session)
         self.commit_suspend_action(session, card)
         self.resolve_upkeep_to_cast_choice(session, card)
-        result = session.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast"})
         spell = engine.state.stack[-1]
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
@@ -1103,11 +1082,10 @@ class SuspendRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "pay": "auto"},
         )
-        self.assertTrue(result.ok, result.summary)
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
             packet = json.dumps(session.packet(principal, full=True), sort_keys=True)
             self.assertNotIn(card.object_id, packet)
@@ -1168,16 +1146,13 @@ class PrintedManaCostAuthorityTests(unittest.TestCase):
     resolve = reveal.FixedRevealCostRuntimeTests.resolve
     replay = reveal.FixedRevealCostRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "printed-prices.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/suspend-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Printed price witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='printed-prices.sqlite3',
+        sources=('bound-effect-program-cards.json', 'suspend-cards.json'),
+        deck_name='Printed price witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -1208,8 +1183,7 @@ class PrintedManaCostAuthorityTests(unittest.TestCase):
         self.assertEqual("battlefield", session.state.cards[thopter.object_id].zone)
         suspend = next(row["id"] for row in self.offers(session)
             if row["action"] == "suspend" and row.get("card") == bloom.ref)
-        actual = session.act("pilot:A", {"action_id": suspend, "pay": "auto"})
-        self.assertTrue(actual.ok, actual.summary)
+        actual = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": suspend, "pay": "auto"})
         current = session.state.cards[bloom.object_id]
         self.assertEqual(("exile", 3), (current.zone, current.counters["time"]))
         reloaded = self.replay(session, load=True)

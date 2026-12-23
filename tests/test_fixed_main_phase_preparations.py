@@ -1,5 +1,6 @@
 """An exact original cast can apply a closed preparation before its base result."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.cast_origin_replacement import MAIN_PHASE_CAST_PREPARATION_VERSION
@@ -20,16 +22,11 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class FixedMainPhasePreparationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-main-phase-preparations.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-main-phase-preparations-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Exact main-phase preparation", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="fixed-main-phase-preparations.sqlite3",
+        sources=("fixed-main-phase-preparations-cards.json",),
+        deck_name="Exact main-phase preparation",
+    )
 
     def test_complete_originals_put_only_the_closed_preparation_before_the_original_instruction(self):
         for name, prefix, original in (
@@ -64,9 +61,7 @@ class FixedMainPhasePreparationTests(InheritedNativeFixture, unittest.TestCase):
                 spell = self.add(game.engine, "Tail Swipe", zone="hand", seat=actor)
                 fighter = self.add(game.engine, "Grizzly Bears", seat=actor, ref="prepared-fighter")
                 enemy = self.add(game.engine, "Grizzly Bears", seat=opposing, ref="prepared-opponent")
-                self.assert_closed(game, spell)
-                self.prepare(game, actor=actor, active="A", mana={"G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, actor=actor, active="A", mana={"G": 1})
                 self.cast_for(game, actor, spell, [fighter.ref, enemy.ref])
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("graveyard", self.current(game, enemy).zone)

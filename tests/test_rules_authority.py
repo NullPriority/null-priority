@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 import tempfile
 from pathlib import Path
@@ -113,14 +114,13 @@ class RulesAuthorityRegressionTests(unittest.TestCase):
         )
         self.assertEqual(ability["search_types"], ["plains", "island"])
         action_id = f"activate:{strand.ref}:{ability['a']}"
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": action_id,
                 "reason": "Activate the fetchland before selecting on resolution.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(strand.zone, "graveyard")
         item = session.state.stack[-1]
         self.assertEqual(item.context["builtin"], "fetch_land")
@@ -135,7 +135,7 @@ class RulesAuthorityRegressionTests(unittest.TestCase):
                 for option in search_packet["decision"]["ctx"]["search_cards"]
             },
         )
-        choice = session.act(
+        choice = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -143,7 +143,6 @@ class RulesAuthorityRegressionTests(unittest.TestCase):
                 "reason": "Select the untapped blue-green source.",
             },
         )
-        self.assertTrue(choice.ok, choice.summary)
         self.assertEqual(tropical.zone, "battlefield")
         self.assertFalse(tropical.tapped)
         self.assertTrue(any(event.code == "library.search" for event in session.state.events))
@@ -175,7 +174,7 @@ class RulesAuthorityRegressionTests(unittest.TestCase):
             if item.get("card") == lantern.ref
         )
         life_before = session.state.players["A"].life
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": lantern_action,
@@ -183,7 +182,6 @@ class RulesAuthorityRegressionTests(unittest.TestCase):
                 "plan": ["cast lantern", "hold priority"],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(session.state.players["A"].life, life_before - 1)
         self.assertTrue(confluence.tapped)
         self.assertEqual(lantern.zone, "stack")
@@ -203,7 +201,7 @@ class RulesAuthorityRegressionTests(unittest.TestCase):
             if item.get("card") == confluence.ref
         )
         cast_action = f"cast:{lantern.ref}"
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "reason": "Develop the source needed for the one-drop.",
@@ -213,7 +211,6 @@ class RulesAuthorityRegressionTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(confluence.zone, "battlefield")
         session.next_task()
         self.assertEqual(lantern.zone, "stack")

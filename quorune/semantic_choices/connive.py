@@ -14,6 +14,7 @@ from .context import SemanticChoiceContext, SemanticChoiceQuery, round_answer
 from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion,
                     SemanticChoiceContinuation, SemanticChoiceError,
                     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _BASE_FIELDS = {'op', 'card', 'player', 'spec', '_connive_stage', '_conniver'}
@@ -110,9 +111,11 @@ def _validate(effect, actor):
 
 
 def _auto(effect, *, intents=(), next_effect=None, reason):
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect), preparation_intents=tuple(intents),
-        auto_continue=AutoContinue(reason=reason, prepend_effects=(next_effect,) if next_effect is not None else ()),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=tuple(intents),
+        reason=reason,
+        prepend_effects=(next_effect,) if next_effect is not None else (),
     )
 
 
@@ -150,13 +153,11 @@ def _discard_preparation(effect, context, spec):
     required = min(spec.count, len(rows))
     if required == 0:
         return _auto(effect, next_effect=_phase(effect, 'event', _nonlands=0), reason='No hand cards can be discarded')
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f'Discard {required} card(s) to connive.',
-            choice=_discard_choice(plan, context.actor, required),
-            public_context=FrozenMap({'stack': context.stack_ref, 'operation': CONNIVE_OPERATION,
-                                      'cards': [{'ref': row.ref, 'name': row.printed_name} for row in rows]}),
-        ),
+    return requested_preparation(
+        prompt=f'Discard {required} card(s) to connive.',
+        choice=_discard_choice(plan, context.actor, required),
+        public_context=FrozenMap({'stack': context.stack_ref, 'operation': CONNIVE_OPERATION,
+                                  'cards': [{'ref': row.ref, 'name': row.printed_name} for row in rows]}),
         continuation_effect=_phase(effect, 'choose_discard', _hand=hand, _required=required, _stack_label=context.stack_label),
     )
 
@@ -237,9 +238,9 @@ class FixedConniveChoiceHandler:
         except GameRuleError as exc:
             raise SemanticChoiceError('Connive requires exactly the offered number of distinct cards') from exc
         discards = {hand[ref]['logical_object_id']: hand[ref]['nonland'] for ref in selected}
-        return SemanticChoiceCompletion(
-            intents=(MoveObjectsSimultaneouslyIntent(actor=conniver.controller, object_refs=selected, expected_zones=('hand',),
+        return intent_completion(
+            intent=MoveObjectsSimultaneouslyIntent(actor=conniver.controller, object_refs=selected, expected_zones=('hand',),
                       destination='graveyard', reason=effect['_stack_label'], transition_kind=ZoneTransitionKind.DISCARD, owned_only=True,
-                      discard_effect_origin=getattr(query, "discard_effect_origin", None)),),
+                      discard_effect_origin=getattr(query, "discard_effect_origin", None)),
             prepend_effects=(_phase(effect, 'counter', _discards=discards),),
         )

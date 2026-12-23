@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,18 +14,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class RousingTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "rousing.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "precons-finish-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Rousing", [DeckEntry(commander, 1, "commander"),
-                                             DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='rousing.sqlite3',
+        sources=('bound-effect-program-cards.json', 'precons-finish-cards.json'),
+        deck_name='Rousing',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_rousing_withdrawal(self):
         self.assert_requires_capability("515c522f-51d5-4f6d-b9b1-ea3c7f6a378e",
@@ -56,9 +53,7 @@ class RousingTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         spell = self.add(game.engine, "Rousing Refrain", zone="hand")
         self.add(game.engine, "Generic Bound Plains", seat="B", zone="hand", ref="extra-hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"R": 3, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"R": 3, "C": 3})
         offered = self.action(game, "A", spell)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": offered["id"], "targets": ["A"],

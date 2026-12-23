@@ -35,6 +35,7 @@ from .semantic_runtime_helpers_01 import (
     shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
     shared_resolve_state_87928090 as _resolve_state,
 )
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Assembled Alphas constants
@@ -535,13 +536,7 @@ def bind_block_burn_or_escalate_effect(
     op = raw_effect.get("op")
     if op not in BLOCK_BURN_AND_ESCALATE_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):
         for key in (

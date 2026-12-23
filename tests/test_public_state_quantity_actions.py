@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 from quorune.continuous_effects import Layer
 from quorune.object_predicate import ObjectQuerySpec
@@ -37,8 +38,7 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
             self.assertTrue(session.act(session.pending_principals()[0],{'action_id':'pass'}).ok)
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         cast=next(row for row in actions if row.get('card')==spell.ref)
-        accepted=session.act('pilot:A',{'action_id':cast['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':cast['id'],'pay':'auto'})
         self.replay(session,load=True);self.resolve(session)
         self.assertEqual('battlefield',session.state.cards[spell.object_id].zone)
         self.assertEqual(12,engine._numeric_stat(spell.object_id,'power'))
@@ -111,11 +111,9 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
         before=session.state.to_dict()
         self.assertFalse(session.act('pilot:D',{'action_id':action['id'],'pay':'auto'}).ok)
         self.assertEqual(before,session.state.to_dict())
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         while session.state.priority_player!='C':
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.replay(session,load=True)
         before=session.state.to_dict()
         self.assertFalse(session.act('pilot:C',{'action_id':'concede'}).ok)
@@ -167,20 +165,17 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
         before=session.state.to_dict()
         self.assertFalse(session.act('pilot:C',{'action_id':offered['id'],'pay':'auto'}).ok)
         self.assertEqual(before,session.state.to_dict())
-        accepted=session.act('pilot:A',{'action_id':offered['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':offered['id'],'pay':'auto'})
         self.resolve(session)
         while session.state.priority_player!='A':
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         for land in (island,colorless):
             actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
             mana=next(row for row in actions if row['id'].startswith('activate:'+land.ref+':'))
             self.assertTrue(session.act('pilot:A',{'action_id':mana['id']}).ok)
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         cast=next(row for row in actions if row.get('card')==master.ref)
-        accepted=session.act('pilot:A',{'action_id':cast['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':cast['id'],'pay':'auto'})
         self.replay(session,load=True)
         self.resolve(session)
         tokens=[card for card in session.state.cards.values() if card.zone=='battlefield' and card.controller=='A' and card.object_kind=='token']
@@ -189,8 +184,7 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
             self.assertEqual(2,engine._numeric_stat(token.object_id,'power'))
             self.assertEqual(1,engine._numeric_stat(token.object_id,'toughness'))
         while session.state.priority_player!='A':
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         cast=next(row for row in actions if row.get('card')==bounce.ref)
         accepted=session.act('pilot:A',{'action_id':cast['id'],'targets':[master.ref],'pay':'auto'})
@@ -213,8 +207,7 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
         before=session.state.to_dict()
         self.assertFalse(session.act('pilot:C',{'action_id':offered['id']}).ok)
         self.assertEqual(before,session.state.to_dict())
-        accepted=session.act('pilot:A',{'action_id':offered['id']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':offered['id']})
         self.assertEqual(3,session.state.players['A'].mana_pool['G'])
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.replay(session,load=True)
@@ -233,8 +226,7 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
         self.assertTrue(session.act('pilot:A',{'action_id':cast['id'],'targets':[amplifier.ref],'pay':'auto'}).ok)
         self.resolve(session)
         while session.state.priority_player!='A':
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         self.assertFalse(any(row.get('card')==source.ref for row in actions))
         before=session.state.to_dict()
@@ -245,8 +237,7 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
         self.assertTrue(session.act('pilot:A',{'action_id':recast['id'],'pay':'auto'}).ok)
         self.resolve(session)
         while session.state.priority_player!='A':
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         cast=next(row for row in actions if row.get('card')==source.ref)
         before=len(session.state.players['A'].zones['hand'])

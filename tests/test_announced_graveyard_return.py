@@ -1,4 +1,5 @@
 """Native announced-X return with a typed sealed set and terminal exile."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -81,8 +82,7 @@ class AnnouncedGraveyardReturnTests(unittest.TestCase):
                 foreign = self.add(session.engine, self.low, seat="B", zone="graveyard", ref="mass-return-foreign")
                 hidden = self.add(session.engine, self.low, seat="D", zone="hand", ref="mass-return-hidden")
                 payment = {"W": 3, **({"C": x} if x else {})}
-                self.prepare(session, mana=payment)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana=payment)
                 bound = self.binding(session, spell)
                 self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
                 action = self.offer(session, spell)
@@ -117,8 +117,7 @@ class AnnouncedGraveyardReturnTests(unittest.TestCase):
         b = self.add(session.engine, self.low, seat="B", zone="graveyard", ref="mass-copy-b")
         high = self.add(session.engine, self.high, seat="B", zone="graveyard", ref="mass-copy-high")
         session.state.players["B"].mana_pool["R"] = 2
-        self.prepare(session, mana={"W": 3, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 3, "C": 2})
         sent = session.act("pilot:A", {"action_id": self.offer(session, spell)["id"], "x": 2,
             "pay": "manual", "payment": {"W": 3, "C": 2}})
         self.assertTrue(sent.ok, sent.summary)

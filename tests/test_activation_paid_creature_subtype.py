@@ -1,4 +1,5 @@
 """Pinned CR 608.2h and 701.21a: inspect the creature that actually paid."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -129,9 +130,7 @@ class ActivationPaidCreatureSubtypeTests(InheritedNativeFixture, unittest.TestCa
                 if i:
                     replacement = self.add(game.engine, "Rest in Peace")
                     self.assert_closed(game, replacement)
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.assertNotIn(keyword, game.engine._combat_keywords(source))
                 self.pay(game, source, paid, invalid=foreign)
                 self.assertEqual("exile" if i else "graveyard", game.state.cards[paid.object_id].zone)
@@ -152,9 +151,7 @@ class ActivationPaidCreatureSubtypeTests(InheritedNativeFixture, unittest.TestCa
         source = self.add(game.engine, NAMES[0])
         paid = self.add(game.engine, "Elite Vanguard")
         frog = self.add(game.engine, "Turn to Frog", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "U": 1})
         self.cast_for(game, "A", frog, [paid.ref])
         self.assertIsNone(self.resolve(game))
         self.assertIn("Frog", game.engine._effective_card_data(game.state.cards[paid.object_id])["type_line"])
@@ -174,9 +171,7 @@ class ActivationPaidCreatureSubtypeTests(InheritedNativeFixture, unittest.TestCa
                 source = self.add(game.engine, NAMES[1])
                 human = self.add(game.engine, "Elite Vanguard")
                 blink = self.add(game.engine, "Cloudshift", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"W": 1})
                 identity = source.logical_object_id
                 self.pay(game, source, source if self_paid else human)
                 if not self_paid:

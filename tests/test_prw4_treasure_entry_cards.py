@@ -1,4 +1,5 @@
 """CR 400.7d: Hired Hexblade and Jaded Sell-Sword read sealed Treasure-paid entry facts."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -180,9 +181,7 @@ class TreasureEntryCardTests(InheritedNativeFixture, TestCase):
         paid = self.add(game.engine, "Hired Hexblade", seat="A", zone="hand", ref="hex-paid")
         unpaid = self.add(game.engine, "Hired Hexblade", seat="A", zone="hand", ref="hex-unpaid")
         self.add(game.engine, "Generic Bound Plains", seat="A", zone="library", ref="hex-lib-1")
-        self.assert_closed(game, paid)
-        self.prepare(game, actor="A", active="A", mana={"B": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, paid, actor="A", active="A", mana={"B": 2, "C": 1})
 
         # Positive: Treasure mana triggers draw 1 + lose 1 life.
         hand_before = len(game.state.players["A"].zones["hand"])
@@ -207,9 +206,7 @@ class TreasureEntryCardTests(InheritedNativeFixture, TestCase):
         treasure = self._token(game)
         paid = self.add(game.engine, "Jaded Sell-Sword", seat="A", zone="hand", ref="sell-paid")
         unpaid = self.add(game.engine, "Jaded Sell-Sword", seat="A", zone="hand", ref="sell-unpaid")
-        self.assert_closed(game, paid)
-        self.prepare(game, actor="A", active="A", mana={"R": 1, "C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, paid, actor="A", active="A", mana={"R": 1, "C": 6})
 
         # Positive: Treasure mana grants First Strike and Haste until EOT.
         self._produce(game, treasure, "R")

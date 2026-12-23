@@ -17,6 +17,7 @@ from .model import (
     AutoContinue, CastOrDeclineChoice, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _FINGERPRINT = "_options_fingerprint"
@@ -66,8 +67,11 @@ class QualifiedLibraryCastChoice:
         return (FrozenMap(fixed_shuffle_effect(actor)),)
 
     def _skip(self, actor, effect, reason, *, shuffled=False):
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue(reason, prepend_effects=() if shuffled else self._shuffle(actor)))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason=reason,
+            prepend_effects=() if shuffled else self._shuffle(actor),
+        )
 
     def prepare(self, effect, context):
         actor = context.actor
@@ -80,11 +84,11 @@ class QualifiedLibraryCastChoice:
                 options = tuple(context.query.authorized_cast_options())
                 if not options:
                     return self._skip(actor, effect, "The found card cannot be cast", shuffled=spent)
-                return SemanticChoicePreparation(
-                    SemanticChoiceRequest("Cast the exiled card?" if spent else "Cast the selected library card.",
-                                          CastOrDeclineChoice(options, allow_decline=spent or _can_decline(options)),
-                                          public_context=FrozenMap({"cast_options": options})),
-                    FrozenMap({**effect, _FINGERPRINT: discover_options_fingerprint(options)}),
+                return requested_preparation(
+                    prompt="Cast the exiled card?" if spent else "Cast the selected library card.",
+                    choice=CastOrDeclineChoice(options, allow_decline=spent or _can_decline(options)),
+                    public_context=FrozenMap({"cast_options": options}),
+                    continuation_effect=FrozenMap({**effect, _FINGERPRINT: discover_options_fingerprint(options)}),
                 )
             search = {**effect, "phase": "search", "stack": context.stack_ref}
             spec = _search_base(search, actor, context.stack_ref)
@@ -93,18 +97,16 @@ class QualifiedLibraryCastChoice:
             window = _search_window(context.query, actor)
             candidates = tuple(row for row in window if _matches_search(search, spec, row))
             refs = tuple(row.ref for row in candidates)
-            return SemanticChoicePreparation(
-                SemanticChoiceRequest(
-                    "Choose one qualifying card or fail to find." if spent else "Choose one qualifying instant card or fail to find.",
-                    ObjectChoice(field_name="card", legal_refs=refs, zones=("library",), minimum=0, maximum=int(bool(refs)),
-                                 optional=True, visibility="actor_private", owner_relation="actor",
-                                 schema_extras=FrozenMap({"rules_may_fail_to_find": True})),
-                    public_context=FrozenMap({
-                        "search_cards": [{"id": row.ref, "name": row.printed_name} for row in candidates],
-                        "search_window": [{"id": row.ref, "name": row.printed_name} for row in window],
-                    }),
-                ),
-                FrozenMap({**search, "_allowed": {row.ref: row.logical_object_id for row in candidates}}),
+            return requested_preparation(
+                prompt="Choose one qualifying card or fail to find." if spent else "Choose one qualifying instant card or fail to find.",
+                choice=ObjectChoice(field_name="card", legal_refs=refs, zones=("library",), minimum=0, maximum=int(bool(refs)),
+                             optional=True, visibility="actor_private", owner_relation="actor",
+                             schema_extras=FrozenMap({"rules_may_fail_to_find": True})),
+                public_context=FrozenMap({
+                    "search_cards": [{"id": row.ref, "name": row.printed_name} for row in candidates],
+                    "search_window": [{"id": row.ref, "name": row.printed_name} for row in window],
+                }),
+                continuation_effect=FrozenMap({**search, "_allowed": {row.ref: row.logical_object_id for row in candidates}}),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
@@ -131,7 +133,7 @@ class QualifiedLibraryCastChoice:
                 if spent:
                     exile = ZoneMoveIntent(actor, identity.ref, ("library",), "exile", "Qualified library search",
                         owned_only=True, optional_if_missing=True, expected_zone_change_counter=discover_zone_counter(identity))
-                    return SemanticChoiceCompletion(intents=(exile,), prepend_effects=(*self._shuffle(actor), followup))
+                    return intent_completion(intent=exile, prepend_effects=(*self._shuffle(actor), followup))
                 return SemanticChoiceCompletion(prepend_effects=(followup,))
             raw = FrozenMap({key: value for key, value in effect.items() if key != _FINGERPRINT})
             chosen_library_cast(raw, actor, stack_ref)
@@ -148,8 +150,11 @@ class QualifiedLibraryCastChoice:
             if len(selected) != 1:
                 raise ValueError("Choose one issued library cast price")
             option, = selected
-            return SemanticChoiceCompletion(intents=(ResolveQualifiedLibraryCastIntent(
-                actor, stack_ref, raw, fingerprint, FrozenMap({**cast, "cost_option": option["id"]}),
-            ),), prepend_effects=() if spent else self._shuffle(actor))
+            return intent_completion(
+                intent=ResolveQualifiedLibraryCastIntent(
+                    actor, stack_ref, raw, fingerprint, FrozenMap({**cast, "cost_option": option["id"]}),
+                ),
+                prepend_effects=() if spent else self._shuffle(actor),
+            )
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc

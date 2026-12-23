@@ -1,5 +1,6 @@
 """CR 509.3a/c: unqualified source block events, independent of blocker count."""
 from __future__ import annotations
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -29,20 +30,13 @@ class SourceBlockPairRuntimeTests(unittest.TestCase):
     resolve = controls.BoundEffectProgramRuntimeTests.resolve
     replay = controls.BoundEffectProgramRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'block-pair.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/source-block-pair-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Block pair', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='block-pair.sqlite3',
+        sources=('bound-effect-program-cards.json', 'source-block-pair-cards.json'),
+        deck_name='Block pair',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

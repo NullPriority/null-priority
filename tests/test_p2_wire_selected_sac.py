@@ -27,6 +27,7 @@ from quorune.rules.p2_selected_sac import (
     should_trigger_turntimber_sower_batch,
 )
 from quorune.zone_trigger_events import ZoneTransitionKind
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -97,45 +98,26 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["602.2", "603.2"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=["602.2", "603.2"],
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune.compiler.p2_wire_selected_sac",
                     "quorune.rules.p2_selected_sac",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated p2-sel-sac lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical p2-sel-sac clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_selected_sac_fail_closed_without_caps_or_none"],
-                "interaction_tests": [
+                summary=f"Dedicated p2-sel-sac lowering for {card_name}.",
+                inputs=["oracle text matching canonical p2-sel-sac clause"],
+                positive_tests=["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_selected_sac_fail_closed_without_caps_or_none"],
+                interaction_tests=[
                     "test_p2_wire_selected_sac_preserves_already_exact_nodes_and_marks_wired_non_lowerable"
                 ],
-                "multiplayer_tests": ["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
-                "privacy_tests": ["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
-                "replay_tests": ["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_selected_sac.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                multiplayer_tests=["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
+                privacy_tests=["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
+                replay_tests=["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_selected_sac.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)

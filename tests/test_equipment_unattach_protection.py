@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -22,18 +24,13 @@ FIXTURE = "equipment-unattach-protection-cards.json"
 
 
 class EquipmentUnattachProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipment-unattach-protection.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Equipped attackers and detachment", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='equipment-unattach-protection.sqlite3',
+        sources=('bound-effect-program-cards.json', 'equipment-unattach-protection-cards.json'),
+        deck_name='Equipped attackers and detachment',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def activate(self, game, source, *, targets=None):
         self.priority(game, "A")
@@ -42,8 +39,7 @@ class EquipmentUnattachProtectionTests(InheritedNativeFixture, unittest.TestCase
         command = {"action_id": offer["id"], "pay": "auto"}
         if targets is not None:
             command["targets"] = list(targets)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         return self.resolve(game)
 
     def choice_refs(self, game, pending):
@@ -53,8 +49,7 @@ class EquipmentUnattachProtectionTests(InheritedNativeFixture, unittest.TestCase
         return set(choose["choice_schema"]["legal_refs"])
 
     def choose(self, game, *cards):
-        choice = game.act("pilot:A", {"action_id": "choose", "cards": list(cards)})
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": list(cards)})
         self.assertIsNone(self.resolve(game))
 
     def test_exact_compiled_rule_keeps_player_grouping_and_untargeted_attachment_choice(self):
@@ -96,9 +91,7 @@ class EquipmentUnattachProtectionTests(InheritedNativeFixture, unittest.TestCase
         walker = add(game.engine, "Jace Beleren", seat="D")
         walker.counters["loyalty"] = 3
         hidden = add(game.engine, "Unsummon", seat="D", zone="hand", ref="private-equipment-control")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 9})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 9})
         for weapon, attacker in zip(equipment, attackers):
             self.assertIsNone(self.activate(game, weapon, targets=(attacker.ref,)))
         before = len(game.state.players["A"].zones["hand"])
@@ -130,9 +123,7 @@ class EquipmentUnattachProtectionTests(InheritedNativeFixture, unittest.TestCase
                     attach_objects(game.state.cards, attachment, creature,
                                    source_timestamp=attachment.zone_timestamp, players=game.state.players)
                 bearer.tapped = already_tapped
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"W": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"W": 2})
                 pending = self.activate(game, source)
                 self.assertEqual({stolen_choice.ref, other.ref}, self.choice_refs(game, pending))
                 for actor, cards in (("C", [stolen_choice.ref]), ("A", [aura.ref]),

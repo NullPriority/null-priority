@@ -34,6 +34,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -66,15 +67,11 @@ class AbzanBeastmasterChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="abzan_beastmaster_no_choice_required"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                AbzanBeastmasterUpkeepDrawIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                ),
+        return automatic_preparation(
+            reason="abzan_beastmaster_no_choice_required",
+            intent=AbzanBeastmasterUpkeepDrawIntent(
+                controller=controller,
+                source_ref=source_ref,
             ),
         )
 
@@ -87,12 +84,10 @@ class AbzanBeastmasterChoiceHandler:
     ) -> SemanticChoiceCompletion:
         controller = str(continuation_effect.get("controller") or "")
         source_ref = str(continuation_effect.get("source_ref") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                AbzanBeastmasterUpkeepDrawIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                ),
+        return intent_completion(
+            intent=AbzanBeastmasterUpkeepDrawIntent(
+                controller=controller,
+                source_ref=source_ref,
             ),
         )
 
@@ -151,36 +146,27 @@ class FoulRenewalChoiceHandler:
         if not gy_decided:
             legal_gy = legal_graveyard_creature_refs(host_or_query, controller)
             if not legal_gy:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="foul_renewal_no_graveyard_creature_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        FoulRenewalRegrowShrinkIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            graveyard_creature_ref="",
-                            battlefield_creature_ref=bf_ref,
-                            had_targets=bool(had_targets_override or bf_ref),
-                            fizzled=True,
-                        ),
+                return automatic_preparation(
+                    reason="foul_renewal_no_graveyard_creature_target",
+                    intent=FoulRenewalRegrowShrinkIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        graveyard_creature_ref="",
+                        battlefield_creature_ref=bf_ref,
+                        had_targets=bool(had_targets_override or bf_ref),
+                        fizzled=True,
                     ),
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{FOUL_RENEWAL_NAME}: Choose target creature card in your "
-                        "graveyard to return to your hand."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="graveyard_creature_ref",
-                        legal_refs=legal_gy,
-                        zones=("graveyard",),
-                        minimum=1,
-                        maximum=1,
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{FOUL_RENEWAL_NAME}: Choose target creature card in your "
+                    "graveyard to return to your hand."
                 ),
-                auto_continue=None,
+                choice=ObjectChoice(
+                    field_name="graveyard_creature_ref",
+                    legal_refs=legal_gy,
+                    zones=("graveyard",),
+                ),
                 continuation_effect=FrozenMap(
                     {
                         "phase": "select_graveyard_creature",
@@ -191,42 +177,32 @@ class FoulRenewalChoiceHandler:
                         "battlefield_creature_ref": bf_ref,
                     }
                 ),
-                preparation_intents=(),
             )
 
         if not bf_decided:
             legal_bf = legal_battlefield_creature_refs(host_or_query)
             if not legal_bf:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="foul_renewal_no_battlefield_creature_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        FoulRenewalRegrowShrinkIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            graveyard_creature_ref=gy_ref,
-                            battlefield_creature_ref="",
-                            had_targets=bool(had_targets_override or gy_ref),
-                            fizzled=True,
-                        ),
+                return automatic_preparation(
+                    reason="foul_renewal_no_battlefield_creature_target",
+                    intent=FoulRenewalRegrowShrinkIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        graveyard_creature_ref=gy_ref,
+                        battlefield_creature_ref="",
+                        had_targets=bool(had_targets_override or gy_ref),
+                        fizzled=True,
                     ),
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{FOUL_RENEWAL_NAME}: Choose target creature to get -X/-X "
-                        "until end of turn."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="battlefield_creature_ref",
-                        legal_refs=legal_bf,
-                        zones=("battlefield",),
-                        minimum=1,
-                        maximum=1,
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{FOUL_RENEWAL_NAME}: Choose target creature to get -X/-X "
+                    "until end of turn."
                 ),
-                auto_continue=None,
+                choice=ObjectChoice(
+                    field_name="battlefield_creature_ref",
+                    legal_refs=legal_bf,
+                    zones=("battlefield",),
+                ),
                 continuation_effect=FrozenMap(
                     {
                         "phase": "select_battlefield_creature",
@@ -236,7 +212,6 @@ class FoulRenewalChoiceHandler:
                         "legal_battlefield_refs": legal_bf,
                     }
                 ),
-                preparation_intents=(),
             )
 
         had_targets = (
@@ -246,21 +221,15 @@ class FoulRenewalChoiceHandler:
         )
         gy_legal, bf_legal = self._still_legal_pair(host_or_query, controller, gy_ref, bf_ref)
         fizzled = bool(had_targets and not gy_legal and not bf_legal)
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason="foul_renewal_all_targets_illegal" if fizzled else "foul_renewal_targets_ready"
-            ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                FoulRenewalRegrowShrinkIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    graveyard_creature_ref=gy_ref,
-                    battlefield_creature_ref=bf_ref,
-                    had_targets=had_targets,
-                    fizzled=fizzled,
-                ),
+        return automatic_preparation(
+            reason="foul_renewal_all_targets_illegal" if fizzled else "foul_renewal_targets_ready",
+            intent=FoulRenewalRegrowShrinkIntent(
+                controller=controller,
+                source_ref=source_ref,
+                graveyard_creature_ref=gy_ref,
+                battlefield_creature_ref=bf_ref,
+                had_targets=had_targets,
+                fizzled=fizzled,
             ),
         )
 
@@ -304,16 +273,14 @@ class FoulRenewalChoiceHandler:
                     f"{FOUL_RENEWAL_NAME}: illegal battlefield_creature_ref {chosen!r}"
                 )
             gy_ref = str(continuation_effect.get("graveyard_creature_ref") or "")
-            return SemanticChoiceCompletion(
-                intents=(
-                    FoulRenewalRegrowShrinkIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        graveyard_creature_ref=gy_ref,
-                        battlefield_creature_ref=chosen,
-                        had_targets=True,
-                        fizzled=False,
-                    ),
+            return intent_completion(
+                intent=FoulRenewalRegrowShrinkIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    graveyard_creature_ref=gy_ref,
+                    battlefield_creature_ref=chosen,
+                    had_targets=True,
+                    fizzled=False,
                 ),
             )
 

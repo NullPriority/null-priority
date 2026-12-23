@@ -1,5 +1,7 @@
 """The Ozolith's departure copy and combat movement through native commands."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -120,13 +122,7 @@ class OzolithCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = TemporaryDirectory()
         database = Path(cls.temporary.name) / "ozolith.sqlite3"
         build_fixture_database(ROOT / "tests" / "fixtures" / "ozolith-counter-cards.json", database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Ozolith counter witness", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+        native_fixture.finish_native_database(cls, database, deck_name='Ozolith counter witness')
 
     def ready(self, game, *cards, mana=None, opponent_mana=None):
         game.state.config.semantic_policy = "trusted_only"
@@ -134,16 +130,14 @@ class OzolithCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         if opponent_mana:
             game.state.players["B"].mana_pool.update(opponent_mana)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, mana=mana)
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario_fixture.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def source_stack(self, game, source):
@@ -212,8 +206,7 @@ class OzolithCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({}, self.current(game, receiver).counters)
         game = self.replay(game, load=True)
 
-        done = game.act("pilot:A", {"action_id": "choose", "choice": "move"})
-        self.assertTrue(done.ok, done.summary)
+        done = scenario_fixture.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "move"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"flying": 1}, self.current(game, source).counters)
         self.assertEqual({"+1/+1": 1, "charge": 1}, self.current(game, receiver).counters)
@@ -328,16 +321,13 @@ class SourceToCreatureCounterNativeTests(InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario_fixture.accepted_action(self, game.act, "pilot:A", command)
 
     def test_source_to_creature_move_pays_only_tap_and_replays(self):
         game = self.session(633101)
         source = self.add(game.engine, "Porcelain Armory", zone="hand")
         target = self.add(game.engine, "Generic Bound Body", seat="B", ref="counter-recipient")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, source, mana={"C": 3})
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"+1/+1": 3}, game.state.cards[source.object_id].counters)
@@ -359,9 +349,7 @@ class SourceToCreatureCounterNativeTests(InheritedNativeFixture, unittest.TestCa
                 target = source if scenario == "same_object" else self.add(
                     game.engine, "Generic Bound Body", seat="B", ref="recipient")
                 source.counters.update({"+1/+1": 1} if scenario != "empty" else {})
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario_fixture.prepare_checkpoint(self, game, source)
                 self._activate(game, source, target)
                 self.assertTrue(game.state.cards[source.object_id].tapped)
                 if scenario == "reentered":

@@ -1,4 +1,5 @@
 """Controlled chosen subtypes apply to the live battlefield and prospective entry."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -93,8 +94,7 @@ class ControlledChosenSubtypeAdditionTests(InheritedNativeFixture, unittest.Test
 
     def _start(self, game, mana):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _actor_action(self, game, command):
         before = authoritative_state_hash(game.state)

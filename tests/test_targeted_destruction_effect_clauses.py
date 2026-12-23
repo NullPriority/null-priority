@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 from pathlib import Path
@@ -7,9 +8,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.destruction_templates import (
@@ -389,14 +392,7 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, *, owner: str, name: str):
@@ -471,7 +467,7 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
             )
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -480,7 +476,6 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
                 "payment": {"C": 3, "R": 1},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         source = engine.state.cards[source.object_id]
         artifact = engine.state.cards[artifact.object_id]
@@ -488,7 +483,7 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
         creature = engine.state.cards[creature.object_id]
 
         action = self.cast_action(session, source)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -497,7 +492,6 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
                 "payment": {"C": 3, "R": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
 
         self.assertEqual("graveyard", artifact.zone)
@@ -516,7 +510,7 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
 
         action = self.cast_action(session, source)
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -525,7 +519,6 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
                 "payment": {"C": 3, "R": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
 
         self.assertEqual("battlefield", target.zone)
@@ -541,22 +534,17 @@ SCEPTER = "Despotic Scepter"
 
 
 class OwnedPermanentDestructionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "owned-permanent-destruction.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "event-damage-source-cards.json",
-            fixtures / "owned-permanent-destruction-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Owned permanent destruction", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="owned-permanent-destruction.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "event-damage-source-cards.json",
+            "owned-permanent-destruction-cards.json",
+        ),
+        deck_name="Owned permanent destruction",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def owned_activation(self, game, source):
         abilities = game.engine._activated_abilities(game.state.cards[source.object_id])
@@ -619,9 +607,7 @@ class OwnedPermanentDestructionTests(InheritedNativeFixture, unittest.TestCase):
         staff.counters["charge"] = 1
         game.engine.change_control(owned.object_id, "B")
         game.engine.change_control(foreign.object_id, "A")
-        self.assert_closed(game, staff)
-        self.prepare(game, mana={"C": 15})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, staff, mana={"C": 15})
 
         abilities = sorted(game.engine._activated_abilities(staff), key=lambda ability: ability.line_index)
         destroy, mana, proliferate, draw, untap = abilities
@@ -687,8 +673,7 @@ class OwnedPermanentDestructionTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Generic Bound Plains", seat="B")
         for card in (staff, blink):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.activate(game, staff, self.owned_activation(game, staff), targets=[owned.ref])
         original = game.state.cards[owned.object_id].logical_object_id
         self.cast(game, "B", blink, [owned.ref])
@@ -712,9 +697,7 @@ class OwnedPermanentDestructionTests(InheritedNativeFixture, unittest.TestCase):
                 create_regeneration_shield(game.engine, owned.ref, actor="B",
                                            reason="prepared ordinary regeneration effect",
                                            logical_object_id=owned.logical_object_id)
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.activate(game, source, self.owned_activation(game, source), targets=[owned.ref])
                 self.assertIsNone(self.resolve(game))
                 result = game.state.cards[owned.object_id]

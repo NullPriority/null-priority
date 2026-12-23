@@ -1,4 +1,5 @@
 """An external fixed +1/+1 entry counter reads its source's retained type."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -94,8 +95,7 @@ class ExternalChosenSubtypeEntryCounterTests(InheritedNativeFixture, unittest.Te
 
     def _start(self, game, mana):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _command(self, game, command):
         before = authoritative_state_hash(game.state)

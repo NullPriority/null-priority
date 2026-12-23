@@ -1,4 +1,5 @@
 """CR508.2a: qualified attack occurrences use sealed public characteristics."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -210,9 +211,7 @@ class QualifiedAttackNativeTests(unittest.TestCase):
                 source = self.add(game.engine, "Siege-Gang Lieutenant")
                 unrelated = self.add(game.engine, "Generic Bound Body")
                 commander, = (card for card in game.state.cards.values() if card.owner == "A" and card.is_commander)
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"W": 1})
                 if controls_commander:
                     self.cast(game, "A", commander)
                     self.assertIsNone(self.resolve(game))
@@ -299,8 +298,7 @@ class QualifiedAttackNativeTests(unittest.TestCase):
         darkness=self.add(session.engine,'Darkest Hour',seat='B',zone='hand');self.add(session.engine,'Swamp',seat='B')
         self.add(session.engine,'Vedalken Orrery',seat='B')
         white.acquired_control_turn_count=-1
-        self.assert_closed(session,source);self.assert_closed(session,masked)
-        self.prepare(session,mana={'C':3});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, masked, mana={'C':3})
         offered=next(r for r in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if r['id']=='cast-morph:'+masked.ref)
         result=session.act('pilot:A',{'action_id':offered['id'],'pay':'auto'});self.assertTrue(result.ok,result.summary)
         self.assertIsNone(self.resolve(session));self.assertTrue(session.state.cards[masked.object_id].face_down)
@@ -358,8 +356,7 @@ class QualifiedAttackNativeTests(unittest.TestCase):
             body=self.add(session.engine,'Universal Automaton');other=self.add(session.engine,'Grizzly Bears')
             target=self.add(session.engine,'Grizzly Bears',seat='B',ref='subduer-opponent-target')
             for card in (body,other):card.acquired_control_turn_count=-1
-            self.assert_closed(session,source);self.assert_closed(session,body)
-            self.prepare(session,mana={'C':2,'W':1});self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, source, body, mana={'C':2,'W':1})
             self.cast(session,'A',source);self.assertIsNone(self.resolve(session))
             self.attack(session,[(body,'B')]+([] if alone else [(other,'C')]))
             if alone:
@@ -392,8 +389,7 @@ class QualifiedAttackNativeTests(unittest.TestCase):
         session=self.session(508630010);source=self.add(session.engine,'Asari Captain',zone='hand')
         body=self.add(session.engine,'Universal Automaton');body.acquired_control_turn_count=-1
         blink=self.add(session.engine,'Flicker of Fate',zone='hand');self.add(session.engine,'Plains');self.add(session.engine,'Wastes')
-        self.assert_closed(session,source);self.assert_closed(session,blink)
-        self.prepare(session,mana={'C':3,'R':1,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, blink, mana={'C':3,'R':1,'W':1})
         self.cast(session,'A',source);self.assertIsNone(self.resolve(session))
         identity=session.state.cards[body.object_id].logical_object_id
         self.attack(session,[(body,'B')]);self.assertEqual(1,self.trigger_count(session,source))
@@ -440,12 +436,10 @@ class QualifiedAttackNativeTests(unittest.TestCase):
             command = {"action_id": "order", "triggers": triggers}
             self.assertFalse(game.act("pilot:B", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            ordered = game.act("pilot:A", command)
-            self.assertTrue(ordered.ok, ordered.summary)
+            ordered = scenario.accepted_action(self, game.act, "pilot:A", command)
             pending = game.state.pending_decision
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
-        chosen = game.act("pilot:A", {"action_id": "choose", "targets": [target]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [target]})
 
     def test_tempest_independent_flying_and_dragon_triggers_use_departure_source_and_live_count(self):
         game = self.session(60361011)
@@ -500,10 +494,7 @@ class QualifiedAttackNativeTests(unittest.TestCase):
         tempest = self.add(game.engine, "Dragon Tempest")
         dragon = self.add(game.engine, "Universal Automaton", zone="hand", ref="tempest-only-dragon")
         flyer = self.add(game.engine, "Ornithopter", zone="hand", ref="tempest-only-flying")
-        self.assert_closed(game, tempest)
-        self.assert_closed(game, flyer)
-        self.prepare(game, mana={"C": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, tempest, flyer, mana={"C": 1, "U": 2})
         self.cast_for(game, "A", dragon)
         self.select_tempest_damage_target(game, "D")
         self.assertEqual(1, self.trigger_count(game, tempest))
@@ -523,8 +514,7 @@ class QualifiedAttackNativeTests(unittest.TestCase):
         other.state.config.semantic_policy = "trusted_only"
         self.add(other.engine, "Dragon Tempest")
         opponent = self.add(other.engine, "Ornithopter", seat="B", zone="hand")
-        self.prepare(other, actor="B", active="B", mana={"C": 1, "U": 1})
-        self.checkpoint(other)
+        scenario.prepare_checkpoint(self, other, actor="B", active="B", mana={"C": 1, "U": 1})
         self.cast_for(other, "B", opponent)
         self.assertIsNone(self.resolve(other))
         self.assertFalse(other.state.stack)
@@ -650,8 +640,7 @@ class QualifiedAttackNativeTests(unittest.TestCase):
         choose = {"action_id": "choose", "targets": ["C"]}
         self.assertFalse(game.act("pilot:D", choose).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", choose)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", choose)
         original, = game.state.stack
         self.assertEqual((source.object_id, "A", ["C"]),
                          (original.source_object_id, original.controller, original.targets))
@@ -701,9 +690,8 @@ class QualifiedAttackNativeTests(unittest.TestCase):
                                         or getattr(current.state.pending_decision, "kind", None) == "cleanup.discard"))
         if game.state.pending_decision.kind == "cleanup.discard":
             choice = game.packet("pilot:A", full=True)["decision"]["ctx"]
-            discard = game.act("pilot:A", {"action_id": "discard",
+            discard = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "discard",
                                            "cards": [row["id"] for row in choice["hand"][:choice["count"]]]})
-            self.assertTrue(discard.ok, discard.summary)
             self.until(game, lambda current: current.state.turn_sequence > turn)
         self.assertEqual(4, game.engine._numeric_stat(source.object_id, "power"))
         self.replay(game, load=True)
@@ -724,8 +712,7 @@ class QualifiedAttackNativeTests(unittest.TestCase):
         self.cast_for(game, "A", source)
         pending = self.resolve(game)
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
-        result = game.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["C"]})
         original, = game.state.stack
         self.priority(game, "B")
         result = game.act("pilot:B", {"action_id": "cast:" + favor.ref, "modes": ["mode_1"],
@@ -734,8 +721,7 @@ class QualifiedAttackNativeTests(unittest.TestCase):
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "choose", "targets": ["D"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "targets": ["D"]})
         original, copied = game.state.stack
         self.assertEqual(("B", source.object_id, ["D"]), (copied.controller, copied.source_object_id, copied.targets))
         self.assertEqual(original.context["event_damage_source_information"],

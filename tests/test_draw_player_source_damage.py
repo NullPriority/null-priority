@@ -1,5 +1,6 @@
 """Original damage triggers follow individual committed draws and their owner."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,16 +24,11 @@ PARASITE = "Kederekt Parasite"
 
 
 class DrawPlayerSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "draw-player-source-damage.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/draw-player-source-damage-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Observe actual draws", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="draw-player-source-damage.sqlite3",
+        sources=("draw-player-source-damage-cards.json",),
+        deck_name="Observe actual draws",
+    )
 
     def test_complete_originals_own_the_independent_draw_and_exact_optional_condition(self):
         for name in (VISIONS, PARASITE):
@@ -70,18 +67,15 @@ class DrawPlayerSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
                 return
             principal = game.pending_principals()[0]
             ctx = game.packet(principal, full=True)["decision"]["ctx"]
-            result = game.act(principal, {
+            result = scenario.accepted_action(self, game.act, principal, {
                 "action_id": "discard", "cards": [row["id"] for row in ctx["hand"][:ctx["count"]]],
             })
-            self.assertTrue(result.ok, result.summary)
         self.fail("Normal turn actions never reached the expected draw boundary")
 
     def test_actual_draw_step_has_one_committed_draw_before_its_independent_additional_draw(self):
         game = self.session(50401061)
         source = self.add(game.engine, VISIONS)
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         hand = len(game.state.players["B"].zones["hand"])
         life = game.state.players["B"].life
         self.advance_until(game, lambda state: state.state.active_player == "B" and state.state.step == "draw"
@@ -103,8 +97,7 @@ class DrawPlayerSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         top = self.add(game.engine, "Forest", zone="library", ref="redirected-controller-draw")
         for card in (source, thief, spell):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B", mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 2, "U": 1})
         hand = len(game.state.players["A"].zones["hand"])
         life_a, life_b = (game.state.players[seat].life for seat in "AB")
         self.cast_for(game, "B", spell)
@@ -125,8 +118,7 @@ class DrawPlayerSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         self.assert_closed(game, spell)
         game.state.players["B"].life = 1
-        self.prepare(game, actor="B", active="B", mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 2, "U": 1})
         self.cast_for(game, "B", spell)
         self.resolve_top(game)
         self.until(game, lambda current: len(self.damage_triggers(current, source)) == 2)
@@ -147,8 +139,7 @@ class DrawPlayerSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         removal = self.add(game.engine, "Doom Blade", zone="hand", seat="B") if response else None
         for card in (source, draw_spell, *([removal] if removal is not None else [])):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B", mana={"C": 3, "U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 3, "U": 1, "B": 1})
         self.cast_for(game, "B", draw_spell, reserve={"C": 1, "B": 1})
         self.resolve_top(game)
         self.assertIn(hidden.object_id, game.state.players["B"].zones["hand"])
@@ -169,8 +160,7 @@ class DrawPlayerSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act("pilot:B", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
             game = self.replay(game, load=True)
-            accepted = game.act("pilot:A", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(life - 1, game.state.players["B"].life)
         self.replay(game, load=True)

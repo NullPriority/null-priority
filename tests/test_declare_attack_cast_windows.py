@@ -1,4 +1,5 @@
 """Printed attack-step restrictions use declared occurrences, never live attackers."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from pathlib import Path
@@ -266,8 +267,7 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
                     self.add(s.engine, land, seat="B")
                 self.assert_closed(s, spell)
                 green.acquired_control_turn_count = black.acquired_control_turn_count = -1
-                self.prepare(s)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s)
                 self.reject_cast(s, spell, [green.ref])
                 self.attack(s, [(green, "B"), (black, "B")])
                 if name == "Smite":
@@ -295,13 +295,10 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
                 game = self.session(508550 + index)
                 source = self.add(game.engine, name)
                 other = self.add(game.engine, name, ref="other-adapter")
-                self.assert_closed(game, source)
-                self.prepare(game, mana=cost)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana=cost)
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action, = [r for r in actions if r["id"].startswith("activate:" + source.ref + ":")]
-                paid = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
                 self.resolve_top(game)
                 self.assertEqual(1, self.trigger_count(game, source))
                 self.assertEqual(0, self.trigger_count(game, other))
@@ -320,9 +317,7 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
                 idle = self.add(game.engine, "Grizzly Bears")
                 for card in recipients:
                     card.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(card, "B") for card in recipients])
                 self.target(game, "A", [card.ref for card in recipients[:index + 1]])
                 self.assertIsNone(self.resolve(game))
@@ -340,14 +335,11 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
         price = self.add(game.engine, "Darksteel Myr")
         land = self.add(game.engine, "Forest")
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "B")])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.reject(game, "A", {"action_id": "choose", "cards": [land.ref]})
-        accepted = game.act("pilot:A", {"action_id": "choose", "cards": [price.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [price.ref]})
         self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
         self.assertFalse(game.state.cards[other.object_id].counters.get("+1/+1"))
         game = self.replay(game, load=True)
@@ -360,9 +352,7 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
         game = self.session(508558)
         source = self.add(game.engine, "Brazen Collector")
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "B")])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, game.state.players["A"].mana_pool["R"])
@@ -381,20 +371,17 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
         self.add(game.engine, "Forest", seat="D", ref="foreign-forest")
         for source in (judge, shaper):
             self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
 
         def activate(card):
             self.priority(game, "A")
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             row, = [r for r in actions if r["id"].startswith("activate:" + card.ref + ":")]
-            result = game.act("pilot:A", {"action_id": row["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": row["id"], "pay": "auto"})
 
         activate(shaper)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "land_type": "Swamp"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "land_type": "Swamp"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[shaper.object_id].zone)
         activate(judge)
@@ -405,9 +392,8 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
 
     def _declare_blocks(self, game, pairs):
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
-        result = game.act("pilot:B", {"action_id": "block",
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block",
                                      "blocks": {blocker.ref: [attacker.ref] for blocker, attacker in pairs}})
-        self.assertTrue(result.ok, result.summary)
 
     def _targeted_activation(self, game, seat, card, target, wrong):
         self.priority(game, seat)
@@ -416,8 +402,7 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
                   and row.get("target_schema")]
         command = {"action_id": offer["id"], "pay": "auto"}
         self.reject(game, seat, {**command, "targets": [wrong.ref]})
-        result = game.act("pilot:" + seat, {**command, "targets": [target.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {**command, "targets": [target.ref]})
         self.assertIsNone(self.resolve(game))
 
     def test_block_triggers_keep_aura_and_blocker_controllers_distinct(self):
@@ -433,8 +418,7 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
         attach_objects(game.state.cards, aura, blockers[0], source_timestamp=game.engine._next_zone_timestamp())
         for source in (stand, aura):
             self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(a, "B") for a in attackers])
         self._declare_blocks(game, zip(blockers, attackers))
         self.until(game, lambda s: s.state.pending_decision.kind == "priority")
@@ -455,9 +439,7 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
                 victim = self.add(game.engine, "Grizzly Bears")
                 wrong = self.add(game.engine, "Walking Corpse")
                 victim.acquired_control_turn_count = wrong.acquired_control_turn_count = -1
-                self.assert_closed(game, snare)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, snare)
                 self.attack(game, [(victim, "B" if direct else walker.ref), (wrong, "D")])
                 self._targeted_activation(game, "B", snare, victim, wrong)
                 self.assertEqual("exile", game.state.cards[victim.object_id].zone)
@@ -474,8 +456,7 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
         self.add(game.engine, "Forest")
         for source in (spell, helper):
             self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, "B")])
         self._targeted_activation(game, "A", helper, attacker, helper)
         self.assertEqual(41, game.state.players["A"].life)
@@ -508,8 +489,7 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
                     card.acquired_control_turn_count = -1
                 for i, land in enumerate(("Plains", "Swamp", "Swamp", "Island", "Mountain")):
                     self.add(game.engine, land, ref=f"price-{i}")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(attacker, "B"), (other, "B")])
                 self._declare_blocks(game, [(blocker, attacker), (second, other)])
                 self._targeted_activation(game, "A", bearer, blocker, idle if index == 3 else second)
@@ -533,21 +513,18 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
                     self.add(s.engine, land, ref=f"land{index}")
                 self.assert_closed(s, attacker)
                 attacker.acquired_control_turn_count = other.acquired_control_turn_count = -1
-                self.prepare(s)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s)
                 self.attack(s, [(attacker, "B"), (other, "B")])
                 self.until(s, lambda g: g.state.pending_decision.kind == "combat.blockers")
-                result = s.act("pilot:B", {"action_id": "block", "blocks": {
+                result = scenario.accepted_action(self, s.act, "pilot:B", {"action_id": "block", "blocks": {
                     first.ref: [attacker.ref], second.ref: [other.ref],
                 }})
-                self.assertTrue(result.ok, result.summary)
                 self.priority(s, "A")
                 actions = s.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 row, = [r for r in actions if r["id"].startswith("activate:" + attacker.ref + ":")]
                 command = {"action_id": row["id"], "pay": "auto"}
                 self.reject(s, "A", {**command, "targets": [second.ref]})
-                result = s.act("pilot:A", {**command, "targets": [first.ref]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, s.act, "pilot:A", {**command, "targets": [first.ref]})
                 self.assertIsNone(self.resolve(s))
                 if name == "Master of Arms":
                     self.assertTrue(s.state.cards[first.object_id].tapped)
@@ -567,15 +544,12 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
         other = self.add(s.engine, "Walking Corpse", seat="C")
         aura = self.add(s.engine, "Pacifism")
         attach_objects(s.state.cards, aura, target, source_timestamp=s.engine._next_zone_timestamp())
-        self.assert_closed(s, source)
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source)
         actions = s.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         row, = [r for r in actions if r["id"].startswith("activate:" + source.ref + ":")]
         command = {"action_id": row["id"], "pay": "auto"}
         self.reject(s, "A", {**command, "targets": [other.ref]})
-        result = s.act("pilot:A", {**command, "targets": [target.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:A", {**command, "targets": [target.ref]})
         self.assertIsNone(self.resolve(s))
         self.assertTrue(s.state.cards[source.object_id].tapped)
         self.assertEqual("graveyard", s.state.cards[target.object_id].zone)

@@ -11,6 +11,7 @@ from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCos
 from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count
 from .model import (AutoContinue, ObjectChoice, OrderingChoice, ScalarChoice, SemanticChoiceCompletion,
                     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .source_maintenance import _declined_source_sacrifice
 
 _STATE_FIELDS = {'phase', 'payer', 'source_identity', 'age', 'units', 'orders', 'incarnations', 'owner', 'label'}
@@ -96,7 +97,7 @@ def prepare_cumulative_graveyard_upkeep(effect, context):
             raise SemanticChoiceError('Grouped upkeep cost changed its trigger controller')
         source = context.query.object(context.source_ref, zones=('battlefield',)) if context.source_ref else None
         if source is None or source.phased_out or source.logical_object_id != context.source_logical_object_id:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue('Original upkeep permanent left battlefield'))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Original upkeep permanent left battlefield')
         if raw['source'] != source.ref or not context.source_logical_object_id:
             raise SemanticChoiceError('Grouped upkeep cost lost its original source binding')
         state = dict(phase='price', payer=context.actor, source_identity=context.source_logical_object_id,
@@ -111,7 +112,7 @@ def prepare_cumulative_graveyard_upkeep(effect, context):
     if state['phase'] == 'price':
         source = context.query.object(effect['source'], zones=('battlefield',)) if effect['source'] else None
         if source is None or source.phased_out or source.logical_object_id != state['source_identity']:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue('Original upkeep source left'))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Original upkeep source left')
         state['age'] = resolved_age_count(source)
         spec.total_cards(state['age'])
         state['phase'] = 'graveyard' if state['age'] else 'zero'
@@ -129,9 +130,13 @@ def prepare_cumulative_graveyard_upkeep(effect, context):
     else:
         choice = OrderingChoice('cards', units[len(state['orders'])].card_refs, visibility='actor_private',
                                 schema_extras=FrozenMap({'order': 'bottom_to_top'}))
-    return SemanticChoicePreparation(SemanticChoiceRequest('Choose the complete upkeep cost or order its library unit.',
-        choice, FrozenMap({'age_counters': state['age'], 'chosen_units': len(units), 'payment_kind': 'graveyard_library',
-                           'phase': phase, 'unit_size': spec.unit_size})), FrozenMap(_next(raw, state)))
+    return requested_preparation(
+        prompt='Choose the complete upkeep cost or order its library unit.',
+        choice=choice,
+        public_context=FrozenMap({'age_counters': state['age'], 'chosen_units': len(units), 'payment_kind': 'graveyard_library',
+                           'phase': phase, 'unit_size': spec.unit_size}),
+        continuation_effect=FrozenMap(_next(raw, state)),
+    )
 
 
 def complete_cumulative_graveyard_upkeep(continuation, response, query):
@@ -168,8 +173,10 @@ def complete_cumulative_graveyard_upkeep(continuation, response, query):
                 spec.validate_units(state['age'], units, _pools(query))
                 orders = tuple(LibraryArrivalOrder(unit.graveyard_owner, 'bottom', tuple(order))
                                for unit, order in zip(units, state['orders'], strict=True))
-                return SemanticChoiceCompletion(intents=(GraveyardLibraryCostBatchIntent(
-                    actor=state['payer'], object_refs=tuple(ref for order in orders for ref in order.members),
-                    expected_zones=('graveyard',), destination='library', reason=state['label'],
-                    orders=orders, incarnations=FrozenMap(state['incarnations']), unit_size=spec.unit_size),))
+                return intent_completion(
+                    intent=GraveyardLibraryCostBatchIntent(
+                        actor=state['payer'], object_refs=tuple(ref for order in orders for ref in order.members),
+                        expected_zones=('graveyard',), destination='library', reason=state['label'],
+                        orders=orders, incarnations=FrozenMap(state['incarnations']), unit_size=spec.unit_size),
+                )
     return SemanticChoiceCompletion(repeat_effect=FrozenMap(_next(raw, state)))

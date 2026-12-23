@@ -1,5 +1,6 @@
 """Owner-bound re-entry as an enchantment before zone-entry observations."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,25 +28,18 @@ PROFILE = "commander_review"
 
 
 class EnduringVitalityReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "enduring-vitality.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "entry-discard-and-death-reanimation-cards.json",
-            fixtures / "event-player-public-count-cards.json",
-            fixtures / "announced-populate-cards.json",
-            fixtures / "intrinsic-permanent-death-return-cards.json",
-            fixtures / "enduring-vitality-return-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Enduring Vitality", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="enduring-vitality.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "entry-discard-and-death-reanimation-cards.json",
+            "event-player-public-count-cards.json",
+            "announced-populate-cards.json",
+            "intrinsic-permanent-death-return-cards.json",
+            "enduring-vitality-return-cards.json",
+        ),
+        deck_name="Enduring Vitality",
+    )
 
     def test_return_requires_its_sealed_creature_death_and_owning_player(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -83,8 +78,7 @@ class EnduringVitalityReturnTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, watcher, eidolon, murder, naturalize):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
         initial = source.logical_object_id
         hand_size = len(game.state.players["A"].zones["hand"])
         life = game.state.players["A"].life

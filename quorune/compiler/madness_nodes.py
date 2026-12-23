@@ -38,18 +38,12 @@ def _madness_dependency_gate(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=reason,
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason=reason,
         )
-        if gate.blockers
-        else ()
     )
     return gate, residual_ids
 

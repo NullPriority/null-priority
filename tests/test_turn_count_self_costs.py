@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR601.2f/700.4: source spell prices use complete public turn counts."""
@@ -77,8 +78,7 @@ class TurnCountSelfCostTests(unittest.TestCase):
         victim = self.add(session.engine, 'Grizzly Bears', ref='rebirth-death')
         bolt = self.add(session.engine, 'Lightning Bolt', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'B': 1, 'G': 1, 'R': 1, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 1, 'G': 1, 'R': 1, 'C': 3})
         self.assertEqual({'GENERIC': 3, 'B': 1, 'G': 1}, dict(self.price(session, source)))
         self.cast(session, 'A', bolt, [victim.ref])
         self.assertIsNone(self.resolve(session))
@@ -159,8 +159,7 @@ class TurnCountSelfCostTests(unittest.TestCase):
         draw = self.add(session.engine, 'Divination', zone='hand')
         target = self.add(session.engine, 'Generic Bound Body', seat='B')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'U': 1, 'R': 1, 'C': 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 1, 'R': 1, 'C': 5})
         self.assertEqual({'GENERIC': 3, 'R': 1}, self.price(session, source))
         self.cast(session, 'A', draw)
         self.assertIsNone(self.resolve(session))
@@ -251,8 +250,7 @@ class TurnCountSelfCostTests(unittest.TestCase):
         initial = self.add(session.engine, 'Grizzly Bears', zone='graveyard', ref='multi-initial-target')
         victims = [self.add(session.engine, 'Grizzly Bears', seat=seat, ref='multi-death-' + seat) for seat in 'AB']
         bolts = [self.add(session.engine, 'Lightning Bolt', zone='hand', ref='multi-bolt-' + str(i)) for i in range(2)]
-        self.prepare(session, mana={'R': 2, 'B': 1, 'G': 1, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 2, 'B': 1, 'G': 1, 'C': 3})
         for bolt, victim in zip(bolts, victims):
             self.cast(session, 'A', bolt, [victim.ref])
             self.assertIsNone(self.resolve(session))
@@ -297,8 +295,7 @@ class TurnCountSelfCostTests(unittest.TestCase):
         target = self.add(session.engine, 'Grizzly Bears', zone='graveyard', ref='flashback-return-target')
         victim = self.add(session.engine, 'Grizzly Bears', seat='B', ref='flashback-death-source')
         bolt = self.add(session.engine, 'Lightning Bolt', zone='hand')
-        self.prepare(session, mana={'B': 1, 'G': 1, 'R': 1, 'C': 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 1, 'G': 1, 'R': 1, 'C': 5})
         self.cast(session, 'A', bolt, [victim.ref])
         self.assertIsNone(self.resolve(session))
         row = next(row for row in self.actions(session) if row['id'] == 'cast:' + source.ref)
@@ -320,8 +317,7 @@ class TurnCountSelfCostTests(unittest.TestCase):
         source = self.add(session.engine, 'Inspired Fire', zone='hand')
         draw = self.add(session.engine, 'Divination', zone='hand')
         self.add(session.engine, 'Generic Bound Body', seat='B')
-        self.prepare(session, mana={'U': 1, 'R': 1, 'C': 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 1, 'R': 1, 'C': 5})
         counted = SelfSpellCostReductionHandler().validate(self_spell_cost_reduction_handler(
             self.db.lookup('Inspired Fire').oracle_text.splitlines()[0])[1]).terms[0].metric
         legacy = CastReductionMetric(kind=CastReductionMetricKind.CONTROLLER_DRAW_COUNT,
@@ -343,8 +339,7 @@ class TurnCountSelfCostTests(unittest.TestCase):
         target = self.add(session.engine, 'Grizzly Bears', zone='graveyard', ref='floor-return-target')
         victims = [self.add(session.engine, 'Grizzly Bears', seat=seat, ref='floor-death-' + seat) for seat in 'ABCD']
         bolts = [self.add(session.engine, 'Lightning Bolt', zone='hand', ref='floor-bolt-' + str(i)) for i in range(4)]
-        self.prepare(session, mana={'R': 4, 'B': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 4, 'B': 1, 'G': 1})
         for bolt, victim in zip(bolts, victims):
             self.cast(session, 'A', bolt, [victim.ref])
             self.assertIsNone(self.resolve(session))
@@ -365,8 +360,7 @@ class TurnCountSelfCostTests(unittest.TestCase):
         source = self.add(session.engine, 'Diregraf Rebirth', zone='hand')
         target = self.add(session.engine, 'Grizzly Bears', zone='graveyard', ref='locked-price-target')
         donor = self.add(session.engine, 'Wild Cantor')
-        self.prepare(session, mana={'B': 1, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 1, 'C': 3})
         self.assertEqual({'GENERIC': 3, 'B': 1, 'G': 1}, self.price(session, source))
         self.cast(session, 'A', source, [target.ref])
         self.assertEqual('graveyard', session.state.cards[donor.object_id].zone)
@@ -383,8 +377,7 @@ class TurnCountSelfCostTests(unittest.TestCase):
         self.add(session.engine, 'Grizzly Bears', zone='graveyard', ref='bounce-price-target')
         body = self.add(session.engine, 'Grizzly Bears', seat='B', ref='nondeath-bear')
         bounce = self.add(session.engine, 'Boomerang', zone='hand')
-        self.prepare(session, mana={'B': 1, 'G': 1, 'U': 2, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 1, 'G': 1, 'U': 2, 'C': 3})
         self.cast(session, 'A', bounce, [body.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual('hand', session.state.cards[body.object_id].zone)

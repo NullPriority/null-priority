@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import (
     shared_effective_int_stat_a7bb913a as _effective_int_stat,
 )
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -106,16 +107,7 @@ POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_INTENT_TYPES: tuple[type[Any],
 # ---------------------------------------------------------------------------
 
 
-def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, (list, tuple)):
-        return list(cards)
-    return []
+from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
 
 
 def _card_types_normalized(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -175,17 +167,7 @@ def legal_controlled_creature_refs(
     return tuple(refs)
 
 
-def current_turn_sequence(host_or_query: Any, explicit: int | None = None) -> int:
-    if explicit is not None:
-        return int(explicit)
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return 1
-    for attr in ("turn_sequence", "turn_number", "turn"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
-            return val
-    return 1
+from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as current_turn_sequence
 
 
 def _normalize_colors(raw: Any) -> frozenset[str]:
@@ -464,13 +446,7 @@ def bind_power_toughness_lifegain_and_monocolor_block_lock_effect(
     op = raw_effect.get("op")
     if op not in POWER_TOUGHNESS_LIFEGAIN_AND_MONOCOLOR_BLOCK_LOCK_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     if op == PREDATORS_RAPPORT_OP:

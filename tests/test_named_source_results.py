@@ -1,4 +1,5 @@
 """Original named-source combat results compose with existing rules owners."""
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,16 +12,12 @@ from scripts.build_test_database import build_fixture_database
 
 
 class NamedSourceResultTests(fixtures.OptionalResultFollowupFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'named-source-results.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-                               ROOT / 'tests/fixtures/named-source-result-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Named source results', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-                                 DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='named-source-results.sqlite3',
+        sources=('bound-effect-program-cards.json', 'named-source-result-cards.json'),
+        deck_name='Named source results',
+        land='Generic Bound Plains',
+    )
 
     def test_actual_zuko_noncreature_cast_firebending_and_first_strike_damage_keep_source_identity(self):
         s = self.session(613659001)

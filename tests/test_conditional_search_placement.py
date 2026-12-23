@@ -1,4 +1,5 @@
 """One normal search selection, then reached conditional placement and shuffle."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json,unittest
@@ -91,9 +92,7 @@ class ConditionalSearchNativeTests(InheritedNativeFixture,unittest.TestCase):
         if rest_in_peace:
             replacement = self.add(game.engine, "Rest in Peace", seat="B")
             self.assert_closed(game, replacement)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"B": 1, "G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"B": 1, "G": 1, "C": 1})
         shuffle_before = game.state.players["A"].stats.get("shuffle_count", 0)
         self.cast(game, "A", spell)
         decision = self.resolve(game)
@@ -136,8 +135,7 @@ class ConditionalSearchNativeTests(InheritedNativeFixture,unittest.TestCase):
                 command = {"action_id": "choose", "choice": destination}
                 self.reject(game, "B", command)
                 self.reject(game, "A", {**command, "choice": "battlefield"})
-                applied = game.act("pilot:A", command)
-                self.assertTrue(applied.ok, applied.summary)
+                applied = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(destination, game.state.cards[found.object_id].zone)
                 self.assertEqual("library", game.state.cards[other.object_id].zone)
@@ -147,8 +145,7 @@ class ConditionalSearchNativeTests(InheritedNativeFixture,unittest.TestCase):
 
     def test_dina_may_fail_to_find_and_shuffles_without_a_public_choice(self):
         game, spell, found, other, _land, _foreign, shuffles = self.dina(423003)
-        applied = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(applied.ok, applied.summary)
+        applied = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
         self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])
@@ -160,8 +157,7 @@ class ConditionalSearchNativeTests(InheritedNativeFixture,unittest.TestCase):
     def test_dina_graveyard_placement_obeys_the_ordinary_replacement_and_shuffles(self):
         game, spell, found, other, _land, _foreign, shuffles = self.dina(423004, rest_in_peace=True)
         self.found_dina_destination(game, found)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "graveyard"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "graveyard"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[found.object_id].zone)
         self.assertEqual("exile", game.state.cards[spell.object_id].zone)
@@ -245,9 +241,7 @@ class ConditionalSearchNativeTests(InheritedNativeFixture,unittest.TestCase):
                 self.add(game.engine, "Island", seat=seat, ref=f"scholar-land-{seat}{index}")
         plains = self.add(game.engine, "Tundra", zone="library", ref="scholar-unrevealed-plains")
         other = self.add(game.engine, "Island", zone="library", ref="scholar-unrevealed-island")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         before = game.state.players["A"].stats.get("shuffle_count", 0)
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in rows if row["id"].startswith(f"activate:{source.ref}:"))
@@ -261,8 +255,7 @@ class ConditionalSearchNativeTests(InheritedNativeFixture,unittest.TestCase):
         for actor, forged in (("B", command), ("A", {**command, "source_counter_payment": "not-a-payment"})):
             self.assertFalse(game.act("pilot:" + actor, forged).ok)
             self.assertEqual(saved, authoritative_state_hash(game.state))
-        paid = game.act("pilot:A", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(2, game.state.cards[enemy.object_id].counters["charge"])
         if pay_self:
             self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
@@ -295,8 +288,7 @@ class ConditionalSearchNativeTests(InheritedNativeFixture,unittest.TestCase):
                 command = {"action_id": "choose", "choice": destination}
                 self.reject(game, "B", command)
                 self.reject(game, "A", {"action_id": "choose", "choice": "graveyard"})
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 card = game.state.cards[plains.object_id]
                 self.assertEqual((destination, destination == "battlefield"), (card.zone, card.tapped))
@@ -493,8 +485,7 @@ class ClaimJumperNativeTests(InheritedNativeFixture, unittest.TestCase):
         payload = game.packet('pilot:A', full=True)['decision']['ctx']
         self.assertNotIn('search_cards', payload)
         command = {'action_id': 'choose', 'choice': 'apply' if accept else 'decline'}
-        result = game.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', command)
 
     def search(self, game, *, ref=None):
         self.assertEqual('semantic.search', game.state.pending_decision.kind)
@@ -583,9 +574,7 @@ class ClaimJumperNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_claim_jumper_two_private_plains_searches_and_one_terminal_shuffle(self):
         game, source, plains, other = self.scene(70123101)
         haste = self.add(game.engine, 'Fervor')
-        self.assert_closed(game, haste)
-        self.prepare(game, mana={'C': 2, 'W': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, haste, mana={'C': 2, 'W': 1})
         before = self.search_events(game)
         self.begin(game, source)
         trigger, = game.state.stack
@@ -624,8 +613,7 @@ class ClaimJumperNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_actual_claim_jumper_first_plains_reaches_tie_and_stops_repeat(self):
         game, source, plains, _other = self.scene(70123102, opponents=(4, 4, 3))
-        self.prepare(game, mana={'C': 2, 'W': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 2, 'W': 1})
         before = self.search_events(game)
         self.begin(game, source)
         self.optional(game, accept=True)
@@ -691,9 +679,7 @@ class ClaimJumperNativeTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(mode=mode):
                 game, source, _, _ = self.scene(70123158 + len(mode))
                 lock = self.add(game.engine, 'Mindlock Orb' if mode == 'prohibited' else 'Aven Mindcensor', seat='B')
-                self.assert_closed(game, lock)
-                self.prepare(game, mana={'C': 2, 'W': 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, lock, mana={'C': 2, 'W': 1})
                 before = self.search_events(game)
                 self.begin(game, source)
                 if mode == 'prohibited':

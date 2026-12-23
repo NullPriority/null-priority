@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 """CR602.2b: choose one complete printed activation cost and one source tap."""
 
 from dataclasses import replace
@@ -36,17 +38,13 @@ class AlternativeActivationManaTests(unittest.TestCase):
     actions = controls.CompoundDamageRuntimeTests.actions
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'alternative-activation.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/alternative-activation-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Alternative activation costs',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='alternative-activation.sqlite3',
+        sources=('bound-effect-program-cards.json', 'alternative-activation-cost-cards.json'),
+        deck_name='Alternative activation costs',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -82,8 +80,7 @@ class AlternativeActivationManaTests(unittest.TestCase):
             session = self.session(736020 + index)
             source = self.add(session.engine, 'Granite Shard')
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-            self.prepare(session, mana={'C': 3, 'R': 1, 'G': 1})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 3, 'R': 1, 'G': 1})
             action = self.action(session, source)
             option = next(option for option in action['cost_options'] if option['requirements']['R'] == int(colored))
             payment = {'R': 1} if colored else {'C': 3}
@@ -92,11 +89,9 @@ class AlternativeActivationManaTests(unittest.TestCase):
             for actor, command in (('pilot:B', good), ('pilot:A', {**good, 'cost_option': 'forged'}),
                                    ('pilot:A', {**good, 'payment': {'G': 1}}),
                                    ('pilot:A', {**good, 'payment': {'C': 3, 'R': 1}})):
-                result = session.act(actor, command)
-                self.assertFalse(result.ok)
+                result = scenario.rejected_action_without_message(self, session.act, actor, command)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-            result = session.act('pilot:A', good)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:A', good)
             self.assertTrue(session.state.cards[source.object_id].tapped)
             self.assertEqual(40, session.state.players['D'].life)
             self.assertEqual(4 if colored else 2, sum(session.state.players['A'].mana_pool.values()))
@@ -114,8 +109,7 @@ class AlternativeActivationManaTests(unittest.TestCase):
             response = self.add(session.engine, 'Lightning Bolt', seat='B', zone='hand')
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
             session.state.players['B'].mana_pool['R'] = 1
-            self.prepare(session, mana={color: 1})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={color: 1})
             action = self.action(session, source)
             option, = action['cost_options']
             selected = [grave.ref] if index == 0 else [target.ref] if index == 1 else ['D']
@@ -161,8 +155,7 @@ class AlternativeActivationManaTests(unittest.TestCase):
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
             self.assertTrue(self.binding(session, tax)['strict_capability_ready'])
             payment = {'C': 2, 'R': 1} if colored else {'C': 5}
-            self.prepare(session, mana=payment)
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana=payment)
             action = self.action(session, source)
             option = next(row for row in action['cost_options'] if row['requirements']['R'] == int(colored))
             self.assertEqual(2 if colored else 5, option['requirements']['GENERIC'])
@@ -189,8 +182,7 @@ class AlternativeActivationManaTests(unittest.TestCase):
         # Return the creature target: payment remains spent when the only target becomes illegal.
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool['U'] = 1
-        self.prepare(session, mana={'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1})
         action = self.action(session, source)
         option, = action['cost_options']
         result = session.act('pilot:A', {'action_id': action['id'], 'cost_option': option['id'],
@@ -235,8 +227,7 @@ class AlternativeActivationManaTests(unittest.TestCase):
         response = self.add(session.engine, 'Boomerang', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool['U'] = 2
-        self.prepare(session, mana={'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 1})
         action = self.action(session, source)
         option, = action['cost_options']
         result = session.act('pilot:A', {'action_id': action['id'], 'cost_option': option['id'],

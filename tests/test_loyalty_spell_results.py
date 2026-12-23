@@ -1,5 +1,7 @@
 """Native loyalty activation, save and replay witnesses for the original Ral."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -63,12 +66,7 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
             sources.append(path)
         database = scratch / "loyalty.sqlite3"
         build_fixture_database(sources, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Fixed loyalty", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Fixed loyalty', land='Generic Bound Plains')
 
     def source(self, game, loyalty):
         game.state.config.semantic_policy = "trusted_only"
@@ -84,8 +82,7 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, command, seat="A"):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def activate_index(self, game, source, index, **choices):
@@ -111,8 +108,7 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
             principal = game.pending_principals()[0]
             context = game.packet(principal, full=True)["decision"]["ctx"]
             cards = [row["id"] for row in context["hand"][:context["count"]]]
-            result = game.act(principal, {"action_id": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
         self.fail(f"The next turn for {seat} did not begin")
 
     def test_jace_theorist_requires_the_ordered_hand_count_result(self):
@@ -157,9 +153,7 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
                     narset = self.add(game.engine, "Narset, Parter of Veils", seat="B")
                     narset.counters["loyalty"] = 5
                     self.assert_closed(game, narset)
-                self.assert_closed(game, jace)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, jace)
                 before = len(game.state.players["A"].zones["hand"])
                 draws = 1 if limited else 3
                 top = tuple(game.state.players["A"].zones["library"][-draws:])
@@ -251,8 +245,7 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
                  "Cyclonic Rift", "Brazen Borrower // Petty Theft", "Blaze")
         below = self.add(game.engine, "Unsummon", zone="library")
         top = [self.add(game.engine, name, zone="library", ref=f"loyalty-top-{i}") for i, name in enumerate(names)]
-        self.prepare(game, mana={"C": 8, "R": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "R": 1, "U": 2})
         self.activate_index(game, source, -8)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -272,21 +265,18 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, {"action_id": f"cast:{current[names[6]].ref}", "face": "Brazen Borrower", "pay": "auto"})
         blaze = {**spell("Blaze"), "targets": ["D"]}
         self.reject(game, {**blaze, "x": 1})
-        result = game.act("pilot:A", {**blaze, "x": 0})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**blaze, "x": 0})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(40, game.state.players["D"].life)
         rift = {**spell("Cyclonic Rift"), "targets": [targets[0].ref]}
         self.reject(game, {**rift, "cost_option": "overload", "targets": []})
-        result = game.act("pilot:A", rift)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", rift)
         pending = self.actions(game)
         self.assertFalse(any(row.get("card") == current["Bone Splinters"].ref for row in pending))
         self.assertIsNone(self.resolve(game))
         splinters = {**spell("Bone Splinters"), "targets": [targets[1].ref]}
         self.reject(game, splinters)
-        result = game.act("pilot:A", {**splinters, "sacrifice_cards": [payment.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**splinters, "sacrifice_cards": [payment.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[payment.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[targets[1].object_id].zone)
@@ -361,8 +351,7 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
         self._search_ugin(game, source)
         before = sum(event.code == "library.shuffle" for event in game.state.events)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertEqual(before + 1, sum(event.code == "library.shuffle" for event in game.state.events))
         self.assertEqual("library", game.state.cards[card.object_id].zone)
         self.assertIsNone(current_temporary_play_permission(game.state, "A", game.state.cards[card.object_id]))
@@ -441,22 +430,19 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(["without_mana_cost"], [option["id"] for option in row["cost_options"]])
             self.assertTrue(all(not any(option["requirements"].values()) for option in row["cost_options"]))
         self.reject(game, {**normal_command, "cost_option": "normal"})
-        result = game.act("pilot:A", prototype_command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", prototype_command)
         self.assertIsNone(self.resolve(game))
         prototyped = game.engine._effective_card_data(game.state.cards[prototype.object_id])
         self.assertEqual((3, ["W"], "1", "1"),
                          (prototyped["mana_value"], prototyped["colors"], prototyped["power"], prototyped["toughness"]))
         _, x_command = cast_action(ballista)
         self.reject(game, {**x_command, "x": 1})
-        result = game.act("pilot:A", {**x_command, "x": 0})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**x_command, "x": 0})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[ballista.object_id].zone)
         _, mandatory = cast_action(masticore)
         self.reject(game, mandatory)
-        result = game.act("pilot:A", {**mandatory, "discard_cards": [price.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**mandatory, "discard_cards": [price.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
         kicker_row, kicker_command = cast_action(chalice)
@@ -485,21 +471,17 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class UginLoyaltyResultTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ugin-loyalty.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "ugin-spirit-dragon-cards.json"], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Loyalty exile and private entry",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 32)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="ugin-loyalty.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "ugin-spirit-dragon-cards.json",
+        ),
+        deck_name="Loyalty exile and private entry",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+        land_count=32,
+    )
 
     def test_ugin_loyalty_results_require_the_original_prices_order_and_targetless_scope(self):
         from dataclasses import replace
@@ -553,13 +535,11 @@ class UginLoyaltyResultTests(InheritedNativeFixture, unittest.TestCase):
         return f"activate:{source.ref}:{ability.ability_id}"
 
     def choose(self, game, seat, **fields):
-        result = game.act(f"pilot:{seat}", {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "choose", **fields})
 
     def reject(self, game, seat, **command):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_paid_loyalty_x_uses_live_colored_scope_for_all_players_after_source_leaves(self):
@@ -578,8 +558,7 @@ class UginLoyaltyResultTests(InheritedNativeFixture, unittest.TestCase):
         })
         action_id = self.activation_id(game, ugin)
         self.reject(game, "A", action_id=action_id, x=3, pay="auto")
-        result = game.act("pilot:A", {"action_id": action_id, "x": 2, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "x": 2, "pay": "auto"})
         self.assertEqual(2, game.state.stack[-1].x_value)
         self.assertEqual("graveyard", game.state.cards[ugin.object_id].zone)
 
@@ -602,14 +581,12 @@ class UginLoyaltyResultTests(InheritedNativeFixture, unittest.TestCase):
         aura = self.add(game.engine, "Rancor", zone="hand")
         land = self.add(game.engine, "Highland Lake", zone="hand")
         nonpermanent = self.add(game.engine, "Counterspell", zone="hand", ref="ugin-private-instant")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         before_life = game.state.players["A"].life
         before_library = len(game.state.players["A"].zones["library"])
         before_hand = set(game.state.players["A"].zones["hand"])
         action_id = self.activation_id(game, ugin, -10)
-        result = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         self.assertEqual("graveyard", game.state.cards[ugin.object_id].zone)
         events_start = len(game.state.events)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -687,8 +664,7 @@ class ChandraLegacyLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         return game
 
     def act(self, game, actor, action, **response):
-        accepted = game.act("pilot:" + actor, {"action_id": action, **response})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": action, **response})
 
     def activate_chandra(self, game, chandra, delta):
         program, = (program for program in game.engine.semantics.programs_for_oracle(chandra.oracle_id)
@@ -716,9 +692,7 @@ class ChandraLegacyLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         unused = self.add(game.engine, "Lightning Bolt", zone="library", ref="chandra-hidden-remaining")
         for card in (land, creature, unused):
             card.known_to = []
-        self.assert_closed(game, chandra)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, chandra)
         self.activate_chandra(game, chandra, 0)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         packet = game.packet("pilot:A", full=True)["decision"]["ctx"]
@@ -842,8 +816,7 @@ class ChandraLegacyLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         def competing_destinations(host, **scope):
             return (*original(host, **scope), *choices)
 
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         with patch.object(replacements, "collect_zone_change_replacement_effects", side_effect=competing_destinations):
             self.activate_chandra(game, chandra, 0)
             self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -913,11 +886,7 @@ class WayOfThePyromancerTests(InheritedNativeFixture, unittest.TestCase):
         synthetic.write_text(json.dumps({"schema_version": 1, "cards": [basic], "rulings": []}), encoding="utf-8")
         db = scratch / "way-of-the-pyromancer.sqlite3"
         build_fixture_database([synthetic, fixtures / "way-of-the-pyromancer-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Way of the Pyromancer", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, db, deck_name='Way of the Pyromancer', land='Generic Bound Plains')
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -1117,8 +1086,7 @@ class WayOfThePyromancerTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, doubler)
         top_id = game.state.players["A"].zones["library"][-1]
         private = game.state.cards[top_id]
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         self.cast_for(game, "A", way)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         first, second = self.jaces(game)
@@ -1197,8 +1165,7 @@ class WayOfThePyromancerTests(InheritedNativeFixture, unittest.TestCase):
             )
             return (*prior, handler.replacement_effect(descriptor, context))
 
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         with patch.object(creation, "_token_replacement_effects", side_effect=append_creature):
             self.cast_for(game, "A", way)
             self.assertIsNone(self.resolve(game))
@@ -1341,11 +1308,9 @@ class FixedAnnouncedLoyaltyResultTests(InheritedNativeFixture, unittest.TestCase
         other = self.add(game.engine, "Synthetic Harbor Runner", seat="B", ref="all-creature-other")
         scout = self.add(game.engine, "Synthetic Reed Scout", seat="C")
         artifact = self.add(game.engine, "Synthetic Harbor Beacon", seat="D")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         action = self._activation(game, source)
-        result = game.act("pilot:A", {"action_id": action, "x": 3})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "x": 3})
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual(3, game.state.stack[-1].x_value)
         game = self.replay(game, load=True)
@@ -1387,20 +1352,16 @@ CHANDRA_AWAKENED_INFERNO = "Chandra, Awakened Inferno"
 
 
 class LoyaltyDeathExileTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "loyalty.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "inherited-rule-composition-cards.json",
-            "frenzied-baloth-cards.json", "pinned-ci-backfill-part-01-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Loyalty", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='loyalty.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'inherited-rule-composition-cards.json',
+            'frenzied-baloth-cards.json',
+            'pinned-ci-backfill-part-01-cards.json',
+        ),
+        deck_name='Loyalty',
+    )
 
     def source(self, game, zone="battlefield"):
         source = self.add(game.engine, CHANDRA_AWAKENED_INFERNO, zone=zone)
@@ -1435,8 +1396,7 @@ class LoyaltyDeathExileTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         self.priority(game, "A")
-        response = game.act("pilot:A", {"action_id": f"activate:{source.ref}:ab3"})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"activate:{source.ref}:ab3"})
         self.assertEqual(3, game.state.cards[source.object_id].counters["loyalty"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
@@ -1446,11 +1406,9 @@ class LoyaltyDeathExileTests(InheritedNativeFixture, unittest.TestCase):
     def test_each_opponent_owns_an_independent_upkeep_emblem(self):
         game = self.session(38938)
         source = self.source(game)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         action = {"action_id": f"activate:{source.ref}:ab2"}
-        result = game.act("pilot:A", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", action)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(8, game.state.cards[source.object_id].counters["loyalty"])
         self.reject(game, action)
@@ -1472,13 +1430,11 @@ class LoyaltyDeathExileTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.source(game)
                 bear = self.add(game.engine, "Grizzly Bears", seat="B")
                 murder = self.add(game.engine, "Murder", zone="hand")
-                self.prepare(game, mana={"C": 1, "B": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 2})
                 command = {"action_id": f"activate:{source.ref}:ab4", "x": amount, "targets": [bear.ref]}
                 self.reject(game, {**command, "x": 7})
                 self.reject(game, {**command, "targets": ["B"]})
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(amount, game.state.stack[-1].x_value)
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))

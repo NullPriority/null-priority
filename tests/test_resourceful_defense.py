@@ -1,5 +1,6 @@
 """Actual departure and movement of multiple public counter kinds."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -30,30 +32,23 @@ class ResourcefulDefenseTests(InheritedNativeFixture, unittest.TestCase):
     activate = movement_fixture.FixedOneCounterMovementTests.activate
     lands = movement_fixture.FixedOneCounterMovementTests.lands
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "resourceful-defense.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/resourceful-defense-cards.json",
-            ROOT / "tests/fixtures/fixed-one-counter-movement-cards.json",
-            ROOT / "tests/fixtures/counter-replacement-cards.json",
-            ROOT / "tests/fixtures/attachment-source-return-cards.json",
-            ROOT / "tests/fixtures/fixed-direct-phasing-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Resourceful Defense", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="resourceful-defense.sqlite3",
+        sources=(
+            "resourceful-defense-cards.json",
+            "fixed-one-counter-movement-cards.json",
+            "counter-replacement-cards.json",
+            "attachment-source-return-cards.json",
+            "fixed-direct-phasing-cards.json",
+        ),
+        deck_name="Resourceful Defense",
+    )
 
     def start(self, game, *cards, actor="A", active="A", mana=None):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor=actor, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=actor, active=active, mana=mana)
 
     def counters(self, game, card):
         return game.state.cards[card.object_id].counters

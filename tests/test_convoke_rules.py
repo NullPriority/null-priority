@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.carddb import CardRecord
 from quorune.card_programs import compile_card_program
 from quorune.compiler import keyword_nodes as keyword_nodes_module
@@ -203,7 +204,7 @@ class AffinityCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
 
     def record(self, text: str, *, keywords=("Affinity",)):
-        return CardRecord(
+        return minimal_card_record(
             oracle_id="00000000-0000-4000-8000-000000000041",
             name="Ordinary Affinity Fixture",
             mana_cost="{7}",
@@ -212,21 +213,12 @@ class AffinityCompilerTests(unittest.TestCase):
             oracle_text=text,
             power="4",
             toughness="4",
-            loyalty=None,
-            defense=None,
-            colors=(),
-            color_identity=(),
             keywords=tuple(keywords),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
             legalities={
                 "traditional": "legal",
                 "commander_duel": "legal",
                 "commander_review": "legal",
             },
-            faces=(),
-            raw={},
         )
 
     def compile(self, text: str, *, keywords=("Affinity",)):

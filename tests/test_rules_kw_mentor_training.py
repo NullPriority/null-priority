@@ -18,6 +18,7 @@ from common import (
     pass_current,
     register_current_fixture_programs,
 )
+from common import minimal_card_record
 from quorune.ability_fragments import (
     CombatKeywordTriggerKind,
     CombatKeywordTriggerSpec,
@@ -156,7 +157,7 @@ def _record(
     toughness: str = "2",
 ) -> CardRecord:
     slug = "".join(ch if ch.isalnum() else "-" for ch in name.casefold()).strip("-")
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"kw-mt-{slug}",
         name=name,
         mana_cost="{2}",
@@ -165,17 +166,7 @@ def _record(
         oracle_text=oracle_text,
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

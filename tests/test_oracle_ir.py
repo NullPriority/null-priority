@@ -13,6 +13,7 @@ from unittest import mock
 from pathlib import Path
 
 from common import DB_PATH, keep_all
+from common import minimal_card_record
 from quorune import (
     CardDatabase,
     CommanderSession,
@@ -1495,7 +1496,7 @@ class OracleIRTests(unittest.TestCase):
 
     def test_fixed_additive_damage_replacements_lower_with_typed_scope(self):
         records = (
-            CardRecord(
+            minimal_card_record(
                 oracle_id="00000000-0000-4000-8000-000000009901",
                 name="Jaya, Venerated Firemage",
                 mana_cost="{4}{R}",
@@ -1507,21 +1508,12 @@ class OracleIRTests(unittest.TestCase):
                     "that permanent or player instead.\n"
                     "−2: Jaya deals 2 damage to any target."
                 ),
-                power=None,
-                toughness=None,
                 loyalty="5",
-                defense=None,
                 colors=("R",),
                 color_identity=("R",),
-                keywords=(),
-                produced_mana=(),
-                layout="normal",
                 released_at="2019-05-03",
-                legalities={"commander": "legal"},
-                faces=(),
-                raw={},
             ),
-            CardRecord(
+            minimal_card_record(
                 oracle_id="00000000-0000-4000-8000-000000009902",
                 name="Torbran, Thane of Red Fell",
                 mana_cost="{1}{R}{R}{R}",
@@ -1534,17 +1526,9 @@ class OracleIRTests(unittest.TestCase):
                 ),
                 power="2",
                 toughness="4",
-                loyalty=None,
-                defense=None,
                 colors=("R",),
                 color_identity=("R",),
-                keywords=(),
-                produced_mana=(),
-                layout="normal",
                 released_at="2019-10-04",
-                legalities={"commander": "legal"},
-                faces=(),
-                raw={},
             ),
         )
         registry = load_default_capability_registry()

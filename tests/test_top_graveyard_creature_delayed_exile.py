@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -18,27 +19,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TopGraveyardCreatureDelayedExileTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ordered-graveyard-delayed-exile.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database(
-            [
-                fixtures / "top-graveyard-creature-delayed-exile-cards.json",
-                fixtures / "reanimation-delayed-sacrifice-cards.json",
-                fixtures / "linked-library-imprint-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Ordered graveyard witness",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="ordered-graveyard-delayed-exile.sqlite3",
+        sources=(
+            "top-graveyard-creature-delayed-exile-cards.json",
+            "reanimation-delayed-sacrifice-cards.json",
+            "linked-library-imprint-cards.json",
+        ),
+        deck_name="Ordered graveyard witness",
+    )
 
     def ready(self, game, *cards, mana=None, opponent_mana=None):
         game.state.config.semantic_policy = "trusted_only"

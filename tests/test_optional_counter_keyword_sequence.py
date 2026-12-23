@@ -1,4 +1,5 @@
 """Native evidence for the fixed counter and keyword sequence over one optional target."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -171,8 +172,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         vehicle = self.add(game.engine, VEHICLE)
         pilot = self.add(game.engine, CREATURE)
         invalid = self.add(game.engine, "Sol Ring", seat="B")
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
         before = self._hand(game)
         self.assertNotIn("Creature", game.engine._effective_card_data(vehicle)["type_line"])
         self.assertFalse(KEYWORDS & self._keywords(game, vehicle))
@@ -208,8 +208,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         rex = self.add(game.engine, REX, zone="hand")
         subject = self.add(game.engine, CREATURE)
         self.add(game.engine, "Solemnity", seat="B")
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
         before = self._hand(game)
         self._cycle(game, rex)
         self._choose(game, [subject.ref], [subject.ref])
@@ -225,8 +224,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         game = self.session(77159030)
         rex = self.add(game.engine, REX, zone="hand")
         subject = self.add(game.engine, CREATURE)
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
         before = self._hand(game)
         self._cycle(game, rex)
         self._choose(game, [], [subject.ref])
@@ -283,8 +281,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         hidden = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="surrak-private")
         for card in (source, token_spell, solemnity):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "G": 2, "W": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "G": 2, "W": 1, "B": 1})
         self.cast_for(game, "A", source, reserve={"C": 2, "W": 1, "B": 1})
         self.resolve_top(game)
         self.assertFalse(game.state.stack)

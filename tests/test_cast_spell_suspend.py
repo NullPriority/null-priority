@@ -1,4 +1,5 @@
 """Native spell copies and counters suspend only the original cards they exile."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.cast_lifecycles import SUSPEND_HASTE_CONTEXT_FIELD
 from quorune.continuous_effect_state import ResolutionEffectSource
@@ -30,19 +32,16 @@ from scripts.update_capability_evidence import build_index
 
 
 class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cast-spell-suspend.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/cast-spell-suspend-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cast-linked suspension", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="cast-spell-suspend.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "cast-spell-suspend-cards.json",
+        ),
+        deck_name="Cast-linked suspension",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_exact_shape_and_dependency_withdrawal(self):
         card = self.db.lookup("Taigam, Master Opportunist")
@@ -156,8 +155,7 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", {"action_id": "cast"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast"})
         changed = self.replay(game, load=True)
         stack_spell = next(item for item in changed.state.stack if item.card_object_id == object_id)
         self.assertIn(SUSPEND_HASTE_CONTEXT_FIELD, stack_spell.context)
@@ -219,10 +217,9 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         if flashback:
             offer = self.action(game, "A", target)
-            result = game.act("pilot:A", {
+            result = scenario.accepted_action(self, game.act, "pilot:A", {
                 "action_id": offer["id"], "cost_option": "flashback", "pay": "auto",
             })
-            self.assertTrue(result.ok, result.summary)
         else:
             self.cast(game, "A", target)
         victim, = [item for item in game.state.stack if item.card_object_id == target.object_id]
@@ -265,8 +262,7 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", {"action_id": "cast"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         mana = dict(game.state.players["A"].mana_pool)
-        result = game.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast"})
         self.assertEqual(mana, game.state.players["A"].mana_pool)
         self.settle(game)
         new = game.state.cards[card.object_id]

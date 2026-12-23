@@ -1,5 +1,6 @@
 """Lock the indefinite grant to current creature incarnations before one extra turn."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -21,16 +23,11 @@ CHANCE = "Chance for Glory"
 
 
 class LockedIndestructibleExtraTurnLossTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "locked-indestructible-extra-turn-loss.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/locked-indestructible-extra-turn-loss-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Locked Indestructible and extra turn", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="locked-indestructible-extra-turn-loss.sqlite3",
+        sources=("locked-indestructible-extra-turn-loss-cards.json",),
+        deck_name="Locked Indestructible and extra turn",
+    )
 
     def test_complete_original_keeps_the_locked_grant_and_independent_extra_turn_loss(self):
         card = self.db.lookup(CHANCE, fuzzy=False)
@@ -91,8 +88,7 @@ class LockedIndestructibleExtraTurnLossTests(InheritedNativeFixture, unittest.Te
         self.add(engine, "Island", seat="B")
         for card in (chance, donate, cloudshift, wrath, stifle, later):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 16, "U": 8, "W": 12, "R": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 16, "U": 8, "W": 12, "R": 8})
         self.cast_for(game, "A", chance)
         self.resolve_top(game)
         turn, = game.state.extra_turns

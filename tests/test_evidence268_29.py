@@ -1,5 +1,6 @@
 """Cost identity and event ordering controls for the November keyword rules."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 import test_enduring_story as story
@@ -57,8 +58,7 @@ class KeywordPaymentTests(unittest.TestCase):
         }
         witness.reject(game, "A", {**command, "tap_cost_cards": [second.ref]})
         witness.reject(game, "A", {**command, "tap_cost_cards": [first.ref, second.ref]})
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[first.object_id].tapped)
         self.assertFalse(game.state.cards[second.object_id].tapped)
         self.assertEqual(0, game.state.players["A"].mana_pool["R"])
@@ -93,8 +93,7 @@ class KeywordPaymentTests(unittest.TestCase):
         for invalid in (untapped, foreign):
             self.assertFalse(game.act("pilot:A", {**command, "return_cards": [invalid.ref]}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("hand", game.state.cards[borrowed.object_id].zone)
         self.assertEqual(["B"], [s for s in "ABC" if borrowed.object_id in game.state.players[s].zones["hand"]])
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
@@ -161,11 +160,10 @@ class KeywordPaymentTests(unittest.TestCase):
         state.priority_player = None
         engine._grant_priority("A")
         engine.pump()
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": witness.cast_action(engine, spell)["id"],
             "cost_option": "sneak", "return_cards": [attacker.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", game.state.cards[attacker.object_id].zone)
         witness.resolve_stack_with_passes(game)
         entrant = game.state.cards[spell.object_id]
@@ -186,8 +184,7 @@ class KeywordPaymentTests(unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
         self.assertEqual(2, len(tokens))
         self.assertEqual({"C", "D"}, {card.attacking for card in tokens})

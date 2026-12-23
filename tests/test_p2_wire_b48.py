@@ -47,6 +47,7 @@ from quorune.rules.p2_b48 import (
     wreck_and_rebuild_leave_stack_zone,
     wreck_and_rebuild_total_cost,
 )
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -109,43 +110,25 @@ def _registry_with_fragment_caps(*, cap_status: str = "trusted") -> CapabilityRe
             continue
         by_id[cap_id] = len(caps)
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": cap_status,
-                "official_rules": ["603.2", "608.2", "613.1"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                status=cap_status,
+                official_rules=["603.2", "608.2", "613.1"],
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune.compiler.p2_wire_b48",
                     "quorune.rules.p2_b48",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated p2-b48 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical p2-b48 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_b48_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_b48_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_b48_preserves_already_exact_nodes"],
-                "multiplayer_tests": ["test_p2_wire_b48_ruling_xyris_and_yuffie"],
-                "privacy_tests": ["test_p2_wire_b48_all_cards_exact_with_caps"],
-                "replay_tests": ["test_p2_wire_b48_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_b48.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated p2-b48 lowering for {card_name}.",
+                inputs=["oracle text matching canonical p2-b48 clause"],
+                positive_tests=["test_p2_wire_b48_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_b48_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_b48_preserves_already_exact_nodes"],
+                multiplayer_tests=["test_p2_wire_b48_ruling_xyris_and_yuffie"],
+                privacy_tests=["test_p2_wire_b48_all_cards_exact_with_caps"],
+                replay_tests=["test_p2_wire_b48_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b48.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)

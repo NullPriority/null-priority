@@ -1,5 +1,6 @@
 """Resolve one selected combat-prevention shield for the original Winds."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.resolution_conditions import validate_resolution_condition_instruction
@@ -20,19 +22,15 @@ ORIGINAL = "Winds of Qal Sisma"
 
 
 class PublicConditionCombatPreventionReplacementTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "public-condition-combat-prevention-replacement.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "public-condition-combat-prevention-replacement-cards.json",
-                                fixtures / "combat-prevention-source-power-ceiling-cards.json",
-                                fixtures / "opponent-life-gain-to-loss-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Conditional combat prevention", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="public-condition-combat-prevention-replacement.sqlite3",
+        sources=(
+            "public-condition-combat-prevention-replacement-cards.json",
+            "combat-prevention-source-power-ceiling-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Conditional combat prevention",
+    )
 
     def test_original_binds_one_current_power_condition_and_only_the_two_shield_scopes(self):
         binding, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -70,8 +68,7 @@ class PublicConditionCombatPreventionReplacementTests(InheritedNativeFixture, un
         attacker.acquired_control_turn_count = -1
         for card in (source, qualifier, attacker, growth, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 2, "U": 1})
         self.cast_for(game, "A", source, reserve={"G": 1, "U": 1})
         self.cast_for(game, "A", growth, [qualifier.ref])
         self.resolve_top(game)
@@ -98,8 +95,7 @@ class PublicConditionCombatPreventionReplacementTests(InheritedNativeFixture, un
         attacker.acquired_control_turn_count = -1
         for card in (source, removed, attacker, growth, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 2, "U": 1})
         self.cast_for(game, "A", source, reserve={"G": 1, "U": 1})
         self.cast_for(game, "A", bounce, [removed.ref])
         self.resolve_top(game)
@@ -124,8 +120,7 @@ class PublicConditionCombatPreventionReplacementTests(InheritedNativeFixture, un
         attacker.acquired_control_turn_count = -1
         for card in (source, attacker, qualifier):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, "C")])
         self.cast_for(game, "B", source)
         self.resolve_top(game)

@@ -21,6 +21,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 @dataclass(frozen=True)
@@ -74,11 +75,9 @@ class FirefluxSquadChoiceHandler:
         )
 
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason="fireflux_squad_no_legal_targets"),
+                reason="fireflux_squad_no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -88,7 +87,6 @@ class FirefluxSquadChoiceHandler:
                 legal_refs=legal_targets,
                 zones=("battlefield",),
                 minimum=0,
-                maximum=1,
                 optional=True,
                 controller_relation="self",
             ),
@@ -105,8 +103,6 @@ class FirefluxSquadChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -126,16 +122,14 @@ class FirefluxSquadChoiceHandler:
             legal_targets = {str(r) for r in raw_targets if r}
 
         if response is None:
-            return SemanticChoiceCompletion(
-                intents=(
-                    FirefluxSquadAttackIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        accept_optional=False,
-                        stack_ref=stack_ref,
-                    ),
-                )
+            return intent_completion(
+                intent=FirefluxSquadAttackIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    accept_optional=False,
+                    stack_ref=stack_ref,
+                ),
             )
 
         selected = ""
@@ -148,16 +142,14 @@ class FirefluxSquadChoiceHandler:
                 selected = str(response[0] or "")
         elif isinstance(response, Mapping):
             if response.get("accept") is False:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        FirefluxSquadAttackIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref="",
-                            accept_optional=False,
-                            stack_ref=stack_ref,
-                        ),
-                    )
+                return intent_completion(
+                    intent=FirefluxSquadAttackIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref="",
+                        accept_optional=False,
+                        stack_ref=stack_ref,
+                    ),
                 )
             raw = response.get("target_ref") or response.get("selected") or ""
             if isinstance(raw, (list, tuple)):
@@ -170,16 +162,14 @@ class FirefluxSquadChoiceHandler:
             raise SemanticChoiceError(f"{FIREFLUX_SQUAD_NAME}: unsupported choice response type {type(response).__name__}")
 
         if not selected:
-            return SemanticChoiceCompletion(
-                intents=(
-                    FirefluxSquadAttackIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        accept_optional=False,
-                        stack_ref=stack_ref,
-                    ),
-                )
+            return intent_completion(
+                intent=FirefluxSquadAttackIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    accept_optional=False,
+                    stack_ref=stack_ref,
+                ),
             )
 
         if selected == source_ref:
@@ -187,16 +177,14 @@ class FirefluxSquadChoiceHandler:
         if selected not in legal_targets:
             raise SemanticChoiceError(f"{FIREFLUX_SQUAD_NAME}: {selected!r} is not a legal attacking creature you control")
 
-        return SemanticChoiceCompletion(
-            intents=(
-                FirefluxSquadAttackIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=selected,
-                    accept_optional=True,
-                    stack_ref=stack_ref,
-                ),
-            )
+        return intent_completion(
+            intent=FirefluxSquadAttackIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=selected,
+                accept_optional=True,
+                stack_ref=stack_ref,
+            ),
         )
 
 

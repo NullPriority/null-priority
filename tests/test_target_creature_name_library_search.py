@@ -1,5 +1,6 @@
 """Search the controller's actual library using the current legal creature name."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,16 +26,11 @@ PACK_HUNT = "Pack Hunt"
 
 
 class TargetCreatureNameLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-creature-name-search.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/target-creature-name-library-search-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current creature name search", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="target-creature-name-search.sqlite3",
+        sources=("target-creature-name-library-search-cards.json",),
+        deck_name="Current creature name search",
+    )
 
     def test_complete_originals_keep_distinct_targets_quantities_and_destinations(self):
         for name in (BIFURCATE, PACK_HUNT):
@@ -86,9 +83,7 @@ class TargetCreatureNameLibrarySearchTests(InheritedNativeFixture, unittest.Test
             bounce = self.add(engine, "Unsummon", seat="B", zone="hand")
             self.add(engine, "Island", seat="B")
             self.assert_closed(game, bounce)
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "G": 1})
         self.cast_for(game, "A", source, [target.ref])
         return game, source, target, rats, wrong, bounce
 
@@ -121,8 +116,7 @@ class TargetCreatureNameLibrarySearchTests(InheritedNativeFixture, unittest.Test
         self.assertEqual(digest, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         shuffles = self.shuffle_count(game)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         chosen = game.state.cards[rats[0].object_id]
         self.assertEqual(("battlefield", "A"), (chosen.zone, chosen.controller))
         self.assertTrue(all(game.state.cards[rat.object_id].zone == "library" for rat in rats[1:]))
@@ -151,8 +145,7 @@ class TargetCreatureNameLibrarySearchTests(InheritedNativeFixture, unittest.Test
         game, _, _, rats, wrong, _ = self.scene(BIFURCATE, 61341903)
         self.pending_search(game, rats, wrong, 1)
         before = self.shuffle_count(game)
-        result = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertEqual(before + 1, self.shuffle_count(game))
         self.assertTrue(all(game.state.cards[r.object_id].zone == "library" for r in rats))
         self.replay(game, load=True)
@@ -185,8 +178,7 @@ class TargetCreatureNameLibrarySearchTests(InheritedNativeFixture, unittest.Test
         doubling = self.add(engine, "Doubling Season")
         for card in (source, anchor, candidate, scales, doubling):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
         self.cast_for(game, "A", source, [anchor.ref])
         self.pending_search(game, [candidate], wrong, 1)
         shuffles = self.shuffle_count(game)
@@ -203,8 +195,7 @@ class TargetCreatureNameLibrarySearchTests(InheritedNativeFixture, unittest.Test
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         retained = game.state.cards[candidate.object_id]
         self.assertEqual(("battlefield", 6), (retained.zone, retained.counters.get("+1/+1")))

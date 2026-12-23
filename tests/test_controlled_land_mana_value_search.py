@@ -1,5 +1,6 @@
 """Private search resolution uses the original controller's live land count."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from dataclasses import replace
@@ -45,12 +46,7 @@ class ControlledLandManaValueSearchTests(InheritedNativeFixture, unittest.TestCa
             files.append(file)
         path = folder / "controlled-land-search.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(BESEECH, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Beseech the Queen', land='Generic Bound Plains')
 
     def test_beseech_the_queen_uses_live_control_and_reveals_only_the_selected_card(self):
         game = self.session(311397)

@@ -1,5 +1,6 @@
 """Native channel legality and temporary haste on the committed token set."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
@@ -30,20 +32,14 @@ PROFILE = "commander_review"
 
 
 class FixedCreatedTokenHasteTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-created-token-haste.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-created-token-haste-cards.json", fixtures / "howlsquad-heavy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Created-token haste", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="fixed-created-token-haste.sqlite3",
+        sources=(
+            "fixed-created-token-haste-cards.json",
+            "howlsquad-heavy-cards.json",
+        ),
+        deck_name="Created-token haste",
+    )
 
     def start(self, game, *cards, **kwargs):
         for card in cards:
@@ -60,8 +56,7 @@ class FixedCreatedTokenHasteTests(InheritedNativeFixture, unittest.TestCase):
         return [action for action in self.actions(game) if action["id"].startswith("activate:" + card.ref + ":")]
 
     def act_ok(self, game, seat, request):
-        result = game.act("pilot:" + seat, request)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, request)
 
     def tokens(self, game):
         return {card.object_id: card for card in game.state.cards.values()
@@ -255,8 +250,7 @@ class FixedCreatedTokenHasteTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({"GENERIC": 1, "R": 1}, offer["cost_summary"]["m"])
         command = {"action_id": offer["id"], "pay": "auto"}
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:B", command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:B", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.act_ok(game, "A", command)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
@@ -331,8 +325,7 @@ class FixedCreatedTokenHasteTests(InheritedNativeFixture, unittest.TestCase):
                     break
             else:
                 self.fail("The actual pending channel action did not reach the injected grant failure")
-        outcome = game.act(principal, command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, principal, command)
         self.assertEqual(2, len(self.tokens(game)))
         self.assertTrue(all(has_effective_haste(game.engine, card) for card in self.tokens(game).values()))
         self.replay(game, load=True)
@@ -454,10 +447,7 @@ class CastManaValueCreatedHasteTests(InheritedNativeFixture, unittest.TestCase):
         })
         prior, = (card.object_id for card in game.state.cards.values() if card.is_token)
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, observer)
-        self.assert_closed(game, counter)
-        self.prepare(game, actor=actor, active=actor, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, observer, counter, actor=actor, active=actor, mana={"C": 2})
         self.cast_for(game, actor, spell)
         from quorune.cast_event_amounts import committed_cast_mana_value_facts
 

@@ -1,4 +1,6 @@
 """Pinned CR119.3/608.2h: simultaneous life loss reads independent live counts."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 import json,unittest
@@ -482,20 +484,17 @@ class PerPlayerQueryLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
 
 
 class EndStepOpponentLifeLossNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'end-step-opponent-life-loss.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE,
-            ROOT / 'tests/fixtures/life-gain-prohibition-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        name = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Current turn life loss', [
-            DeckEntry(name, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], [name])
+    setUpClass = native_fixture.native_database_setup(
+        filename='end-step-opponent-life-loss.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'per-player-query-life-cards.json',
+            'life-gain-prohibition-cards.json',
+        ),
+        deck_name='Current turn life loss',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def save_witness(self, game, case, *, load=False):
         import os
@@ -604,8 +603,7 @@ class EndStepOpponentLifeLossNativeTests(InheritedNativeFixture, unittest.TestCa
         heal = self.add(game.engine, 'Revitalize', seat='B', zone='hand')
         self.assert_closed(game, archfiend)
         self.assertIn('flying', game.engine._combat_keywords(archfiend))
-        self.prepare(game, active='B', actor='B', mana={'R':1,'C':1,'W':1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active='B', actor='B', mana={'R':1,'C':1,'W':1})
         self.cast(game, 'B', bolt, ['B'])
         self.assertIsNone(self.resolve(game))
         before_draw = len(game.state.players['B'].zones['hand'])

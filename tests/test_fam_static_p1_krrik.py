@@ -6,6 +6,7 @@ is registered; verified end-to-end under a synthetic registry copy with live
 casting, K'rrik's +1/+1 cast trigger, activated ability payment, negative filters,
 life cap enforcement, and `replay(load=True)`.
 """
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
@@ -209,8 +210,7 @@ class FamilyStaticP1KrrikTests(InheritedNativeFixture, unittest.TestCase):
             life_before = e.state.players["A"].life
 
             # Cast Dark Ritual ({B} instant!) with 0 mana, paying 2 life via K'rrik.
-            self.prepare(game, actor="A", active="A", mana={})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
             ritual_action = next(
                 a for a in self._legal_actions(game)
                 if a.get("action") in ("cast", "cast_spell") and a.get("card") == ritual.ref
@@ -225,8 +225,7 @@ class FamilyStaticP1KrrikTests(InheritedNativeFixture, unittest.TestCase):
             self.replay(game, load=True)
 
             # Cast Murder ({1}{B}{B} instant!) paying {1} + 4 life (both {B} pips replaced).
-            self.prepare(game, actor="A", active="A", mana={"W": 1})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"W": 1})
             murder_action = next(
                 a for a in self._legal_actions(game)
                 if a.get("action") in ("cast", "cast_spell") and a.get("card") == murder.ref
@@ -255,8 +254,7 @@ class FamilyStaticP1KrrikTests(InheritedNativeFixture, unittest.TestCase):
 
             # With full life, cast Phyrexian Obliterator ({B}{B}{B}{B}) for 0 mana + 8 life.
             e.state.players["A"].life = life_before
-            self.prepare(game, actor="A", active="A", mana={})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
             oblit_action = next(
                 a for a in self._legal_actions(game)
                 if a.get("action") in ("cast", "cast_spell") and a.get("card") == oblit.ref
@@ -306,8 +304,7 @@ class FamilyStaticP1KrrikTests(InheritedNativeFixture, unittest.TestCase):
             life_before = e.state.players["A"].life
 
             # 0 mana, full life -> activate {B}: +1/+1 until EOT by paying 2 life!
-            self.prepare(game, actor="A", active="A", mana={})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
             pump_action = next(
                 a for a in self._legal_actions(game)
                 if a.get("action") == "activate" and a.get("source") == shade.ref

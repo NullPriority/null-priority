@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Static Prison (linked exile + {E}{E}, first-main sacrifice unless {E})."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -124,8 +125,7 @@ class FamP1StaticPrisonTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertTrue(res.ok, res.summary)
                 continue
             self.assertIn(pending.kind, commands)
-            res = current_game.act(principal, commands[pending.kind])
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, current_game.act, principal, commands[pending.kind])
         self.fail("Expected first main phase maintenance did not arrive")
 
     def test_fam_p1_static_prison_fails_closed_under_default_registry(self):
@@ -198,12 +198,10 @@ class FamP1StaticPrisonTests(InheritedNativeFixture, unittest.TestCase):
         prison = self.add(game.engine, "Static Prison", seat="A", zone="hand", ref="prison")
         bears = self.add(game.engine, "Grizzly Bears", seat="B", ref="bears")
         game.state.players["A"].mana_pool["W"] = 1
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
 
         # Cast Static Prison and resolve its ETB trigger targeting opponent's Grizzly Bears.
-        res = game.act("pilot:A", {"action_id": f"cast:{prison.ref}", "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"cast:{prison.ref}", "pay": "auto"})
         self.resolve(game)
         # Respond to ETB target selection if pending.
         pending = game.state.pending_decision
@@ -229,8 +227,7 @@ class FamP1StaticPrisonTests(InheritedNativeFixture, unittest.TestCase):
             and g.state.active_player == "A",
         )
         self.assertIsNotNone(pending)
-        res_pay = game.act("pilot:A", {"action_id": "choose", "choice": "pay"})
-        self.assertTrue(res_pay.ok, res_pay.summary)
+        res_pay = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "pay"})
         self.assertEqual(1, game.state.players["A"].energy)
         self.assertEqual("battlefield", game.state.cards[prison.object_id].zone)
         self.assertEqual("exile", game.state.cards[bears.object_id].zone)
@@ -246,8 +243,7 @@ class FamP1StaticPrisonTests(InheritedNativeFixture, unittest.TestCase):
             and g.state.active_player == "A",
         )
         self.assertIsNotNone(pending2)
-        res_decline = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(res_decline.ok, res_decline.summary)
+        res_decline = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual(1, game.state.players["A"].energy)
         self.assertEqual("graveyard", game.state.cards[prison.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[bears.object_id].zone)
@@ -260,11 +256,9 @@ class FamP1StaticPrisonTests(InheritedNativeFixture, unittest.TestCase):
         prison = self.add(game.engine, "Static Prison", seat="A", zone="hand", ref="prison")
         bears = self.add(game.engine, "Grizzly Bears", seat="B", ref="bears")
         game.state.players["A"].mana_pool["W"] = 1
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
 
-        res = game.act("pilot:A", {"action_id": f"cast:{prison.ref}", "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"cast:{prison.ref}", "pay": "auto"})
         self.resolve(game)
         pending = game.state.pending_decision
         if pending is not None and pending.kind != "priority":
@@ -283,8 +277,7 @@ class FamP1StaticPrisonTests(InheritedNativeFixture, unittest.TestCase):
                 and g.state.active_player == "A",
             )
             self.assertIsNotNone(pending)
-            res_pay = game.act("pilot:A", {"action_id": "choose", "choice": "pay"})
-            self.assertTrue(res_pay.ok, res_pay.summary)
+            res_pay = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "pay"})
             self.assertEqual(expected_after, game.state.players["A"].energy)
             self.assertEqual("battlefield", game.state.cards[prison.object_id].zone)
         # Next real first main phase with 0 energy -> auto-sacrifice without prompt!

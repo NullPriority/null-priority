@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_faction_entry_trigger as faction
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -25,19 +26,16 @@ ORACLE = "cc9088c4-6f6b-4a1a-90f1-794eb1e938c6"
 class PairedEntryGames(InheritedNativeFixture, unittest.TestCase):
     commit_faction = faction.FactionEntryTriggerTests.commit_faction
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "paired-entry.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "priority23-cards.json"], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paired entry", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="paired-entry.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "priority23-cards.json",
+        ),
+        deck_name="Paired entry",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def enter(self, game, choice):
         source = self.add(game.engine, NAME, zone="hand")

@@ -1,5 +1,6 @@
 """Native evidence for typed off-battlefield self creature characteristics."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -94,13 +95,11 @@ class OffBattlefieldSelfCreatureTests(unittest.TestCase):
         self.assertEqual(source.zone, "command")
         self.assert_live_shape(session, source, creature=True)
         for principal in tuple(session.pending_principals()):
-            action = session.act(principal, {"a": "keep"})
-            self.assertTrue(action.ok, action.summary)
+            action = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         reducer = self.add(session.engine, REDUCER)
         self.assertEqual(reducer.zone, "battlefield")
         private = self.add(session.engine, SOURCE, seat="D", zone="hand", ref="hidden-cedar")
-        self.prepare(session, mana={"W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 1})
         command_incarnation = source.logical_object_id
         command = {"action_id": "cast:" + source.ref, "pay": "manual", "payment": {"W": 1}}
         before = authoritative_state_hash(session.state)
@@ -108,8 +107,7 @@ class OffBattlefieldSelfCreatureTests(unittest.TestCase):
         self.assertEqual(authoritative_state_hash(session.state), before)
         offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertTrue(any(row["id"] == command["action_id"] for row in offered))
-        action = session.act("pilot:A", command)
-        self.assertTrue(action.ok, action.summary)
+        action = scenario.accepted_action(self, session.act, "pilot:A", command)
         on_stack = session.state.cards[source_id]
         self.assertEqual(on_stack.zone, "stack")
         self.assert_live_shape(session, on_stack, creature=True)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -164,8 +165,7 @@ class BandingRuntimeTests(unittest.TestCase):
         wall = self.add(game.engine, "Generic Band Wall", seat="B")
         for card in (first, second, bear, drake):
             card.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.advance(game, lambda g: g.state.pending_decision is not None
                      and g.state.pending_decision.kind == "combat.attackers")
         attacks = {first.ref: "B", bear.ref: "B", second.ref: "C", drake.ref: "C"}
@@ -213,8 +213,7 @@ class BandingRuntimeTests(unittest.TestCase):
                 validate_state_versions({'format': provenance}, session.state)
                 with self.assertRaisesRegex(ValueError, 'Ninjutsu band retention provenance'):
                     validate_state_versions({'format': {**provenance, marker: 1 if legacy else 0}}, session.state)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 self.attack(session, {card.ref: 'B' for card in (hero, partner, solo)}, [[hero.ref, partner.ref]])
                 band, = session.state.combat.attack_bands
                 self.blockers(session)
@@ -280,8 +279,7 @@ class BandingRuntimeTests(unittest.TestCase):
         hero = self.add(game.engine, 'Benalish Hero', seat='B')
         wall = self.add(game.engine, 'Generic Band Wall', seat='B')
         private = self.add(game.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, {attacker.ref: 'B'})
         self.blockers(game)
         self.block(game, {hero.ref: attacker.ref, wall.ref: attacker.ref})
@@ -566,8 +564,7 @@ class LegendaryBandGrantTests(unittest.TestCase):
         self.assertTrue(self.binding(game, grant)["strict_capability_ready"])
         for card in (leader, red, green, ordinary):
             card.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.advance(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]["banding"]
         self.assertEqual([leader.ref], ctx["legendary_band_leaders"])
@@ -607,8 +604,7 @@ class LegendaryBandGrantTests(unittest.TestCase):
         extra = self.add(game.engine, self.wall, seat="B")
         attacker = self.add(game.engine, self.ordinary)
         attacker.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, {attacker.ref: "B"})
         self.blockers(game)
         self.block(game, {card.ref: attacker.ref for card in (leader, partner, extra)})
@@ -644,8 +640,7 @@ class LegendaryBandGrantTests(unittest.TestCase):
         blocker = self.add(game.engine, self.wall, seat="B")
         private = self.add(game.engine, self.ordinary, seat="C", zone="hand")
         leader.acquired_control_turn_count = partner.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, {leader.ref: "B", partner.ref: "B"}, [[partner.ref, leader.ref]])
         self.blockers(game)
         self.block(game, {blocker.ref: partner.ref})
@@ -696,8 +691,7 @@ class LegendaryBandGrantTests(unittest.TestCase):
                 attacker = self.add(game.engine, self.ordinary, ref="band-ordinary-attacker")
                 attacker.acquired_control_turn_count = -1
                 self.assertTrue(self.binding(game, grant)["strict_capability_ready"])
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, {attacker.ref: "B"})
                 self.assertFalse(game.state.combat.attack_bands)
                 self.blockers(game)

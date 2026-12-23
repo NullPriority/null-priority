@@ -1,4 +1,5 @@
 """Native evidence for a power-bounded trample and combat draw grant."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -127,8 +128,7 @@ class PowerBoundedCombatGrantTests(InheritedNativeFixture, unittest.TestCase):
     def begin(self, game, heirloom, *, active="A", mana=None):
         self.assert_closed(game, heirloom)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, mana=mana)
 
     def submit(self, game, seat, command):
         result = game.act("pilot:" + seat, command)

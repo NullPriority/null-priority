@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 import unittest
 from quorune.rules.capabilities import load_default_capability_registry
 
@@ -138,8 +139,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
                 hidden = session.state.cards[card.object_id]
                 self.assertTrue(is_cloaked(hidden))
                 identity = hidden.logical_object_id
-                self.prepare(session, mana={"G": 2, "C": 5})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"G": 2, "C": 5})
                 actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 routes = {a["method"]: a["id"] for a in actions if a.get("action") == "turn_face_up"}
                 self.assertEqual({"cloak", "megamorph"}, set(routes))

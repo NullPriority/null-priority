@@ -10,6 +10,7 @@ Covers:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -83,11 +84,10 @@ class NobleQuarryTests(unittest.TestCase):
                 and s.state.pending_decision.kind == "combat.attackers"
             ),
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "attack", "attackers": {card.ref: "B" for card in attackers}},
         )
-        self.assertTrue(result.ok, result.summary)
         self.until(
             session,
             lambda s: (
@@ -185,9 +185,7 @@ class NobleQuarryTests(unittest.TestCase):
         private = self.add(session.engine, "Twiddle", seat="C", zone="hand", ref="private-c")
 
         other.acquired_control_turn_count = -1
-        self.assert_closed(session, quarry)
-        self.prepare(session, mana={"C": 2, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, quarry, mana={"C": 2, "G": 1})
         self.cast(session, "A", quarry, [])
         self.assertIsNone(self.resolve(session))
 
@@ -210,15 +208,14 @@ class NobleQuarryTests(unittest.TestCase):
 
         # Partial block is rejected and does not mutate authoritative state
         before = authoritative_state_hash(session.state)
-        denied = session.act(
+        denied = scenario.rejected_action(self, session.act,
             "pilot:B",
             {"action_id": "block", "blocks": {first.ref: current_quarry.ref}},
         )
-        self.assertFalse(denied.ok, denied.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
         # Full legal block (both able blockers block Quarry; tapped creature exempted) succeeds
-        committed = session.act(
+        committed = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "block",
@@ -228,7 +225,6 @@ class NobleQuarryTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(committed.ok, committed.summary)
         self.replay(session, load=True)
 
     def test_bestowed_noble_quarry_grants_bonus_and_requires_all_able_blockers(self) -> None:
@@ -243,12 +239,10 @@ class NobleQuarryTests(unittest.TestCase):
         private = self.add(session.engine, "Twiddle", seat="D", zone="hand", ref="private-d")
 
         body.acquired_control_turn_count = other.acquired_control_turn_count = -1
-        self.assert_closed(session, quarry)
-        self.prepare(session, mana={"C": 5, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, quarry, mana={"C": 5, "G": 1})
         self.priority(session, "A")
         offered = self.action(session, "A", session.state.cards[quarry.object_id])
-        cast_res = session.act(
+        cast_res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": offered["id"],
@@ -257,7 +251,6 @@ class NobleQuarryTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(cast_res.ok, cast_res.summary)
         self.assertIsNone(self.resolve(session))
 
         current_quarry = session.state.cards[quarry.object_id]
@@ -280,15 +273,14 @@ class NobleQuarryTests(unittest.TestCase):
 
         # Partial block is rejected and does not mutate authoritative state
         before = authoritative_state_hash(session.state)
-        denied = session.act(
+        denied = scenario.rejected_action(self, session.act,
             "pilot:B",
             {"action_id": "block", "blocks": {first.ref: current_body.ref}},
         )
-        self.assertFalse(denied.ok, denied.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
         # Full legal block (both able blockers block enchanted creature; tapped exempted) succeeds
-        committed = session.act(
+        committed = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "block",
@@ -298,7 +290,6 @@ class NobleQuarryTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(committed.ok, committed.summary)
         self.replay(session, load=True)
 
 

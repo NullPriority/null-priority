@@ -1,4 +1,5 @@
 """Resolution land choices retain non-target semantics and exact minima."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -205,9 +206,7 @@ class AnnouncedXDrawReplacementNativeTests(InheritedNativeFixture, unittest.Test
         ], ["Isamaru, Hound of Konda"])
 
     def announce(self, game, source, x):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": x, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": x, "U": 2})
         offer = self.action(game, "A", source)
         outcome = game.act("pilot:A", {"action_id": offer["id"], "x": x, "pay": "auto"})
         self.assertTrue(outcome.ok, outcome.summary)
@@ -220,8 +219,7 @@ class AnnouncedXDrawReplacementNativeTests(InheritedNativeFixture, unittest.Test
         from quorune.record import authoritative_state_hash
 
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_below_threshold_draws_exactly_x_and_exiles_including_zero(self):
@@ -286,15 +284,13 @@ class AnnouncedXDrawReplacementNativeTests(InheritedNativeFixture, unittest.Test
         self.reject(game, "A", {"action_id": "choose", "objects": [decoy.ref]})
 
         zero = self.replay(game, load=True)
-        result = zero.act("pilot:A", {"action_id": "choose", "objects": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, zero.act, "pilot:A", {"action_id": "choose", "objects": []})
         self.assertEqual("exile", zero.state.cards[source.object_id].zone)
         self.assertTrue(all(zero.state.cards[land.object_id].tapped for land in lands))
         self.assertIsNone(effective_maximum_hand_size(zero.engine, "A"))
         self.replay(zero, load=True)
 
-        result = game.act("pilot:A", {"action_id": "choose", "objects": objects[:5]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": objects[:5]})
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         self.assertEqual([False] * 5 + [True], [game.state.cards[land.object_id].tapped for land in lands])
         self.assertIsNone(effective_maximum_hand_size(game.engine, "A"))

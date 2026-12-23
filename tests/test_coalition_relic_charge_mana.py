@@ -1,5 +1,6 @@
 """Coalition Relic pays mana only for charge counters its trigger removes."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from dataclasses import replace
@@ -44,12 +45,7 @@ class CoalitionRelicChargeManaTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "coalition-relic.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(RELIC, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Coalition Relic', land='Generic Bound Plains')
 
     def test_coalition_relic_removes_charge_before_allocating_different_colors_and_checks_departure(self):
         from test_scheduled_player_triggers import ScheduledPlayerTriggerRuntimeTests

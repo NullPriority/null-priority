@@ -1,5 +1,6 @@
 """The chosen original creature is exempt from one resolved combat shield."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.damage_prevention_scope import DamageModifierError, DamagePreventionScope
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,22 +26,16 @@ ORIGINAL = "Terrifying Presence"
 
 
 class CombatPreventionExcludedTargetIncarnationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "combat-prevention-excluded-target-incarnation.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "combat-prevention-excluded-target-incarnation-cards.json",
-            fixtures / "combat-prevention-source-power-ceiling-cards.json",
-            fixtures / "opponent-life-gain-self-counters-cards.json",
-            fixtures / "opponent-life-gain-to-loss-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Exempt original combat source", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="combat-prevention-excluded-target-incarnation.sqlite3",
+        sources=(
+            "combat-prevention-excluded-target-incarnation-cards.json",
+            "combat-prevention-source-power-ceiling-cards.json",
+            "opponent-life-gain-self-counters-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Exempt original combat source",
+    )
 
     def test_complete_original_uses_one_creature_target_and_the_original_damage_scope(self):
         bound, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -121,8 +117,7 @@ class CombatPreventionExcludedTargetIncarnationTests(InheritedNativeFixture, uni
         attacker.acquired_control_turn_count = -1
         for card in (source, exempt, attacker, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1, "U": 1})
         self.cast_for(game, "A", source, [exempt.ref], reserve={"U": 1})
         self.cast_for(game, "A", bounce, [exempt.ref])
         self.resolve_top(game)

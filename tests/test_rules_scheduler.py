@@ -15,6 +15,7 @@ from unittest import mock
 
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.rules_corpus import (
     CORPUS_OPERATIONS,
     execute_rules_corpus_operation,
@@ -686,6 +687,63 @@ class AdmissionRecoveryHistoryTests(unittest.TestCase):
 
 
 class CohortPrefilterTests(unittest.TestCase):
+    def test_cohort_record_lookup_preserves_falsey_records_and_missing_errors(self):
+        from scripts import work_selection_cohort_measurements as measurements
+
+        records = mock.Mock()
+        records.get.return_value = {}
+        self.assertIs(records.get.return_value,
+                      measurements._pinned_cohort_record(records, "fixture:empty"))
+        records.get.assert_called_once_with("fixture:empty")
+        for records in ({}, {"fixture:missing": None}):
+            with self.subTest(records=records), self.assertRaisesRegex(
+                measurements.WorkSelectionCohortMeasurementError,
+                "^Cohort measurement lacks pinned card fixture:missing$",
+            ):
+                measurements._pinned_cohort_record(records, "fixture:missing")
+
+    def test_cohort_floor_preserves_threshold_order_and_disjunction(self):
+        from scripts import work_selection_cohort_measurements as measurements
+
+        fields = ("minimum_complete_card_gain", "minimum_exact_ability_gain",
+                  "minimum_material_residual_reduction")
+        limits = dict(zip(fields, ("5", "8", "13")))
+        for gains, expected in (((5, 0, 0), True), ((0, 8, 0), True),
+                                ((0, 0, 13), True), ((4, 7, 12), False)):
+            with self.subTest(gains=gains):
+                self.assertIs(expected, measurements._cohort_reaches_floor(limits, *gains))
+        self.assertTrue(measurements._cohort_reaches_floor({fields[0]: "5"}, 5, 0, 0))
+        self.assertTrue(measurements._cohort_reaches_floor(
+            {fields[0]: "5", fields[1]: "8"}, 4, 8, 0))
+        with self.assertRaises(KeyError) as error:
+            measurements._cohort_reaches_floor({}, 99, 99, 99)
+        self.assertEqual((fields[0],), error.exception.args)
+        with self.assertRaises(ValueError):
+            measurements._cohort_reaches_floor({fields[0]: "invalid"}, 99, 99, 99)
+
+    def test_cohort_node_index_keeps_all_faces_last_duplicate_and_live_compiler(self):
+        from scripts import work_selection_cohort_measurements as measurements
+
+        first = SimpleNamespace(node_id="same", exact=True)
+        unresolved = SimpleNamespace(node_id="unresolved", exact=False)
+        last = SimpleNamespace(node_id="same", exact=False)
+        compiled = SimpleNamespace(faces=(SimpleNamespace(nodes=(first, unresolved)),
+                                          SimpleNamespace(nodes=(last,))))
+        record, registry = object(), object()
+        with mock.patch.object(measurements, "compile_oracle_card", return_value=compiled) as compile_card:
+            actual, nodes = measurements._compile_cohort_nodes(record, registry)
+            compile_card.assert_called_once_with(record, capability_registry=registry,
+                                                 capability_profile="commander_review")
+        self.assertIs(compiled, actual)
+        self.assertEqual(["same", "unresolved"], list(nodes))
+        self.assertIs(last, nodes["same"])
+        self.assertIs(unresolved, nodes["unresolved"])
+        error = RuntimeError("compile failed before indexing")
+        with mock.patch.object(measurements, "compile_oracle_card", side_effect=error):
+            with self.assertRaises(RuntimeError) as raised:
+                measurements._compile_cohort_nodes(record, registry)
+        self.assertIs(error, raised.exception)
+
     def record(self):
         return CardRecord(
             oracle_id="fixture:cohort-cache", name="Cohort Cache Witness",
@@ -6469,26 +6527,13 @@ class RulesSchedulerTests(unittest.TestCase):
                 self.assertFalse(_matches_probe(probe_id, source))
 
         family = "continuous_layer:continuous-effect-layers-and-dependencies"
-        record = CardRecord(
+        record = minimal_card_record(
             oracle_id="static-action-legality-fixture",
             name="Static Action Legality Fixture",
             mana_cost="{3}",
             mana_value=3.0,
             type_line="Enchantment",
             oracle_text="Each player can't cast more than one spell each turn.",
-            power=None,
-            toughness=None,
-            loyalty=None,
-            defense=None,
-            colors=(),
-            color_identity=(),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         measured = build_work_selection_cohort_measurements(
             frontier={
@@ -6539,7 +6584,7 @@ class RulesSchedulerTests(unittest.TestCase):
             "event_binding:intervening-if-and-reflexive-trigger-grammar",
             "event_binding:normalized-event-binding",
         ]
-        record = CardRecord(
+        record = minimal_card_record(
             oracle_id="public-intervening-if-trigger-fixture",
             name="Public Intervening If Trigger Fixture",
             mana_cost="{2}{U}",
@@ -6551,17 +6596,9 @@ class RulesSchedulerTests(unittest.TestCase):
             ),
             power="2",
             toughness="2",
-            loyalty=None,
-            defense=None,
             colors=("U",),
             color_identity=("U",),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
             released_at="2026-09-28",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         measured = build_work_selection_cohort_measurements(
             frontier={

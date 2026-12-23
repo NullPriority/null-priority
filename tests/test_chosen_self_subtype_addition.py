@@ -1,4 +1,5 @@
 """Linked self creature types have a prospective entry and a live layer-four result."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -133,8 +134,7 @@ class ChosenSelfSubtypeAdditionTests(InheritedNativeFixture, unittest.TestCase):
 
     def _start(self, game, mana):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _choose(self, game, command, *, actor="A"):
         before = authoritative_state_hash(game.state)

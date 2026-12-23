@@ -1,4 +1,5 @@
 """Direct CR 702 witnesses using the existing engine fixtures."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -31,8 +32,7 @@ class CounterCosts(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(session.state.cards[card.object_id].tapped)
         self.assertEqual(white - 1, session.state.players["A"].mana_pool.get("W", 0))
         self.assertEqual(0, recipient.counters.get("+1/+1", 0))
@@ -75,8 +75,7 @@ class SeparateTriggers(unittest.TestCase):
         card = helper.add(session.engine, "Bare Clock", zone="hand")
         action = helper.ready(session, card, {"W": 1})
         helper.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         helper.resolve(session)
         self.assertEqual("battlefield", card.zone)
         self.assertEqual(0, card.counters.get("time", 0))
@@ -100,8 +99,7 @@ class SeparateTriggers(unittest.TestCase):
         card = helper.add(session.engine, "Generic Repeated Vanishing", zone="hand")
         action = helper.ready(session, card, {"W": 1})
         helper.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         helper.resolve(session)
         while getattr(session.state.pending_decision, "kind", None) == "replacement.order":
             option = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"][0]["id"]
@@ -131,10 +129,9 @@ class SeparateTriggers(unittest.TestCase):
         spell = helper.add(session.engine, "Unsummon", zone="hand")
         action = helper.ready(session, spell, {"U": 1, "W": 2})
         helper.checkpoint(session)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": action["id"], "targets": [target.ref], "pay": "auto"
         })
-        self.assertTrue(result.ok, result.summary)
         helper.order_triggers(session)
         self.assertEqual(3, len(session.state.stack))
         self.assertEqual(2, len({item.semantic_key for item in session.state.stack
@@ -143,8 +140,7 @@ class SeparateTriggers(unittest.TestCase):
             if getattr(session.state.pending_decision, "kind", None) != "semantic.choice":
                 helper.resolve(session)
             self.assertEqual("semantic.choice", session.state.pending_decision.kind)
-            result = session.act("pilot:A", {"action_id": "choose", "pay": payment})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": payment})
         helper.resolve(session)
         self.assertEqual([43, 39, 39, 39], [session.state.players[s].life for s in "ABCD"])
         helper.replay(session)
@@ -227,8 +223,7 @@ class SeparateTriggers(unittest.TestCase):
             session.commands.clear()
             session.decisions.clear()
             command = {"a": "block", "blk": {blocker: source.ref} if block else {}}
-            result = session.act("pilot:C", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:C", command)
             items = [item for item in state.stack if item.semantic_key == program.key]
             self.assertEqual(int(block), len(items))
             if block:

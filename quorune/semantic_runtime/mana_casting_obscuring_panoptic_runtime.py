@@ -36,6 +36,7 @@ from ..trigger_participation import (
 )
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -511,14 +512,9 @@ def execute_obscuring_aether_face_down_intent(
     """Turn the exact Obscuring Aether permanent incarnation face down as a 2/2 creature."""
     from ..zone_transitions import ZoneTransitionOwner
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Obscuring Aether requires its current resolving activated ability")
+    item = _require_current_resolving_item(
+        sink, intent, 'Obscuring Aether requires its current resolving activated ability'
+    )
 
     card = sink.state.cards.get(intent.source_object_id)
     if (
@@ -605,14 +601,9 @@ def execute_panoptic_projektor_cost_reduction_intent(
     intent: PanopticProjektorCostReductionIntent,
 ) -> str:
     """Record a one-shot turn-scoped face-down creature spell cost reduction for ``intent.actor``."""
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Panoptic Projektor requires its current resolving activated ability")
+    item = _require_current_resolving_item(
+        sink, intent, 'Panoptic Projektor requires its current resolving activated ability'
+    )
 
     stats = sink.state.players[intent.actor].stats
     current_turn = sink.state.turn_sequence
@@ -713,14 +704,9 @@ def execute_showstopping_surprise_intent(
     from ..rules.morph_actions import dispatch_permanent_turn_face_up
     from ..zone_transitions import ZoneTransitionOwner
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Showstopping Surprise requires its current resolving spell")
+    item = _require_current_resolving_item(
+        sink, intent, 'Showstopping Surprise requires its current resolving spell'
+    )
 
     try:
         target = sink._resolve_object(intent.actor, intent.target_ref, zones={"battlefield"})

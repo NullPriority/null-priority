@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_vanishing_rules as upkeep_witness
 import test_discard_effect_origin as discard_witness
 from quorune.carddb import CardDatabase
@@ -140,17 +142,11 @@ class DrawDiscardReplacementModelTests(unittest.TestCase):
 
 
 class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "discard-draw.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/draw-discard-replacement-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Draw discard test", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="discard-draw.sqlite3",
+        sources=("draw-discard-replacement-cards.json",),
+        deck_name="Draw discard test",
+    )
 
     def _library_prefix(self, game, names, *, seat="A"):
         for object_id in tuple(game.state.players[seat].zones["library"]):
@@ -164,8 +160,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual("draw.replacement", game.state.pending_decision.kind)
         options = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["options"]
         choice, = [option["id"] for option in options if option["id"] != "draw"]
-        response = game.act("pilot:" + seat, {"action_id": "choose", "choice": choice})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "choice": choice})
         self.assertEqual("draw.library_kind", game.state.pending_decision.kind)
         self.assertEqual(["pilot:" + seat], game.pending_principals())
 
@@ -176,10 +171,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         first, second, match, tail = self._library_prefix(
             game, ("Reach Through Mists", "Divination", "Island", "Plains"),
         )
-        self.assert_closed(game, source)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, spell, mana={"C": 2, "U": 1})
         self.cast_for(game, "A", spell)
         self.assertIsNotNone(self.resolve(game))
         self._abundance_offer(game)
@@ -189,8 +181,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertNotIn(tail.ref, json.dumps(game.packet("pilot:A", full=True)["decision"]))
         game = self.replay(game, load=True)
-        response = game.act("pilot:A", {"action_id": "choose", "category": "land"})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "category": "land"})
         self.assertEqual("draw.library_bottom", game.state.pending_decision.kind)
         self.assertEqual(0, self._draws(game))
         self.assertEqual("hand", game.state.cards[match.object_id].zone)
@@ -205,8 +196,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertTrue(response.ok, response.summary)
         self.assertEqual([second.object_id, first.object_id], game.state.players["A"].zones["library"][:2])
         self.assertEqual("draw.replacement", game.state.pending_decision.kind)
-        response = game.act("pilot:A", {"action_id": "choose", "choice": "draw"})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "draw"})
         self.assertEqual("hand", game.state.cards[tail.object_id].zone)
         self.assertEqual(1, self._draws(game))
         self.replay(game, load=True)
@@ -216,14 +206,11 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         source = self.add(game.engine, "Abundance")
         spell = self.add(game.engine, "Reach Through Mists", zone="hand")
         first, second = self._library_prefix(game, ("Island", "Plains"))
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1})
         self.cast_for(game, "A", spell)
         self.assertIsNotNone(self.resolve(game))
         self._abundance_offer(game)
-        response = game.act("pilot:A", {"action_id": "choose", "category": "nonland"})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "category": "nonland"})
         self.assertEqual("draw.library_bottom", game.state.pending_decision.kind)
         game = self.replay(game, load=True)
         response = game.act("pilot:A", {"action_id": "order", "order": [first.ref, second.ref]})
@@ -243,8 +230,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(game.state.stack)
         self._abundance_offer(game)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "category": "land"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "category": "land"})
         self.assertTrue(game.state.players["A"].in_game)
         self.assertEqual([], game.state.players["A"].zones["library"])
         self.assertEqual(0, self._draws(game))
@@ -259,9 +245,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         source = self.add(game.engine, "Abundance")
         spell = self.add(game.engine, "Reach Through Mists", zone="hand")
         first, second, match = self._library_prefix(game, ("Divination", "Reach Through Mists", "Island"))
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1})
 
         collect = zone_replacements.collect_zone_change_replacement_effects
         alternatives = tuple(
@@ -282,8 +266,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
             self.cast_for(game, "A", spell)
             self.assertIsNotNone(self.resolve(game))
             self._abundance_offer(game)
-            result = game.act("pilot:A", {"action_id": "choose", "category": "land"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "category": "land"})
             self.assertEqual("replacement.order", game.state.pending_decision.kind)
             self.assertEqual("library", game.state.cards[match.object_id].zone)
             self.assertEqual(0, self._draws(game))
@@ -321,8 +304,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         decision=session.packet("pilot:"+seat, full=True)["decision"]
         self.assertEqual("draw.discard", decision["kind"])
         command={"action_id":"choose","card":card_ref}
-        result=session.act("pilot:"+seat, command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:"+seat, command)
 
     def _mists(self, session, seat="A", ref="mists"):
         self.add(session.engine, "Island", seat=seat, ref=f"{ref}-mana")
@@ -337,8 +319,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         for n in range(3):
             self.add(game.engine,"Island",ref=f"divination-mana-{n}")
         self._hand_only(game,"A",spell,original)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         first,second=reversed(game.state.players["A"].zones["library"][-2:])
         self.cast_for(game,"A",spell)
         self.assertIsNotNone(self.resolve(game))
@@ -372,8 +353,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
                 if empty_library:
                     for oid in tuple(game.state.players["A"].zones["library"]):
                         game.engine.move_card(oid,"graveyard",semantic_events=False,reason="Fixture library")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 library=tuple(game.state.players["A"].zones["library"])
                 self.cast_for(game,"A",spell)
                 self.assertIsNone(self.resolve(game))
@@ -391,8 +371,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         spell=self._mists(game)
         offered=self.add(game.engine,"Plains",zone="hand",ref="lone-discard")
         self._hand_only(game,"A",spell,offered)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         top=game.state.players["A"].zones["library"][-1]
         self.cast_for(game,"A",spell)
         self.assertIsNotNone(self.resolve(game))
@@ -400,8 +379,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual("draw.replacement",decision["kind"])
         self.assertEqual(2,len(decision["ctx"]["options"]))
         option,=(row["id"] for row in decision["ctx"]["options"] if row["label"].startswith(other.ref+":"))
-        result=game.act("pilot:A",{"action_id":"choose","choice":option})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":"choose","choice":option})
         self._choose(game,"A",offered.ref)
         self.assertEqual(0,self._draws(game))
         self.assertEqual("graveyard",game.state.cards[offered.object_id].zone)
@@ -439,8 +417,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         self._hand_only(game,"A",spell,card)
         self.assert_closed(game,self.add(game.engine,"Rest in Peace",seat="D",ref="rest-first"))
         self.assert_closed(game,self.add(game.engine,"Rest in Peace",seat="B",ref="rest-second"))
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         prior=card.logical_object_id
         top=game.state.players["A"].zones["library"][-1]
         self.cast_for(game,"A",spell)
@@ -454,8 +431,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         options=decision["ctx"]["options"]
         self.assertEqual(2,len(options))
         replace_id=options[0]["id"]
-        result=game.act("pilot:A",{"action_id":"choose","replacement":replace_id})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":"choose","replacement":replace_id})
         self.assertEqual("exile",game.state.cards[card.object_id].zone)
         self.assertEqual("hand",game.state.cards[top].zone)
         self.assertEqual(1,self._draws(game))
@@ -482,9 +458,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         self._hand_only(game,"A",offered)
         for n in range(4):
             self.add(game.engine,"Island",seat="B",ref=f"inspiration-mana-{n}")
-        self.assert_closed(game,spell)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell)
         self.priority(game,"B")
         action=self.action(game,"B",spell)
         result=game.act("pilot:B",{"action_id":action["id"],"targets":["A"],"pay":"auto"})
@@ -512,8 +486,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         offered=self.add(game.engine,"Fiery Temper",zone="hand",ref="madness-exile")
         self.assert_closed(game,offered)
         self._hand_only(game,"A",spell,offered)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         top=game.state.players["A"].zones["library"][-1]
         self.cast_for(game,"A",spell)
         self.assertIsNotNone(self.resolve(game))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -167,8 +168,7 @@ class CommandZoneReturnGameplayTests(unittest.TestCase):
     def activate(self, game, land):
         action = self.beacon_offer(game, land)
         self.assertEqual((1, 1), (action["cost_summary"]["tap"], action["cost_summary"]["sac_self"]))
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
         self.assertEqual([], game.state.stack[-1].targets)
 
@@ -177,8 +177,7 @@ class CommandZoneReturnGameplayTests(unittest.TestCase):
         payload = {"action_id": offer["id"], "pay": "auto"}
         if targets:
             payload["targets"] = list(targets)
-        result = game.act("pilot:" + actor, payload)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, payload)
 
     def reach_priority(self, game, seat):
         for _ in range(8):
@@ -220,8 +219,7 @@ class CommandZoneReturnGameplayTests(unittest.TestCase):
                 self.cast(game, "B", counter, [target])
                 self.resolve_top(game)
                 self.assertEqual("state.commander_zone", game.state.pending_decision.kind)
-                result = game.act("pilot:A", {"action_id": "command"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "command"})
                 self.assertEqual("command", game.state.cards[first.object_id].zone)
                 check(4, 1, 0)
 
@@ -273,8 +271,7 @@ class CommandZoneReturnGameplayTests(unittest.TestCase):
         before = authoritative_state_hash(game.state)
         for seat, refs in (("B", [commanders[0].ref]), ("A", []),
                            ("A", [rival]), ("A", [card.ref for card in commanders])):
-            result = game.act("pilot:" + seat, {"action_id":"choose", "objects":refs})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id":"choose", "objects":refs})
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         self.choose(game, objects=[commanders[1].ref])
@@ -318,8 +315,7 @@ class CommandZoneReturnGameplayTests(unittest.TestCase):
         self.cast(game, "B", counter, [cast_ref])
         self.resolve_top(game)
         self.assertEqual("state.commander_zone", game.state.pending_decision.kind)
-        result = game.act("pilot:A", {"action_id":"command"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":"command"})
         self.assertNotEqual(original, game.state.cards[commanders[0].object_id].logical_object_id)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         actor = game.packet("pilot:A", full=True)["decision"]["ctx"]
@@ -344,8 +340,7 @@ class CommandZoneReturnGameplayTests(unittest.TestCase):
             return original(object_id, destination, **kwargs)
 
         with patch.object(game.engine, "move_card", side_effect=fault):
-            result = game.act("pilot:A", {"action_id":offer["id"], "pay":"auto"})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:A", {"action_id":offer["id"], "pay":"auto"})
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertFalse(game.state.cards[land.object_id].tapped)
         self.assertFalse(game.state.stack)
@@ -440,8 +435,7 @@ class OwnedCommanderAmountGameplayTests(unittest.TestCase):
         for zone in (move_first, move_second):
             if zone in {"graveyard", "exile"}:
                 self.assertEqual("state.commander_zone", game.state.pending_decision.kind)
-                result = game.act("pilot:A", {"action_id": "remain"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "remain"})
         self.checkpoint(game)
         return game, spell, owned, counter
 

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Typed Cycling and Typecycling activation descriptors.
 
@@ -412,15 +413,10 @@ class TypecyclingAbilitySpec:
         _require_printed_cycling(self)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "ability_id": self.ability_id,
-            "line_index": self.line_index,
-            "oracle_line": self.oracle_line,
-            "cost_text": self.cost_text,
-            "mana_cost": thaw_value(self.mana_cost),
-            "label": self.label,
-            "search_selector": thaw_value(self.search_selector),
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'mana_cost': 'thaw', 'search_selector': 'thaw'},
+        )
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "TypecyclingAbilitySpec":

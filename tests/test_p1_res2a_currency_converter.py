@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Currency Converter (p1_res2 row 5)."""
@@ -172,8 +173,7 @@ class CurrencyConverterReplayTests(InheritedNativeFixture, unittest.TestCase):
                 None,
             )
         self.assertIsNotNone(action, actions)
-        res = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
 
     def _advance_to_next_own_turn(self, session):
         start_turn = session.state.turn_sequence
@@ -210,22 +210,18 @@ class CurrencyConverterReplayTests(InheritedNativeFixture, unittest.TestCase):
         converter = self.add(session.engine, "Currency Converter", seat="A", ref="converter")
         land = self.add(session.engine, "Generic Bound Plains", seat="A", zone="hand", ref="discard-land")
         self.add(session.engine, "Grizzly Bear Fixture", seat="A", zone="library", ref="draw-top")
-        self.assert_closed(session, converter)
-        self.prepare(session, mana={"C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, converter, mana={"C": 2})
 
         # Activate {2}, {T}: Draw a card, then discard a card.
         self._activate(session, converter, ability_id="ab2")
         pending = self.resolve(session)
         self.assertEqual("choice.apnap", pending.kind)
-        res = session.act("pilot:A", {"action_id": "choose", "cards": [land.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [land.ref]})
         # Resolve optional discard-exile trigger and ACCEPT it.
         pending = self.resolve(session)
         self.assertEqual("semantic.choice", pending.kind)
         session = self.replay(session, load=True)
-        res = session.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("exile", session.state.cards[land.object_id].zone)
 
@@ -234,8 +230,7 @@ class CurrencyConverterReplayTests(InheritedNativeFixture, unittest.TestCase):
         self._activate(session, converter, ability_id="ab3")
         pending = self.resolve(session)
         self.assertEqual("semantic.choice", pending.kind)
-        res = session.act("pilot:A", {"action_id": "choose", "card": land.ref})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "card": land.ref})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[land.object_id].zone)
         tokens = [c for c in session.state.cards.values() if c.zone == "battlefield" and c.is_token]
@@ -248,9 +243,7 @@ class CurrencyConverterReplayTests(InheritedNativeFixture, unittest.TestCase):
         converter = self.add(session.engine, "Currency Converter", seat="A", ref="converter")
         bear = self.add(session.engine, "Grizzly Bear Fixture", seat="A", zone="hand", ref="discard-bear")
         self.add(session.engine, "Generic Bound Plains", seat="A", zone="library", ref="draw-top")
-        self.assert_closed(session, converter)
-        self.prepare(session, mana={"C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, converter, mana={"C": 2})
 
         self._activate(session, converter, ability_id="ab2")
         self.resolve(session)
@@ -264,8 +257,7 @@ class CurrencyConverterReplayTests(InheritedNativeFixture, unittest.TestCase):
         self._activate(session, converter, ability_id="ab3")
         self.resolve(session)
         session = self.replay(session, load=True)
-        res = session.act("pilot:A", {"action_id": "choose", "card": bear.ref})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "card": bear.ref})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[bear.object_id].zone)
         tokens = [c for c in session.state.cards.values() if c.zone == "battlefield" and c.is_token]
@@ -278,9 +270,7 @@ class CurrencyConverterReplayTests(InheritedNativeFixture, unittest.TestCase):
         converter = self.add(session.engine, "Currency Converter", seat="A", ref="converter")
         bear = self.add(session.engine, "Grizzly Bear Fixture", seat="A", zone="hand", ref="discard-bear")
         self.add(session.engine, "Generic Bound Plains", seat="A", zone="library", ref="draw-top")
-        self.assert_closed(session, converter)
-        self.prepare(session, mana={"C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, converter, mana={"C": 2})
 
         self._activate(session, converter, ability_id="ab2")
         self.resolve(session)

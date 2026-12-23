@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -702,14 +703,13 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
             packet = StateProjector(self.db, session.state)._decision("pilot:A")
             self.assertIsNotNone(packet)
             selected = packet["ctx"]["options"][0]["id"]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
                     "choices": {"replacement": selected},
                 },
             )
-            self.assertTrue(result.ok, result.summary)
         self.fail("Replacement sequence did not converge")
 
     def stage_replacement(
@@ -977,8 +977,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         projector = StateProjector(self.db, engine.state)
         projected = projector._decision("pilot:A")
@@ -987,14 +986,13 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
             self.assertIsNone(projector._decision(f"pilot:{seat}"))
         self.assertNotIn(target.object_id, json.dumps(projected, sort_keys=True))
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
         self.assertGreater(target.counters["charge"], 1)
 
@@ -1040,8 +1038,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
             ]["legal"]["actions"]
         }
         self.assertIn(action_id, actions)
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.pass_until(
             session,
             lambda: session.state.pending_decision is not None
@@ -1092,11 +1089,10 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
             session.engine._ability_availability("A", source, ability),
         )
         life_before_activation = session.state.players["A"].life
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{source.ref}:{ability.ability_id}"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(session, lambda: source.counters.get("+1/+1") == 3)
         self.assertEqual(
             life_before_activation - 5,

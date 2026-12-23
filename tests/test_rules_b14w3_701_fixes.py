@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_printing import canonical_printing_name, normalized_printing_name
 from quorune.carddb import CardDatabase
 from quorune.carddb_characteristics import (
@@ -42,28 +43,16 @@ SLICER_CARD = SLICER_FRONT + " // " + SLICER_BACK
 class RulesB14W3KeywordAndNameTests(InheritedNativeFixture, unittest.TestCase):
     register_fixture_cards_on_add = False
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b14w3_rules.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [
-                fixtures / "slicer-hired-muscle-cards.json",
-                fixtures / "bound-effect-program-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Rules B14-w3",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="b14w3_rules.sqlite3",
+        sources=(
+            "slicer-hired-muscle-cards.json",
+            "bound-effect-program-cards.json",
+        ),
+        deck_name="Rules B14-w3",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     @classmethod
     def tearDownClass(cls):

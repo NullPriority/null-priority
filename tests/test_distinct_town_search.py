@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import DISTINCT_QUALIFIED_SEARCH_CAPABILITY, FixedCountedLibrarySearchTemplate
@@ -16,20 +18,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DistinctTownSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "distinct-town-search.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/distinct-town-search-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Distinct basic land or Town search", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="distinct-town-search.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "distinct-town-search-cards.json",
+        ),
+        deck_name="Distinct basic land or Town search",
+        land="Generic Bound Plains",
+    )
 
     def test_native_search_requires_its_basic_or_town_set_and_tapped_result(self):
         record = self.db.lookup("Reach the Horizon", fuzzy=False)
@@ -57,9 +54,7 @@ class DistinctTownSearchTests(InheritedNativeFixture, unittest.TestCase):
                 basics = tuple(self.add(game.engine, "Plains", zone="library", ref=f"reach-basic-{i}") for i in range(2))
                 town = self.add(game.engine, "Adventurer's Inn", zone="library", ref="reach-town")
                 wrong = self.add(game.engine, "Evolving Wilds", zone="library", ref="reach-nonbasic-nontown")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 3, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "G": 1})
                 shuffles = game.state.players["A"].stats.get("shuffle_count", 0)
                 life = game.state.players["A"].life
 

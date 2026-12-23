@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import os
 from pathlib import Path
@@ -310,8 +311,7 @@ class Batch12Wave1CardTests(unittest.TestCase):
         decision = engine.state.pending_decision
         self.assertIsNotNone(decision)
         self.assertEqual("semantic.choice", decision.kind)
-        res = session.act("pilot:A", {"action_id": "choose", "cards": [bear.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [bear.ref]})
         self._drain_stack(session)
 
         self.assertEqual("graveyard", engine.state.cards[bear.object_id].zone)
@@ -335,8 +335,7 @@ class Batch12Wave1CardTests(unittest.TestCase):
         self._drain_stack(session)
         decision = engine.state.pending_decision
         self.assertIsNotNone(decision)
-        res = session.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": []})
         self._drain_stack(session)
         all_tokens = [
             engine.state.cards[oid]
@@ -434,8 +433,7 @@ class Batch12Wave1CardTests(unittest.TestCase):
         decision = engine.state.pending_decision
         self.assertIsNotNone(decision)
         self.assertEqual("semantic.choice", decision.kind)
-        res = session.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": True})
         self._drain_stack(session)
 
         self.assertEqual(1, mantis_live.counters.get("oil"))

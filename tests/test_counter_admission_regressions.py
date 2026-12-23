@@ -1,5 +1,6 @@
 """Whole-card counter admission and original-card replacement consequences."""
 
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -57,20 +58,17 @@ class CounterAdmissionRuntimeTests(unittest.TestCase):
     choose = native.CompiledReviewedTriggerConsumerTests.choose
     advance = native.CompiledReviewedTriggerConsumerTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "counter-admission-native.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/counter-replacement-cards.json",
-            FIXTURE,
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Counter admission witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='counter-admission-native.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'counter-replacement-cards.json',
+            'counter-admission-regression-cards.json',
+        ),
+        deck_name='Counter admission witnesses',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

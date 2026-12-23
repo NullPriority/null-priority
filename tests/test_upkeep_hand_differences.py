@@ -1,4 +1,5 @@
 """Pinned CR107.1b/120.8/608.2h: current public hand count at resolution."""
+import scenario_protocol_fixture as scenario
 from dataclasses import FrozenInstanceError,replace
 from copy import deepcopy
 from types import SimpleNamespace as Row
@@ -402,8 +403,7 @@ class UpkeepHandDifferenceGameplayTests(InheritedNativeFixture,unittest.TestCase
         self.fill(game, "A", hand_at_trigger - 1)
         self.lands(game, "A", "Island" if response == "Opportunity" else "Plains",
                    6 if response == "Opportunity" else 2)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast_closed(game, "A", source)
         self.upkeep(game, "B")
         self.assertFalse(any(entry.source_object_id == source.object_id for entry in game.state.stack))

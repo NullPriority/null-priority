@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..replacement.immutable import FrozenMap
 from ..rules.attacking_card_entry import AttackingEntryRecipient, fixed_attacking_recipient, validate_attacking_entry_choice
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 from .token_destination_plans import legal_attacking_destinations
 
 
@@ -17,8 +18,10 @@ def prepare_attacking_card_entry_choice(effect, context):
     if status is None:
         raise SemanticChoiceError("Attacking entry lacks its authoritative entry preview")
     if status == "missing":
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="the selected card is no longer available"))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="the selected card is no longer available",
+        )
     replacements = effect.get("_replacement_selections", ())
 
     def resolved_move(recipient):
@@ -27,9 +30,11 @@ def prepare_attacking_card_entry_choice(effect, context):
 
     fixed = fixed_attacking_recipient(move["attacking_entry"])
     if fixed is not None and status == "attacking":
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="attack recipient specified",
-                prepend_effects=(resolved_move(fixed.to_dict()),)))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="attack recipient specified",
+            prepend_effects=(resolved_move(fixed.to_dict()),),
+        )
 
     destinations = ()
     if status == "attacking":
@@ -39,8 +44,11 @@ def prepare_attacking_card_entry_choice(effect, context):
         destinations = (candidates() if candidates is not None
                         else legal_attacking_destinations(context.query, move["controller"]))
     if not destinations:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="entry is outside an available attack", prepend_effects=(resolved_move(None),)))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="entry is outside an available attack",
+            prepend_effects=(resolved_move(None),),
+        )
     options = []
     branches = {}
     for ref in destinations:

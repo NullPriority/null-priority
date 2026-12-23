@@ -1,4 +1,5 @@
 """Independent fixed instructions continue after a source-self graveyard entry."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import tempfile
@@ -158,9 +159,7 @@ class SelfGraveyardReturnFollowupNativeTests(InheritedNativeFixture, unittest.Te
         session = self.session(609310)
         source = self.add(session.engine, 'Chronosavant', zone='graveyard')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 1, 'W': 1})
         self.activate(session, source)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -176,8 +175,7 @@ class SelfGraveyardReturnFollowupNativeTests(InheritedNativeFixture, unittest.Te
         crypt = self.add(session.engine, "Tormod's Crypt", seat='B')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, crypt):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1})
         self.activate(session, source)
         self.priority(session, 'B')
         rows = session.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']
@@ -201,8 +199,7 @@ class SelfGraveyardReturnFollowupNativeTests(InheritedNativeFixture, unittest.Te
         session.state.players['B'].poison = 1
         session.state.players['C'].poison = 2
         for card in (source, spell):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 3, 'B': 1, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1, 'U': 1})
         self.assertIsNone(self.activation(session, source))
         self.cast(session, 'A', spell)
         self.assertIsNone(self.resolve(session))

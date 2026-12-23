@@ -7,6 +7,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 OP = "choose_land_surplus_opponent"
 CAP = "library.search.land_surplus_allocation"
@@ -98,13 +99,17 @@ class LandSurplusChoice:
             raise SemanticChoiceError("Invalid land difference choice")
         options = differences(context.query, actor)
         if not options:
-            return SemanticChoicePreparation(None, FrozenMap(effect),
-                auto_continue=AutoContinue("No eligible opponent", prepend_effects=(search(None, 0),)))
-        return SemanticChoicePreparation(SemanticChoiceRequest(
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No eligible opponent",
+                prepend_effects=(search(None, 0),),
+            )
+        return requested_preparation(
             prompt="Choose an opponent who controls more lands than you.",
             choice=ScalarChoice(field_name="choice", legal_values=tuple(options)),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": OP})),
-            FrozenMap({**effect, "_choice_actor": actor, "_surpluses": options}))
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": OP}),
+            continuation_effect=FrozenMap({**effect, "_choice_actor": actor, "_surpluses": options}),
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect

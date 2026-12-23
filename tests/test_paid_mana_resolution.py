@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 608.2c/609.4b: original paid mana selects ordered spell results."""
 
 from pathlib import Path
@@ -77,8 +78,7 @@ class IndependentPaidLifeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assert_closed(game, copy)
                     for i in range(2):
                         self.add(game.engine, "Island", seat="D", ref=f"copy-mana-{i}")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(first, "B"), (second, "C")])
                 self.priority(game, "B")
                 self.assertNotIn(spell.ref, json.dumps(game.packet("pilot:A", full=True)))
@@ -165,8 +165,7 @@ class PaidManaResolutionTests(unittest.TestCase):
                     victim = self.add(game.engine, "Generic Bound Body" if index else "Mind Stone", seat="B")
                     payment = {required: 1, extra if paid else "C": generic}
                     self.assertTrue(self.binding(game, source)["strict_capability_ready"])
-                    self.prepare(game, mana=payment)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana=payment)
                     self.cast_paid(game, source, payment, [victim.ref])
                     before = len(game.state.players["A"].zones["hand"])
                     game = self.replay(game, load=True)
@@ -194,8 +193,7 @@ class PaidManaResolutionTests(unittest.TestCase):
                     self.assertTrue(self.binding(game, source)["strict_capability_ready"])
                     payment = {color: 1 for color in colors}
                     payment["C"] = count-len(colors)
-                    self.prepare(game, mana=payment)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana=payment)
                     action = next(row for row in self.actions(game) if row["id"] == "cast:" + source.ref)
                     option = next(row for row in action["cost_options"] if row["requirements"].get(colors[0]) == 1)
                     result = game.act("pilot:A", {"action_id": action["id"], "cost_option": option["id"],

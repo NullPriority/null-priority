@@ -1,5 +1,6 @@
 """Native global color, artifact layers and exact multi-seat mana payment."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 import os
@@ -33,12 +34,7 @@ class MycosynthLatticeTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_LATTICE_TEST_FIXTURE",
                                       ROOT / "tests/fixtures/mycosynth-lattice-cards.json"))
         build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Global colors and spending",
-                                  [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-                                  [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Global colors and spending')
 
     def command(self, game, seat, spell, payment, targets=(), *, accepted=True):
         self.priority(game, seat)

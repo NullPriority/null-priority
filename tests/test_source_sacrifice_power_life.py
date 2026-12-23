@@ -1,5 +1,7 @@
 """CR 602.2b, 608.2h and the pinned Syr Ginger ruling."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -83,11 +85,7 @@ class SourceSacrificePowerLifeNativeTests(InheritedNativeFixture, unittest.TestC
             parts.append(part)
         path = folder / "source-sacrifice-power.sqlite3"
         build_fixture_database(parts, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid source power", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Paid source power', land='Generic Bound Plains')
 
     def activate_offer(self, game, source):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -140,10 +138,7 @@ class SourceSacrificePowerLifeNativeTests(InheritedNativeFixture, unittest.TestC
         source.acquired_control_turn_count = -1
         crypt = self.add(game.engine, "Tormod's Crypt")
         self.add(game.engine, "Island", seat="D", zone="hand", ref="syr-private-island")
-        self.assert_closed(game, source)
-        self.assert_closed(game, crypt)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, crypt, mana={"C": 2})
         original = source.logical_object_id
         self.assertEqual(3, game.engine._numeric_stat(source.object_id, "power"))
         action, = self.activate_offer(game, crypt)
@@ -181,9 +176,7 @@ class SourceSacrificePowerLifeNativeTests(InheritedNativeFixture, unittest.TestC
         source.acquired_control_turn_count = -1
         spell = self.add(game.engine, "Hydrosurge", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         self.cast_for(game, "B", spell, [source.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(-2, game.engine._numeric_stat(source.object_id, "power"))

@@ -40,6 +40,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
@@ -84,19 +85,15 @@ class BriarbridgeInvestigateChoiceHandler:
         damaged = tuple(str(r) for r in raw_damaged if isinstance(r, str) and r)
         batch_key = str(effect.get("batch_key") or "")
         is_combat_damage = bool(effect.get("is_combat_damage", True))
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="briarbridge_patrol_investigate"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                BriarbridgeInvestigateIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    damaged_creature_refs=damaged,
-                    batch_key=batch_key,
-                    is_combat_damage=is_combat_damage,
-                    token_count=1,
-                ),
+        return automatic_preparation(
+            reason="briarbridge_patrol_investigate",
+            intent=BriarbridgeInvestigateIntent(
+                controller=controller,
+                source_ref=source_ref,
+                damaged_creature_refs=damaged,
+                batch_key=batch_key,
+                is_combat_damage=is_combat_damage,
+                token_count=1,
             ),
         )
 
@@ -133,17 +130,13 @@ class BriarbridgeEndStepChoiceHandler:
         clues_count = clues_sacrificed_this_turn(host_or_query, controller)
 
         if not briarbridge_end_step_condition_met(host_or_query, controller):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="briarbridge_clues_threshold_not_met"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BriarbridgeEndStepPutCreatureIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        selected_card_ref="",
-                        clues_sacrificed_count=clues_count,
-                    ),
+            return automatic_preparation(
+                reason="briarbridge_clues_threshold_not_met",
+                intent=BriarbridgeEndStepPutCreatureIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    selected_card_ref="",
+                    clues_sacrificed_count=clues_count,
                 ),
             )
 
@@ -154,32 +147,24 @@ class BriarbridgeEndStepChoiceHandler:
                 raise SemanticChoiceError(
                     f"{BRIARBRIDGE_PATROL_NAME}: selected card {explicit!r} is not a creature card in hand"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="briarbridge_explicit_selection"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BriarbridgeEndStepPutCreatureIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        selected_card_ref=explicit,
-                        clues_sacrificed_count=clues_count,
-                    ),
+            return automatic_preparation(
+                reason="briarbridge_explicit_selection",
+                intent=BriarbridgeEndStepPutCreatureIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    selected_card_ref=explicit,
+                    clues_sacrificed_count=clues_count,
                 ),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="briarbridge_no_creature_in_hand"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BriarbridgeEndStepPutCreatureIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        selected_card_ref="",
-                        clues_sacrificed_count=clues_count,
-                    ),
+            return automatic_preparation(
+                reason="briarbridge_no_creature_in_hand",
+                intent=BriarbridgeEndStepPutCreatureIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    selected_card_ref="",
+                    clues_sacrificed_count=clues_count,
                 ),
             )
 
@@ -199,7 +184,6 @@ class BriarbridgeEndStepChoiceHandler:
                 legal_refs=legal_refs,
                 zones=("hand",),
                 minimum=0,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -236,14 +220,12 @@ class BriarbridgeEndStepChoiceHandler:
             raise SemanticChoiceError(
                 f"{BRIARBRIDGE_PATROL_NAME}: selected card {chosen!r} is not legal"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                BriarbridgeEndStepPutCreatureIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    selected_card_ref=chosen,
-                    clues_sacrificed_count=clues_count,
-                ),
+        return intent_completion(
+            intent=BriarbridgeEndStepPutCreatureIntent(
+                controller=controller,
+                source_ref=source_ref,
+                selected_card_ref=chosen,
+                clues_sacrificed_count=clues_count,
             ),
         )
 
@@ -289,20 +271,16 @@ class BurnFromWithinChoiceHandler:
                 raise SemanticChoiceError(
                     f"{BURN_FROM_WITHIN_NAME}: invalid target ({target_ref or target_seat!r})"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="burn_from_within_explicit_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BurnFromWithinIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_kind=resolved_kind,
-                        target_ref=target_ref,
-                        target_seat=target_seat,
-                        amount=amount,
-                        prevented_amount=prevented,
-                    ),
+            return automatic_preparation(
+                reason="burn_from_within_explicit_target",
+                intent=BurnFromWithinIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_kind=resolved_kind,
+                    target_ref=target_ref,
+                    target_seat=target_seat,
+                    amount=amount,
+                    prevented_amount=prevented,
                 ),
             )
 
@@ -326,8 +304,6 @@ class BurnFromWithinChoiceHandler:
                 field_name="target_ref",
                 legal_refs=combined,
                 zones=("battlefield", "players"),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -368,17 +344,15 @@ class BurnFromWithinChoiceHandler:
             target_ref = choice
             target_seat = ""
             target_kind = _infer_target_kind(host_or_query, target_ref, "")
-        return SemanticChoiceCompletion(
-            intents=(
-                BurnFromWithinIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_kind=target_kind,
-                    target_ref=target_ref,
-                    target_seat=target_seat,
-                    amount=amount,
-                    prevented_amount=prevented,
-                ),
+        return intent_completion(
+            intent=BurnFromWithinIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_kind=target_kind,
+                target_ref=target_ref,
+                target_seat=target_seat,
+                amount=amount,
+                prevented_amount=prevented,
             ),
         )
 

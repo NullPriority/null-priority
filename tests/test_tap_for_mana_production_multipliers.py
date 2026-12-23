@@ -1,5 +1,6 @@
 """Exercise controller tap-for-mana multipliers and actual colored provenance."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,16 +28,11 @@ VIRTUE = "Virtue of Strength // Garenbrig Growth"
 
 
 class TapForManaProductionMultiplierTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "tap-for-mana-multipliers.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/tap-for-mana-production-multipliers-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Tap-for-mana production", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="tap-for-mana-multipliers.sqlite3",
+        sources=("tap-for-mana-production-multipliers-cards.json",),
+        deck_name="Tap-for-mana production",
+    )
 
     def original_component(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -105,8 +102,7 @@ class TapForManaProductionMultiplierTests(InheritedNativeFixture, unittest.TestC
         island = self.add(engine, "Island", seat="B")
         for card in (reflection, ancient, ring, thrull, pet):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 8, "G": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "G": 5})
         self.cast_for(game, "A", reflection, [])
         self.resolve_top(game)
         self.cast_for(game, "A", ancient, [])
@@ -143,8 +139,7 @@ class TapForManaProductionMultiplierTests(InheritedNativeFixture, unittest.TestC
         creature = self.add(engine, "Merfolk of the Pearl Trident", zone="hand", ref="mana-multiplier-private-merfolk")
         for card in (reflection, growth, ziggurat):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         self.cast_for(game, "A", growth, [forest.ref])
         self.resolve_top(game)
         self.use_mana(game, "A", forest)
@@ -170,9 +165,7 @@ class TapForManaProductionMultiplierTests(InheritedNativeFixture, unittest.TestC
         ancient = self.add(engine, ANCIENT)
         forest = self.add(engine, "Forest")
         spell = self.add(engine, "Centaur Courser", zone="hand")
-        self.assert_closed(game, ancient)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, ancient)
         self.cast_for(game, "A", spell, [])
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
@@ -187,9 +180,7 @@ class TapForManaProductionMultiplierTests(InheritedNativeFixture, unittest.TestC
         forest = self.add(engine, "Forest", ref="virtue-basic-forest")
         arbor = self.add(engine, "Dryad Arbor", ref="virtue-nonbasic-forest")
         returned = self.add(engine, "Grizzly Bears", zone="graveyard")
-        self.assert_closed(game, virtue)
-        self.prepare(game, mana={"C": 5, "G": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, virtue, mana={"C": 5, "G": 3})
         offered, = [row["id"] for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                     if row["id"].endswith(":face:Garenbrig Growth")]
         outcome = game.act("pilot:A", {"action_id": offered, "face": "Garenbrig Growth",

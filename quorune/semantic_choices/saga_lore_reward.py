@@ -16,6 +16,7 @@ from ..rules.saga_lore_reward import (
     OFFERED, SagaLoreRewardIntent, saga_lore_reward_effect, saga_lore_reward_program_dependencies, validate_saga_lore_reward,
 )
 from .model import AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _candidates(query, actor):
@@ -37,17 +38,17 @@ def prepare_saga_lore_reward(effect, context):
         raise SemanticChoiceError(str(exc)) from exc
     rows = _candidates(context.query, actor)
     if not rows:
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue(reason="No controlled Saga has a lore counter."))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No controlled Saga has a lore counter.",
+        )
     offered = {row.ref: ContinuousObjectIdentity(row.object_id, row.logical_object_id).to_dict() for row in rows}
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose Sagas to remove a lore counter from.",
-            choice=ObjectChoice(field_name="objects", legal_refs=tuple(offered), zones=("battlefield",),
-                                minimum=0, maximum=len(offered), optional=True, controller_relation="actor"),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"],
-                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
-        ),
+    return requested_preparation(
+        prompt="Choose Sagas to remove a lore counter from.",
+        choice=ObjectChoice(field_name="objects", legal_refs=tuple(offered), zones=("battlefield",),
+                            minimum=0, maximum=len(offered), optional=True, controller_relation="actor"),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"],
+            "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
         continuation_effect=FrozenMap({**effect, OFFERED: offered}),
     )
 
@@ -75,7 +76,7 @@ def complete_saga_lore_reward(continuation, response, query):
         raise SemanticChoiceError("An offered Saga changed control, counters, or incarnation")
     if not identities:
         return SemanticChoiceCompletion()
-    return SemanticChoiceCompletion(intents=(SagaLoreRewardIntent(actor, continuation.stack_ref, identities),))
+    return intent_completion(intent=SagaLoreRewardIntent(actor, continuation.stack_ref, identities))
 
 
 def commit_saga_lore_reward(host, intent: SagaLoreRewardIntent):

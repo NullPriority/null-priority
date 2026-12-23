@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -5,6 +6,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -15,20 +17,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class GroupedLibraryCreatureArrivalTokensTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "grouped-library-creature-arrival-token.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/grouped-library-creature-arrival-token-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Grouped library creature arrival token", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="grouped-library-creature-arrival-token.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "grouped-library-creature-arrival-token-cards.json",
+        ),
+        deck_name="Grouped library creature arrival token",
+        land="Generic Bound Plains",
+    )
 
     def test_grouped_arrival_admits_only_the_exact_token_and_keeps_return_validation(self):
         game = self.session(35340001)
@@ -62,8 +59,7 @@ class GroupedLibraryCreatureArrivalTokensTests(InheritedNativeFixture, unittest.
         cards = [self.add(game.engine, name, zone="library", ref=f"mill-{i}") for i, name in enumerate(
             ("Grizzly Bears", "Grizzly Bears", "Generic Bound Plains", "Generic Bound Plains", "Generic Bound Plains")
         )]
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
         self.cast_for(game, "A", spell, ["A"])
         self.assertIsNone(self.resolve(game))
         self.assertTrue(all(game.state.cards[c.object_id].zone == "graveyard" for c in cards))
@@ -82,9 +78,7 @@ class GroupedLibraryCreatureArrivalTokensTests(InheritedNativeFixture, unittest.
                      for i in range(2)]
             cards.append(self.add(game.engine, "Generic Bound Plains", zone="library", ref=f"sidisi-{batch}-land"))
             batches.append(cards)
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "U": 1, "B": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "U": 1, "B": 1, "G": 1})
 
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))

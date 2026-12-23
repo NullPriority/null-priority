@@ -39,6 +39,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _source_ref(context_or_continuation: Any) -> str:
@@ -116,28 +117,25 @@ class BorrowedGraceChoiceHandler:
         if bound_modes is not None:
             modes = _extract_selected_modes(bound_modes)
             base_effect["selected_modes"] = list(modes)
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(base_effect),
-                auto_continue=AutoContinue(reason=f"{BORROWED_GRACE_NAME} modes bound at cast time"),
+                reason=f"{BORROWED_GRACE_NAME} modes bound at cast time",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Choose one or both modes for {BORROWED_GRACE_NAME} (Escalate {{1}}{{W}}).",
-                choice=ScalarChoice(
-                    field_name="modes",
-                    legal_values=TWO_MODE_SELECTION_VALUES,
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": BORROWED_GRACE_NAME,
-                        "escalate_cost": "{1}{W}",
-                        "mode_1": "Creatures you control get +2/+0 until end of turn.",
-                        "mode_2": "Creatures you control get +0/+2 until end of turn.",
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"Choose one or both modes for {BORROWED_GRACE_NAME} (Escalate {{1}}{{W}}).",
+            choice=ScalarChoice(
+                field_name="modes",
+                legal_values=TWO_MODE_SELECTION_VALUES,
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": BORROWED_GRACE_NAME,
+                    "escalate_cost": "{1}{W}",
+                    "mode_1": "Creatures you control get +2/+0 until end of turn.",
+                    "mode_2": "Creatures you control get +0/+2 until end of turn.",
+                }
             ),
             continuation_effect=FrozenMap(base_effect),
         )
@@ -168,7 +166,7 @@ class BorrowedGraceChoiceHandler:
             without_paying_mana_cost=bool(effect.get("without_paying_mana_cost", False)),
             cost_reduction=FrozenMap(effect.get("cost_reduction") or {}),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,41 +219,35 @@ class BorrowedMalevolenceChoiceHandler:
             if all(isinstance(bound_targets.get(m), str) and bound_targets.get(m) for m in modes):
                 base_effect["selected_modes"] = list(modes)
                 base_effect["mode_targets"] = FrozenMap({m: str(bound_targets[m]) for m in modes})
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(base_effect),
-                    auto_continue=AutoContinue(
-                        reason=f"{BORROWED_MALEVOLENCE_NAME} modes and targets bound at cast time"
-                    ),
+                    reason=f"{BORROWED_MALEVOLENCE_NAME} modes and targets bound at cast time",
                 )
 
         query = getattr(context, "query", None)
         legal_refs = legal_creature_target_refs(query, controller) if query is not None else ()
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(base_effect),
-                auto_continue=AutoContinue(reason=f"No legal creature targets for {BORROWED_MALEVOLENCE_NAME}"),
+                reason=f"No legal creature targets for {BORROWED_MALEVOLENCE_NAME}",
             )
 
         if bound_modes is None:
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"Choose one or both modes for {BORROWED_MALEVOLENCE_NAME} (Escalate {{2}}).",
-                    choice=ScalarChoice(
-                        field_name="modes",
-                        legal_values=TWO_MODE_SELECTION_VALUES,
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": BORROWED_MALEVOLENCE_NAME,
-                            "escalate_cost": "{2}",
-                            "mode_1": "Target creature gets +1/+1 until end of turn.",
-                            "mode_2": "Target creature gets -1/-1 until end of turn.",
-                            "allow_same_target": True,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"Choose one or both modes for {BORROWED_MALEVOLENCE_NAME} (Escalate {{2}}).",
+                choice=ScalarChoice(
+                    field_name="modes",
+                    legal_values=TWO_MODE_SELECTION_VALUES,
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": BORROWED_MALEVOLENCE_NAME,
+                        "escalate_cost": "{2}",
+                        "mode_1": "Target creature gets +1/+1 until end of turn.",
+                        "mode_2": "Target creature gets -1/-1 until end of turn.",
+                        "allow_same_target": True,
+                    }
                 ),
                 continuation_effect=FrozenMap(base_effect),
             )
@@ -270,25 +262,21 @@ class BorrowedMalevolenceChoiceHandler:
             modes[0],
         )
         field_name = f"{next_mode}_target"
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Choose a target creature for {BORROWED_MALEVOLENCE_NAME} ({next_mode}).",
-                choice=ObjectChoice(
-                    field_name=field_name,
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    distinct=False,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": BORROWED_MALEVOLENCE_NAME,
-                        "selected_modes": list(modes),
-                        "current_mode": next_mode,
-                        "allow_same_target": True,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"Choose a target creature for {BORROWED_MALEVOLENCE_NAME} ({next_mode}).",
+            choice=ObjectChoice(
+                field_name=field_name,
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                distinct=False,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": BORROWED_MALEVOLENCE_NAME,
+                    "selected_modes": list(modes),
+                    "current_mode": next_mode,
+                    "allow_same_target": True,
+                }
             ),
             continuation_effect=FrozenMap(base_effect),
         )
@@ -360,7 +348,7 @@ class BorrowedMalevolenceChoiceHandler:
             )
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 ESCALATE_STAT_MODIFIER_CHOICE_HANDLERS = (

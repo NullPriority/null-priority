@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -145,11 +146,10 @@ class Batch7Wave1Tests(unittest.TestCase):
                     self.assertTrue(result.ok, result.summary)
                 elif "legal_refs" in schema:
                     refs = list(schema.get("legal_refs") or [])
-                    result = session.act(
+                    result = scenario.accepted_action(self, session.act,
                         principal,
                         {"action_id": "choose", "objects": refs[:1]},
                     )
-                    self.assertTrue(result.ok, result.summary)
                 else:
                     self.fail(f"Unexpected semantic.choice ctx: {ctx!r}")
             else:
@@ -289,8 +289,7 @@ class Batch7Wave1Tests(unittest.TestCase):
 
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activate = next(row["id"] for row in actions if row["id"].startswith(f"activate:{guard.ref}:"))
-        result = session.act("pilot:A", {"action_id": activate})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": activate})
         self._drain_stack(session)
 
         self.assertNotIn(guard.object_id, engine.state.players["A"].zones["battlefield"])
@@ -325,11 +324,10 @@ class Batch7Wave1Tests(unittest.TestCase):
         prepare_fixture_main_phase(session, "A")
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"cast:{spell.ref}", "targets": [target1.ref, target2.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self._drain_stack(session)
 
         self.assertEqual(0, len(engine.state.players["B"].zones["battlefield"]))

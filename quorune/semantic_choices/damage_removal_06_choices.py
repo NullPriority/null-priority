@@ -76,6 +76,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_51_choices ===
@@ -199,14 +200,11 @@ class FromTheAshesChoiceHandler:
                 )
             )
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="from_the_ashes_destroy_and_queue_searches",
-                prepend_effects=tuple(prepend),
-            ),
+            intent=intent,
+            reason="from_the_ashes_destroy_and_queue_searches",
+            prepend_effects=tuple(prepend),
         )
 
     def complete(
@@ -215,7 +213,7 @@ class FromTheAshesChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -284,14 +282,10 @@ class FromTheAshesSearchChoiceHandler:
                 did_search=did_search,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_from_the_ashes_search",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_from_the_ashes_search",
             )
 
         legal = basic_land_refs_in_library(context, actor)
@@ -305,14 +299,10 @@ class FromTheAshesSearchChoiceHandler:
                 did_search=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_search_allowance",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_search_allowance",
             )
 
         choice = ObjectChoice(
@@ -322,7 +312,6 @@ class FromTheAshesSearchChoiceHandler:
             minimum=0,
             maximum=min(max_search, len(legal)) if legal else 0,
             optional=True,
-            distinct=True,
             visibility="actor_private",
         )
         request = SemanticChoiceRequest(
@@ -352,8 +341,6 @@ class FromTheAshesSearchChoiceHandler:
                     "max_search": max_search,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -402,9 +389,8 @@ class FromTheAshesSearchChoiceHandler:
             did_search=did_search,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -456,14 +442,10 @@ class FromTheAshesShuffleChoiceHandler:
             affected_players=affected,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="from_the_ashes_shuffle_searched_players",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="from_the_ashes_shuffle_searched_players",
         )
 
     def complete(
@@ -472,7 +454,7 @@ class FromTheAshesShuffleChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -554,14 +536,10 @@ class MagusOfTheArenaChoiceHandler:
                 opponent_target_object_id=opp_target_oid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_magus_of_the_arena_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_magus_of_the_arena_targets",
             )
 
         # Step 1: Controller chooses a target creature they control first (ruling 2007-02-01).
@@ -577,22 +555,15 @@ class MagusOfTheArenaChoiceHandler:
                     opponent_target_ref="",
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=None,
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="no_legal_own_creatures",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="no_legal_own_creatures",
                 )
             choice = ObjectChoice(
                 field_name="own_target_ref",
                 legal_refs=own_legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
                 controller_relation="self",
             )
             request = SemanticChoiceRequest(
@@ -621,8 +592,6 @@ class MagusOfTheArenaChoiceHandler:
                         "opponent_seat": opponent_seat,
                     }
                 ),
-                preparation_intents=(),
-                auto_continue=None,
             )
 
         # Step 2: Chosen opponent chooses a target creature they control.
@@ -644,23 +613,16 @@ class MagusOfTheArenaChoiceHandler:
                 opponent_target_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_opponent_creatures",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_opponent_creatures",
             )
 
         choice = ObjectChoice(
             field_name="opponent_target_ref",
             legal_refs=opp_legal,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
             controller_relation="opponent",
         )
         request = SemanticChoiceRequest(
@@ -691,8 +653,6 @@ class MagusOfTheArenaChoiceHandler:
                     "opponent_seat": opponent_seat,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -722,7 +682,6 @@ class MagusOfTheArenaChoiceHandler:
                     opponents[0] if opponents else "",
                 )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -760,9 +719,8 @@ class MagusOfTheArenaChoiceHandler:
             opponent_target_object_id=chosen_opp_oid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -883,11 +841,9 @@ class DraconicRoarRevealCostChoiceHandler:
                 revealed_dragon_ref=rev_ref,
                 controlled_dragon_on_cast=controlled_on_cast,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="reveal_cost_already_specified"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="reveal_cost_already_specified",
+                intent=intent,
             )
 
         dragon_refs = draconic_roar_dragon_hand_refs(host_or_query, controller)
@@ -898,11 +854,9 @@ class DraconicRoarRevealCostChoiceHandler:
                 revealed_dragon_ref=None,
                 controlled_dragon_on_cast=controlled_on_cast,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_dragon_cards_in_hand"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="no_dragon_cards_in_hand",
+                intent=intent,
             )
 
         request = SemanticChoiceRequest(
@@ -954,14 +908,12 @@ class DraconicRoarRevealCostChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal Dragon reveal choice for {DRACONIC_ROAR_NAME}: {rev_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                DraconicRoarRevealCostIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    revealed_dragon_ref=rev_ref,
-                    controlled_dragon_on_cast=controlled_on_cast,
-                ),
+        return intent_completion(
+            intent=DraconicRoarRevealCostIntent(
+                controller=controller,
+                source_ref=source_ref,
+                revealed_dragon_ref=rev_ref,
+                controlled_dragon_on_cast=controlled_on_cast,
             ),
         )
 
@@ -1027,11 +979,9 @@ class DraconicRoarChoiceHandler:
                 damage=damage,
                 bonus_damage=bonus_damage,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_already_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="target_already_bound",
+                intent=intent,
             )
 
         legal_creatures = draconic_roar_legal_creature_refs(host_or_query)
@@ -1046,11 +996,9 @@ class DraconicRoarChoiceHandler:
                 damage=damage,
                 bonus_damage=bonus_damage,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="no_legal_creature_targets",
+                intent=intent,
             )
 
         request = SemanticChoiceRequest(
@@ -1059,7 +1007,6 @@ class DraconicRoarChoiceHandler:
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_creatures,
-                minimum=1,
                 maximum=min(1, len(legal_creatures)),
             ),
             public_context=FrozenMap(
@@ -1103,18 +1050,16 @@ class DraconicRoarChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal creature target for {DRACONIC_ROAR_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                DraconicRoarIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    revealed_dragon=bool(effect.get("revealed_dragon", False)),
-                    revealed_dragon_ref=effect.get("revealed_dragon_ref"),
-                    controlled_dragon_on_cast=bool(effect.get("controlled_dragon_on_cast", False)),
-                    damage=int(effect.get("damage", DRACONIC_ROAR_DAMAGE)),
-                    bonus_damage=int(effect.get("bonus_damage", DRACONIC_ROAR_BONUS_DAMAGE)),
-                ),
+        return intent_completion(
+            intent=DraconicRoarIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                revealed_dragon=bool(effect.get("revealed_dragon", False)),
+                revealed_dragon_ref=effect.get("revealed_dragon_ref"),
+                controlled_dragon_on_cast=bool(effect.get("controlled_dragon_on_cast", False)),
+                damage=int(effect.get("damage", DRACONIC_ROAR_DAMAGE)),
+                bonus_damage=int(effect.get("bonus_damage", DRACONIC_ROAR_BONUS_DAMAGE)),
             ),
         )
 
@@ -1173,11 +1118,8 @@ class RiddleOfLightningChoiceHandler:
         if not target_kind:
             legal_tokens = riddle_legal_target_tokens(host_or_query)
             if not legal_tokens:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_legal_targets"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(),
+                return automatic_preparation(
+                    reason="no_legal_targets",
                 )
             request = SemanticChoiceRequest(
                 prompt=f"{RIDDLE_OF_LIGHTNING_NAME}: Choose any target.",
@@ -1221,11 +1163,9 @@ class RiddleOfLightningChoiceHandler:
                 top_order=(),
                 bottom_order=(),
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="library_empty"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="library_empty",
+                intent=intent,
             )
 
         if "bottom_order" in effect or "top_order" in effect:
@@ -1241,11 +1181,9 @@ class RiddleOfLightningChoiceHandler:
                 top_order=top_order,
                 bottom_order=bottom_order,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="scry_order_already_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="scry_order_already_bound",
+                intent=intent,
             )
 
         request = SemanticChoiceRequest(
@@ -1321,7 +1259,6 @@ class RiddleOfLightningChoiceHandler:
                 "scry_amount": scry_amount,
             }
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(next_effect),),
             )
 
@@ -1353,18 +1290,16 @@ class RiddleOfLightningChoiceHandler:
         target_kind = str(effect.get("target_kind") or "")
         target_ref = effect.get("target_ref")
         target_seat = effect.get("target_seat")
-        return SemanticChoiceCompletion(
-            intents=(
-                RiddleOfLightningIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_kind=target_kind,
-                    target_ref=str(target_ref) if target_ref else None,
-                    target_seat=str(target_seat) if target_seat else None,
-                    scry_amount=scry_amount,
-                    top_order=top_order,
-                    bottom_order=bottom_refs,
-                ),
+        return intent_completion(
+            intent=RiddleOfLightningIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_kind=target_kind,
+                target_ref=str(target_ref) if target_ref else None,
+                target_seat=str(target_seat) if target_seat else None,
+                scry_amount=scry_amount,
+                top_order=top_order,
+                bottom_order=bottom_refs,
             ),
         )
 

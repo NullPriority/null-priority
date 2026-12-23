@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -61,10 +63,7 @@ class TemporaryGraveyardFlashbackTests(InheritedNativeFixture, unittest.TestCase
             parts.append(part)
         path = folder / "temporary-graveyard-flashback.sqlite3"
         build_fixture_database(parts, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Temporary Flashback", [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Temporary Flashback', land='Generic Bound Plains')
 
     def test_exact_lowering_and_full_authority_reject_unowned_or_changed_descriptor(self):
         card = self.db.lookup(CARD, fuzzy=False)
@@ -96,8 +95,7 @@ class TemporaryGraveyardFlashbackTests(InheritedNativeFixture, unittest.TestCase
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def offers(self, game, seat, card):
         self.priority(game, seat)

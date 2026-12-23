@@ -3,6 +3,7 @@
 - Ghost Vacuum (#26)
 """
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -262,8 +263,7 @@ class TwoP1DarettiVacuumRuntimeReplayTests(unittest.TestCase):
         daretti.counters["loyalty"] = 6
         gy_ring = self.add(session.engine, "Sol Ring", seat="B", zone="graveyard", ref="dar-gy-ring")
         bear = self.add(session.engine, "Grizzly Bears", seat="B", ref="dar-bear")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         dar_binding = self.binding(session, daretti)
         self.assertTrue(dar_binding["strict_capability_ready"], dar_binding)
 
@@ -292,8 +292,7 @@ class TwoP1DarettiVacuumRuntimeReplayTests(unittest.TestCase):
         daretti = self.add(session.engine, "Daretti, Ingenious Iconoclast")
         daretti.counters["loyalty"] = 6
         bf_ring = self.add(session.engine, "Sol Ring", seat="B", zone="battlefield", ref="dar-bf-ring")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
 
         ult = next(
             r for r in self.actions(session)
@@ -359,8 +358,7 @@ class TwoP1DarettiVacuumRuntimeReplayTests(unittest.TestCase):
         )
         for mring in mana_rings:
             tap_act = next(r for r in self.actions(session) if r["id"].startswith(f"activate:{mring.ref}:"))
-            tr = session.act("pilot:A", {"action_id": tap_act["id"]})
-            self.assertTrue(tr.ok, tr.summary)
+            tr = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": tap_act["id"]})
         acts = self.actions(session)
         ret = next(
             (r for r in acts if r["id"].startswith(f"activate:{vacuum.ref}:") and ":ab2" in r["id"]),
@@ -371,8 +369,7 @@ class TwoP1DarettiVacuumRuntimeReplayTests(unittest.TestCase):
             f"ab2 missing; phase={session.state.phase} step={session.state.step} prio={session.state.priority_player} "
             f"tapped={session.state.cards[vacuum.object_id].tapped} mana={session.state.players['A'].mana_pool} acts={acts}",
         )
-        r3 = session.act("pilot:A", {"action_id": ret["id"], "pay": "auto"})
-        self.assertTrue(r3.ok, r3.summary)
+        r3 = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": ret["id"], "pay": "auto"})
         self.assertEqual(session.state.cards[vacuum.object_id].zone, "graveyard")
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))

@@ -50,6 +50,7 @@ from .model import (
     SemanticChoiceRequest,
     TargetAssignmentChoice,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
@@ -144,18 +145,14 @@ def _prepare_payment(
 
     payable = is_generic_mana_payable(host_or_query, controller, cost_amount)
     if not payable:
-        return SemanticChoicePreparation(
-            request=None,
-            continuation_effect=FrozenMap({}),
-            auto_continue=AutoContinue(reason="battlemages_bracers_cost_not_payable"),
-            preparation_intents=(
-                _intent_from_snapshot(
-                    controller=controller,
-                    source_ref=source_ref,
-                    snap=snap,
-                    paid=False,
-                    cost_amount=cost_amount,
-                ),
+        return automatic_preparation(
+            reason="battlemages_bracers_cost_not_payable",
+            intent=_intent_from_snapshot(
+                controller=controller,
+                source_ref=source_ref,
+                snap=snap,
+                paid=False,
+                cost_amount=cost_amount,
             ),
         )
 
@@ -208,16 +205,14 @@ def _complete_payment(
         raise SemanticChoiceError(f"{BATTLEMAGES_BRACERS_NAME}: malformed payment continuation")
 
     if not pay:
-        return SemanticChoiceCompletion(
-            intents=(
-                _intent_from_snapshot(
-                    controller=controller,
-                    source_ref=source_ref,
-                    snap=snap,
-                    paid=False,
-                    cost_amount=cost_amount,
-                ),
-            )
+        return intent_completion(
+            intent=_intent_from_snapshot(
+                controller=controller,
+                source_ref=source_ref,
+                snap=snap,
+                paid=False,
+                cost_amount=cost_amount,
+            ),
         )
 
     if not is_generic_mana_payable(host_or_query, controller, cost_amount):
@@ -225,17 +220,15 @@ def _complete_payment(
 
     orig_targets = tuple(snap.get("targets") or ())
     if not orig_targets:
-        return SemanticChoiceCompletion(
-            intents=(
-                _intent_from_snapshot(
-                    controller=controller,
-                    source_ref=source_ref,
-                    snap=snap,
-                    paid=True,
-                    new_targets=None,
-                    cost_amount=cost_amount,
-                ),
-            )
+        return intent_completion(
+            intent=_intent_from_snapshot(
+                controller=controller,
+                source_ref=source_ref,
+                snap=snap,
+                paid=True,
+                new_targets=None,
+                cost_amount=cost_amount,
+            ),
         )
 
     legal_targets = _extract_legal_targets(continuation_effect, orig_targets)
@@ -419,17 +412,15 @@ class BattlemagesBracersRetargetChoiceHandler:
                 f"{BATTLEMAGES_BRACERS_NAME}: copy targets must be distinct"
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                _intent_from_snapshot(
-                    controller=controller,
-                    source_ref=source_ref,
-                    snap=snap,
-                    paid=True,
-                    new_targets=chosen,
-                    cost_amount=cost_amount,
-                ),
-            )
+        return intent_completion(
+            intent=_intent_from_snapshot(
+                controller=controller,
+                source_ref=source_ref,
+                snap=snap,
+                paid=True,
+                new_targets=chosen,
+                cost_amount=cost_amount,
+            ),
         )
 
 

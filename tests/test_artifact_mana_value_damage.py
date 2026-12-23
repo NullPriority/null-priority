@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import json
 import tempfile
@@ -51,8 +52,7 @@ class ArtifactDamageTests(unittest.TestCase):
                 payment = self.add(session.engine, "Sol Ring", ref="ring")
                 foreign = self.add(session.engine, "Sol Ring", seat="B", ref="foreign")
                 bear = self.add(session.engine, "Grizzly Bears", ref="bear")
-                self.prepare(session, mana={"R": 4})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"R": 4})
                 ability, = session.engine._activated_abilities(source)
                 paid = source if self_pay else payment
                 cmd = {"action_id": f"activate:{source.ref}:{ability.ability_id}",

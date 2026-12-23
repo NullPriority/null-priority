@@ -10,6 +10,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.domain_intent import DomainEffectIntent
 from .model import (AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
                     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _intent(effect, actor, order, reason):
@@ -43,23 +44,26 @@ class AttachedRoleBatchChoiceHandler:
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         if not preview:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), auto_continue=AutoContinue("No tokens can be created."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No tokens can be created.",
             )
         frozen = FrozenMap({**effect, PREVIEW_FIELD: preview})
         if not role_order_required(slots):
             commit = _intent(frozen, actor, tuple(index for index, _ in slots), context.stack_label)
-            return SemanticChoicePreparation(
-                None, frozen, preparation_intents=(commit,),
-                auto_continue=AutoContinue("Create the tokens in one event."),
+            return automatic_preparation(
+                continuation_effect=frozen,
+                intent=commit,
+                reason="Create the tokens in one event.",
             )
         ids = tuple(f"role:{index}" for index, _ in slots)
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest("Order the attached Roles from earliest to latest.",
-                OrderingChoice("order", ids, visibility="public"),
-                FrozenMap({"stack": context.stack_ref, "tokens": [
-                    {"id": f"role:{index}", "name": "Wicked Role", "recipient": ref} for index, ref in slots
-                ]})), frozen,
+        return requested_preparation(
+            prompt="Order the attached Roles from earliest to latest.",
+            choice=OrderingChoice("order", ids, visibility="public"),
+            public_context=FrozenMap({"stack": context.stack_ref, "tokens": [
+                {"id": f"role:{index}", "name": "Wicked Role", "recipient": ref} for index, ref in slots
+            ]}),
+            continuation_effect=frozen,
         )
 
     def complete(self, continuation, response, query):
@@ -78,6 +82,6 @@ class AttachedRoleBatchChoiceHandler:
                 or not isinstance(order, (list, tuple)) or any(type(item) is not str for item in order)
                 or len(order) != len(ids) or set(order) != set(ids)):
             raise SemanticChoiceError("Submit a complete current order for the attached Roles")
-        return SemanticChoiceCompletion(
-            intents=(_intent(effect, actor, tuple(ids[item] for item in order), continuation.note),),
+        return intent_completion(
+            intent=_intent(effect, actor, tuple(ids[item] for item in order), continuation.note),
         )

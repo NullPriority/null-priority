@@ -83,18 +83,12 @@ def _make_wired_node(
     closure = gate.closure
     text = face.oracle_text[span.start : span.end]
     blocked = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=reason,
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=text,
+            span=span,
+            reason=reason,
         )
-        if gate.blockers
-        else ()
     )
     return OracleNode(
         node_id=node_id,
@@ -109,10 +103,7 @@ def _make_wired_node(
         effects=({"op": operation, _MARKER_FIELD: 1},),
         mechanics=mechanics,
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
 
 

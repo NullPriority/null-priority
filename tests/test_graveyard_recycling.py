@@ -1,4 +1,6 @@
 """Independent recycling contract; staged outside shared test inventory until routed."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from types import SimpleNamespace
@@ -389,19 +391,12 @@ class GraveyardRecyclingNativeTests(InheritedNativeFixture,unittest.TestCase):
 class RandomGraveyardBottomNativeTests(InheritedNativeFixture, unittest.TestCase):
     reject = seat_actions.RecipientControlNativeTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'random-bottom.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/graveyard-recycling-cards.json', EVOKE_FIXTURE,
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Random graveyard bottom', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='random-bottom.sqlite3',
+        sources=('bound-effect-program-cards.json', 'graveyard-recycling-cards.json', 'hand-exile-evoke-cards.json'),
+        deck_name='Random graveyard bottom',
+        land='Generic Bound Plains',
+    )
 
     def scene(self, seed, *, target='B'):
         session = self.session(seed)
@@ -439,8 +434,7 @@ class RandomGraveyardBottomNativeTests(InheritedNativeFixture, unittest.TestCase
         for offset, target in enumerate(('B', None)):
             with self.subTest(target=target):
                 session, source, cards, _, _, private = self.scene(629300 + offset)
-                self.prepare(session, active='C', mana={'C': 1, 'G': 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, active='C', mana={'C': 1, 'G': 2})
                 original = tuple(session.state.players['B'].zones['library'])
                 shuffle_before = session.state.players['B'].stats.get('shuffle_count', 0)
                 self.cast(session, 'A', source)
@@ -470,8 +464,7 @@ class RandomGraveyardBottomNativeTests(InheritedNativeFixture, unittest.TestCase
         for body_first in (False, True):
             with self.subTest(body_first=body_first):
                 session, source, cards, pitch, wrong, _ = self.scene(629310 + body_first, target='A')
-                self.prepare(session, active='C', mana={})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, active='C', mana={})
                 original = tuple(session.state.players['A'].zones['library'])
                 self.priority(session, 'A')
                 options = self.action(session, 'A', source)['cost_options']
@@ -518,10 +511,8 @@ class RandomGraveyardBottomNativeTests(InheritedNativeFixture, unittest.TestCase
                 session.engine.permissions.invalidate_current()
                 session.state.pending_decision = None
                 self.assertTrue(session.engine._stabilize())
-                result = session.act('pilot:B', {'a': 'choose', 'choice': 'remain'})
-                self.assertTrue(result.ok, result.summary)
-                self.prepare(session, mana={'C': 1, 'G': 2})
-                self.checkpoint(session)
+                result = scenario.accepted_action(self, session.act, 'pilot:B', {'a': 'choose', 'choice': 'remain'})
+                scenario.prepare_checkpoint(self, session, mana={'C': 1, 'G': 2})
                 original = tuple(session.state.players['B'].zones['library'])
                 original_graveyard = tuple(session.state.players['B'].zones['graveyard'])
                 self.cast(session, 'A', source)
@@ -550,8 +541,7 @@ class RandomGraveyardBottomNativeTests(InheritedNativeFixture, unittest.TestCase
                     self.assertIn('injected random-bottom commit fault', failed.summary)
                     self.assertEqual(before, authoritative_state_hash(session.state))
                     session = self.replay(session, load=True)
-                result = session.act('pilot:B', command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:B', command)
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual('library' if decline else 'command', session.state.cards[commander_id].zone)
                 expected = [card.object_id for card in cards] + ([commander_id] if decline else [])

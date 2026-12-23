@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from quorune.preflight import _has_intrinsic_siege_creature_cast
@@ -10,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -23,20 +26,15 @@ RECORD = BATTLE + " // Awakened Skyclave"
 
 
 class AwakenedLandTypeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "awakened-land-type.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/awakened-land-type-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Battlefield land type", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="awakened-land-type.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "awakened-land-type-cards.json",
+        ),
+        deck_name="Battlefield land type",
+        land="Generic Bound Plains",
+    )
 
     def test_printed_back_face_is_exact_and_admitted_to_a_legal_commander_deck(self):
         card = self.db.lookup(RECORD, fuzzy=False)
@@ -85,9 +83,7 @@ class AwakenedLandTypeTests(InheritedNativeFixture, unittest.TestCase):
         dragon.acquired_control_turn_count = -1
         battle.battle_protector = "B"
         battle.counters["defense"] = 3
-        self.assert_closed(game, battle)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, battle)
         self.assertEqual({"battle"}, set(game.engine._effective_type_parts(battle)[0]))
         self.attack(game, [(dragon, battle.ref)])
         self.until(game, lambda current: current.state.pending_decision.kind == "battle.siege_defeated")
@@ -95,8 +91,7 @@ class AwakenedLandTypeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         options = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
         cast, = (action for action in options if action.get("choice") == "cast")
-        result = game.act("pilot:A", {"action_id": cast["id"], "choice": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": cast["id"], "choice": "cast"})
         transformed = game.state.cards[battle.object_id]
         self.assertEqual(("stack", "Awakened Skyclave"), (transformed.zone, transformed.active_face))
         self.assertEqual({"creature"}, set(game.engine._effective_type_parts(transformed)[0]))
@@ -111,10 +106,9 @@ class AwakenedLandTypeTests(InheritedNativeFixture, unittest.TestCase):
 
         self.priority(game, "A")
         ability, = [ability for ability in game.engine._activated_abilities(transformed) if ability.mana_ability]
-        gain = game.act("pilot:A", {
+        gain = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": f"activate:{transformed.ref}:{ability.ability_id}", "mana_choice": "R", "pay": "auto",
         })
-        self.assertTrue(gain.ok, gain.summary)
         self.assertEqual(1, game.state.players["A"].mana_pool["R"])
         self.assertTrue(game.state.cards[battle.object_id].tapped)
         self.replay(game, load=True)
@@ -126,20 +120,15 @@ GOBAKHAN_NAME = GOBAKHAN_FRONT + " // " + GOBAKHAN_BACK
 
 
 class SiegeHandExileTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "siege.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "inherited-rule-composition-cards.json",
-            "pinned-ci-backfill-part-01-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Siege", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='siege.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'inherited-rule-composition-cards.json',
+            'pinned-ci-backfill-part-01-cards.json',
+        ),
+        deck_name='Siege',
+    )
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -168,8 +157,7 @@ class SiegeHandExileTests(InheritedNativeFixture, unittest.TestCase):
         self.cast_for(game, "A", battle)
         self.assertEqual("battle.enter_protector", self.resolve(game).kind)
         self.reject(game, "A", {"action_id": "choose", "protector": "A"})
-        response = game.act("pilot:A", {"action_id": "choose", "protector": "C"})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "protector": "C"})
         self.target(game, "A", ["B"])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         packet = game.packet("pilot:A", full=True)["decision"]
@@ -183,15 +171,13 @@ class SiegeHandExileTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_inspection_decline_keeps_the_whole_hand(self):
         game, spell, _ = self.inspect(42501)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": []})
         self.assertEqual("hand", game.state.cards[spell.object_id].zone)
         self.replay(game, load=True)
 
     def test_inspection_grants_only_owner_a_taxed_spell_from_exile(self):
         game, spell, victim = self.inspect(42513)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [spell.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [spell.ref]})
         current = game.state.cards[spell.object_id]
         self.assertEqual("exile", current.zone)
         self.assertIsNone(gobakhan_exile_play_permission(current, "A"))
@@ -214,16 +200,14 @@ class SiegeHandExileTests(InheritedNativeFixture, unittest.TestCase):
         battle.counters["defense"] = 3
         self.assert_closed(game, battle)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, battle.ref)])
         self.until(game, lambda s: s.state.pending_decision.kind == "battle.siege_defeated")
         self.assertEqual("exile", game.state.cards[battle.object_id].zone)
         game = self.replay(game, load=True)
         options = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
         cast, = (row for row in options if row.get("choice") == "cast")
-        result = game.act("pilot:A", {"action_id": cast["id"], "choice": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": cast["id"], "choice": "cast"})
         self.assertIsNone(self.resolve(game))
         transformed = game.state.cards[battle.object_id]
         self.assertEqual(("battlefield", GOBAKHAN_BACK), (transformed.zone, transformed.active_face))
@@ -234,8 +218,7 @@ class SiegeHandExileTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = (row["id"] for row in actions if row["id"].startswith(f"activate:{transformed.ref}:"))
-        result = game.act("pilot:A", {"action_id": action})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action})
         self.assertEqual("graveyard", game.state.cards[battle.object_id].zone)
         self.assertIsNone(self.resolve(game))
         for card in (attacker, idle):

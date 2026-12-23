@@ -539,18 +539,12 @@ def ordinary_saga_chapter_nodes(
             ),
         )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason="Saga chapter depends on untrusted typed capabilities",
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason="Saga chapter depends on untrusted typed capabilities",
         )
-        if gate.blockers
-        else ()
     )
     closure = gate.closure
     triggers = tuple(
@@ -572,16 +566,7 @@ def ordinary_saga_chapter_nodes(
             target_schema=target_schema,
             mechanics=dependencies,
             residual_ids=residual_ids,
-            capability_dependencies=gate.capabilities,
-            capability_closure=(
-                closure.reachable if closure is not None else ()
-            ),
-            capability_profile=(
-                closure.profile if closure is not None else None
-            ),
-            capability_fingerprint=(
-                closure.fingerprint if closure is not None else None
-            ),
+            **gate.node_capabilities(closure_is_not_none=True),
             runtime_coverage=(
                 CURRENT_ABILITY_FRAGMENT_COVERAGE,
                 "saga_chapter_dispatch",

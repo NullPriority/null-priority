@@ -1,5 +1,6 @@
 """Native source-incarnation damage and current nonland destruction witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.damage_turn_history import players_dealt_combat_damage_by_this_turn
@@ -25,18 +27,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CombatDamagedControllerDestructionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "combat-damaged-controller.sqlite3"
-        fixture = ROOT / "tests/fixtures/combat-damaged-controller-destruction-cards.json"
-        build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat damage history", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="combat-damaged-controller.sqlite3",
+        sources=("combat-damaged-controller-destruction-cards.json",),
+        deck_name="Combat damage history",
+    )
 
     def position(self, seed):
         game = self.session(seed)
@@ -60,8 +55,7 @@ class CombatDamagedControllerDestructionTests(InheritedNativeFixture, unittest.T
         if x is not None:
             self.assertIsNone(action.get("target_schema"))
             command["x"] = x
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         if x is not None:
             self.assertEqual((x, []), (game.state.stack[-1].x_value, game.state.stack[-1].targets))
         return action["id"]
@@ -77,8 +71,7 @@ class CombatDamagedControllerDestructionTests(InheritedNativeFixture, unittest.T
             else:
                 self.assertEqual("priority", decision.kind)
                 command = {"action_id": "pass"}
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.fail("The actual combat did not finish")
 
     def treasure(self, game, seat):
@@ -100,10 +93,7 @@ class CombatDamagedControllerDestructionTests(InheritedNativeFixture, unittest.T
         ring = self.add(game.engine, "Sol Ring", seat="B")
         tokens = {seat:self.treasure(game, seat) for seat in "ABCD"}
         private = game.state.cards[game.state.players["D"].zones["hand"][0]].ref
-        self.assert_closed(game, assault)
-        self.assert_closed(game, hollow)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, assault, hollow)
         self.combat(game, [(source, "B"), (unrelated, "D")])
         self.assertEqual([40, 35, 40, 38], [game.state.players[s].life for s in "ABCD"])
         self.activate(game, assault)
@@ -123,8 +113,7 @@ class CombatDamagedControllerDestructionTests(InheritedNativeFixture, unittest.T
         game = self.replay(game, load=True)
         options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
         choice, = (row["id"] for row in options if row["id"].endswith(":shield"))
-        result = game.act("pilot:B", {"action_id": "choose", "replacement": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "replacement": choice})
         self.assertIsNone(self.resolve(game))
         for seat in "BC":
             self.assertNotIn(tokens[seat].object_id, game.state.players[seat].zones["battlefield"])
@@ -149,10 +138,7 @@ class CombatDamagedControllerDestructionTests(InheritedNativeFixture, unittest.T
             self.add(game.engine, "Wastes", ref=f"postcombat-payment-{index}")
         self.add(game.engine, "Plains", seat="B", ref="blink-white")
         self.add(game.engine, "Wastes", seat="B", ref="blink-generic")
-        self.assert_closed(game, donate)
-        self.assert_closed(game, blink)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, donate, blink)
         self.combat(game, [(source, "B")])
         self.cast_for(game, "A", donate, ["B", gift.ref])
         self.resolve_top(game)
@@ -188,10 +174,7 @@ class CombatDamagedControllerDestructionTests(InheritedNativeFixture, unittest.T
         holy = self.add(game.engine, "Holy Day", seat="B", zone="hand")
         self.add(game.engine, "Plains", seat="B", ref="holy-day-mana")
         wanted = {seat:self.treasure(game, seat) for seat in "BCD"}
-        self.assert_closed(game, ignition)
-        self.assert_closed(game, holy)
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, ignition, holy, mana={"C": 3, "R": 2})
         empty = self.replay(game, load=True)
         action = self.activate(empty, source, x=0)
         self.resolve_top(empty)

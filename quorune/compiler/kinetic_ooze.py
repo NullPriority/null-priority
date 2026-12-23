@@ -36,16 +36,12 @@ def compile_kinetic_ooze_faces(faces, *, material_line_for, capability_registry,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        blocked = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason="Kinetic Ooze requires X-threshold ETB destroy/draw/counter-doubling authority.",
-                blockers=gate.blockers,
-            ),
-        ) if gate.blockers else ()
+        blocked = gate.blocked_residuals(
+            residuals,
+            text=text,
+            span=span,
+            reason="Kinetic Ooze requires X-threshold ETB destroy/draw/counter-doubling authority.",
+        )
         closure = gate.closure
         etb_node = OracleNode(
             node_id=f"{face.face_id}:n2",
@@ -61,10 +57,7 @@ def compile_kinetic_ooze_faces(faces, *, material_line_for, capability_registry,
             target_schema=target_schema(),
             mechanics=(MECHANIC, "cr-603-handling-triggered-abilities", "cr-107-3m-x-counters", "cr-115-targets"),
             residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
         updated.append(OracleFaceIR(
             face_id=face.face_id,

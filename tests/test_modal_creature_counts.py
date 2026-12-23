@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import _reviewed_effect_template, compile_oracle_card
@@ -30,17 +31,11 @@ class ModalCreatureCountTests(InheritedNativeFixture, unittest.TestCase):
     tokens = "mode_1"
     damage = "mode_2"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "modal-creature-count.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/modal-creature-count-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Modal creature counts", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="modal-creature-count.sqlite3",
+        sources=("modal-creature-count-cards.json",),
+        deck_name="Modal creature counts",
+    )
 
     def scene(self, seed, *, commander=None):
         game = self.session(seed)

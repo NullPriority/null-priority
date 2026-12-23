@@ -1,5 +1,6 @@
 """Original nontoken entry counters and resolution-time repeated Proliferate."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_fixed_one_counter_movement as movement_fixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -29,28 +31,22 @@ NAME = "Tromell, Seymour's Butler"
 class TromellEntryCounterProliferateTests(InheritedNativeFixture, unittest.TestCase):
     reject = movement_fixture.FixedOneCounterMovementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixture = Path(cls.temporary.name) / "tromell.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/tromell-entry-counter-proliferate-cards.json",
-            ROOT / "tests/fixtures/fixed-one-counter-movement-cards.json",
-            ROOT / "tests/fixtures/fixed-direct-phasing-cards.json",
-            ROOT / "tests/fixtures/activation-public-state-cards.json",
-        ], fixture)
-        cls.db = CardDatabase(fixture)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Tromell", [DeckEntry(commander, 1, "commander"),
-            DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="tromell.sqlite3",
+        sources=(
+            "tromell-entry-counter-proliferate-cards.json",
+            "fixed-one-counter-movement-cards.json",
+            "fixed-direct-phasing-cards.json",
+            "activation-public-state-cards.json",
+        ),
+        deck_name="Tromell",
+    )
 
     def start(self, game, *cards):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
 
     def live(self, game, card):
         return game.state.cards[card.object_id]

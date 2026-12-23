@@ -66,6 +66,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_33_choices ===
@@ -143,8 +144,7 @@ class PrismaticStrandsPreventChoiceHandler:
 
         preset_color = _normalize_color(effect.get("color"))
         if preset_color is not None:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": PRISMATIC_STRANDS_PREVENT_OP,
@@ -154,18 +154,13 @@ class PrismaticStrandsPreventChoiceHandler:
                         "color": preset_color,
                     }
                 ),
-                preparation_intents=(
-                    PrismaticStrandsPreventIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        color=preset_color,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=PrismaticStrandsPreventIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    color=preset_color,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{PRISMATIC_STRANDS_NAME}: color pre-selected ({preset_color})",
-                    prepend_effects=(),
-                ),
+                reason=f"{PRISMATIC_STRANDS_NAME}: color pre-selected ({preset_color})",
             )
 
         choice = ScalarChoice(
@@ -196,7 +191,6 @@ class PrismaticStrandsPreventChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -217,16 +211,13 @@ class PrismaticStrandsPreventChoiceHandler:
             raise SemanticChoiceError(
                 f"{PRISMATIC_STRANDS_NAME} requires choosing one of {LEGAL_COLORS}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                PrismaticStrandsPreventIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    color=color,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=PrismaticStrandsPreventIntent(
+                actor=actor,
+                source_ref=source_ref,
+                color=color,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -274,8 +265,7 @@ class PrismaticStrandsFlashbackChoiceHandler:
         preset_creature = str(effect.get("creature_ref") or "")
 
         if preset_creature:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": PRISMATIC_STRANDS_FLASHBACK_OP,
@@ -285,17 +275,12 @@ class PrismaticStrandsFlashbackChoiceHandler:
                         "creature_ref": preset_creature,
                     }
                 ),
-                preparation_intents=(
-                    PrismaticStrandsFlashbackIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        creature_ref=preset_creature,
-                    ),
+                intent=PrismaticStrandsFlashbackIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    creature_ref=preset_creature,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{PRISMATIC_STRANDS_NAME}: flashback creature pre-selected",
-                    prepend_effects=(),
-                ),
+                reason=f"{PRISMATIC_STRANDS_NAME}: flashback creature pre-selected",
             )
 
         candidates = legal_flashback_white_creatures(context, actor)
@@ -309,9 +294,6 @@ class PrismaticStrandsFlashbackChoiceHandler:
             field_name="creature_ref",
             legal_refs=candidate_refs,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Tap an untapped white creature you control for {PRISMATIC_STRANDS_NAME} flashback",
@@ -335,7 +317,6 @@ class PrismaticStrandsFlashbackChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -356,15 +337,12 @@ class PrismaticStrandsFlashbackChoiceHandler:
             raise SemanticChoiceError(
                 f"{PRISMATIC_STRANDS_NAME}: selected creature is not an untapped white creature you control"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                PrismaticStrandsFlashbackIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    creature_ref=selected,
-                ),
+        return intent_completion(
+            intent=PrismaticStrandsFlashbackIntent(
+                actor=actor,
+                source_ref=source_ref,
+                creature_ref=selected,
             ),
-            prepend_effects=(),
         )
 
 
@@ -410,8 +388,7 @@ class RayamiDeathReplacementChoiceHandler:
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         dying_card_ref = str(effect.get("dying_card_ref") or "")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": RAYAMI_REPLACE_OP,
@@ -421,17 +398,12 @@ class RayamiDeathReplacementChoiceHandler:
                     "dying_card_ref": dying_card_ref,
                 }
             ),
-            preparation_intents=(
-                RayamiDeathReplacementIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    dying_card_ref=dying_card_ref,
-                ),
+            intent=RayamiDeathReplacementIntent(
+                actor=actor,
+                source_ref=source_ref,
+                dying_card_ref=dying_card_ref,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{RAYAMI_NAME}: replace nontoken creature death with exile + blood counter",
-                prepend_effects=(),
-            ),
+            reason=f"{RAYAMI_NAME}: replace nontoken creature death with exile + blood counter",
         )
 
     def complete(
@@ -447,15 +419,12 @@ class RayamiDeathReplacementChoiceHandler:
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         dying_card_ref = str(effect.get("dying_card_ref") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                RayamiDeathReplacementIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    dying_card_ref=dying_card_ref,
-                ),
+        return intent_completion(
+            intent=RayamiDeathReplacementIntent(
+                actor=actor,
+                source_ref=source_ref,
+                dying_card_ref=dying_card_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -498,8 +467,7 @@ class RayamiKeywordShareChoiceHandler:
             )
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": RAYAMI_KEYWORD_OP,
@@ -508,16 +476,11 @@ class RayamiKeywordShareChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(
-                RayamiKeywordShareIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                ),
+            intent=RayamiKeywordShareIntent(
+                actor=actor,
+                source_ref=source_ref,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{RAYAMI_NAME}: evaluate keywords from exiled cards with blood counters",
-                prepend_effects=(),
-            ),
+            reason=f"{RAYAMI_NAME}: evaluate keywords from exiled cards with blood counters",
         )
 
     def complete(
@@ -532,14 +495,11 @@ class RayamiKeywordShareChoiceHandler:
             )
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                RayamiKeywordShareIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                ),
+        return intent_completion(
+            intent=RayamiKeywordShareIntent(
+                actor=actor,
+                source_ref=source_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -638,17 +598,13 @@ class PrismariApprenticeChoiceHandler:
             spell_mana_value=spell_mv,
             is_copy=is_copy,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason=(
-                    "prismari_apprentice_unblockable_and_counter"
-                    if spell_mv >= 5
-                    else "prismari_apprentice_unblockable_only"
-                )
+        return automatic_preparation(
+            reason=(
+                "prismari_apprentice_unblockable_and_counter"
+                if spell_mv >= 5
+                else "prismari_apprentice_unblockable_only"
             ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+            intent=intent,
         )
 
     def complete(
@@ -690,48 +646,36 @@ class ResoluteStrikeChoiceHandler:
         target_card = _card_by_ref(host_or_query, target_ref) if target_ref else None
 
         if target_card is None or getattr(target_card, "zone", None) != "battlefield":
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_not_on_battlefield"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    ResoluteStrikeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        equipment_ref=None,
-                    ),
+            return automatic_preparation(
+                reason="target_not_on_battlefield",
+                intent=ResoluteStrikeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    equipment_ref=None,
                 ),
             )
 
         if not is_warrior_creature(host_or_query, target_card):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_not_warrior"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    ResoluteStrikeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        equipment_ref=None,
-                    ),
+            return automatic_preparation(
+                reason="target_not_warrior",
+                intent=ResoluteStrikeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    equipment_ref=None,
                 ),
             )
 
         equipment_refs = controlled_equipment_refs(host_or_query, controller)
         if not equipment_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_equipment_controlled"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    ResoluteStrikeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        equipment_ref=None,
-                    ),
+            return automatic_preparation(
+                reason="no_equipment_controlled",
+                intent=ResoluteStrikeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    equipment_ref=None,
                 ),
             )
 
@@ -784,14 +728,12 @@ class ResoluteStrikeChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal Equipment choice for {RESOLUTE_STRIKE_NAME}: {equipment_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                ResoluteStrikeIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    equipment_ref=equipment_ref,
-                ),
+        return intent_completion(
+            intent=ResoluteStrikeIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                equipment_ref=equipment_ref,
             ),
         )
 

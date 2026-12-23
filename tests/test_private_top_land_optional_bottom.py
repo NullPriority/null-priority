@@ -1,5 +1,6 @@
 """The complete Lantern either puts its private land in tapped or offers bottom and keep."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_battlefield_model import private_top_land_entry_effect
@@ -21,16 +23,11 @@ REBALANCED = "A-Lantern of Revealing"
 
 
 class PrivateTopLandOptionalBottomTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "private-top-land-optional-bottom.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/private-top-land-optional-bottom-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private singleton and optional bottom", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="private-top-land-optional-bottom.sqlite3",
+        sources=("private-top-land-optional-bottom-cards.json",),
+        deck_name="Private singleton and optional bottom",
+    )
 
     def test_complete_original_and_rebalanced_text_share_the_typed_bottom_alternative(self):
         for name, amount in ((ORIGINAL, 4), (REBALANCED, 3)):
@@ -52,9 +49,7 @@ class PrivateTopLandOptionalBottomTests(InheritedNativeFixture, unittest.TestCas
         previous = self.add(game.engine, "Forest", zone="library", ref="lantern-previous-next")
         top = self.add(game.engine, top_name, zone="library", ref="lantern-opaque-inspected-card")
         self.assertEqual([previous.object_id, top.object_id], game.state.players["A"].zones["library"][-2:])
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 7})
         self.cast_for(game, "A", source, reserve={"C": 4})
         self.resolve_top(game)
         return game, source, top, previous

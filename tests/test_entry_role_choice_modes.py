@@ -6,6 +6,7 @@ from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -14,21 +15,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class EntryRoleChoiceModesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-role-choice-modes.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "entry-role-choice-mode-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Role choice on entry", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="entry-role-choice-modes.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "entry-role-choice-mode-cards.json",
+        ),
+        deck_name="Role choice on entry",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_charming_scoundrel_chooses_modes_and_targets_before_resolving(self):
         for index, mode in enumerate(("mode_1", "mode_2", "mode_3")):

@@ -7,6 +7,7 @@ from ..rules.actual_life_transfer import ACTUAL_LIFE_TRANSFER_CAPABILITY,ACTUAL_
 from ..semantic_runtime.life_batch_intent import LifeLossBatchIntent
 from ..semantic_runtime.intents import LifeChangeIntent
 from .model import AutoContinue,IntentResultAmount,SemanticChoicePreparation,SemanticChoiceError
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True,slots=True)
@@ -32,8 +33,11 @@ class ActualLifeTransferHandler:
             raise SemanticChoiceError('Actual life transfer requires its fixed controller and amount')
         if gain_stage:
             intents=(LifeChangeIntent(context.actor,context.actor,effect['amount'],context.stack_label,context.source_ref),) if effect['amount'] else ()
-            return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),preparation_intents=intents,
-                auto_continue=AutoContinue(reason='Actual opponent life loss transferred'))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=intents,
+                reason='Actual opponent life loss transferred',
+            )
         from ..rules.influence import opponents_for
         try:
             opponents = opponents_for(context.query.active_seats, context.actor,
@@ -42,9 +46,13 @@ class ActualLifeTransferHandler:
             raise SemanticChoiceError(str(exc)) from exc
         intents=(LifeLossBatchIntent(context.actor,opponents,effect['amount'],context.stack_label,context.source_ref),) if opponents and effect['amount'] else ()
         gain=FrozenMap({**dict(effect),'stage':'gain','amount':0})
-        return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),preparation_intents=intents,
-            auto_continue=AutoContinue(reason='Opponent life loss committed before its actual-total gain',
-                prepend_effects=(gain,),amount_from_result=IntentResultAmount(0,0,'amount') if intents else None))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason='Opponent life loss committed before its actual-total gain',
+            prepend_effects=(gain,),
+            amount_from_result=IntentResultAmount(0,0,'amount') if intents else None,
+        )
 
     def complete(self,continuation,response,query):
         raise SemanticChoiceError('Actual life transfer never issues an external choice')

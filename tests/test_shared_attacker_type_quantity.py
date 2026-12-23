@@ -1,4 +1,5 @@
 """Actual Shared Animosity counts the live attacking creature type set."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -150,8 +151,7 @@ class SharedAttackerTypeQuantityTests(InheritedNativeFixture, unittest.TestCase)
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="shared-attack-private")
         for card in (enchantment, vanguard, automaton):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.cast(game, "A", enchantment)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertIsNone(self.resolve(game))
@@ -196,8 +196,7 @@ class SharedAttackerTypeQuantityTests(InheritedNativeFixture, unittest.TestCase)
             self.assert_closed(game, card)
         mountain = self.add(game.engine, "Mountain")
         self.add(game.engine, "Island", seat="B")
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         played = game.act("pilot:A", {"action_id": "cast:" + enchantment.ref, "pay": "manual",
                                      "payment": {"C": 2, "R": 1}})
         self.assertTrue(played.ok, played.summary)

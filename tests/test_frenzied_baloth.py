@@ -1,5 +1,7 @@
 """Native combat-only permission, whole-card casting and damage boundaries."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import os
@@ -37,12 +39,7 @@ class FrenziedBalothTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_BALOTH_FIXTURE", str(fallback)))
         db = Path(cls.temporary.name) / "frenzied-baloth.sqlite3"
         build_fixture_database([fixture], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat prevention witnesses", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, db, deck_name='Combat prevention witnesses')
 
     def world(self, seed, *, seat="A", zone="battlefield"):
         game = self.session(seed)
@@ -54,15 +51,13 @@ class FrenziedBalothTests(InheritedNativeFixture, unittest.TestCase):
 
     def start(self, game, *, mana=None):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
 
     def send(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         def views():
@@ -71,8 +66,7 @@ class FrenziedBalothTests(InheritedNativeFixture, unittest.TestCase):
 
         state = authoritative_state_hash(game.state)
         original = views()
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(state, authoritative_state_hash(game.state))
         self.assertEqual(original, views())
 

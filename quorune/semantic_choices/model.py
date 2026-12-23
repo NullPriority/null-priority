@@ -945,6 +945,25 @@ class SemanticChoicePreparation:
             )
 
 
+def prepare_choice_request(
+    effect: Mapping[str, Any],
+    *,
+    prompt: str,
+    choice: ChoiceModel,
+    public_context: FrozenMap,
+) -> SemanticChoicePreparation:
+    """Build a requested preparation, then snapshot its continuation effect."""
+    request = SemanticChoiceRequest(
+        prompt=prompt,
+        choice=choice,
+        public_context=public_context,
+    )
+    return SemanticChoicePreparation(
+        request=request,
+        continuation_effect=FrozenMap(dict(effect)),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class SemanticChoiceCompletion:
     intents: tuple[Any, ...] = ()
@@ -982,3 +1001,83 @@ class SemanticChoiceResult:
             raise SemanticChoiceError(
                 "A choice result must issue one decision or auto-continue"
             )
+
+
+_NO_PREPARATION_INTENT = object()
+
+
+def automatic_preparation(
+    *,
+    reason: str,
+    continuation_effect: Mapping[str, Any] | None = None,
+    intent: Any = _NO_PREPARATION_INTENT,
+    intents: tuple[Any, ...] = (),
+    prepend_effects: tuple[FrozenMap, ...] = (),
+    amount_from_result: IntentResultAmount | None = None,
+    objects_from_result: IntentResultObjects | None = None,
+    player_draws_from_result: IntentResultPlayerDraws | None = None,
+    draw_after_life_from_result: bool = False,
+    committed_effects_from_result: int | None = None,
+) -> SemanticChoicePreparation:
+    """Prepare a closed automatic step without repeating the choice envelope.
+
+    Result bindings remain an AutoContinue contract. A singular intent keeps
+    its identity; plural intents retain their supplied tuple and order. Empty
+    continuation state is created independently for each preparation.
+    """
+    if intent is not _NO_PREPARATION_INTENT:
+        if intents:
+            raise SemanticChoiceError("Specify a singular intent or an intent tuple")
+        intents = (intent,)
+    automatic = AutoContinue(
+        reason=reason,
+        prepend_effects=prepend_effects,
+        amount_from_result=amount_from_result,
+        objects_from_result=objects_from_result,
+        player_draws_from_result=player_draws_from_result,
+        draw_after_life_from_result=draw_after_life_from_result,
+        committed_effects_from_result=committed_effects_from_result,
+    )
+    return SemanticChoicePreparation(
+        request=None,
+        continuation_effect=FrozenMap() if continuation_effect is None else continuation_effect,
+        preparation_intents=intents,
+        auto_continue=automatic,
+    )
+
+
+def requested_preparation(
+    *,
+    prompt: str,
+    choice: ChoiceModel,
+    continuation_effect: Mapping[str, Any],
+    public_context: FrozenMap | None = None,
+    simultaneous_actors: tuple[str, ...] = (),
+    preparation_intents: tuple[Any, ...] = (),
+) -> SemanticChoicePreparation:
+    """Issue one typed request with its explicit continuation and intent data."""
+    request = SemanticChoiceRequest(
+        prompt=prompt,
+        choice=choice,
+        public_context=FrozenMap() if public_context is None else public_context,
+        simultaneous_actors=simultaneous_actors,
+    )
+    return SemanticChoicePreparation(
+        request=request,
+        continuation_effect=continuation_effect,
+        preparation_intents=preparation_intents,
+    )
+
+
+def intent_completion(
+    intent: Any,
+    *,
+    prepend_effects: tuple[FrozenMap, ...] = (),
+    repeat_effect: FrozenMap | None = None,
+) -> SemanticChoiceCompletion:
+    """Complete a choice with one typed intent and explicit follow-up effects."""
+    return SemanticChoiceCompletion(
+        intents=(intent,),
+        prepend_effects=prepend_effects,
+        repeat_effect=repeat_effect,
+    )

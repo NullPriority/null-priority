@@ -10,6 +10,7 @@ from ..rules.selected_commander_entry import selected_commander_entry_effect
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from .commander_choice import CommanderOffer
 from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation, intent_completion
 
 
 def _eligible_commanders(query, actor):
@@ -39,9 +40,10 @@ def prepare_commander_return(effect, context):
     offer = CommanderOffer(rows, ("command",), optional=optional_entry)
     if not rows or not optional_entry and len(rows) == 1:
         intents = (_movement(actor, rows[0].ref, context.stack_label),) if rows else ()
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect), preparation_intents=intents,
-            auto_continue=AutoContinue(reason="Resolve the command-zone return with at most one commander"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason="Resolve the command-zone return with at most one commander",
         )
     return SemanticChoicePreparation(
         request=offer.request(
@@ -77,4 +79,4 @@ def complete_commander_return(continuation, response, query):
     if optional_entry:
         selected = selected_commander_entry_effect(chosen.ref, chosen.logical_object_id, actor)
         return SemanticChoiceCompletion(prepend_effects=(FrozenMap(selected),))
-    return SemanticChoiceCompletion(intents=(_movement(actor, chosen.ref, effect["_stack_label"]),))
+    return intent_completion(intent=_movement(actor, chosen.ref, effect["_stack_label"]))

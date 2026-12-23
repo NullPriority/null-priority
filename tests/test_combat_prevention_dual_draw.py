@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.activated_costs import parse_compiled_activation_line
 from quorune.deck import DeckDefinition, DeckEntry
@@ -18,22 +19,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CombatPreventionDualDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        target = Path(cls.temporary.name) / "combat-prevention-dual-draw.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "combat-prevention-dual-draw-cards.json",
-            fixtures / "captured-draw-keyword-grant-cards.json",
-        ], target)
-        cls.db = CardDatabase(target)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Combat damage and draw", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="combat-prevention-dual-draw.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "combat-prevention-dual-draw-cards.json",
+            "captured-draw-keyword-grant-cards.json",
+        ),
+        deck_name="Combat damage and draw",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_activation_reader_retains_the_whole_printed_granted_replacement(self):
         record = self.db.lookup("Sokrates, Athenian Teacher", fuzzy=False)

@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -35,12 +37,7 @@ class ShortfallGameTests(InheritedNativeFixture, unittest.TestCase):
         fixture = root / "witness.json"
         fixture.write_text(json.dumps(cards), encoding="utf-8")
         build_fixture_database([fixture], root / "witness.sqlite3")
-        cls.db = CardDatabase(root / "witness.sqlite3")
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Shortfall witness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, root / "witness.sqlite3", deck_name='Shortfall witness')
 
     def position(self, name="Ancient Cellarspawn"):
         game = self.session(92060475)
@@ -51,8 +48,7 @@ class ShortfallGameTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Plains", seat="D", zone="hand", ref="hidden-shortfall-witness")
         self.assert_closed(game, source)
         game.state.players["B"].mana_pool["U"] = 2
-        self.prepare(game, mana={"B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 2})
         return game, source, spell, counter
 
     def witness(self, countered):

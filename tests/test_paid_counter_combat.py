@@ -1,4 +1,6 @@
 """Normal combat priority, repeated X, reflexive target allocation and replay."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,17 +24,11 @@ SOURCE = "Numa, Joraga Chieftain"
 
 
 class PaidCounterCombatTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "paid-counter.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "priority23-cards.json",
-                                fixtures / "targeted-opponent-library-top-exile-cards.json"], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid counters", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                                  DeckEntry("Plains", 30)], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='paid-counter.sqlite3',
+        sources=('priority23-cards.json', 'targeted-opponent-library-top-exile-cards.json'),
+        deck_name='Paid counters',
+    )
 
     def command(self, game, seat, command, *, reject=False):
         before = authoritative_state_hash(game.state)
@@ -49,9 +45,7 @@ class PaidCounterCombatTests(InheritedNativeFixture, TestCase):
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="hidden-return")
         self.add(game.engine, "Island", seat="B", ref="blue-land")
         lands = [self.add(game.engine, "Forest", ref=f"forest-{index}") for index in range(6)]
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"G": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"G": 3})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.until(game, lambda match: match.state.step == "beginning_combat" and bool(match.state.stack))

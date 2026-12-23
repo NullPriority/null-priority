@@ -1,4 +1,5 @@
 """CR 508.7. Change the current attack without another declaration."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -85,8 +86,7 @@ class ReselectionTests(unittest.TestCase):
         game = self.session(508702)
         attacker, = self.attack_with(game, "Generic Bound Body")
         artifact = self.add(game.engine, "Misleading Signpost", zone="hand")
-        self.prepare(game, mana={"U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 3})
         self.cast(game, "A", artifact)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[artifact.object_id].zone)
@@ -188,8 +188,7 @@ class TargetedReselectionTests(unittest.TestCase):
     def test_entry_outside_declare_attackers(self):
         game = self.session(508704)
         source = self.add(game.engine, "Tuvok, Chief Tactical Officer", zone="hand")
-        self.prepare(game, mana={"U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 3})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)

@@ -40,6 +40,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b3_22_choices ===
@@ -110,7 +111,6 @@ class RashmiAndRagavanChoiceHandler:
                 zones=("exile",),
                 visibility="actor_private",
                 minimum=0,
-                maximum=1,
             ),
         )
         return SemanticChoicePreparation(request=request, continuation_effect=continuation)
@@ -120,38 +120,32 @@ class RashmiAndRagavanChoiceHandler:
         stack_ref = str(effect.get("stack_ref") or context.stack_ref)
         exiled_ref = str(effect.get("exiled_card_ref") or "").strip()
         if not exiled_ref:
-            return SemanticChoiceCompletion(
-                intents=(
-                    RashmiAndRagavanNoopIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        reason=RASHMI_AND_RAGAVAN_NAME,
-                    ),
-                )
+            return intent_completion(
+                intent=RashmiAndRagavanNoopIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    reason=RASHMI_AND_RAGAVAN_NAME,
+                ),
             )
         selected = _extract_selected_refs(response)
         if any(r != exiled_ref for r in selected):
             raise SemanticChoiceError(f"Illegal selection for {RASHMI_AND_RAGAVAN_NAME}: {selected!r}")
         if exiled_ref in selected:
-            return SemanticChoiceCompletion(
-                intents=(
-                    RashmiAndRagavanFreeCastIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        exiled_card_ref=exiled_ref,
-                        reason=RASHMI_AND_RAGAVAN_NAME,
-                    ),
-                )
-            )
-        return SemanticChoiceCompletion(
-            intents=(
-                RashmiAndRagavanGrantPermissionIntent(
+            return intent_completion(
+                intent=RashmiAndRagavanFreeCastIntent(
                     actor=controller,
                     stack_ref=stack_ref,
                     exiled_card_ref=exiled_ref,
                     reason=RASHMI_AND_RAGAVAN_NAME,
                 ),
             )
+        return intent_completion(
+            intent=RashmiAndRagavanGrantPermissionIntent(
+                actor=controller,
+                stack_ref=stack_ref,
+                exiled_card_ref=exiled_ref,
+                reason=RASHMI_AND_RAGAVAN_NAME,
+            ),
         )
 
 
@@ -204,17 +198,15 @@ class DeclarationInStoneTargetChoiceHandler:
         })
 
         if target_object_id or target_ref:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"{DECLARATION_IN_STONE_NAME} target is already bound."),
+                reason=f"{DECLARATION_IN_STONE_NAME} target is already bound.",
             )
 
         if not eligible_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=cont,
-                auto_continue=AutoContinue(reason=f"No eligible creature targets on the battlefield for {DECLARATION_IN_STONE_NAME}."),
+                reason=f"No eligible creature targets on the battlefield for {DECLARATION_IN_STONE_NAME}.",
             )
 
         request = SemanticChoiceRequest(
@@ -223,10 +215,6 @@ class DeclarationInStoneTargetChoiceHandler:
                 field_name="target_ref",
                 legal_refs=eligible_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
-                controller_relation="any",
             ),
         )
         return SemanticChoicePreparation(request=request, continuation_effect=cont)
@@ -264,7 +252,7 @@ class DeclarationInStoneTargetChoiceHandler:
             target_object_id=target_object_id,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B3_44_CHOICE_HANDLERS: tuple[Any, ...] = (

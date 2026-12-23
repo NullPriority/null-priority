@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from quorune.engine import TURN_STEPS
 from quorune.record import (
@@ -33,14 +35,7 @@ class CleanupStepRuleTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(session, owner: str, name: str):
@@ -102,7 +97,7 @@ class CleanupStepRuleTests(unittest.TestCase):
         ]
         session.initial_checkpoint = checkpoint_envelope(engine.state)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "discard",
@@ -110,8 +105,6 @@ class CleanupStepRuleTests(unittest.TestCase):
                 "reason": "Discard exactly to maximum hand size.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         discarded = [
             card
             for card in engine.state.cards.values()
@@ -146,18 +139,16 @@ class CleanupStepRuleTests(unittest.TestCase):
         first = context["hand"][0]["id"]
         before_hash = authoritative_state_hash(engine.state)
 
-        wrong_count = session.act(
+        wrong_count = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "discard", "cards": [first]},
         )
-        self.assertFalse(wrong_count.ok)
         self.assertEqual(before_hash, authoritative_state_hash(engine.state))
 
-        duplicate = session.act(
+        duplicate = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "discard", "cards": [first, first]},
         )
-        self.assertFalse(duplicate.ok)
         self.assertEqual(before_hash, authoritative_state_hash(engine.state))
         capability = engine.permissions.capability_for("pilot:A")
         self.assertIsNotNone(capability)
@@ -293,8 +284,7 @@ class CleanupStepRuleTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         state = session.state
         current = state.cards[witness.object_id]
         self.assertEqual(("battlefield", identity, 0), (current.zone, current.logical_object_id, current.marked_damage))

@@ -46,6 +46,9 @@ from quorune.rules.p2_sa_05 import (
     should_seek_out_trigger,
 )
 from common import resolve_pinned_card_db
+from capability_registry_fixture import (
+    without_capabilities_preserving_missing_dependencies,
+)
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
@@ -66,22 +69,9 @@ def _load_raw_registry() -> dict:
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
     removed = set(cap_ids)
-    raw = _load_raw_registry()
-    caps = raw["capabilities"]
-    if isinstance(caps, dict):
-        for cap_id in removed:
-            caps.pop(cap_id, None)
-        entries = caps.values()
-    else:
-        raw["capabilities"] = [entry for entry in caps if entry.get("id") not in removed]
-        entries = raw["capabilities"]
-    for entry in entries:
-        deps = entry.get("dependencies")
-        if deps:
-            entry["dependencies"] = [dep for dep in deps if dep not in removed]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
+    return without_capabilities_preserving_missing_dependencies(
+        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
+    )
 
 
 def _all_blockers(ir) -> set[str]:

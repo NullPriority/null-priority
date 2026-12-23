@@ -1,5 +1,6 @@
 """Native tests for the controlled-land subtype pair on the original Urza lands."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,26 +25,18 @@ PROFILE = "commander_review"
 
 
 class ControlledLandSubtypePairManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "controlled-land-subtype-pair-mana.sqlite3"
-        fixture = ROOT / "tests/fixtures/controlled-land-subtype-pair-mana-cards.json"
-        build_fixture_database([fixture], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Native Urza mana", [
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry("Forest", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="controlled-land-subtype-pair-mana.sqlite3",
+        sources=("controlled-land-subtype-pair-mana-cards.json",),
+        deck_name="Native Urza mana",
+        land="Forest",
+    )
 
     def ready(self, game, *cards, active="A", mana=None):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor=active, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=active, active=active, mana=mana)
 
     def mana_offer(self, game, card):
         self.priority(game, "A")
@@ -54,8 +48,7 @@ class ControlledLandSubtypePairManaTests(InheritedNativeFixture, unittest.TestCa
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def activate_mana(self, game, card, amount, *, check_rejections=False):
@@ -70,8 +63,7 @@ class ControlledLandSubtypePairManaTests(InheritedNativeFixture, unittest.TestCa
             self.reject(game, "A", {**command, "mana_output": {"C": amount + 1}})
             self.assertFalse(game.state.cards[card.object_id].tapped)
             self.assertEqual(before_c, game.state.players["A"].mana_pool.get("C", 0))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[card.object_id].tapped)
         self.assertEqual(before_c + amount, game.state.players["A"].mana_pool["C"])
         self.assertEqual(before_total + amount, sum(game.state.players["A"].mana_pool.values()))

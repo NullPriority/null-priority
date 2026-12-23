@@ -52,6 +52,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
@@ -73,13 +74,9 @@ class MurdocksCrusadeKeywordChoiceHandler:
     replay_fixture: str = "murdocks_crusade_keyword"
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            auto_continue=AutoContinue(
-                reason="teamwork_keyword_cast_time_cost",
-                prepend_effects=(),
-            ),
+            reason="teamwork_keyword_cast_time_cost",
         )
 
     def complete(
@@ -88,7 +85,7 @@ class MurdocksCrusadeKeywordChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -160,14 +157,10 @@ class MurdocksCrusadeChoiceHandler:
                 teamwork_already_paid=already_paid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         max_targets = 2 if used_teamwork else 1
@@ -181,9 +174,7 @@ class MurdocksCrusadeChoiceHandler:
                 field_name="target_refs",
                 legal_refs=all_legal,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(max_targets, len(all_legal)),
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -200,7 +191,6 @@ class MurdocksCrusadeChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -284,7 +274,7 @@ class MurdocksCrusadeChoiceHandler:
             teamwork_already_paid=already_paid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -320,14 +310,10 @@ class PickUpThePaceTriggerChoiceHandler:
             attacker_ref=attacker_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="pick_up_the_pace_exile_top_card",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="pick_up_the_pace_exile_top_card",
         )
 
     def complete(
@@ -336,7 +322,7 @@ class PickUpThePaceTriggerChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,14 +354,10 @@ class PickUpThePacePlayChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="pick_up_the_pace_play_permission_check",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="pick_up_the_pace_play_permission_check",
         )
 
     def complete(
@@ -384,7 +366,7 @@ class PickUpThePacePlayChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 P2_B5_30_CHOICE_HANDLERS = (

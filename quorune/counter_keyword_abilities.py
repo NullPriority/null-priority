@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Typed fixed counter-producing keyword activation descriptors."""
 
@@ -161,15 +162,7 @@ class FixedCounterKeywordAbilitySpec:
         return self.mechanic in {"level up", "outlast", "scavenge"}
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "ability_id": self.ability_id,
-            "line_index": self.line_index,
-            "oracle_line": self.oracle_line,
-            "mechanic": self.mechanic,
-            "cost_text": self.cost_text,
-            "mana_cost": thaw_value(self.mana_cost),
-            "amount": self.amount,
-        }
+        return _value_record_to_dict(self, __class__, convert={'mana_cost': 'thaw'})
 
     @classmethod
     def from_dict(

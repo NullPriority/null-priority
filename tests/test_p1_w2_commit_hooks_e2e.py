@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import os
 from pathlib import Path
@@ -301,8 +302,7 @@ class RegisteredHandCastPrefixTests(InheritedNativeFixture, unittest.TestCase):
         for card in (tail, match, miss):
             card.known_to = []
             card.revealed_to = []
-        self.prepare(game, mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 1})
         self.cast_for(game, "A", original)
         self.assertEqual(2 if second else 1, sum(item.kind == "triggered_ability" for item in game.state.stack))
         decision = self.resolve(game)
@@ -321,8 +321,7 @@ class RegisteredHandCastPrefixTests(InheritedNativeFixture, unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:" + pilot, {"action_id": "cast", **extra}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast"})
         self.assertEqual([match.object_id], [item.card_object_id for item in game.state.stack])
         library = game.state.players["A"].zones["library"]
         self.assertCountEqual([original.object_id, miss.object_id], library[:2])
@@ -335,15 +334,13 @@ class RegisteredHandCastPrefixTests(InheritedNativeFixture, unittest.TestCase):
         rulings = self.db.rulings(self.db.lookup("Possibility Storm"))
         self.assertTrue(any("another Possibility Storm already exiled it" in r.comment for r in rulings))
         game, original, miss, match, tail = self._cast_into_storm(second=True)
-        first = game.act("pilot:A", {"action_id": "decline"})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "decline"})
         library = game.state.players["A"].zones["library"]
         self.assertCountEqual([original.object_id, miss.object_id, match.object_id], library[:3])
         self.assertEqual("selection.exile_cast", self.resolve(game).kind)
         self.assertEqual(tail.ref, game.packet("pilot:A", full=True)["decision"]["ctx"]["card"])
         game = self.replay(game, load=True)
-        second = game.act("pilot:A", {"action_id": "decline"})
-        self.assertTrue(second.ok, second.summary)
+        second = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "decline"})
         self.assertIsNone(self.resolve(game))
         library = game.state.players["A"].zones["library"]
         self.assertEqual(tail.object_id, library[0])
@@ -355,8 +352,7 @@ class RegisteredHandCastPrefixTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": "cast", "x": 1}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "cast", "x": 0})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast", "x": 0})
         self.assertEqual(0, game.state.stack[-1].x_value)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[match.object_id].zone)
@@ -368,8 +364,7 @@ class RegisteredHandCastPrefixTests(InheritedNativeFixture, unittest.TestCase):
         original = self.add(game.engine, "Grizzly Bears", zone="hand")
         library = game.state.players["A"].zones["library"]
         before = list(library)
-        self.prepare(game, mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 1})
         self.cast_for(game, "A", original)
         self.assertIsNone(self.resolve(game))
         self.assertCountEqual([*before, original.object_id], game.state.players["A"].zones["library"])

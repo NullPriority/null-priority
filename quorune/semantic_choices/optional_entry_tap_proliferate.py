@@ -10,6 +10,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _PROLIFERATE = FrozenMap({"op": "proliferate", "proliferate_order_version": 1})
 
@@ -32,11 +33,11 @@ class OptionalEntryTapProliferateChoice:
         if context.actor != effect["player"] or context.actor != context.stack_controller:
             raise SemanticChoiceError("Optional self tap belongs to the resolving controller")
         if not eligible_entry_tap(effect, context.query):
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("Source cannot be tapped"))
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest("Tap the entered permanent to proliferate?",
-                                  ScalarChoice(field_name="choice", legal_values=("tap", "decline"))),
-            FrozenMap(effect),
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason="Source cannot be tapped")
+        return requested_preparation(
+            prompt="Tap the entered permanent to proliferate?",
+            choice=ScalarChoice(field_name="choice", legal_values=("tap", "decline")),
+            continuation_effect=FrozenMap(effect),
         )
 
     def complete(self, continuation, response, query):
@@ -46,10 +47,12 @@ class OptionalEntryTapProliferateChoice:
             return SemanticChoiceCompletion()
         if choice != "tap" or not eligible_entry_tap(effect, query):
             raise SemanticChoiceError("The original permanent can no longer be tapped")
-        return SemanticChoiceCompletion(intents=(SetPermanentTappedIntent(
-            object_ref=effect["card"], actor=effect["player"], tapped=True,
-            reason="Optional self tap", logical_object_id=effect["incarnation"],
-        ),))
+        return intent_completion(
+            intent=SetPermanentTappedIntent(
+                object_ref=effect["card"], actor=effect["player"], tapped=True,
+                reason="Optional self tap", logical_object_id=effect["incarnation"],
+            ),
+        )
 
 
 def entry_tap_snapshot(host, source_id):

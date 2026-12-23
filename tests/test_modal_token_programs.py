@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 111/602/700.2: modal token definitions retain closed child programs."""
@@ -180,9 +181,7 @@ class ModalTokenProgramRuntimeTests(unittest.TestCase):
         target = self.add(session.engine, 'Generic Conditional Detective', ref='modal-token-current-target')
         haste = self.add(session.engine, 'Generic Event Subject Control', zone='hand', ref='modal-token-real-haste')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='modal-token-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 1, 'B': 1, 'W': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 1, 'B': 1, 'W': 2})
         session, token = self.cast_token_mode(session, source)
         self.assertIsNone(self.token_action(session, token, 'A', required=False))
         ability, = session.engine._activated_abilities(token)
@@ -223,9 +222,7 @@ class ModalTokenProgramRuntimeTests(unittest.TestCase):
         session = self.session(417020)
         source = self.add(session.engine, 'Unfortunate Accident', zone='hand', ref='modal-token-destroy-only')
         target = self.add(session.engine, 'Generic Conditional Detective', seat='B', ref='modal-token-destroy-target')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'B': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'B': 2})
         result = session.act('pilot:A', {'action_id': 'cast:' + source.ref, 'modes': ['mode_1'],
             'targets': [target.ref], 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
@@ -244,8 +241,7 @@ class ModalTokenProgramRuntimeTests(unittest.TestCase):
                 land = self.add(session.engine, "Generic Bound Plains", seat="B")
                 self.assert_closed(session, spell)
                 session.state.config.semantic_policy = "trusted_only"
-                self.prepare(session, mana={"C": 4})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 4})
                 before = first.zone_change_counter, second.zone_change_counter
                 modes = ["mode_2", "mode_2_repeat_2", "mode_3"]
                 action, = (row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

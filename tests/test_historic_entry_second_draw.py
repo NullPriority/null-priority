@@ -1,5 +1,6 @@
 """CR 700.6 and the 2026-10-07 Seek out rulings through real trigger placement."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import resolve_pinned_card_db
@@ -30,9 +31,7 @@ class HistoricEntrySecondDrawTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Jean-Luc Picard, Luminary", zone="hand", ref="observer")
         golem = self.add(game.engine, "Obsianus Golem", zone="hand")
         ship = self.add(game.engine, "Spacecraft Illusion", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 7, "U": 1, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 7, "U": 1, "R": 1, "W": 1})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self.assertFalse(game.state.stack)
@@ -57,10 +56,9 @@ class HistoricEntrySecondDrawTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(creature=creature, spacecraft=spacecraft):
                 game, source, ship = self.scene()
                 before = authoritative_state_hash(game.state)
-                denied = game.act("pilot:A", {
+                denied = scenario.rejected_action_without_message(self, game.act, "pilot:A", {
                     "action_id": "choose", "targets": [{"group": "target_0", "ref": source.ref}],
                 })
-                self.assertFalse(denied.ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 targets = [
                     {"group": role, "ref": ship.ref}
@@ -82,17 +80,15 @@ class HistoricEntrySecondDrawTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Reach Through Mists", zone="hand", ref=f"draw-{ordinal}")
             for ordinal in (1, 2, 3)
         ]
-        self.prepare(game, active="B", mana={"U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", mana={"U": 3})
         for ordinal, spell in enumerate(spells, 1):
             self.cast(game, "A", spell)
             self.resolve_top(game)
             if ordinal == 2:
                 self.assertEqual("semantic.target", game.state.pending_decision.kind)
-                result = game.act("pilot:A", {
+                result = scenario.accepted_action(self, game.act, "pilot:A", {
                     "action_id": "choose", "targets": [{"group": "target_0", "ref": golem.ref}],
                 })
-                self.assertTrue(result.ok, result.summary)
                 self.resolve_top(game)
             self.assertEqual("priority", game.state.pending_decision.kind)
             self.assertFalse(game.state.stack)

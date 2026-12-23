@@ -1,4 +1,5 @@
 """CR 105, 107, 309 and 310 through shared production owners."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 from unittest.mock import patch
@@ -27,8 +28,7 @@ class RoomOwnershipTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(2680301)
         maps = [self.add(game.engine, "Dungeon Map", ref=f"map-{n}") for n in range(2)]
         reversal = self.add(game.engine, "Fates' Reversal", seat="C", zone="hand")
-        self.prepare(game, actor="C", active="C", mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C", mana={"C": 1, "B": 1})
         self.cast_for(game, "C", reversal)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         command = {"action_id": "choose", "choice": "mad_mage:0"}
@@ -38,8 +38,7 @@ class RoomOwnershipTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.replay(game, load=True)
 
-        self.prepare(game, mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6})
         self._activate_map(game, maps[0])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         before = authoritative_state_hash(game.state)
@@ -78,8 +77,7 @@ class RoomOwnershipTests(InheritedNativeFixture, unittest.TestCase):
     def test_swapped_display_names_leave_goblin_ability_and_exits_intact(self):
         game = self.session(2680302)
         maps = [self.add(game.engine, "Dungeon Map", ref=f"map-{n}") for n in range(2)]
-        self.prepare(game, mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6})
         self._activate_map(game, maps[0])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self._choose(game, choice="lost_mine:0")

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,22 +27,15 @@ PROFILE = "commander_review"
 
 
 class ControllerSpellSplitSecondTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controller-spell-split-second.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "controller-spell-split-second-cards.json",
-            fixtures / "committed-damage-dealer-optional-draw-cards.json",
-            fixtures / "targeted-opponent-library-top-exile-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Controller's spell split second", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="controller-spell-split-second.sqlite3",
+        sources=(
+            "controller-spell-split-second-cards.json",
+            "committed-damage-dealer-optional-draw-cards.json",
+            "targeted-opponent-library-top-exile-cards.json",
+        ),
+        deck_name="Controller's spell split second",
+    )
 
     def test_original_compiles_and_forged_scope_or_missing_grant_fails_closed(self):
         record = self.db.lookup(SOURCE, fuzzy=False)

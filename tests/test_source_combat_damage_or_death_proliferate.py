@@ -1,5 +1,6 @@
 """One printed multi-event ability produces one proliferate per occurrence."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_public_multi_event_bindings import fixed_public_multi_event_binding_spec
 from quorune.counter_placement_event_model import PROLIFERATE_ORDER_VERSION_FIELD
@@ -22,21 +24,15 @@ ORIGINAL = "Park Heights Maverick"
 
 
 class SourceCombatDamageOrDeathProliferateTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "source-combat-damage-or-death-proliferate.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "source-combat-damage-or-death-proliferate-cards.json",
-            fixtures / "combat-prevention-source-power-ceiling-cards.json",
-            fixtures / "opponent-life-gain-to-loss-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source damage and death proliferation", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="source-combat-damage-or-death-proliferate.sqlite3",
+        sources=(
+            "source-combat-damage-or-death-proliferate-cards.json",
+            "combat-prevention-source-power-ceiling-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Source damage and death proliferation",
+    )
 
     def test_complete_original_registers_one_exact_multi_event_proliferate_ability(self):
         bound, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -110,8 +106,7 @@ class SourceCombatDamageOrDeathProliferateTests(InheritedNativeFixture, unittest
         source.acquired_control_turn_count = -1
         for card in (source, destroy):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.resolve_top(game)
         self.assertEqual(1, game.state.cards[source.object_id].counters["+1/+1"])
@@ -146,8 +141,7 @@ class SourceCombatDamageOrDeathProliferateTests(InheritedNativeFixture, unittest
         source.acquired_control_turn_count = -1
         for card in (source, fight, planeswalker):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         self.cast_for(game, "A", fight, [source.ref, other.ref])
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[other.object_id].zone)

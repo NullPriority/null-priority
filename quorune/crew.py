@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Typed ordinary Crew descriptors and aggregate-power cost coordination.
 
@@ -91,12 +92,7 @@ class OrdinaryCrewAbilitySpec:
         return f"Crew {self.threshold}"
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "ability_id": self.ability_id,
-            "line_index": self.line_index,
-            "oracle_line": self.oracle_line,
-            "threshold": self.threshold,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(
@@ -233,12 +229,7 @@ class CrewCandidate:
             raise CrewAbilityError("Crew candidate power must be an integer")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "object_id": self.object_id,
-            "object_ref": self.object_ref,
-            "logical_object_id": self.logical_object_id,
-            "power": self.power,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, row: Mapping[str, Any]) -> CrewCandidate:

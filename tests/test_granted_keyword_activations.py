@@ -1,4 +1,5 @@
 """CR 113.7a, 702.6 and 702.122: additional fixed Equip/Crew activations."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -293,8 +294,7 @@ class FixedKeywordActivationNativeTests(InheritedNativeFixture,unittest.TestCase
                 else:
                     source=self.add(s.engine,'Generic Equip Lookalike')
                     equipment=source;amount,payment=1,1
-                self.assert_closed(s,source);self.assert_closed(s,champion)
-                self.prepare(s,mana={'C':5,'R':1,'W':1});self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, source, champion, mana={'C':5,'R':1,'W':1})
                 if kind=='token':
                     self.cast(s,'A',source);self.assertIsNone(self.resolve(s))
                     equipment,=[c for c in s.state.cards.values() if c.zone=='battlefield' and c.is_token]

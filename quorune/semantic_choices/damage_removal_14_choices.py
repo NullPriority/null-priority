@@ -25,6 +25,7 @@ from ..semantic_runtime.damage_removal_valiant_vrondiss_runtime import (
     VrondissEnrageIntent,
     roll_valiant_endeavor_dice,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ScalarChoice,
@@ -81,6 +82,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from ..semantic_runtime.damage_removal_pestilent_redcap_runtime import (
     PESTILENT_HAZE_CAPABILITY,
     PESTILENT_HAZE_HANDLER_ID,
@@ -182,18 +184,15 @@ class ValiantEndeavorChoiceHandler:
         cont["_roll_results"] = list(roll_results)
 
         if roll_results[0] == roll_results[1]:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(cont),
-                preparation_intents=(
-                    ValiantEndeavorIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        roll_results=roll_results,
-                        chosen_index=0,
-                    ),
+                intent=ValiantEndeavorIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    roll_results=roll_results,
+                    chosen_index=0,
                 ),
-                auto_continue=AutoContinue(reason="valiant_endeavor_doubles"),
+                reason="valiant_endeavor_doubles",
             )
 
         request = SemanticChoiceRequest(
@@ -250,14 +249,12 @@ class ValiantEndeavorChoiceHandler:
                 f"Valiant Endeavor requires chosen_index 0 or 1; got {chosen_index!r}"
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ValiantEndeavorIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    roll_results=roll_results,
-                    chosen_index=chosen_index,
-                ),
+        return intent_completion(
+            intent=ValiantEndeavorIntent(
+                actor=actor,
+                source_ref=source_ref,
+                roll_results=roll_results,
+                chosen_index=chosen_index,
             ),
         )
 
@@ -304,7 +301,7 @@ class VrondissEnrageChoiceHandler:
         if not actor:
             raise SemanticChoiceError("Vrondiss (Enrage) requires an actor")
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 "Vrondiss, Rage of Ancients (Enrage): create a 5/4 red and green "
                 'Dragon Spirit creature token with "When this token deals damage, '
@@ -321,10 +318,6 @@ class VrondissEnrageChoiceHandler:
                     "controller": actor,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -344,13 +337,11 @@ class VrondissEnrageChoiceHandler:
             raise SemanticChoiceError(
                 f"Vrondiss (Enrage) requires a boolean create_token choice; got {create_token!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                VrondissEnrageIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    create_token=create_token,
-                ),
+        return intent_completion(
+            intent=VrondissEnrageIntent(
+                actor=actor,
+                source_ref=source_ref,
+                create_token=create_token,
             ),
         )
 
@@ -397,7 +388,7 @@ class VrondissDiceRollChoiceHandler:
         if not actor:
             raise SemanticChoiceError("Vrondiss (Dice Roll) requires an actor")
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 "Vrondiss, Rage of Ancients: you rolled one or more dice. "
                 "Have Vrondiss deal 1 damage to itself?"
@@ -413,10 +404,6 @@ class VrondissDiceRollChoiceHandler:
                     "controller": actor,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -436,13 +423,11 @@ class VrondissDiceRollChoiceHandler:
             raise SemanticChoiceError(
                 f"Vrondiss (Dice Roll) requires a boolean deal_damage choice; got {deal_damage!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                VrondissDiceRollIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    deal_damage=deal_damage,
-                ),
+        return intent_completion(
+            intent=VrondissDiceRollIntent(
+                actor=actor,
+                source_ref=source_ref,
+                deal_damage=deal_damage,
             ),
         )
 
@@ -572,8 +557,7 @@ class CapriciousEfreetUpkeepChoiceHandler:
                 turn_sequence=turn_seq,
                 random_index=random_index,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CAPRICIOUS_EFREET_OP,
@@ -585,11 +569,8 @@ class CapriciousEfreetUpkeepChoiceHandler:
                         "random_index": random_index,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_choice",
             )
 
         if not legal_own:
@@ -601,8 +582,7 @@ class CapriciousEfreetUpkeepChoiceHandler:
                 turn_sequence=turn_seq,
                 random_index=random_index,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CAPRICIOUS_EFREET_OP,
@@ -614,20 +594,14 @@ class CapriciousEfreetUpkeepChoiceHandler:
                         "random_index": random_index,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_own_permanent",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_own_permanent",
             )
 
         choice = ObjectChoice(
             field_name="own_target_ref",
             legal_refs=legal_own,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -656,7 +630,6 @@ class CapriciousEfreetUpkeepChoiceHandler:
                     "random_index": random_index,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -705,9 +678,8 @@ class CapriciousEfreetUpkeepChoiceHandler:
             turn_sequence=turn_seq,
             random_index=random_index,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -791,8 +763,7 @@ class CruelUltimatumChoiceHandler:
                 discard_refs=disc_refs,
                 return_ref=ret_ref,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRUEL_ULTIMATUM_OP,
@@ -805,11 +776,8 @@ class CruelUltimatumChoiceHandler:
                         "return_ref": ret_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_choice",
             )
 
         if not opps:
@@ -822,8 +790,7 @@ class CruelUltimatumChoiceHandler:
                 discard_refs=disc_refs,
                 return_ref=ret_ref,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRUEL_ULTIMATUM_OP,
@@ -836,11 +803,8 @@ class CruelUltimatumChoiceHandler:
                         "return_ref": ret_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_opponent",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_opponent",
             )
 
         choice = ScalarChoice(
@@ -872,7 +836,6 @@ class CruelUltimatumChoiceHandler:
                     "return_ref": ret_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -920,9 +883,8 @@ class CruelUltimatumChoiceHandler:
             discard_refs=disc_refs,
             return_ref=ret_ref,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -933,18 +895,7 @@ P2_B4_49_CHOICE_HANDLERS = (
 
 
 # === p2_b7_02_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 @dataclass(frozen=True)
@@ -978,11 +929,9 @@ class VenomConnoisseurChoiceHandler:
             controller=controller,
             source_ref=source_ref,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="venom_connoisseur_mandatory_trigger"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason="venom_connoisseur_mandatory_trigger",
+            intent=intent,
         )
 
     def complete(
@@ -1028,18 +977,15 @@ class BurnTheAccursedChoiceHandler:
         )
         legal_refs = legal_burn_the_accursed_targets(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creature_targets",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BURN_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1050,10 +996,6 @@ class BurnTheAccursedChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1076,15 +1018,13 @@ class BurnTheAccursedChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target for {BURN_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                BurnTheAccursedIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    creature_damage=BURN_CREATURE_DAMAGE,
-                    controller_damage=BURN_CONTROLLER_DAMAGE,
-                ),
+        return intent_completion(
+            intent=BurnTheAccursedIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                creature_damage=BURN_CREATURE_DAMAGE,
+                controller_damage=BURN_CONTROLLER_DAMAGE,
             ),
         )
 
@@ -1139,11 +1079,9 @@ class PestilentHazeChoiceHandler:
                 source_ref=source_ref,
                 mode=preset_mode,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason=f"mode_preselected:{preset_mode}"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason=f"mode_preselected:{preset_mode}",
+                intent=intent,
             )
 
         continuation = dict(effect)
@@ -1188,13 +1126,11 @@ class PestilentHazeChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal mode for {PESTILENT_HAZE_NAME}: {mode!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                PestilentHazeIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    mode=mode,
-                ),
+        return intent_completion(
+            intent=PestilentHazeIntent(
+                controller=controller,
+                source_ref=source_ref,
+                mode=mode,
             ),
         )
 
@@ -1229,11 +1165,9 @@ class RedcapMeleeChoiceHandler:
                 target_ref=target_ref,
                 damage=REDCAP_MELEE_DAMAGE,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="redcap_melee_target_missing"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="redcap_melee_target_missing",
+                intent=intent,
             )
 
         nonred = is_nonred_permanent(host_or_query, target_card)
@@ -1244,11 +1178,9 @@ class RedcapMeleeChoiceHandler:
                 target_ref=target_ref,
                 damage=REDCAP_MELEE_DAMAGE,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="redcap_melee_red_target_no_sacrifice"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="redcap_melee_red_target_no_sacrifice",
+                intent=intent,
             )
 
         lands = legal_controlled_lands(host_or_query, controller)
@@ -1259,11 +1191,9 @@ class RedcapMeleeChoiceHandler:
                 target_ref=target_ref,
                 damage=REDCAP_MELEE_DAMAGE,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="redcap_melee_no_lands_to_sacrifice"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="redcap_melee_no_lands_to_sacrifice",
+                intent=intent,
             )
 
         preset_land = effect.get("sacrifice_land_ref")
@@ -1275,11 +1205,9 @@ class RedcapMeleeChoiceHandler:
                 sacrifice_land_ref=preset_land,
                 damage=REDCAP_MELEE_DAMAGE,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="redcap_melee_land_preselected"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="redcap_melee_land_preselected",
+                intent=intent,
             )
 
         continuation = dict(effect)
@@ -1296,7 +1224,6 @@ class RedcapMeleeChoiceHandler:
                 field_name="sacrifice_land_ref",
                 zones=("battlefield",),
                 legal_refs=lands,
-                minimum=1,
                 maximum=min(1, len(lands)),
             ),
             public_context=FrozenMap(
@@ -1337,11 +1264,9 @@ class RedcapMeleeChoiceHandler:
                 target_ref="",
                 damage=REDCAP_MELEE_DAMAGE,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="redcap_melee_no_legal_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="redcap_melee_no_legal_targets",
+                intent=intent,
             )
 
         continuation = dict(effect)
@@ -1357,7 +1282,6 @@ class RedcapMeleeChoiceHandler:
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=targets,
-                minimum=1,
                 maximum=min(1, len(targets)),
             ),
             public_context=FrozenMap(
@@ -1394,15 +1318,13 @@ class RedcapMeleeChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal land sacrifice choice for {REDCAP_MELEE_NAME}: {land_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    RedcapMeleeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        sacrifice_land_ref=land_ref,
-                        damage=REDCAP_MELEE_DAMAGE,
-                    ),
+            return intent_completion(
+                intent=RedcapMeleeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    sacrifice_land_ref=land_ref,
+                    damage=REDCAP_MELEE_DAMAGE,
                 ),
             )
 
@@ -1423,17 +1345,14 @@ class RedcapMeleeChoiceHandler:
                 "p2_b7_21_version": 1,
             }
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(follow_up),),
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                RedcapMeleeIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    damage=REDCAP_MELEE_DAMAGE,
-                ),
+        return intent_completion(
+            intent=RedcapMeleeIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                damage=REDCAP_MELEE_DAMAGE,
             ),
         )
 

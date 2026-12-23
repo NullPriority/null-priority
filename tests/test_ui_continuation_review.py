@@ -3,6 +3,7 @@
 import json
 import unittest
 
+from quorune.semantic_choices.model import automatic_preparation as automatic_step
 from scripts.ui_continuation_review import review
 
 
@@ -50,6 +51,21 @@ class Automatic(Direct):
                                          auto_continue=AutoContinue("Automatic"))
 
 
+class AutomaticProtocol(Direct):
+    def prepare(self, effect, context):
+        return automatic_step(reason="Automatic", continuation_effect=effect)
+
+
+class InvalidAutomaticProtocol(Direct):
+    def prepare(self, effect, context):
+        return automatic_step(continuation_effect=effect)
+
+
+class ShadowedAutomaticProtocol(Direct):
+    def prepare(self, automatic_step, context):
+        return automatic_step(reason="An arbitrary parameter")
+
+
 class Unknown:
     @property
     def complete(self):
@@ -72,6 +88,17 @@ class ContinuationReviewTests(unittest.TestCase):
         self.assertEqual(result["status"], "skipped_no_input")
         self.assertIn("automatic", result["route_exceptions"])
         self.assertEqual(result["reads"][0]["access"], "subscript")
+
+    def test_canonical_automatic_protocol_retains_dormant_read_evidence(self):
+        result = review(AutomaticProtocol())
+        self.assertEqual(result["status"], "skipped_no_input")
+        self.assertIn("automatic", result["route_exceptions"])
+        self.assertEqual(result["reads"][0]["access"], "subscript")
+        for handler in (InvalidAutomaticProtocol(), ShadowedAutomaticProtocol()):
+            with self.subTest(handler=type(handler).__name__):
+                result = review(handler)
+                self.assertEqual(result["status"], "direct_mapping_read")
+                self.assertNotIn("automatic", result["route_exceptions"])
 
     def test_production_dispatch_passes_the_typed_object_not_its_effect(self):
         import ast

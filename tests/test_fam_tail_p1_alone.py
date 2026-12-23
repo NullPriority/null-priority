@@ -1,4 +1,5 @@
 """P1 declaration restriction: can only attack alone (Master of Cruelties + Errantry)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -95,9 +96,7 @@ class FamTailP1AloneTests(InheritedNativeFixture, unittest.TestCase):
         lone.acquired_control_turn_count = -1
         bear.entered_battlefield_turn_sequence = -1
         bear.acquired_control_turn_count = -1
-        self.assert_closed(g1, lone)
-        self.prepare(g1, actor="A", active="A")
-        self.checkpoint(g1)
+        scenario.prepare_checkpoint(self, g1, lone, actor="A", active="A")
         self._advance_to_combat_attackers(g1)
         # Negative: attacking with lone + bear is rejected.
         self.assertFalse(g1.act("pilot:A", {"action_id": "attack", "attackers": {lone.ref: "B", bear.ref: "B"}}).ok)
@@ -120,8 +119,7 @@ class FamTailP1AloneTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(g2, errantry)
         self.assertEqual(5, g2.engine._numeric_stat(bear_a.object_id, "power"))
         self.assertEqual(2, g2.engine._numeric_stat(bear_a.object_id, "toughness"))
-        self.prepare(g2, actor="A", active="A")
-        self.checkpoint(g2)
+        scenario.prepare_checkpoint(self, g2, actor="A", active="A")
         self._advance_to_combat_attackers(g2)
         # Negative: attacking with enchanted bear + Hill Giant is rejected.
         self.assertFalse(g2.act("pilot:A", {"action_id": "attack", "attackers": {bear_a.ref: "B", bear_b.ref: "B"}}).ok)

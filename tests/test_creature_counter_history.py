@@ -1,5 +1,7 @@
 """Observe actual creature counter placement before each end step."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -27,27 +29,23 @@ MODE = 'creature_counter_placement_history_version'
 
 
 class CreatureCounterHistoryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'creature-counter-history.sqlite3'
-        fixtures = ROOT / 'tests/fixtures'
-        build_fixture_database([fixtures / name for name in (
-            'bound-effect-program-cards.json', 'lord-jyscal-guado-cards.json',
-            'turn-counter-placement-history-cards.json', 'state-qualified-zone-cards.json',
+    setUpClass = native_fixture.native_database_setup(
+        filename='creature-counter-history.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'lord-jyscal-guado-cards.json',
+            'turn-counter-placement-history-cards.json',
+            'state-qualified-zone-cards.json',
             'multikicker-entry-counter-cards.json',
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Creature counter history', [
-            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], [commander])
+        ),
+        deck_name='Creature counter history',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def start(self, game, *, active='B', mana=None):
         game.state.config.semantic_policy = 'trusted_only'
-        self.prepare(game, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, mana=mana)
 
     def end_step(self, game, seat):
         self.until(game, lambda current: current.state.active_player == seat and current.state.step == 'end_step')

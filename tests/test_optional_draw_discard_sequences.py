@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -147,24 +149,19 @@ class EntryExemptDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
     PROFILE = "commander_review"
     SOURCE = "Moon-Circuit Hacker"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-exempt-draw-discard.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json",
-            "optional-draw-discard-sequences.json",
-            "discard-result-negative-offset-cards.json",
-            "attached-exile-activation-cards.json",
-            "committed-damage-dealer-optional-draw-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry-exempt draw and discard", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='entry-exempt-draw-discard.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'optional-draw-discard-sequences.json',
+            'discard-result-negative-offset-cards.json',
+            'attached-exile-activation-cards.json',
+            'committed-damage-dealer-optional-draw-cards.json',
+        ),
+        deck_name='Entry-exempt draw and discard',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_whole_hacker_binds_its_exact_damage_source_and_fixed_private_instructions(self):
         card = self.db.lookup(self.SOURCE, fuzzy=False)
@@ -237,9 +234,7 @@ class EntryExemptDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
             spirit = self.add(game.engine, "Spirit of the Labyrinth", seat="C")
             prior_draw = self.add(game.engine, "Generic Optional Prior Draw", zone="hand")
             self.assert_closed(game, spirit)
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         if prior_draw:
             self.cast_for(game, "A", prior_draw)
             self.assertIsNone(self.resolve(game))

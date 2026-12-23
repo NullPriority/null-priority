@@ -13,6 +13,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -472,11 +473,7 @@ class BitterFeudState:
     player_b: str
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "source_ref": self.source_ref,
-            "player_a": self.player_a,
-            "player_b": self.player_b,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def create_bitter_feud(
@@ -735,13 +732,7 @@ class FlameblastTriggerState:
     target_chosen_at_trigger: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "source_ref": self.source_ref,
-            "controller": self.controller,
-            "target_id": self.target_id,
-            "target_kind": self.target_kind,
-            "target_chosen_at_trigger": self.target_chosen_at_trigger,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def trigger_flameblast_dragon(

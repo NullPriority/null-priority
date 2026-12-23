@@ -1,4 +1,5 @@
 """CR701.9/121 and original rulings: any hand subset, then its draw plus zero/one."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -133,8 +134,7 @@ class VariableSubsetDiscardDrawNativeTests(InheritedNativeFixture,unittest.TestC
             for oid in tuple(session.state.players['A'].zones['hand']):session.engine.move_card(oid,'library',log=False,semantic_events=False)
         source=self.add(session.engine,'Into the Night',zone='hand');private=self.add(session.engine,'Counterspell',seat='C',zone='hand',ref='night-private')
         bound=self.add(session.engine,'Tireless Hauler // Dire-Strain Brawler',zone='hand')
-        self.assert_closed(session,bound)
-        self.assert_closed(session,source);self.prepare(session,mana={'C':10,'G':2,'R':2,'B':2,'U':2});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, bound, source, mana={'C':10,'G':2,'R':2,'B':2,'U':2})
         self.cast(session,'A',bound);self.assertIsNone(self.resolve(session))
         self.assertEqual('day',session.state.day_night)
         self.cast(session,'A',source)

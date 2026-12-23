@@ -1,5 +1,7 @@
 """Native Adventure cost offers and the exact public outcomes of a linked Mill."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.cast_cost_modifiers import ADVENTURE_PERMANENT_COST_CAPABILITY, PublicCastCostModifierV2Spec
 from quorune.deck import DeckDefinition, DeckEntry
@@ -52,12 +55,7 @@ class CommittedMillAdventuresTests(InheritedNativeFixture, unittest.TestCase):
             part.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": rulings}), encoding="utf-8")
             pieces.append(part)
         build_fixture_database(pieces, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Committed Mill Adventures", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Committed Mill Adventures')
 
     def compile_original(self, card=None):
         return compile_oracle_card(card or self.db.lookup(BELUNA), capability_registry=self.registry,
@@ -73,8 +71,7 @@ class CommittedMillAdventuresTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D" if seat != "D" else "pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(face, game.state.stack[-1].chosen_face)
 
     def test_complete_original_requires_both_closed_results(self):
@@ -106,8 +103,7 @@ class CommittedMillAdventuresTests(InheritedNativeFixture, unittest.TestCase):
         for card in (reducer, dragon, other_dragon):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 4, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "G": 2})
         dragon_type = "Creature — Dragon"
         discounts = lambda seat, card, **kwargs: active_fixed_spell_cost_reductions(game.engine, seat, card, **kwargs)
         self.assertEqual([1], [row.generic_reduction for row in discounts("A", dragon, cast_type_line=dragon_type)])
@@ -123,8 +119,7 @@ class CommittedMillAdventuresTests(InheritedNativeFixture, unittest.TestCase):
 
     def resolve_seek(self, game, caster, *, replacement):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 2, "G": 1, "U": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1, "U": 1, "R": 1})
         self.cast_named_face(game, caster, "Seek Thrills")
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         pending = self.resolve(game)
@@ -143,8 +138,7 @@ class CommittedMillAdventuresTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 pending = self.resolve(game)
         self.assertIsNone(pending)
         return game
@@ -257,17 +251,11 @@ STUDY = "Zoological Study"
 class RequiredCreatureMillAdventureTests(InheritedNativeFixture, unittest.TestCase):
     cast_named_face = CommittedMillAdventuresTests.cast_named_face
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "monster-manual.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/monster-manual-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Monster Manual Adventure", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="monster-manual.sqlite3",
+        sources=("monster-manual-cards.json",),
+        deck_name="Monster Manual Adventure",
+    )
 
     def send(self, game, seat, command, *, valid=True):
         before = authoritative_state_hash(game.state)

@@ -71,36 +71,12 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import shared_extract_ref_a51c3ee8 as _extract_ref
 
 
 # === p2_b4_54_choices ===
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "card_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
 
 
 # ---------------------------------------------------------------------------
@@ -165,8 +141,7 @@ class ReincarnationChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": REINCARNATION_OP,
@@ -176,11 +151,8 @@ class ReincarnationChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -190,8 +162,7 @@ class ReincarnationChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": REINCARNATION_OP,
@@ -201,11 +172,8 @@ class ReincarnationChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -214,9 +182,6 @@ class ReincarnationChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -237,7 +202,6 @@ class ReincarnationChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -265,9 +229,8 @@ class ReincarnationChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -338,8 +301,7 @@ class ReincarnationReturnChoiceHandler:
                 card_ref=card_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": REINCARNATION_RETURN_OP,
@@ -350,11 +312,8 @@ class ReincarnationReturnChoiceHandler:
                         "card_ref": card_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_graveyard_creature",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_graveyard_creature",
             )
 
         if not legal:
@@ -365,8 +324,7 @@ class ReincarnationReturnChoiceHandler:
                 card_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": REINCARNATION_RETURN_OP,
@@ -377,11 +335,8 @@ class ReincarnationReturnChoiceHandler:
                         "card_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_creature_cards_in_graveyard",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_creature_cards_in_graveyard",
             )
 
         request = SemanticChoiceRequest(
@@ -393,9 +348,6 @@ class ReincarnationReturnChoiceHandler:
                 field_name="card_ref",
                 legal_refs=legal,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -418,7 +370,6 @@ class ReincarnationReturnChoiceHandler:
                     "target_owner": target_owner,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -448,9 +399,8 @@ class ReincarnationReturnChoiceHandler:
             card_ref=card_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -526,8 +476,7 @@ class SereneMasterChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SERENE_MASTER_OP,
@@ -538,11 +487,8 @@ class SereneMasterChoiceHandler:
                         "blocking_refs": blocking_refs,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_blocked_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_blocked_target",
             )
 
         if not legal:
@@ -552,8 +498,7 @@ class SereneMasterChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": SERENE_MASTER_OP,
@@ -564,11 +509,8 @@ class SereneMasterChoiceHandler:
                         "blocking_refs": blocking_refs,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_blocked_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_blocked_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -580,9 +522,6 @@ class SereneMasterChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -604,7 +543,6 @@ class SereneMasterChoiceHandler:
                     "blocking_refs": blocking_refs,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -640,9 +578,8 @@ class SereneMasterChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -696,11 +633,8 @@ class ScrapWelderChoiceHandler:
         )
         legal_refs = legal_scrap_welder_sacrifice_refs(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_sacrifice_and_target_pair"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="no_legal_sacrifice_and_target_pair",
             )
         request = SemanticChoiceRequest(
             prompt="Scrap Welder: Choose an artifact with mana value X to sacrifice.",
@@ -708,8 +642,6 @@ class ScrapWelderChoiceHandler:
                 field_name="sacrifice_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -722,7 +654,6 @@ class ScrapWelderChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": SCRAP_WELDER_OP,
@@ -731,7 +662,6 @@ class ScrapWelderChoiceHandler:
                     "source_object_id": source_object_id,
                 }
             ),
-            preparation_intents=(),
         )
 
     def complete(
@@ -774,25 +704,21 @@ class ScrapWelderChoiceHandler:
             tgt_card = _card_by_ref(host_or_query, tgt_ref)
             if tgt_card is None:
                 raise SemanticChoiceError(f"Target artifact {tgt_ref!r} not found")
-            return SemanticChoiceCompletion(
-                intents=(
-                    ScrapWelderSacrificeAndReturnIntent(
-                        actor=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        sacrifice_object_id=sac_card.object_id,
-                        sacrifice_ref=sac_ref,
-                        sacrificed_mana_value=sac_mv,
-                        target_object_id=tgt_card.object_id,
-                        target_ref=tgt_ref,
-                        stack_ref=stack_ref,
-                    ),
+            return intent_completion(
+                intent=ScrapWelderSacrificeAndReturnIntent(
+                    actor=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    sacrifice_object_id=sac_card.object_id,
+                    sacrifice_ref=sac_ref,
+                    sacrificed_mana_value=sac_mv,
+                    target_object_id=tgt_card.object_id,
+                    target_ref=tgt_ref,
+                    stack_ref=stack_ref,
                 ),
-                prepend_effects=(),
             )
 
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 FrozenMap(
                     {
@@ -835,11 +761,8 @@ class ScrapWelderTargetChoiceHandler:
         sac_mv = int(effect.get("sacrificed_mana_value") or 0)
         legal_refs = legal_scrap_welder_target_refs(host_or_query, controller, sac_mv)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_graveyard_artifact_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="no_legal_graveyard_artifact_target",
             )
         request = SemanticChoiceRequest(
             prompt=f"Scrap Welder: Choose target artifact card with mana value less than {sac_mv} in your graveyard.",
@@ -847,8 +770,6 @@ class ScrapWelderTargetChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -863,7 +784,6 @@ class ScrapWelderTargetChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": SCRAP_WELDER_TARGET_OP,
@@ -875,7 +795,6 @@ class ScrapWelderTargetChoiceHandler:
                     "sacrificed_mana_value": sac_mv,
                 }
             ),
-            preparation_intents=(),
         )
 
     def complete(
@@ -905,21 +824,18 @@ class ScrapWelderTargetChoiceHandler:
         tgt_card = _card_by_ref(host_or_query, tgt_ref)
         if tgt_card is None:
             raise SemanticChoiceError(f"Target artifact {tgt_ref!r} not found")
-        return SemanticChoiceCompletion(
-            intents=(
-                ScrapWelderSacrificeAndReturnIntent(
-                    actor=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    sacrifice_object_id=sac_oid,
-                    sacrifice_ref=sac_ref,
-                    sacrificed_mana_value=sac_mv,
-                    target_object_id=tgt_card.object_id,
-                    target_ref=tgt_ref,
-                    stack_ref=stack_ref,
-                ),
+        return intent_completion(
+            intent=ScrapWelderSacrificeAndReturnIntent(
+                actor=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                sacrifice_object_id=sac_oid,
+                sacrifice_ref=sac_ref,
+                sacrificed_mana_value=sac_mv,
+                target_object_id=tgt_card.object_id,
+                target_ref=tgt_ref,
+                stack_ref=stack_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -974,11 +890,8 @@ class SoulTransferModeChoiceHandler:
             host_or_query, controller, effect
         )
         if not legal_modes:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_modes"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="no_legal_modes",
             )
         request = SemanticChoiceRequest(
             prompt="Soul Transfer: Choose a mode.",
@@ -998,7 +911,6 @@ class SoulTransferModeChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": SOUL_TRANSFER_OP,
@@ -1008,7 +920,6 @@ class SoulTransferModeChoiceHandler:
                     "both_modes_unlocked": unlocked_both,
                 }
             ),
-            preparation_intents=(),
         )
 
     def complete(
@@ -1042,23 +953,19 @@ class SoulTransferModeChoiceHandler:
                 if ex_ref not in legal_ex:
                     raise SemanticChoiceError(f"Illegal exile target {ex_ref!r}; legal={legal_ex}")
                 ex_card = _card_by_ref(host_or_query, ex_ref)
-                return SemanticChoiceCompletion(
-                    intents=(
-                        SoulTransferIntent(
-                            actor=controller,
-                            source_ref=source_ref,
-                            source_object_id=source_object_id,
-                            modes=(SOUL_TRANSFER_MODE_EXILE,),
-                            exile_target_object_id=ex_card.object_id if ex_card else "",
-                            exile_target_ref=ex_ref,
-                            unlocked_both=unlocked_both,
-                            stack_ref=stack_ref,
-                        ),
+                return intent_completion(
+                    intent=SoulTransferIntent(
+                        actor=controller,
+                        source_ref=source_ref,
+                        source_object_id=source_object_id,
+                        modes=(SOUL_TRANSFER_MODE_EXILE,),
+                        exile_target_object_id=ex_card.object_id if ex_card else "",
+                        exile_target_ref=ex_ref,
+                        unlocked_both=unlocked_both,
+                        stack_ref=stack_ref,
                     ),
-                    prepend_effects=(),
                 )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -1080,23 +987,19 @@ class SoulTransferModeChoiceHandler:
                 if ret_ref not in legal_ret:
                     raise SemanticChoiceError(f"Illegal return target {ret_ref!r}; legal={legal_ret}")
                 ret_card = _card_by_ref(host_or_query, ret_ref)
-                return SemanticChoiceCompletion(
-                    intents=(
-                        SoulTransferIntent(
-                            actor=controller,
-                            source_ref=source_ref,
-                            source_object_id=source_object_id,
-                            modes=(SOUL_TRANSFER_MODE_RETURN,),
-                            return_target_object_id=ret_card.object_id if ret_card else "",
-                            return_target_ref=ret_ref,
-                            unlocked_both=unlocked_both,
-                            stack_ref=stack_ref,
-                        ),
+                return intent_completion(
+                    intent=SoulTransferIntent(
+                        actor=controller,
+                        source_ref=source_ref,
+                        source_object_id=source_object_id,
+                        modes=(SOUL_TRANSFER_MODE_RETURN,),
+                        return_target_object_id=ret_card.object_id if ret_card else "",
+                        return_target_ref=ret_ref,
+                        unlocked_both=unlocked_both,
+                        stack_ref=stack_ref,
                     ),
-                    prepend_effects=(),
                 )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -1127,25 +1030,21 @@ class SoulTransferModeChoiceHandler:
                 raise SemanticChoiceError(f"Illegal return target {ret_ref!r}; legal={legal_ret}")
             ex_card = _card_by_ref(host_or_query, ex_ref)
             ret_card = _card_by_ref(host_or_query, ret_ref)
-            return SemanticChoiceCompletion(
-                intents=(
-                    SoulTransferIntent(
-                        actor=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        modes=(SOUL_TRANSFER_MODE_EXILE, SOUL_TRANSFER_MODE_RETURN),
-                        exile_target_object_id=ex_card.object_id if ex_card else "",
-                        exile_target_ref=ex_ref,
-                        return_target_object_id=ret_card.object_id if ret_card else "",
-                        return_target_ref=ret_ref,
-                        unlocked_both=unlocked_both,
-                        stack_ref=stack_ref,
-                    ),
+            return intent_completion(
+                intent=SoulTransferIntent(
+                    actor=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    modes=(SOUL_TRANSFER_MODE_EXILE, SOUL_TRANSFER_MODE_RETURN),
+                    exile_target_object_id=ex_card.object_id if ex_card else "",
+                    exile_target_ref=ex_ref,
+                    return_target_object_id=ret_card.object_id if ret_card else "",
+                    return_target_ref=ret_ref,
+                    unlocked_both=unlocked_both,
+                    stack_ref=stack_ref,
                 ),
-                prepend_effects=(),
             )
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 FrozenMap(
                     {
@@ -1186,11 +1085,8 @@ class SoulTransferExileTargetHandler:
         unlocked_both = bool(effect.get("unlocked_both", False))
         legal_refs = legal_soul_transfer_exile_refs(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_exile_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="no_legal_exile_target",
             )
         request = SemanticChoiceRequest(
             prompt="Soul Transfer: Choose target creature or planeswalker to exile.",
@@ -1198,8 +1094,6 @@ class SoulTransferExileTargetHandler:
                 field_name="exile_target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -1213,7 +1107,6 @@ class SoulTransferExileTargetHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": SOUL_TRANSFER_EXILE_TARGET_OP,
@@ -1224,7 +1117,6 @@ class SoulTransferExileTargetHandler:
                     "unlocked_both": unlocked_both,
                 }
             ),
-            preparation_intents=(),
         )
 
     def complete(
@@ -1256,7 +1148,6 @@ class SoulTransferExileTargetHandler:
 
         if mode == SOUL_TRANSFER_MODE_BOTH:
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -1273,20 +1164,17 @@ class SoulTransferExileTargetHandler:
                 ),
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                SoulTransferIntent(
-                    actor=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    modes=(SOUL_TRANSFER_MODE_EXILE,),
-                    exile_target_object_id=ex_card.object_id,
-                    exile_target_ref=ex_ref,
-                    unlocked_both=unlocked_both,
-                    stack_ref=stack_ref,
-                ),
+        return intent_completion(
+            intent=SoulTransferIntent(
+                actor=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                modes=(SOUL_TRANSFER_MODE_EXILE,),
+                exile_target_object_id=ex_card.object_id,
+                exile_target_ref=ex_ref,
+                unlocked_both=unlocked_both,
+                stack_ref=stack_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1317,11 +1205,8 @@ class SoulTransferReturnTargetHandler:
         ex_ref = str(effect.get("exile_target_ref") or "")
         legal_refs = legal_soul_transfer_return_refs(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_return_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="no_legal_return_target",
             )
         request = SemanticChoiceRequest(
             prompt="Soul Transfer: Choose target creature or planeswalker card in your graveyard to return to your hand.",
@@ -1329,8 +1214,6 @@ class SoulTransferReturnTargetHandler:
                 field_name="return_target_ref",
                 legal_refs=legal_refs,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -1344,7 +1227,6 @@ class SoulTransferReturnTargetHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": SOUL_TRANSFER_RETURN_TARGET_OP,
@@ -1357,7 +1239,6 @@ class SoulTransferReturnTargetHandler:
                     "exile_target_ref": ex_ref,
                 }
             ),
-            preparation_intents=(),
         )
 
     def complete(
@@ -1394,22 +1275,19 @@ class SoulTransferReturnTargetHandler:
             if mode == SOUL_TRANSFER_MODE_BOTH
             else (SOUL_TRANSFER_MODE_RETURN,)
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                SoulTransferIntent(
-                    actor=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    modes=modes,
-                    exile_target_object_id=ex_oid,
-                    exile_target_ref=ex_ref,
-                    return_target_object_id=ret_card.object_id,
-                    return_target_ref=ret_ref,
-                    unlocked_both=unlocked_both,
-                    stack_ref=stack_ref,
-                ),
+        return intent_completion(
+            intent=SoulTransferIntent(
+                actor=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                modes=modes,
+                exile_target_object_id=ex_oid,
+                exile_target_ref=ex_ref,
+                return_target_object_id=ret_card.object_id,
+                return_target_ref=ret_ref,
+                unlocked_both=unlocked_both,
+                stack_ref=stack_ref,
             ),
-            prepend_effects=(),
         )
 
 

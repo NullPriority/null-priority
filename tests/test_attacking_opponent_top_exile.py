@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -58,8 +59,7 @@ class AttackingOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
         for index, name in enumerate(("Island", "Island", "Plains", "Plains")):
             self.add(game.engine, name, ref=f"rhetoric-mana-a-{index}")
         self.add(game.engine, "Island", seat="B", ref="rhetoric-mana-b")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, list(zip(attackers, ("B", walker.ref, walker.ref, "C"), strict=True)))
         self.assertEqual(1, self.trigger_count(game, source))
         for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
@@ -108,8 +108,7 @@ class AttackingOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
                         game.engine.move_card(oid, "graveyard", log=False, semantic_events=False)
                 else:
                     land = self.top(game, "Mountain", "rhetoric-mountain")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 defender = "D" if mode == "other" else walker.ref
                 self.attack(game, [(card, defender) for card in attackers])
                 self.assertEqual(int(mode != "other"), self.trigger_count(game, source))

@@ -1,4 +1,5 @@
 """Granted death-return triggers retain their holder and departure contract."""
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -139,17 +140,13 @@ class GrantedDeathReturnRuntimeTests(unittest.TestCase):
     replay = native.AbilitySourceCounterRuntimeTests.replay
     private_replay = native.AbilitySourceCounterRuntimeTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name)/'granted-death-return.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/granted-death-return-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Granted death returns', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='granted-death-return.sqlite3',
+        sources=('bound-effect-program-cards.json', 'granted-death-return-cards.json'),
+        deck_name='Granted death returns',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

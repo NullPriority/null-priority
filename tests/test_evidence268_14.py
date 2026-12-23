@@ -1,5 +1,6 @@
 """November CR 701.50, 701.54, 701.57 and 701.58 native boundary regressions."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -242,8 +243,7 @@ class CloakBoundaryTests(InheritedNativeFixture, unittest.TestCase):
         if method == "morph":
             card.tapped = True
         identity = card.logical_object_id
-        self.prepare(saved, mana={"C": 3, "W": 1})
-        self.checkpoint(saved)
+        scenario.prepare_checkpoint(self, saved, mana={"C": 3, "W": 1})
         for selected, remaining in (("cloak", 0), (method, 2)):
             with self.subTest(selected=selected):
                 game = self.replay(saved, load=True)
@@ -343,8 +343,7 @@ class TemptationBoundaryTests(unittest.TestCase):
                 game = self.session(2681412)
                 spell = self.add(game.engine, "Birthday Escape", zone="hand")
                 bearer = self.add(game.engine, "Generic Bound Body") if choose else None
-                self.prepare(game, mana={"U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"U": 1})
                 self.cast(game, "A", spell)
                 engine = game.engine
                 with patch.object(engine, "_dispatch_semantic_event", wraps=engine._dispatch_semantic_event) as sent:

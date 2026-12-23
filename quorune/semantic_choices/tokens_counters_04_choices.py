@@ -65,6 +65,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_16_runtime import (
     CONTRACTUAL_SAFEGUARD_ADDENDUM_CAPABILITY,
     CONTRACTUAL_SAFEGUARD_ADDENDUM_HANDLER_ID,
@@ -164,22 +165,19 @@ class ShaunAttackCopyChoiceHandler:
             raise SemanticChoiceError("Shaun attack copy effect is malformed")
         candidates = _legal_shaun_targets(context.query, player, source_object_id)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No other attacking legendary creature you control to copy."),
+                reason="No other attacking legendary creature you control to copy.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may create a tapped and attacking nonlegendary Synth token copy of target attacking legendary creature you control other than Shaun.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                ),
+        return requested_preparation(
+            prompt="You may create a tapped and attacking nonlegendary Synth token copy of target attacking legendary creature you control other than Shaun.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("battlefield",),
+                minimum=0,
+                maximum=1,
+                optional=True,
             ),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
@@ -261,16 +259,13 @@ class ShaunAttackCopyDestChoiceHandler:
             raise SemanticChoiceError("Shaun destination effect is malformed")
         recipients = _legal_attack_recipients(context.query, player)
         if not recipients:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No legal player, planeswalker, or battle to attack."),
+                reason="No legal player, planeswalker, or battle to attack.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose which player, planeswalker, or battle the Synth token copy is attacking.",
-                choice=ScalarChoice("defender", recipients),
-            ),
+        return requested_preparation(
+            prompt="Choose which player, planeswalker, or battle the Synth token copy is attacking.",
+            choice=ScalarChoice("defender", recipients),
             continuation_effect=FrozenMap({**dict(effect), "_recipients": recipients}),
         )
 
@@ -297,7 +292,7 @@ class ShaunAttackCopyDestChoiceHandler:
             defending_recipient_ref=defender,
             reason="Shaun, Father of Synths",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -330,16 +325,13 @@ class MotherlodeEtbEnergyChoiceHandler:
             raise SemanticChoiceError("Motherlode ETB effect is malformed")
         opponents = tuple(seat for seat in context.query.active_seats if seat != player)
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No legal target opponent."),
+                reason="No legal target opponent.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose target opponent. You get {E} equal to the number of nonbasic lands that player controls.",
-                choice=ScalarChoice("player", opponents),
-            ),
+        return requested_preparation(
+            prompt="Choose target opponent. You get {E} equal to the number of nonbasic lands that player controls.",
+            choice=ScalarChoice("player", opponents),
             continuation_effect=FrozenMap({**dict(effect), "_opponents": opponents}),
         )
 
@@ -363,7 +355,7 @@ class MotherlodeEtbEnergyChoiceHandler:
             target_opponent=target_opponent,
             reason="The Motherlode, Excavator",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -400,17 +392,14 @@ class MotherlodeAttackPayChoiceHandler:
             raise SemanticChoiceError("Motherlode attack effect is malformed")
         available = int(context.query.player_counters(player).get("energy", 0))
         if available < energy_cost:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason=f"Insufficient energy ({available}/{energy_cost}) to pay."),
+                reason=f"Insufficient energy ({available}/{energy_cost}) to pay.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Pay {{{energy_cost}}} energy? When you do, destroy target nonbasic land defending player controls, and creatures that player controls without flying can't block this turn.",
-                choice=ScalarChoice("choice", ("pay", "decline")),
-                public_context=FrozenMap({"energy_cost": energy_cost}),
-            ),
+        return requested_preparation(
+            prompt=f"Pay {{{energy_cost}}} energy? When you do, destroy target nonbasic land defending player controls, and creatures that player controls without flying can't block this turn.",
+            choice=ScalarChoice("choice", ("pay", "decline")),
+            public_context=FrozenMap({"energy_cost": energy_cost}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -497,22 +486,19 @@ class MotherlodeReflexiveTargetChoiceHandler:
         candidates = _legal_motherlode_nonbasic_lands(context.query, player, defending_player)
         if not candidates:
             # Energy is still paid; reflexive trigger has no legal target to put on the stack.
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
-                auto_continue=AutoContinue(reason="Defending player controls no legal nonbasic lands."),
+                reason="Defending player controls no legal nonbasic lands.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Choose target nonbasic land {defending_player} controls for The Motherlode's reflexive trigger.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
+        return requested_preparation(
+            prompt=f"Choose target nonbasic land {defending_player} controls for The Motherlode's reflexive trigger.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
             ),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
@@ -550,7 +536,7 @@ class MotherlodeReflexiveTargetChoiceHandler:
             source_logical_object_id=str(effect.get("source_logical_object_id") or ""),
             reason="The Motherlode, Excavator",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -598,22 +584,19 @@ class AdmiralBrassReanimateChoiceHandler:
             raise SemanticChoiceError("Admiral Brass combat effect is malformed")
         candidates = _eligible_pirates(context.query, player)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No Pirate creature card in your graveyard."),
+                reason="No Pirate creature card in your graveyard.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may return target Pirate creature card from your graveyard to the battlefield with a finality counter on it, base P/T 4/4, and haste until end of turn.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("graveyard",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                ),
+        return requested_preparation(
+            prompt="You may return target Pirate creature card from your graveyard to the battlefield with a finality counter on it, base P/T 4/4, and haste until end of turn.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("graveyard",),
+                minimum=0,
+                maximum=1,
+                optional=True,
             ),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
@@ -657,7 +640,7 @@ class AdmiralBrassReanimateChoiceHandler:
             base_toughness=int(effect.get("base_toughness", 4)),
             reason="Admiral Brass, Unsinkable",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # === p2_b3_07_choices ===
@@ -744,20 +727,17 @@ class GylwainRoleChoiceHandler:
             or bool(getattr(target, "phased_out", False))
             or not is_creature_type_line(_query_type_line(target, context.query))
         ):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(_build_gylwain_intent(continuation, None),),
-                auto_continue=AutoContinue(reason="Entering creature is no longer on the battlefield"),
+                intent=_build_gylwain_intent(continuation, None),
+                reason="Entering creature is no longer on the battlefield",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose a Role token to create attached to that creature.",
-                choice=ScalarChoice(
-                    field_name="role",
-                    legal_values=GYLWAIN_ROLE_OPTIONS,
-                ),
+        return requested_preparation(
+            prompt="Choose a Role token to create attached to that creature.",
+            choice=ScalarChoice(
+                field_name="role",
+                legal_values=GYLWAIN_ROLE_OPTIONS,
             ),
             continuation_effect=continuation,
         )
@@ -768,7 +748,7 @@ class GylwainRoleChoiceHandler:
         role = response.get("role") if isinstance(response, Mapping) else getattr(response, "value", None)
         if role not in GYLWAIN_ROLE_OPTIONS:
             raise SemanticChoiceError(f"Role choice {role!r} must be one of {GYLWAIN_ROLE_OPTIONS}")
-        return SemanticChoiceCompletion(intents=(_build_gylwain_intent(effect, str(role)),))
+        return intent_completion(intent=_build_gylwain_intent(effect, str(role)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -816,36 +796,32 @@ class RetetherAuraAttachChoiceHandler:
         })
 
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(_build_retether_intent(continuation, ()),),
-                auto_continue=AutoContinue(reason="No Aura cards in graveyard can enchant a creature on the battlefield"),
+                intent=_build_retether_intent(continuation, ()),
+                reason="No Aura cards in graveyard can enchant a creature on the battlefield",
             )
 
         if all(len(creatures) == 1 for _, creatures in candidates):
             auto_assignments = tuple((aura_ref, creatures[0]) for aura_ref, creatures in candidates)
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(_build_retether_intent(continuation, auto_assignments),),
-                auto_continue=AutoContinue(reason="Each returning Aura has a unique legal creature"),
+                intent=_build_retether_intent(continuation, auto_assignments),
+                reason="Each returning Aura has a unique legal creature",
             )
 
         aura_refs = tuple(aura_ref for aura_ref, _ in candidates)
         all_creatures = tuple(sorted({c for _, creatures in candidates for c in creatures}))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose a creature for each returning Aura card to enchant.",
-                choice=DecisionMapChoice(
-                    field_name="assignments",
-                    legal_refs=aura_refs,
-                    required=len(aura_refs),
-                    legal_values=all_creatures,
-                    companion_schema=FrozenMap({
-                        "legal_creatures_by_aura": {a: list(cs) for a, cs in candidates},
-                    }),
-                ),
+        return requested_preparation(
+            prompt="Choose a creature for each returning Aura card to enchant.",
+            choice=DecisionMapChoice(
+                field_name="assignments",
+                legal_refs=aura_refs,
+                required=len(aura_refs),
+                legal_values=all_creatures,
+                companion_schema=FrozenMap({
+                    "legal_creatures_by_aura": {a: list(cs) for a, cs in candidates},
+                }),
             ),
             continuation_effect=continuation,
         )
@@ -866,7 +842,7 @@ class RetetherAuraAttachChoiceHandler:
             if chosen not in allowed:
                 raise SemanticChoiceError(f"Aura {aura_ref!r} cannot legally enchant creature {chosen!r}")
             assignments.append((aura_ref, chosen))
-        return SemanticChoiceCompletion(intents=(_build_retether_intent(effect, tuple(assignments)),))
+        return intent_completion(intent=_build_retether_intent(effect, tuple(assignments)))
 
 
 P2_B3_07_CHOICE_HANDLERS = (
@@ -974,48 +950,35 @@ class ContractualSafeguardAddendumChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         in_main = bool(effect.get("_in_own_main_phase", False))
         if not in_main:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": CONTRACTUAL_SAFEGUARD_ADDENDUM_OP,
                     "p2_b3_43_version": 1,
                 }),
-                preparation_intents=(),
-                auto_continue=AutoContinue(
-                    reason="Contractual Safeguard addendum did not trigger (not cast during your main phase).",
-                ),
+                reason="Contractual Safeguard addendum did not trigger (not cast during your main phase).",
             )
         rows = _creature_rows(context.query, actor)
         if not rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": CONTRACTUAL_SAFEGUARD_ADDENDUM_OP,
                     "p2_b3_43_version": 1,
                 }),
-                preparation_intents=(),
-                auto_continue=AutoContinue(
-                    reason="No creature controlled for Contractual Safeguard shield counter.",
-                ),
+                reason="No creature controlled for Contractual Safeguard shield counter.",
             )
         if len(rows) == 1:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": CONTRACTUAL_SAFEGUARD_ADDENDUM_OP,
                     "p2_b3_43_version": 1,
                 }),
-                preparation_intents=(
-                    ContractualSafeguardShieldIntent(
-                        actor=actor,
-                        target_ref=str(rows[0].ref),
-                        source_ref=source_ref,
-                        amount=1,
-                    ),
+                intent=ContractualSafeguardShieldIntent(
+                    actor=actor,
+                    target_ref=str(rows[0].ref),
+                    source_ref=source_ref,
+                    amount=1,
                 ),
-                auto_continue=AutoContinue(
-                    reason="Only one creature controlled; placing shield counter on it.",
-                ),
+                reason="Only one creature controlled; placing shield counter on it.",
             )
         candidates = tuple(str(r.ref) for r in rows)
         continuation = FrozenMap({
@@ -1029,8 +992,6 @@ class ContractualSafeguardAddendumChoiceHandler:
             field_name="creature",
             legal_refs=candidates,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
             visibility="actor_private",
             controller_relation="you",
         )
@@ -1064,15 +1025,13 @@ class ContractualSafeguardAddendumChoiceHandler:
         current_refs = {str(r.ref) for r in _creature_rows(query, actor)}
         if selected not in current_refs:
             raise SemanticChoiceError(f"Selected creature {selected!r} is no longer controlled")
-        return SemanticChoiceCompletion(
-            intents=(
-                ContractualSafeguardShieldIntent(
-                    actor=actor,
-                    target_ref=selected,
-                    source_ref=source_ref,
-                    amount=1,
-                ),
-            )
+        return intent_completion(
+            intent=ContractualSafeguardShieldIntent(
+                actor=actor,
+                target_ref=selected,
+                source_ref=source_ref,
+                amount=1,
+            ),
         )
 
 
@@ -1110,57 +1069,44 @@ class ContractualSafeguardSpreadChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         with_counters = _creatures_with_counters(context.query, actor)
         if not with_counters:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": CONTRACTUAL_SAFEGUARD_SPREAD_OP,
                     "p2_b3_43_version": 1,
                 }),
-                preparation_intents=(),
-                auto_continue=AutoContinue(
-                    reason="No creature you control has any counters.",
-                ),
+                reason="No creature you control has any counters.",
             )
         if len(with_counters) == 1:
             row, kinds = with_counters[0]
             if len(kinds) == 1:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap({
                         "op": CONTRACTUAL_SAFEGUARD_SPREAD_OP,
                         "p2_b3_43_version": 1,
                     }),
-                    preparation_intents=(
-                        ContractualSafeguardSpreadIntent(
-                            actor=actor,
-                            source_creature_ref=str(row.ref),
-                            counter_kind=kinds[0],
-                            source_ref=source_ref,
-                        ),
+                    intent=ContractualSafeguardSpreadIntent(
+                        actor=actor,
+                        source_creature_ref=str(row.ref),
+                        counter_kind=kinds[0],
+                        source_ref=source_ref,
                     ),
-                    auto_continue=AutoContinue(
-                        reason=f"Only one creature with counters ({kinds[0]}); spreading to each other creature.",
-                    ),
+                    reason=f"Only one creature with counters ({kinds[0]}); spreading to each other creature.",
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": CONTRACTUAL_SAFEGUARD_SPREAD_OP,
                     "p2_b3_43_version": 1,
                 }),
-                preparation_intents=(),
-                auto_continue=AutoContinue(
-                    reason="One creature with multiple counter kinds; choosing counter kind.",
-                    prepend_effects=(
-                        FrozenMap({
-                            "op": CONTRACTUAL_SAFEGUARD_SPREAD_KIND_OP,
-                            "p2_b3_43_version": 1,
-                            "_actor": actor,
-                            "_source_ref": source_ref,
-                            "_source_creature_ref": str(row.ref),
-                            "_counter_kinds": kinds,
-                        }),
-                    ),
+                reason="One creature with multiple counter kinds; choosing counter kind.",
+                prepend_effects=(
+                    FrozenMap({
+                        "op": CONTRACTUAL_SAFEGUARD_SPREAD_KIND_OP,
+                        "p2_b3_43_version": 1,
+                        "_actor": actor,
+                        "_source_ref": source_ref,
+                        "_source_creature_ref": str(row.ref),
+                        "_counter_kinds": kinds,
+                    }),
                 ),
             )
         candidates = tuple(str(row.ref) for row, _ in with_counters)
@@ -1175,8 +1121,6 @@ class ContractualSafeguardSpreadChoiceHandler:
             field_name="creature",
             legal_refs=candidates,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
             visibility="actor_private",
             controller_relation="you",
         )
@@ -1213,18 +1157,15 @@ class ContractualSafeguardSpreadChoiceHandler:
             raise SemanticChoiceError(f"Selected creature {selected!r} no longer has counters")
         _row, kinds = matching[0]
         if len(kinds) == 1:
-            return SemanticChoiceCompletion(
-                intents=(
-                    ContractualSafeguardSpreadIntent(
-                        actor=actor,
-                        source_creature_ref=selected,
-                        counter_kind=kinds[0],
-                        source_ref=source_ref,
-                    ),
-                )
+            return intent_completion(
+                intent=ContractualSafeguardSpreadIntent(
+                    actor=actor,
+                    source_creature_ref=selected,
+                    counter_kind=kinds[0],
+                    source_ref=source_ref,
+                ),
             )
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 FrozenMap({
                     "op": CONTRACTUAL_SAFEGUARD_SPREAD_KIND_OP,
@@ -1272,31 +1213,26 @@ class ContractualSafeguardSpreadKindChoiceHandler:
         source_creature_ref = str(effect.get("_source_creature_ref") or "")
         kinds = tuple(str(k) for k in (effect.get("_counter_kinds") or ()))
         if not kinds:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": CONTRACTUAL_SAFEGUARD_SPREAD_KIND_OP,
                     "p2_b3_43_version": 1,
                 }),
-                preparation_intents=(),
-                auto_continue=AutoContinue(reason="No counter kinds available on chosen creature."),
+                reason="No counter kinds available on chosen creature.",
             )
         if len(kinds) == 1:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": CONTRACTUAL_SAFEGUARD_SPREAD_KIND_OP,
                     "p2_b3_43_version": 1,
                 }),
-                preparation_intents=(
-                    ContractualSafeguardSpreadIntent(
-                        actor=actor,
-                        source_creature_ref=source_creature_ref,
-                        counter_kind=kinds[0],
-                        source_ref=source_ref,
-                    ),
+                intent=ContractualSafeguardSpreadIntent(
+                    actor=actor,
+                    source_creature_ref=source_creature_ref,
+                    counter_kind=kinds[0],
+                    source_ref=source_ref,
                 ),
-                auto_continue=AutoContinue(reason=f"Only one counter kind ({kinds[0]}); spreading."),
+                reason=f"Only one counter kind ({kinds[0]}); spreading.",
             )
         continuation = FrozenMap({
             "op": CONTRACTUAL_SAFEGUARD_SPREAD_KIND_OP,
@@ -1338,15 +1274,13 @@ class ContractualSafeguardSpreadKindChoiceHandler:
         selected = _selected_scalar(response, "counter_kind")
         if selected not in kinds:
             raise SemanticChoiceError(f"Counter kind {selected!r} is not on the chosen creature")
-        return SemanticChoiceCompletion(
-            intents=(
-                ContractualSafeguardSpreadIntent(
-                    actor=actor,
-                    source_creature_ref=source_creature_ref,
-                    counter_kind=selected,
-                    source_ref=source_ref,
-                ),
-            )
+        return intent_completion(
+            intent=ContractualSafeguardSpreadIntent(
+                actor=actor,
+                source_creature_ref=source_creature_ref,
+                counter_kind=selected,
+                source_ref=source_ref,
+            ),
         )
 
 
@@ -1388,35 +1322,26 @@ class CrypticPursuitDiesChoiceHandler:
         died_logical_id = str(effect.get("_died_logical_object_id") or "")
         was_face_down = bool(effect.get("_was_face_down", True))
         if not was_face_down or not died_card_ref:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": CRYPTIC_PURSUIT_DIES_OP,
                     "p2_b3_43_version": 1,
                 }),
-                preparation_intents=(),
-                auto_continue=AutoContinue(
-                    reason="Cryptic Pursuit trigger skipped (not a face-down creature or missing ref).",
-                ),
+                reason="Cryptic Pursuit trigger skipped (not a face-down creature or missing ref).",
             )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap({
                 "op": CRYPTIC_PURSUIT_DIES_OP,
                 "p2_b3_43_version": 1,
             }),
-            preparation_intents=(
-                CrypticPursuitExileIntent(
-                    actor=actor,
-                    died_card_ref=died_card_ref,
-                    died_card_owner=died_card_owner,
-                    died_logical_object_id=died_logical_id,
-                    source_ref=source_ref,
-                ),
+            intent=CrypticPursuitExileIntent(
+                actor=actor,
+                died_card_ref=died_card_ref,
+                died_card_owner=died_card_owner,
+                died_logical_object_id=died_logical_id,
+                source_ref=source_ref,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{CRYPTIC_PURSUIT_NAME}: checking whether died face-down card is an instant or sorcery.",
-            ),
+            reason=f"{CRYPTIC_PURSUIT_NAME}: checking whether died face-down card is an instant or sorcery.",
         )
 
     def complete(

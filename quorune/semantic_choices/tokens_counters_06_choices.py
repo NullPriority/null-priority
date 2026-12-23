@@ -61,6 +61,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_03_runtime import (
     TAYAM_ACTIVATE_CAPABILITY,
     TAYAM_ACTIVATE_HANDLER_ID,
@@ -145,10 +146,9 @@ class GenesisCh4VillainousChoiceHandler:
             preset_opponent = effect.get("target_opponent")
             if isinstance(preset_opponent, str) and preset_opponent != controller:
                 if preset_opponent not in context.query.active_seats:
-                    return SemanticChoicePreparation(
-                        request=None,
+                    return automatic_preparation(
                         continuation_effect=FrozenMap(dict(effect)),
-                        auto_continue=AutoContinue(reason="Target opponent is no longer in the game."),
+                        reason="Target opponent is no longer in the game.",
                     )
                 round_eff = FrozenMap({
                     **dict(effect),
@@ -158,13 +158,10 @@ class GenesisCh4VillainousChoiceHandler:
                     "started": True,
                     "stack_ref": context.stack_ref,
                 })
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(
-                        reason=f"Offer {GENESIS_NAME} villainous choice to {preset_opponent}",
-                        prepend_effects=(round_eff,),
-                    ),
+                    reason=f"Offer {GENESIS_NAME} villainous choice to {preset_opponent}",
+                    prepend_effects=(round_eff,),
                 )
             raise SemanticChoiceError("Choose the opponent on chapter placement")
 
@@ -176,27 +173,24 @@ class GenesisCh4VillainousChoiceHandler:
         ):
             raise SemanticChoiceError(f"Wrong actor for {GENESIS_NAME} villainous choice")
         if opponent not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Target opponent departed."),
+                reason="Target opponent departed.",
             )
         options = _genesis_options(context.stack_ref, opponent, str(effect["controller"]))
         # Scryfall 2023-10-13: Both options are always legal even if impossible.
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{GENESIS_NAME} (IV): Face a villainous choice — destroy all Dalek creatures "
-                    f"and each of {effect['controller']}'s opponents loses life equal to the total "
-                    f"power of Daleks that died this turn, or destroy all non-Dalek creatures."
-                ),
-                choice=ScalarChoice("value", options),
-                public_context=FrozenMap({
-                    "opponent": opponent,
-                    "controller": str(effect["controller"]),
-                    "stack_ref": context.stack_ref,
-                }),
+        return requested_preparation(
+            prompt=(
+                f"{GENESIS_NAME} (IV): Face a villainous choice — destroy all Dalek creatures "
+                f"and each of {effect['controller']}'s opponents loses life equal to the total "
+                f"power of Daleks that died this turn, or destroy all non-Dalek creatures."
             ),
+            choice=ScalarChoice("value", options),
+            public_context=FrozenMap({
+                "opponent": opponent,
+                "controller": str(effect["controller"]),
+                "stack_ref": context.stack_ref,
+            }),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -229,7 +223,7 @@ class GenesisCh4VillainousChoiceHandler:
             choice=choice_key,
             reason=_reason(continuation, GENESIS_NAME),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -283,9 +277,10 @@ class FloodOfMarsAttackChoiceHandler:
             source_copy_snapshot=effect.get("source_snapshot"), target_ref=ref,
             expected_logical_object_id=row.logical_object_id, counter=counter, reason=context.stack_label,
         )
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
-            auto_continue=AutoContinue(reason="Apply the flood effect to its announced target."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=intent,
+            reason="Apply the flood effect to its announced target.",
         )
 
     def complete(self, continuation, response, query):
@@ -384,12 +379,8 @@ class NetherbornAltarChoiceHandler:
 
         preselected = str(effect.get("commander_ref") or "")
         if preselected and preselected in legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="commander_already_selected",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason="commander_already_selected",
                 continuation_effect=dict(effect),
             )
 
@@ -397,15 +388,11 @@ class NetherbornAltarChoiceHandler:
             chosen = legal_refs[0] if legal_refs else ""
             updated = dict(effect)
             updated["commander_ref"] = chosen
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=(
-                        "single_commander_in_command_zone"
-                        if chosen
-                        else "no_commander_in_command_zone"
-                    ),
-                    prepend_effects=(),
+            return automatic_preparation(
+                reason=(
+                    "single_commander_in_command_zone"
+                    if chosen
+                    else "no_commander_in_command_zone"
                 ),
                 continuation_effect=updated,
             )
@@ -414,9 +401,6 @@ class NetherbornAltarChoiceHandler:
             field_name="commander_ref",
             legal_refs=legal_refs,
             zones=("command",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         public_context = FrozenMap(
             {
@@ -434,7 +418,6 @@ class NetherbornAltarChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=dict(effect),
         )
 
@@ -486,9 +469,8 @@ class NetherbornAltarChoiceHandler:
             last_known_soul_counters=lki_int,
             turn_sequence=_current_turn_sequence(context),
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -555,12 +537,8 @@ class SelectiveAdaptationChoiceHandler:
         updated["revealed_refs"] = revealed_refs
 
         if not revealed_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="library_empty",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason="library_empty",
                 continuation_effect=updated,
             )
 
@@ -581,12 +559,8 @@ class SelectiveAdaptationChoiceHandler:
                         matching_refs.append(r)
 
         if not matching_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="no_matching_keyword_cards",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason="no_matching_keyword_cards",
                 continuation_effect=updated,
             )
 
@@ -598,21 +572,14 @@ class SelectiveAdaptationChoiceHandler:
                 chosen_refs = tuple(str(v) for _k, v in raw_ka if v)
             bf_ref = str(effect.get("battlefield_ref") or "")
             if len(chosen_refs) <= 1 or (bf_ref and bf_ref in chosen_refs):
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="choices_already_supplied",
-                        prepend_effects=(),
-                    ),
+                return automatic_preparation(
+                    reason="choices_already_supplied",
                     continuation_effect=updated,
                 )
             choice = ObjectChoice(
                 field_name="battlefield_ref",
                 legal_refs=chosen_refs,
                 zones=("library",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             )
             public_context = FrozenMap(
                 {
@@ -624,13 +591,10 @@ class SelectiveAdaptationChoiceHandler:
                     "chosen_refs": chosen_refs,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="Choose one of the chosen cards to put onto the battlefield.",
-                    choice=choice,
-                    public_context=public_context,
-                ),
-                auto_continue=None,
+            return requested_preparation(
+                prompt="Choose one of the chosen cards to put onto the battlefield.",
+                choice=choice,
+                public_context=public_context,
                 continuation_effect=updated,
             )
 
@@ -640,7 +604,6 @@ class SelectiveAdaptationChoiceHandler:
             zones=("library",),
             minimum=0,
             maximum=min(len(SELECTIVE_ADAPTATION_KEYWORDS), len(matching_refs)),
-            distinct=True,
         )
         public_context = FrozenMap(
             {
@@ -653,13 +616,10 @@ class SelectiveAdaptationChoiceHandler:
                 "keyword_options": FrozenMap({k: v for k, v in keyword_options_pairs}),
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose up to one card per listed keyword from the revealed cards.",
-                choice=choice,
-                public_context=public_context,
-            ),
-            auto_continue=None,
+        return requested_preparation(
+            prompt="Choose up to one card per listed keyword from the revealed cards.",
+            choice=choice,
+            public_context=public_context,
             continuation_effect=updated,
         )
 
@@ -799,9 +759,8 @@ class SelectiveAdaptationChoiceHandler:
             battlefield_ref=battlefield_ref,
             turn_sequence=_current_turn_sequence(context),
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -874,8 +833,7 @@ class TayamEtbVigilanceCounterChoiceHandler:
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         entering_ref = str(effect.get("entering_ref") or "")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": TAYAM_ETB_OP,
@@ -885,17 +843,12 @@ class TayamEtbVigilanceCounterChoiceHandler:
                     "entering_ref": entering_ref,
                 }
             ),
-            preparation_intents=(
-                TayamEtbVigilanceCounterIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    entering_ref=entering_ref,
-                ),
+            intent=TayamEtbVigilanceCounterIntent(
+                actor=actor,
+                source_ref=source_ref,
+                entering_ref=entering_ref,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{TAYAM_NAME}: apply ETB vigilance counter replacement",
-                prepend_effects=(),
-            ),
+            reason=f"{TAYAM_NAME}: apply ETB vigilance counter replacement",
         )
 
     def complete(
@@ -911,15 +864,12 @@ class TayamEtbVigilanceCounterChoiceHandler:
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         entering_ref = str(effect.get("entering_ref") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                TayamEtbVigilanceCounterIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    entering_ref=entering_ref,
-                ),
+        return intent_completion(
+            intent=TayamEtbVigilanceCounterIntent(
+                actor=actor,
+                source_ref=source_ref,
+                entering_ref=entering_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -975,8 +925,7 @@ class TayamMillReturnChoiceHandler:
             candidates = eligible_tayam_graveyard_cards(context, actor)
             candidate_refs = tuple(str(c.ref) for c in candidates)
             if not candidate_refs:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(
                         {
                             "op": TAYAM_ACTIVATE_OP,
@@ -987,25 +936,17 @@ class TayamMillReturnChoiceHandler:
                             "return_ref": "",
                         }
                     ),
-                    preparation_intents=(
-                        TayamReturnPermanentIntent(
-                            actor=actor,
-                            source_ref=source_ref,
-                            return_ref="",
-                        ),
+                    intent=TayamReturnPermanentIntent(
+                        actor=actor,
+                        source_ref=source_ref,
+                        return_ref="",
                     ),
-                    auto_continue=AutoContinue(
-                        reason=f"{TAYAM_NAME}: no eligible permanent card with MV <= 3 in graveyard",
-                        prepend_effects=(),
-                    ),
+                    reason=f"{TAYAM_NAME}: no eligible permanent card with MV <= 3 in graveyard",
                 )
             choice = ObjectChoice(
                 field_name="return_ref",
                 legal_refs=candidate_refs,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             )
             request = SemanticChoiceRequest(
                 prompt=f"Choose a permanent card with mana value 3 or less from your graveyard for {TAYAM_NAME}",
@@ -1030,13 +971,11 @@ class TayamMillReturnChoiceHandler:
                         "phase": "return",
                     }
                 ),
-                auto_continue=None,
             )
 
         # Single-shot path when return_ref is already provided.
         if return_ref:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TAYAM_ACTIVATE_OP,
@@ -1048,18 +987,13 @@ class TayamMillReturnChoiceHandler:
                         "return_ref": return_ref,
                     }
                 ),
-                preparation_intents=(
-                    TayamMillReturnIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        counter_removals=removals,
-                        return_ref=return_ref,
-                    ),
+                intent=TayamMillReturnIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    counter_removals=removals,
+                    return_ref=return_ref,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{TAYAM_NAME}: mill 3 and return pre-selected permanent card",
-                    prepend_effects=(),
-                ),
+                reason=f"{TAYAM_NAME}: mill 3 and return pre-selected permanent card",
             )
 
         # Two-phase CR 608.2c path: pay 3 counters & mill 3 now, then choose return card.
@@ -1072,8 +1006,7 @@ class TayamMillReturnChoiceHandler:
                 "phase": "return",
             }
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": TAYAM_ACTIVATE_OP,
@@ -1084,17 +1017,13 @@ class TayamMillReturnChoiceHandler:
                     "counter_removals": removals,
                 }
             ),
-            preparation_intents=(
-                TayamPayAndMillIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    counter_removals=removals,
-                ),
+            intent=TayamPayAndMillIntent(
+                actor=actor,
+                source_ref=source_ref,
+                counter_removals=removals,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{TAYAM_NAME}: remove 3 counters and mill 3 before choosing graveyard card",
-                prepend_effects=(followup,),
-            ),
+            reason=f"{TAYAM_NAME}: remove 3 counters and mill 3 before choosing graveyard card",
+            prepend_effects=(followup,),
         )
 
     def complete(
@@ -1115,28 +1044,22 @@ class TayamMillReturnChoiceHandler:
         if phase == "return":
             legal_refs = {c.ref for c in eligible_tayam_graveyard_cards(context, actor)}
             chosen = selected if selected in legal_refs else ""
-            return SemanticChoiceCompletion(
-                intents=(
-                    TayamReturnPermanentIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        return_ref=chosen,
-                    ),
+            return intent_completion(
+                intent=TayamReturnPermanentIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    return_ref=chosen,
                 ),
-                prepend_effects=(),
             )
 
         removals = normalize_counter_removals(effect.get("counter_removals"))
-        return SemanticChoiceCompletion(
-            intents=(
-                TayamMillReturnIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    counter_removals=removals,
-                    return_ref=selected,
-                ),
+        return intent_completion(
+            intent=TayamMillReturnIntent(
+                actor=actor,
+                source_ref=source_ref,
+                counter_removals=removals,
+                return_ref=selected,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1184,8 +1107,7 @@ class ZenithFlareChoiceHandler:
         target_ref = str(effect.get("target_ref") or "")
 
         if target_ref:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ZENITH_FLARE_OP,
@@ -1195,23 +1117,17 @@ class ZenithFlareChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(
-                    ZenithFlareIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                    ),
+                intent=ZenithFlareIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{ZENITH_FLARE_NAME}: target pre-selected on cast",
-                    prepend_effects=(),
-                ),
+                reason=f"{ZENITH_FLARE_NAME}: target pre-selected on cast",
             )
 
         candidates = legal_zenith_flare_targets(context)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ZENITH_FLARE_OP,
@@ -1221,26 +1137,18 @@ class ZenithFlareChoiceHandler:
                         "target_ref": "",
                     }
                 ),
-                preparation_intents=(
-                    ZenithFlareIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_ref="",
-                    ),
+                intent=ZenithFlareIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_ref="",
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{ZENITH_FLARE_NAME}: no legal targets",
-                    prepend_effects=(),
-                ),
+                reason=f"{ZENITH_FLARE_NAME}: no legal targets",
             )
 
         choice = ObjectChoice(
             field_name="target_ref",
             legal_refs=candidates,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose any target for {ZENITH_FLARE_NAME}",
@@ -1264,7 +1172,6 @@ class ZenithFlareChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1280,15 +1187,12 @@ class ZenithFlareChoiceHandler:
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         target_ref = _extract_single_ref(response, "target_ref")
-        return SemanticChoiceCompletion(
-            intents=(
-                ZenithFlareIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                ),
+        return intent_completion(
+            intent=ZenithFlareIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=target_ref,
             ),
-            prepend_effects=(),
         )
 
 

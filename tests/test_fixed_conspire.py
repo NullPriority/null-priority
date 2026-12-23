@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.78: disjoint tap pairs and one copy trigger per paid instance."""
@@ -289,9 +290,8 @@ class FixedConspireRuntimeTests(unittest.TestCase):
 
     def cast_conspired(self, session, source, targets=(), *, cost_base=None, **payment):
         action_id, option = self.conspire_option(session, source, cost_base=cost_base)
-        result = session.act('pilot:A', {'action_id': action_id, 'cost_option': option,
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action_id, 'cost_option': option,
             'targets': list(targets), 'pay': 'auto', **payment})
-        self.assertTrue(result.ok, result.summary)
 
     def choose_copy(self, session, targets):
         result = session.act('pilot:A', {'action_id': 'choose', 'copy_targets': [list(targets)]})
@@ -313,9 +313,7 @@ class FixedConspireRuntimeTests(unittest.TestCase):
         blue = self.add(session.engine, 'Merfolk of the Pearl Trident', ref='dual-blue')
         hidden = {seat: self.add(session.engine, 'Generic Bound Growth', zone='hand',
             seat=seat, ref=f'secret-growth-{seat}') for seat in 'ABCD'}
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'R': 1, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'R': 1, 'U': 1})
         life = {seat: session.state.players[seat].life for seat in 'ABCD'}
         action, option = self.conspire_option(session, source)
         self.assertEqual({'U', 'R'}, set(session.engine._effective_card_data(source)['colors']))
@@ -377,9 +375,7 @@ class FixedConspireRuntimeTests(unittest.TestCase):
                     for seat in 'BCD']
                 hidden = {seat: self.add(engine, 'Generic Bound Growth', zone='hand',
                     seat=seat, ref=f'private-double-{seat}') for seat in 'ABCD'}
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 4, 'G': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 4, 'G': 1})
                 offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                     if row['id'] == 'cast:' + source.ref)
                 ids = [row['id'] for row in offered['cost_options']]
@@ -458,9 +454,7 @@ class FixedConspireRuntimeTests(unittest.TestCase):
         original_target = self.add(engine, 'Sphere of Resistance', seat='B', ref='conspire-original-target')
         copy_target = self.add(engine, 'Sphere of Resistance', seat='C', ref='conspire-copy-target')
         private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='conspire-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 7, 'G': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 7, 'G': 3})
         self.cast(session, 'A', first)
         self.resolve(session)
         self.cast(session, 'A', second)
@@ -524,8 +518,7 @@ class FixedConspireRuntimeTests(unittest.TestCase):
             self.assertFalse(session.state.cards[card.object_id].tapped)
         self.assertEqual('semantic.storm', self.resolve(session).kind)
         session = self.replay(session, load=True)
-        result = session.act('pilot:A', {'action_id': 'choose'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose'})
         self.resolve(session)
         self.assertEqual(library - 8, len(session.state.players['B'].zones['library']))
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
@@ -573,9 +566,7 @@ class FixedConspireRuntimeTests(unittest.TestCase):
         blue = self.add(engine, 'Merfolk of the Pearl Trident', ref='conspire-incarnation-blue')
         self.add(engine, 'Walking Corpse', ref='conspire-incarnation-black')
         bounce = self.add(engine, 'Unsummon', zone='hand', ref='conspire-incarnation-bounce')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'U': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'U': 3})
         _, old_option = self.conspire_option(session, source)
         old_identity = blue.logical_object_id
         self.cast(session, 'A', bounce, [blue.ref])
@@ -652,9 +643,7 @@ class FixedConspireRuntimeTests(unittest.TestCase):
         source = self.add(engine, 'Rally the Galadhrim', zone='hand', ref='conspire-rally')
         blue = self.add(engine, 'Merfolk of the Pearl Trident', ref='conspire-rally-blue')
         green = self.add(engine, 'Llanowar Elves', ref='conspire-rally-green')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'G': 1, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'G': 1, 'U': 1})
         self.cast_conspired(session, source, [blue.ref])
         self.assertTrue(all(session.state.cards[c.object_id].tapped for c in (blue, green)))
         self.assertEqual('semantic.storm', self.resolve(session).kind)

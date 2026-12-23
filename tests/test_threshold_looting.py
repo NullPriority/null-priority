@@ -1,5 +1,7 @@
 """Exact post-draw discard threshold through the ordinary combat trigger path."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -44,12 +46,7 @@ class ThresholdLootingTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "threshold-looting.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(LOOTER, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Shoreline Looter', land='Generic Bound Plains')
 
     def test_shoreline_looter_draws_before_checking_the_live_graveyard_and_replays(self):
         for remove_one in (False, True):
@@ -63,9 +60,7 @@ class ThresholdLootingTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="looter-foreign")
                 answer = self.add(game.engine, "Cremate", seat="B", zone="hand", ref="looter-answer")
                 swamp = self.add(game.engine, "Swamp", seat="B", ref="looter-response-mana")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={})
                 self.attack(game, [(source, "B")])
                 self.until(game, lambda state: self.trigger_count(state, source) == 1)
                 stack = game.state.stack[-1]

@@ -18,6 +18,7 @@ Tests:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -296,8 +297,7 @@ class TarkirSiegesExactRulingsTests(InheritedNativeFixture, unittest.TestCase):
         for card in (siege, mirror, remove_siege):
             self.assert_closed(game, card)
 
-        self.prepare(game, mana={"C": 3, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2})
         self.cast_for(game, "A", siege)
         pending = self.resolve(game)
         entered = self._commit_siege_faction(game, siege, "Khans", pending)
@@ -343,9 +343,7 @@ class TarkirSiegesExactRulingsTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(30460902)
         siege = self.add(game.engine, "Palace Siege", zone="hand")
         self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="palace-ignored-bear")
-        self.assert_closed(game, siege)
-        self.prepare(game, mana={"C": 3, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, siege, mana={"C": 3, "B": 2})
         self.cast_for(game, "A", siege)
         pending = self.resolve(game)
         self._commit_siege_faction(game, siege, "Dragons", pending)

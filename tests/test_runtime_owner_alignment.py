@@ -3,6 +3,7 @@
 Expected gameplay comes from the pinned originals and CR 603.2d, 608.2,
 611.2 and 702.96; exact compilation alone is not a behavioral witness.
 """
+import native_database_fixture as native_fixture
 import json
 import tempfile
 import unittest
@@ -36,17 +37,13 @@ class RuntimeOwnerAlignmentTests(InheritedNativeFixture, unittest.TestCase):
     finish = actions.DeliveryCompositionNativeTests.finish
     settle_order = actions.DeliveryCompositionNativeTests.settle_order
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'owner-alignment.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/runtime-owner-alignment-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Owner alignment originals',
-            [DeckEntry('Sliver Hivelord', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Sliver Hivelord'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='owner-alignment.sqlite3',
+        sources=('bound-effect-program-cards.json', 'runtime-owner-alignment-cards.json'),
+        deck_name='Owner alignment originals',
+        commander='Sliver Hivelord',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

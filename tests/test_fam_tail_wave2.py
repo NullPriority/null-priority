@@ -1,4 +1,5 @@
 """Wave 2 unlocks for fam_tail_other: Putrid Warrior, Run Ashore, Silumgar Assassin."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -95,8 +96,7 @@ class FamTailWave2Tests(InheritedNativeFixture, unittest.TestCase):
                 game.engine.pump()
                 continue
             actor = dec.actors[0]
-            res = game.act(f"pilot:{actor}", {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, f"pilot:{actor}", {"action_id": "pass"})
         self.fail("Did not reach combat.attackers")
 
     def _advance_to_combat_blockers(self, game):
@@ -124,8 +124,7 @@ class FamTailWave2Tests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, assassin)
         giant = self.add(game.engine, "Hill Giant", seat="B", ref="b-giant")  # 3/3 > 2 power
         bear = self.add(game.engine, "Grizzly Bears", seat="B", ref="b-bear")  # 2/2 == 2 power
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
         self._advance_to_combat_attackers(game)
         self.assertTrue(game.act("pilot:A", {"action_id": "attack", "attackers": {assassin.ref: "B"}}).ok)
         self._advance_to_combat_blockers(game)
@@ -166,8 +165,7 @@ class FamTailWave2Tests(InheritedNativeFixture, unittest.TestCase):
                     action = "pass" if "pass" in dec.allowed_actions else dec.allowed_actions[0]
                     self.assertTrue(game.act(f"pilot:{actor}", {"action_id": action}).ok)
                 self.assertIsNotNone(prompt, "Expected Putrid Warrior modal choice prompt")
-                res = game.act("pilot:A", {"action_id": "choose", "modes": [mode]})
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "modes": [mode]})
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(life_a + delta_a, game.state.players["A"].life)
                 self.assertEqual(life_b + delta_b, game.state.players["B"].life)
@@ -180,11 +178,10 @@ class FamTailWave2Tests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, spell)
         b_perm1 = self.add(game.engine, "Grizzly Bears", seat="B", ref="b-perm1")
         b_perm2 = self.add(game.engine, "Hill Giant", seat="B", ref="b-perm2")
-        self.prepare(game, actor="A", active="A", mana={"U": 2, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"U": 2, "C": 4})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast_act = next(a for a in actions if spell.ref in str(a.get("id", "")))
-        res = game.act(
+        res = scenario.accepted_action(self, game.act,
             "pilot:A",
             {
                 "action_id": cast_act["id"],
@@ -195,14 +192,12 @@ class FamTailWave2Tests(InheritedNativeFixture, unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(res.ok, res.summary)
         prompt = self.resolve(game)
         self.assertIsNotNone(prompt)
         self.assertEqual("semantic.choice", prompt.kind)
         # Owner (seat B) chooses top or bottom for b_perm1.
         self.assertEqual(["B"], list(prompt.actors))
-        chosen = game.act("pilot:B", {"action_id": "choose", "choice": "bottom"})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "bottom"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("library", game.state.cards[b_perm1.object_id].zone)
         self.assertEqual(b_perm1.object_id, game.state.players["B"].zones["library"][0])

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.bloodthirst import (
     BLOODTHIRST_HANDLER_ID,
@@ -498,15 +500,7 @@ class BloodthirstRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def add_card(
         self,
@@ -598,11 +592,10 @@ class BloodthirstRuntimeTests(unittest.TestCase):
         return decision, [option["id"] for option in decision["ctx"]["options"]]
 
     def choose(self, session, seat: str, selection: str):
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {"action_id": "choose", "choices": {"replacement": selection}},
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_opponent_damage_creates_mandatory_replacement_aware_entry_counters(self):
         session = self.session(7025401)
@@ -964,16 +957,14 @@ class BloodthirstRuntimeTests(unittest.TestCase):
                     all(object_id not in projected[other] for object_id in hidden_ids)
                 )
         before = authoritative_state_hash(engine.state)
-        rejected = session.act("pilot:C", {"action_id": "pass"})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:C", {"action_id": "pass"})
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         current = engine.state.cards[card.object_id]
         self.assertEqual("battlefield", current.zone)
         self.assertEqual("C", current.controller)

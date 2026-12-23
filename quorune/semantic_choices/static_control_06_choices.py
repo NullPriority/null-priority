@@ -69,6 +69,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.static_control_12_runtime import (
     DONNIE_APRIL_CAPABILITY,
     DONNIE_APRIL_HANDLER_ID,
@@ -148,10 +149,9 @@ class DalekEmperorVillainousChoiceHandler:
                 raise SemanticChoiceError("Only The Dalek Emperor's controller starts the villainous choice")
             opponents = tuple(p for p in context.query.apnap_order if p != controller)
             if not opponents:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(reason="No opponents face a villainous choice."),
+                    reason="No opponents face a villainous choice.",
                 )
             first = FrozenMap({
                 **dict(effect),
@@ -161,13 +161,10 @@ class DalekEmperorVillainousChoiceHandler:
                 "player": opponents[0],
                 "stack_ref": context.stack_ref,
             })
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Order The Dalek Emperor villainous choices",
-                    prepend_effects=(first,),
-                ),
+                reason="Order The Dalek Emperor villainous choices",
+                prepend_effects=(first,),
             )
 
         order = tuple(effect["order"])
@@ -196,25 +193,20 @@ class DalekEmperorVillainousChoiceHandler:
                 if remaining
                 else ()
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Skip departed opponent",
-                    prepend_effects=next_effects,
-                ),
+                reason="Skip departed opponent",
+                prepend_effects=next_effects,
             )
 
         options = _dalek_options(context.stack_ref, current_player, str(effect["controller"]))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{DALEK_NAME}: Face a villainous choice — sacrifice a creature of your choice, "
-                    f"or {effect['controller']} creates a 3/3 black Dalek artifact creature token with menace."
-                ),
-                choice=ScalarChoice("value", options),
-                public_context=FrozenMap({"opponent": current_player, "stack_ref": context.stack_ref}),
+        return requested_preparation(
+            prompt=(
+                f"{DALEK_NAME}: Face a villainous choice — sacrifice a creature of your choice, "
+                f"or {effect['controller']} creates a 3/3 black Dalek artifact creature token with menace."
             ),
+            choice=ScalarChoice("value", options),
+            public_context=FrozenMap({"opponent": current_player, "stack_ref": context.stack_ref}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -321,48 +313,41 @@ class DalekEmperorSacrificeChoiceHandler:
         if not opponent or context.actor != opponent:
             raise SemanticChoiceError("Only the chosen opponent selects which creature to sacrifice")
         if opponent not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Opponent departed before sacrificing a creature."),
+                reason="Opponent departed before sacrificing a creature.",
             )
         candidates = _controlled_creatures(context.query, opponent)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No creature to sacrifice."),
+                reason="No creature to sacrifice.",
             )
         if len(candidates) == 1:
             only_ref, only_logical = next(iter(candidates.items()))
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "_candidates": FrozenMap(candidates)}),
-                auto_continue=AutoContinue(reason="Only one creature available to sacrifice."),
-                preparation_intents=(
-                    DalekEmperorSacrificeIntent(
-                        actor=controller,
-                        opponent=opponent,
-                        stack_ref=str(effect["stack_ref"]),
-                        card_ref=only_ref,
-                        expected_logical_object_id=only_logical,
-                        reason=DALEK_NAME,
-                    ),
+                reason="Only one creature available to sacrifice.",
+                intent=DalekEmperorSacrificeIntent(
+                    actor=controller,
+                    opponent=opponent,
+                    stack_ref=str(effect["stack_ref"]),
+                    card_ref=only_ref,
+                    expected_logical_object_id=only_logical,
+                    reason=DALEK_NAME,
                 ),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{DALEK_NAME}: Choose a creature you control to sacrifice.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({"opponent": opponent, "stack_ref": context.stack_ref}),
+        return requested_preparation(
+            prompt=f"{DALEK_NAME}: Choose a creature you control to sacrifice.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
             ),
+            public_context=FrozenMap({"opponent": opponent, "stack_ref": context.stack_ref}),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": FrozenMap(candidates)}),
         )
 
@@ -384,16 +369,14 @@ class DalekEmperorSacrificeChoiceHandler:
         card_ref = str(selected[0])
         if card_ref not in candidates:
             raise SemanticChoiceError("Selected creature is not a legal sacrifice choice")
-        return SemanticChoiceCompletion(
-            intents=(
-                DalekEmperorSacrificeIntent(
-                    actor=controller,
-                    opponent=opponent,
-                    stack_ref=stack_ref,
-                    card_ref=card_ref,
-                    expected_logical_object_id=str(candidates[card_ref]),
-                    reason=DALEK_NAME,
-                ),
+        return intent_completion(
+            intent=DalekEmperorSacrificeIntent(
+                actor=controller,
+                opponent=opponent,
+                stack_ref=stack_ref,
+                card_ref=card_ref,
+                expected_logical_object_id=str(candidates[card_ref]),
+                reason=DALEK_NAME,
             ),
         )
 
@@ -535,35 +518,26 @@ class MoggAssassinChoiceHandler:
             if not opp_actor:
                 c_card = _card_by_ref(context, ctrl_target_ref)
                 opp_actor = c_card.controller if c_card is not None else ""
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(
-                    MoggAssassinIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        stack_ref=stack_ref,
-                        controller_target_ref=ctrl_target_ref,
-                        opponent_actor=opp_actor,
-                        opponent_target_ref=opp_target_ref,
-                        won_override=won_override,
-                    ),
+                intent=MoggAssassinIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    stack_ref=stack_ref,
+                    controller_target_ref=ctrl_target_ref,
+                    opponent_actor=opp_actor,
+                    opponent_target_ref=opp_target_ref,
+                    won_override=won_override,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{MOGG_ASSASSIN_NAME} resolves coin flip with both targets selected",
-                ),
+                reason=f"{MOGG_ASSASSIN_NAME} resolves coin flip with both targets selected",
             )
 
         if not ctrl_target_ref:
             legal = legal_opponent_creature_refs(context, actor)
             if not legal:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=None,
-                    preparation_intents=(),
-                    auto_continue=AutoContinue(
-                        reason=f"{MOGG_ASSASSIN_NAME} has no legal opponent-controlled creature targets",
-                    ),
+                    reason=f"{MOGG_ASSASSIN_NAME} has no legal opponent-controlled creature targets",
                 )
             continuation = FrozenMap(
                 {
@@ -574,26 +548,22 @@ class MoggAssassinChoiceHandler:
                     "_step": "controller_target",
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{MOGG_ASSASSIN_NAME}: Choose target creature an opponent controls.",
-                    choice=ObjectChoice(
-                        field_name="controller_target_ref",
-                        legal_refs=legal,
-                        zones=("battlefield",),
-                        visibility="actor_private",
-                        minimum=1,
-                        maximum=1,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": MOGG_ASSASSIN_NAME,
-                            "actor": actor,
-                            "source_ref": source_ref,
-                            "step": "controller_target",
-                            "legal_refs": legal,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{MOGG_ASSASSIN_NAME}: Choose target creature an opponent controls.",
+                choice=ObjectChoice(
+                    field_name="controller_target_ref",
+                    legal_refs=legal,
+                    zones=("battlefield",),
+                    visibility="actor_private",
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": MOGG_ASSASSIN_NAME,
+                        "actor": actor,
+                        "source_ref": source_ref,
+                        "step": "controller_target",
+                        "legal_refs": legal,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -609,23 +579,18 @@ class MoggAssassinChoiceHandler:
 
         legal_opp = legal_all_creature_refs(context)
         if not legal_opp:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(
-                    MoggAssassinIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        stack_ref=stack_ref,
-                        controller_target_ref=ctrl_target_ref,
-                        opponent_actor=opp_actor,
-                        opponent_target_ref="",
-                        won_override=won_override,
-                    ),
+                intent=MoggAssassinIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    stack_ref=stack_ref,
+                    controller_target_ref=ctrl_target_ref,
+                    opponent_actor=opp_actor,
+                    opponent_target_ref="",
+                    won_override=won_override,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{MOGG_ASSASSIN_NAME} has no legal creatures for opponent to choose",
-                ),
+                reason=f"{MOGG_ASSASSIN_NAME} has no legal creatures for opponent to choose",
             )
 
         continuation = FrozenMap(
@@ -639,28 +604,24 @@ class MoggAssassinChoiceHandler:
                 "_step": "opponent_target",
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{MOGG_ASSASSIN_NAME}: Opponent ({opp_actor}) chooses target creature.",
-                choice=ObjectChoice(
-                    field_name="opponent_target_ref",
-                    legal_refs=legal_opp,
-                    zones=("battlefield",),
-                    visibility="actor_private",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": MOGG_ASSASSIN_NAME,
-                        "actor": opp_actor,
-                        "source_ref": source_ref,
-                        "step": "opponent_target",
-                        "controller_target_ref": ctrl_target_ref,
-                        "opponent_actor": opp_actor,
-                        "legal_refs": legal_opp,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{MOGG_ASSASSIN_NAME}: Opponent ({opp_actor}) chooses target creature.",
+            choice=ObjectChoice(
+                field_name="opponent_target_ref",
+                legal_refs=legal_opp,
+                zones=("battlefield",),
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": MOGG_ASSASSIN_NAME,
+                    "actor": opp_actor,
+                    "source_ref": source_ref,
+                    "step": "opponent_target",
+                    "controller_target_ref": ctrl_target_ref,
+                    "opponent_actor": opp_actor,
+                    "legal_refs": legal_opp,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -707,7 +668,6 @@ class MoggAssassinChoiceHandler:
                 }
             )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(next_effect,),
             )
 
@@ -717,19 +677,16 @@ class MoggAssassinChoiceHandler:
                 raise SemanticChoiceError(f"Illegal target ref {chosen_ref!r} for {field}")
             ctrl_target_ref = cont.get("controller_target_ref") or ""
             opp_actor = cont.get("opponent_actor") or ""
-            return SemanticChoiceCompletion(
-                intents=(
-                    MoggAssassinIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        stack_ref=stack_ref,
-                        controller_target_ref=ctrl_target_ref,
-                        opponent_actor=opp_actor,
-                        opponent_target_ref=chosen_ref,
-                        won_override=won_override,
-                    ),
+            return intent_completion(
+                intent=MoggAssassinIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    stack_ref=stack_ref,
+                    controller_target_ref=ctrl_target_ref,
+                    opponent_actor=opp_actor,
+                    opponent_target_ref=chosen_ref,
+                    won_override=won_override,
                 ),
-                prepend_effects=(),
             )
 
         raise SemanticChoiceError(f"Unexpected choice field {field!r} for Mogg Assassin")
@@ -773,20 +730,15 @@ class PlanarChaosUpkeepChoiceHandler:
         won_override = effect.get("won_override")
         if won_override is not None and not isinstance(won_override, bool):
             raise SemanticChoiceError("Planar Chaos upkeep won_override must be a bool or None")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(
-                PlanarChaosUpkeepIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    stack_ref=stack_ref,
-                    won_override=won_override,
-                ),
+            intent=PlanarChaosUpkeepIntent(
+                actor=actor,
+                source_ref=source_ref,
+                stack_ref=stack_ref,
+                won_override=won_override,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{PLANAR_CHAOS_NAME} upkeep trigger flips a coin",
-            ),
+            reason=f"{PLANAR_CHAOS_NAME} upkeep trigger flips a coin",
         )
 
     def complete(
@@ -841,22 +793,17 @@ class PlanarChaosCastChoiceHandler:
         won_override = effect.get("won_override")
         if won_override is not None and not isinstance(won_override, bool):
             raise SemanticChoiceError("Planar Chaos cast won_override must be a bool or None")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(
-                PlanarChaosCastIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    stack_ref=stack_ref,
-                    caster=caster,
-                    spell_stack_ref=spell_stack_ref,
-                    won_override=won_override,
-                ),
+            intent=PlanarChaosCastIntent(
+                actor=actor,
+                source_ref=source_ref,
+                stack_ref=stack_ref,
+                caster=caster,
+                spell_stack_ref=spell_stack_ref,
+                won_override=won_override,
             ),
-            auto_continue=AutoContinue(
-                reason=f"{PLANAR_CHAOS_NAME} cast trigger flips a coin for {caster}",
-            ),
+            reason=f"{PLANAR_CHAOS_NAME} cast trigger flips a coin for {caster}",
         )
 
     def complete(
@@ -877,19 +824,7 @@ P2_B3_57_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_39_choices ===
-def _extract_str_tuple(response: Any, *field_names: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x is not None and str(x))
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                return _extract_str_tuple(response[key], *field_names)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
 
 
 
@@ -1011,8 +946,7 @@ class DonnieAprilChoiceHandler:
                 return_target=return_target,
                 return_card_ref=return_card_ref,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DONNIE_APRIL_OP,
@@ -1024,11 +958,9 @@ class DonnieAprilChoiceHandler:
                         "return_target": return_target,
                     }
                 ),
-                preparation_intents=intents,
-                auto_continue=AutoContinue(
-                    reason="presupplied_modes",
-                    prepend_effects=prepend,
-                ),
+                intents=intents,
+                reason="presupplied_modes",
+                prepend_effects=prepend,
             )
 
         seats = legal_player_seats(context)
@@ -1040,7 +972,6 @@ class DonnieAprilChoiceHandler:
             choice=ScalarChoice(
                 field_name="modes",
                 legal_values=DONNIE_APRIL_MODES,
-                optional=False,
             ),
             public_context=FrozenMap(
                 {
@@ -1062,7 +993,6 @@ class DonnieAprilChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1157,8 +1087,7 @@ class DonnieAprilReturnChoiceHandler:
                 card_ref=card_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DONNIE_APRIL_RETURN_OP,
@@ -1169,11 +1098,8 @@ class DonnieAprilReturnChoiceHandler:
                         "return_card_ref": card_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_card",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_card",
             )
 
         if not legal:
@@ -1184,8 +1110,7 @@ class DonnieAprilReturnChoiceHandler:
                 card_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DONNIE_APRIL_RETURN_OP,
@@ -1196,11 +1121,8 @@ class DonnieAprilReturnChoiceHandler:
                         "return_card_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1212,10 +1134,6 @@ class DonnieAprilReturnChoiceHandler:
                 field_name="return_card_ref",
                 legal_refs=legal,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1237,7 +1155,6 @@ class DonnieAprilReturnChoiceHandler:
                     "target_player": target_player,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1273,7 +1190,7 @@ class DonnieAprilReturnChoiceHandler:
             card_ref=card_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1331,8 +1248,7 @@ class LeosGuidanceChoiceHandler:
                 target_refs=target_refs,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LEOS_GUIDANCE_OP,
@@ -1342,11 +1258,8 @@ class LeosGuidanceChoiceHandler:
                         "target_refs": target_refs,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_targets",
             )
 
         if not legal:
@@ -1356,8 +1269,7 @@ class LeosGuidanceChoiceHandler:
                 target_refs=(),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LEOS_GUIDANCE_OP,
@@ -1367,11 +1279,8 @@ class LeosGuidanceChoiceHandler:
                         "target_refs": (),
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1386,7 +1295,6 @@ class LeosGuidanceChoiceHandler:
                 minimum=0,
                 maximum=min(LEOS_GUIDANCE_MAX_TARGETS, len(legal)),
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1407,7 +1315,6 @@ class LeosGuidanceChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1433,7 +1340,7 @@ class LeosGuidanceChoiceHandler:
             target_refs=target_refs,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_39_CHOICE_HANDLERS = (

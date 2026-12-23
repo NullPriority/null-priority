@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -41,9 +42,7 @@ class InitialDayToggleTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, CARD, zone="hand")
         draw = self.add(game.engine, "Divination", zone="hand")
         hidden = self.add(game.engine, "Plains", seat="C", zone="hand", ref="vadrik-private")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "U": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "U": 2, "R": 1})
         self.assertIsNone(game.state.day_night)
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))

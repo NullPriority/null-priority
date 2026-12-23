@@ -1,4 +1,5 @@
 """One controlled creature qualifies using both stats from its declaration."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -119,8 +120,7 @@ class DeclaredAttackerEqualStatsNativeTests(InheritedNativeFixture, unittest.Tes
         for card in (provider, equal, unequal, answer):
             self.assert_closed(game, card)
 
-        self.prepare(game, mana={'C': 2, 'G': 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 2, 'G': 2})
         self.cast(game, 'A', provider)
         self.assertIsNone(self.resolve(game))
         self.assertIn('reach', game.engine._combat_keywords(game.state.cards[provider.object_id]))

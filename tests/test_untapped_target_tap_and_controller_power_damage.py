@@ -1,5 +1,6 @@
 """Exercise one untapped target that deals its own current-power damage."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,17 +24,11 @@ ORIGINALS = ("Backlash", "Traitor's Roar")
 
 
 class UntappedTargetTapAndControllerPowerDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "untapped-target-controller-damage.sqlite3"
-        fixture = ROOT / "tests/fixtures/untapped-target-tap-and-controller-power-damage-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Untapped target power damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="untapped-target-controller-damage.sqlite3",
+        sources=("untapped-target-tap-and-controller-power-damage-cards.json",),
+        deck_name="Untapped target power damage",
+    )
 
     def source_program(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -121,8 +117,7 @@ class UntappedTargetTapAndControllerPowerDamageTests(InheritedNativeFixture, uni
         self.cast_for(game, "C", response, [target.ref])
         pending = self.resolve(game)
         self.assertEqual("semantic.choice", pending.kind)
-        selected = game.act("pilot:C", {"action_id": "choose", "choice": "tap"})
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "choice": "tap"})
         self.assertTrue(game.state.cards[target.object_id].tapped)
         self.resolve_top(game)
         self.assertEqual(life, game.state.players["B"].life)
@@ -139,15 +134,12 @@ class UntappedTargetTapAndControllerPowerDamageTests(InheritedNativeFixture, uni
                 helpers = [self.add(engine, name) for name in ("Walking Corpse", "Goblin Piker")]
                 original = self.add(engine, "Grizzly Bears", seat="B")
                 alternate = self.add(engine, "Savannah Lions", seat="C")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"B": 5})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"B": 5})
                 life = {seat: game.state.players[seat].life for seat in "BC"}
                 offer = self.action(game, "A", game.state.cards[spell.object_id])
                 option, = [row["id"] for row in offer["cost_options"] if "+conspire:" in row["id"]]
                 command = {"action_id": offer["id"], "targets": [original.ref], "cost_option": option, "pay": "auto"}
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertTrue(all(game.state.cards[card.object_id].tapped for card in helpers))
                 pending = self.resolve(game)
                 self.assertEqual("semantic.storm", pending.kind)
@@ -157,8 +149,7 @@ class UntappedTargetTapAndControllerPowerDamageTests(InheritedNativeFixture, uni
                 self.assertFalse(game.act("pilot:D", reply).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", reply)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", reply)
                 self.assertEqual(1, sum(item.kind == "spell_copy" for item in game.state.stack))
                 self.resolve_top(game)
                 self.assertTrue(game.state.cards[chosen.object_id].tapped)

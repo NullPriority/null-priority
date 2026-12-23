@@ -1,5 +1,6 @@
 """Native additional loyalty permissions, paid history, and exact replay."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -37,12 +38,7 @@ class ChainVeilLoyaltyPermissionTests(InheritedNativeFixture, unittest.TestCase)
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "chain-veil.sqlite3"
         build_fixture_database(ROOT / "tests/fixtures/chain-veil-loyalty-permissions-cards.json", path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Veil loyalty", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Veil loyalty')
 
     def ready(self, game, *cards, mana=None):
         game.state.config.semantic_policy = "trusted_only"

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -15,20 +16,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SourceDeathPowerRadTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-death-power-rad.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/source-death-power-rad-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Source death power rad counters", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="source-death-power-rad.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "source-death-power-rad-cards.json",
+        ),
+        deck_name="Source death power rad counters",
+        land="Generic Bound Plains",
+    )
 
     def test_original_death_trigger_needs_native_matcher_and_exact_rad_scope(self):
         game = self.session(35470000)

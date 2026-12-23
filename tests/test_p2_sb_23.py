@@ -37,6 +37,7 @@ import uuid
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
@@ -201,7 +202,7 @@ def _add_synthetic(
 ) -> CardInstance:
     mv = sum(int(x) for x in re.findall(r"\{(\d+)\}", mana_cost)) + len(re.findall(r"\{[WUBRGC]\}", mana_cost))
     oid = f"synth-sb23-{name.lower().replace(' ', '-')}-{mv}"
-    rec = CardRecord(
+    rec = minimal_card_record(
         oracle_id=oid,
         name=name,
         mana_cost=mana_cost,
@@ -210,17 +211,8 @@ def _add_synthetic(
         oracle_text=oracle_text,
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
         released_at="2024-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
     engine._p2_sb23_synth[oid] = rec  # type: ignore[attr-defined]
     return _attach_card(engine, rec, seat, zone, owner=owner, ref=ref)

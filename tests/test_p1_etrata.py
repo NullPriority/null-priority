@@ -1,4 +1,5 @@
 """Etrata, the Silencer: combat damage exile + hit counter + 3-card loss + owner shuffle."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -29,16 +31,11 @@ REGISTRY_PATH = ROOT / "quorune/rules/capability-registry.json"
 class EtrataP1Tests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "etrata.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/p1-etrata-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Etrata", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="etrata.sqlite3",
+        sources=("p1-etrata-cards.json",),
+        deck_name="Etrata",
+    )
 
     def attack_player(self, game, attacker, defender):
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.attackers")
@@ -104,8 +101,7 @@ class EtrataP1Tests(InheritedNativeFixture, unittest.TestCase):
             prior.counters["hit"] = 1
         for card in (etrata, victim, other_creature):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
         self.attack_player(game, etrata, "B")
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "semantic.target")
         before_hash = authoritative_state_hash(game.state)
@@ -132,8 +128,7 @@ class EtrataP1Tests(InheritedNativeFixture, unittest.TestCase):
         b_hit.counters["hit"] = 1
         for card in (etrata, victim):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
         self.attack_player(game, etrata, "B")
         self.target(game, "A", [victim.ref])
         self.assertIsNone(self.resolve(game))

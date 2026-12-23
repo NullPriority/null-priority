@@ -1,4 +1,5 @@
 """CR601.2a source placement and additive historical checkpoint provenance."""
+import scenario_protocol_fixture as scenario
 import tempfile,unittest
 from pathlib import Path
 import state_trigger_fixture as fixtures
@@ -225,8 +226,7 @@ class CastSourcePlacementTests(fixtures.StateTriggerFixture,unittest.TestCase):
                     self.use_legacy_placement(session.state)
                 spell = self.add(session.engine, "Altar's Reap", zone='hand')
                 body = self.add(session.engine, 'Grizzly Bears')
-                self.prepare(session, mana={'C': 1, 'B': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 1, 'B': 1})
                 offered = self.action(session, 'A', spell)
                 before=authoritative_state_hash(session.state)
                 denied=session.act('pilot:A',{'action_id':offered['id'],'pay':'auto','sacrifice_cards':[]});self.assertFalse(denied.ok);self.assertEqual(before,authoritative_state_hash(session.state))

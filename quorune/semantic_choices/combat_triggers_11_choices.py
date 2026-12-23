@@ -16,6 +16,7 @@ from ..semantic_runtime.combat_triggers_otherworldly_lunar_runtime import (
     LunarHatchlingBasicLandcyclingIntent,
     is_basic_land_card,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -117,6 +118,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.combat_triggers_goblin_interpret_runtime import (
     GOBLIN_CAPABILITY,
     GOBLIN_COIN_OUTCOMES,
@@ -180,17 +182,14 @@ class LunarHatchlingBasicLandcyclingChoiceHandler:
 
         rows = _basic_land_rows(context.query, controller)
         if not rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller, "stack_ref": stack_ref}),
-                auto_continue=AutoContinue(reason="No basic land cards found in library; shuffling."),
-                preparation_intents=(
-                    LunarHatchlingBasicLandcyclingIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        selected_card_ref=None,
-                        reason=LUNAR_NAME,
-                    ),
+                reason="No basic land cards found in library; shuffling.",
+                intent=LunarHatchlingBasicLandcyclingIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    selected_card_ref=None,
+                    reason=LUNAR_NAME,
                 ),
             )
 
@@ -225,29 +224,25 @@ class LunarHatchlingBasicLandcyclingChoiceHandler:
         if len(selected) > 1:
             raise SemanticChoiceError("Basic landcycling selects at most one basic land card")
         if not selected:
-            return SemanticChoiceCompletion(
-                intents=(
-                    LunarHatchlingBasicLandcyclingIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        selected_card_ref=None,
-                        reason=LUNAR_NAME,
-                    ),
-                )
+            return intent_completion(
+                intent=LunarHatchlingBasicLandcyclingIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    selected_card_ref=None,
+                    reason=LUNAR_NAME,
+                ),
             )
         chosen = selected[0]
         if chosen not in pairs:
             raise SemanticChoiceError("Chosen card is not a legal basic land candidate")
-        return SemanticChoiceCompletion(
-            intents=(
-                LunarHatchlingBasicLandcyclingIntent(
-                    actor=controller,
-                    stack_ref=stack_ref,
-                    selected_card_ref=chosen,
-                    expected_logical_object_id=pairs[chosen],
-                    reason=LUNAR_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=LunarHatchlingBasicLandcyclingIntent(
+                actor=controller,
+                stack_ref=stack_ref,
+                selected_card_ref=chosen,
+                expected_logical_object_id=pairs[chosen],
+                reason=LUNAR_NAME,
+            ),
         )
 
 
@@ -315,12 +310,9 @@ class SparkshaperVisionaryAnimateChoiceHandler:
             raise SemanticChoiceError("Sparkshaper Visionary requires an active controller")
         candidates = _eligible_planeswalkers(context.query, actor)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "_candidates": ()}),
-                auto_continue=AutoContinue(
-                    reason="No planeswalkers you control to animate with Sparkshaper Visionary.",
-                ),
+                reason="No planeswalkers you control to animate with Sparkshaper Visionary.",
             )
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
@@ -390,7 +382,7 @@ class SparkshaperVisionaryAnimateChoiceHandler:
             scry_count=scry_count,
             reason=context.default_reason,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B3_11_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -439,22 +431,17 @@ class TriarchStalkerRelayChoiceHandler:
 
         if len(candidates) <= 1:
             chosen = candidates[0] if candidates else None
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    TriarchStalkerRelayIntent(
-                        actor=actor,
-                        source_object_id=source_object_id,
-                        source_logical_object_id=source_logical_id,
-                        chosen_opponent=chosen,
-                    ),
+                intent=TriarchStalkerRelayIntent(
+                    actor=actor,
+                    source_object_id=source_object_id,
+                    source_logical_object_id=source_logical_id,
+                    chosen_opponent=chosen,
                 ),
-                auto_continue=AutoContinue(
-                    reason=(
-                        f"{TRIARCH_STALKER_NAME} — Targeting Relay: "
-                        + (f"only opponent is {chosen}." if chosen else "no active opponent.")
-                    ),
+                reason=(
+                    f"{TRIARCH_STALKER_NAME} — Targeting Relay: "
+                    + (f"only opponent is {chosen}." if chosen else "no active opponent.")
                 ),
             )
 
@@ -467,21 +454,19 @@ class TriarchStalkerRelayChoiceHandler:
                 "_opponent_candidates": candidates,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{TRIARCH_STALKER_NAME} — Targeting Relay: choose an opponent.",
-                choice=ScalarChoice(
-                    field_name="opponent",
-                    legal_values=candidates,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": TRIARCH_STALKER_NAME,
-                        "opponent_candidates": candidates,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{TRIARCH_STALKER_NAME} — Targeting Relay: choose an opponent.",
+            choice=ScalarChoice(
+                field_name="opponent",
+                legal_values=candidates,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": TRIARCH_STALKER_NAME,
+                    "opponent_candidates": candidates,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -503,14 +488,12 @@ class TriarchStalkerRelayChoiceHandler:
             chosen = response
         if not isinstance(chosen, str) or chosen not in candidates:
             raise SemanticChoiceError(f"Invalid opponent choice {chosen!r} for Triarch Stalker Targeting Relay")
-        return SemanticChoiceCompletion(
-            intents=(
-                TriarchStalkerRelayIntent(
-                    actor=actor,
-                    source_object_id=effect.get("_source_object_id"),
-                    source_logical_object_id=effect.get("_source_logical_object_id"),
-                    chosen_opponent=chosen,
-                ),
+        return intent_completion(
+            intent=TriarchStalkerRelayIntent(
+                actor=actor,
+                source_object_id=effect.get("_source_object_id"),
+                source_logical_object_id=effect.get("_source_logical_object_id"),
+                chosen_opponent=chosen,
             ),
         )
 
@@ -542,19 +525,14 @@ class AshlingThePilgrimChoiceHandler:
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("Ashling the Pilgrim requires a valid actor")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(
-                AshlingThePilgrimIntent(
-                    actor=actor,
-                    source_object_id=effect.get("_source_object_id"),
-                    source_logical_object_id=effect.get("_source_logical_object_id"),
-                ),
+            intent=AshlingThePilgrimIntent(
+                actor=actor,
+                source_object_id=effect.get("_source_object_id"),
+                source_logical_object_id=effect.get("_source_logical_object_id"),
             ),
-            auto_continue=AutoContinue(
-                reason=f"{ASHLING_THE_PILGRIM_NAME}: add +1/+1 counter and check third resolution this turn.",
-            ),
+            reason=f"{ASHLING_THE_PILGRIM_NAME}: add +1/+1 counter and check third resolution this turn.",
         )
 
     def complete(
@@ -614,12 +592,11 @@ class MokuMeanderingDrummerChoiceHandler:
             or ""
         )
         if not can_pay_moku_generic_1(host_or_query, controller):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="insufficient_mana_for_optional_cost"),
+            return automatic_preparation(
+                reason="insufficient_mana_for_optional_cost",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{MOKU_NAME}: You may pay {{1}}.",
             choice=ScalarChoice(
                 field_name="pay_generic_1",
@@ -633,10 +610,6 @@ class MokuMeanderingDrummerChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -665,7 +638,7 @@ class MokuMeanderingDrummerChoiceHandler:
             source_ref=source_ref,
             paid=paid,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -689,9 +662,8 @@ class RecklessBlazeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="no_choice_required"),
+        return automatic_preparation(
+            reason="no_choice_required",
             continuation_effect=None,
         )
 
@@ -714,7 +686,7 @@ class RecklessBlazeChoiceHandler:
             controller=controller,
             source_ref=source_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B5_50_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -739,9 +711,8 @@ class TribuneOfRotChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="mill_two_create_saprolings"),
+        return automatic_preparation(
+            reason="mill_two_create_saprolings",
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -766,7 +737,7 @@ class TribuneOfRotChoiceHandler:
             source_ref=source_ref,
             mill_count=mill_count,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -792,14 +763,11 @@ class BorosStrikeCaptainChoiceHandler:
             or ""
         )
         if not is_battalion_met(host_or_query, controller, source_ref=source_ref, effect=effect):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="battalion_condition_not_met"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="battalion_condition_not_met",
             )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="battalion_exile_top_card"),
+        return automatic_preparation(
+            reason="battalion_exile_top_card",
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -831,7 +799,7 @@ class BorosStrikeCaptainChoiceHandler:
             attacker_count=count if count > 0 else None,
             attacker_refs=attacker_refs,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_25_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -965,12 +933,10 @@ class StormTheSeedcoreChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         own_refs = legal_controlled_creatures(host_or_query, controller)
         if not own_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_controlled_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_controlled_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{STORM_SEEDCORE_NAME}: Distribute {STORM_SEEDCORE_TOTAL_COUNTERS} +1/+1 counters "
                 f"among up to {STORM_SEEDCORE_MAX_TARGETS} target creatures you control."
@@ -993,10 +959,6 @@ class StormTheSeedcoreChoiceHandler:
                     "max_targets": STORM_SEEDCORE_MAX_TARGETS,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1022,7 +984,7 @@ class StormTheSeedcoreChoiceHandler:
             allocations=allocations,
             turn_sequence=_current_turn_sequence(host_or_query),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -1044,7 +1006,7 @@ class ForayOfOrcsAmassChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         armies = legal_controlled_armies(host_or_query, controller)
         if not armies:
-            request = SemanticChoiceRequest(
+            return prepare_choice_request(effect,
                 prompt=f"{FORAY_OF_ORCS_NAME}: Amass Orcs 2 (create a 0/0 black Orc Army token).",
                 choice=ScalarChoice(
                     field_name="army_ref",
@@ -1060,18 +1022,12 @@ class ForayOfOrcsAmassChoiceHandler:
                     }
                 ),
             )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(dict(effect)),
-            )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FORAY_OF_ORCS_NAME}: Choose an Army you control to amass Orcs 2.",
             choice=ObjectChoice(
                 field_name="army_ref",
                 legal_refs=armies,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
                 controller_relation="self",
             ),
             public_context=FrozenMap(
@@ -1083,10 +1039,6 @@ class ForayOfOrcsAmassChoiceHandler:
                     "will_create_token": False,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1131,8 +1083,8 @@ class ForayOfOrcsAmassChoiceHandler:
                 "amassed_power": predicted_power,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=(reflexive_effect,),
         )
 
@@ -1156,10 +1108,8 @@ class ForayOfOrcsDamageChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         if not opp_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_opponent_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_opponent_creatures",
             )
         rec = latest_foray_amass_record(host_or_query, controller, source_ref)
         army_ref = str(effect.get("army_ref") or (rec.get("army_ref", "") if rec else ""))
@@ -1167,7 +1117,7 @@ class ForayOfOrcsDamageChoiceHandler:
             rec.get("amassed_power") if (rec and isinstance(rec.get("amassed_power"), int))
             else (effect.get("amassed_power", 0) or 0)
         )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{FORAY_OF_ORCS_NAME}: Choose target creature an opponent controls "
                 f"to deal {amassed_power} damage to."
@@ -1176,8 +1126,6 @@ class ForayOfOrcsDamageChoiceHandler:
                 field_name="target_ref",
                 legal_refs=opp_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
                 controller_relation="opponent",
             ),
             public_context=FrozenMap(
@@ -1190,10 +1138,6 @@ class ForayOfOrcsDamageChoiceHandler:
                     "amassed_power": amassed_power,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1226,7 +1170,7 @@ class ForayOfOrcsDamageChoiceHandler:
             damage=damage,
             turn_sequence=_current_turn_sequence(host_or_query),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_30_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -1291,7 +1235,7 @@ class GoblinPsychopathCoinFlipHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{GOBLIN_NAME}: flip a coin (win or lose).",
             choice=ScalarChoice(
                 field_name="outcome",
@@ -1306,10 +1250,6 @@ class GoblinPsychopathCoinFlipHandler:
                     "source_object_id": source_object_id,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1332,14 +1272,12 @@ class GoblinPsychopathCoinFlipHandler:
             raise SemanticChoiceError(
                 f"Illegal coin flip outcome for {GOBLIN_NAME}: {outcome!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                GoblinPsychopathCoinFlipIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    outcome=outcome,
-                ),
+        return intent_completion(
+            intent=GoblinPsychopathCoinFlipIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                outcome=outcome,
             ),
         )
 
@@ -1362,12 +1300,10 @@ class InterpretTheSignsChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         top_refs = _library_top_refs(host_or_query, controller, INTERPRET_SCRY_COUNT)
         if not top_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="library_empty"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="library_empty",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{INTERPRET_NAME}: scry {len(top_refs)} — choose cards to put on the bottom of your library.",
             choice=ObjectChoice(
                 field_name="bottom_refs",
@@ -1385,10 +1321,6 @@ class InterpretTheSignsChoiceHandler:
                     "scry_count": len(top_refs),
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(

@@ -1,5 +1,7 @@
 """Live ownership, paired exile, actual melded entry and physical departure."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -81,18 +83,13 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
         support.write_text(json.dumps(removal), encoding="utf-8")
         build_fixture_database([fixtures / "hanweir-meld-cards.json",
                                 fixtures / "next-personal-turn-protection-cards.json", support], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Hanweir physical meld", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Hanweir physical meld')
 
     def start(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 3})
 
     def offers(self, game, source):
         self.priority(game, "A")
@@ -102,8 +99,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
     def activate_meld(self, game, source):
         offers = self.offers(game, source)
         action, = (row for name, row in offers.items() if name.endswith(":ab3"))
-        accepted = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
 
     def test_exact_pair_retains_colorless_mana_haste_and_requires_original_complete_grammar(self):
         card = self.db.lookup(SOURCE, fuzzy=False)
@@ -332,9 +328,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(stale=stale):
                 game, source, partner, _, _ = self._resolved_pair(713_803)
                 spell = self.add(game.engine, "Otherworldly Journey", zone="hand")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "W": 1})
                 self.cast_for(game, "A", spell, [source.ref])
                 pending = self.resolve(game)
                 self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
@@ -344,8 +338,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertFalse(game.act("pilot:A", {**command, "cards": [partner.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 game = self.replay(game, load=True)
                 for original, expected, mv in ((source, SOURCE, 0), (partner, PARTNER, 3)):
@@ -389,9 +382,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
     def test_garrison_spell_and_entering_front_keep_their_own_values(self):
         game = self.session(713_506)
         card = self.add(game.engine, PARTNER, zone="hand")
-        self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, card, mana={"C": 2, "R": 1})
         self.cast_for(game, "A", card)
         for zone in ("stack", "battlefield"):
             if zone == "battlefield":
@@ -412,8 +403,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
         leader, = current_commander_objects(game.state, "A")
         self.assertEqual("command", leader.zone)
         self.assertFalse(game.engine._controls_commander("A"))
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         self.cast_for(game, "A", leader)
         spell, = current_commander_objects(game.state, "A")
         self.assertEqual(("stack", leader.object_id), (spell.zone, spell.object_id))
@@ -437,9 +427,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(selected=selected):
                 game, source, partner, _, _ = self._resolved_pair(713_804)
                 spell = self.add(game.engine, "Semester's End", zone="hand")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 3, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "W": 1})
                 self.cast_for(game, "A", spell, [source.ref] if selected else [])
                 pending = self.resolve(game)
                 if not selected:
@@ -450,8 +438,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
                     continue
                 self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
                 choice = {"action_id": "choose", "cards": [source.ref, partner.ref]}
-                accepted = game.act("pilot:A", choice)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", choice)
                 self.assertIsNone(self.resolve(game))
                 for card in (source, partner):
                     self.assertEqual("exile", game.state.cards[card.object_id].zone)
@@ -520,8 +507,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                chosen = game.act("pilot:A", command)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, game.act, "pilot:A", command)
                 pending = game.state.pending_decision
                 self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
                 self.assertIsNotNone(game.state.cards[source.object_id].permanent_composition)
@@ -531,8 +517,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:A", order).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                chosen = game.act("pilot:B", order)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, game.act, "pilot:B", order)
                 first, second = (game.state.cards[card.object_id] for card in (partner, source))
                 self.assertEqual(("exile", "exile"), (first.zone, second.zone))
                 self.assertLess(first.zone_timestamp, second.zone_timestamp)
@@ -736,8 +721,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[partner.object_id].zone)
         self.assertIsNone(game.state.cards[source.object_id].permanent_composition)
@@ -776,8 +760,7 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "objects": [source.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        chosen = game.act("pilot:A", {"action_id": "choose", "objects": [token_ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [token_ref]})
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         self.assertIsNone(game.state.cards[source.object_id].permanent_composition)
         self.assertEqual("battlefield", game.state.cards[partner.object_id].zone)

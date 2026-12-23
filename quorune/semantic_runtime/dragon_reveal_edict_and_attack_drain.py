@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import (
     shared_log_event_1bf4bccd as _log_event,
 )
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -417,13 +418,7 @@ def bind_dragon_reveal_edict_and_attack_drain_effect(
     op = raw_effect.get("op")
     if op not in DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     item_targets = getattr(item, "targets", None) or ()

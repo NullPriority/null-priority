@@ -22,6 +22,7 @@ from ..semantic_runtime.damage_removal_03_runtime import (
     _current_turn_sequence,
     legal_biomantic_mastery_players,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -61,6 +62,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_44_choices ===
@@ -173,8 +175,7 @@ class AwakenSkyTyrantChoiceHandler:
             damage_amount=damage_amount,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": AWAKEN_SKY_TYRANT_OP,
@@ -187,11 +188,8 @@ class AwakenSkyTyrantChoiceHandler:
                     "damage_amount": damage_amount,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="deterministic_sacrifice_for_dragon",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="deterministic_sacrifice_for_dragon",
         )
 
     def complete(
@@ -234,9 +232,8 @@ class AwakenSkyTyrantChoiceHandler:
             damage_amount=damage_amount,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -324,8 +321,7 @@ class BiomanticMasteryChoiceHandler:
                 second_target_player=second,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BIOMANTIC_MASTERY_OP,
@@ -336,11 +332,8 @@ class BiomanticMasteryChoiceHandler:
                         "second_target_player": second,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target_players",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target_players",
             )
 
         if len(legal) < 2:
@@ -351,8 +344,7 @@ class BiomanticMasteryChoiceHandler:
                 second_target_player=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BIOMANTIC_MASTERY_OP,
@@ -363,11 +355,8 @@ class BiomanticMasteryChoiceHandler:
                         "second_target_player": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="fewer_than_two_legal_players",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="fewer_than_two_legal_players",
             )
 
         choice = ObjectChoice(
@@ -376,7 +365,6 @@ class BiomanticMasteryChoiceHandler:
             zones=("player",),
             minimum=2,
             maximum=2,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -403,7 +391,6 @@ class BiomanticMasteryChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -436,9 +423,8 @@ class BiomanticMasteryChoiceHandler:
             second_target_player=second,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -492,19 +478,16 @@ class LayDownArmsChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_lay_down_arms_targets(host_or_query, controller)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
         plains_count = count_plains_controlled(host_or_query, controller)
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{LAY_DOWN_ARMS_NAME}: Choose target creature with mana value {plains_count} or less.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=targets,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(targets)),
             ),
             public_context=FrozenMap(
@@ -516,10 +499,6 @@ class LayDownArmsChoiceHandler:
                     "plains_count": plains_count,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -541,7 +520,7 @@ class LayDownArmsChoiceHandler:
             source_ref=source_ref,
             target_ref=target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -563,18 +542,15 @@ class VolcanicSpiteChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_volcanic_spite_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{VOLCANIC_SPITE_NAME}: Choose target creature, planeswalker, or battle.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=targets,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(targets)),
             ),
             public_context=FrozenMap(
@@ -586,10 +562,6 @@ class VolcanicSpiteChoiceHandler:
                     "damage": VOLCANIC_SPITE_DAMAGE_AMOUNT,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -620,7 +592,7 @@ class VolcanicSpiteChoiceHandler:
                 "target_ref": target_ref,
             }
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(next_effect,))
+        return intent_completion(intent=intent, prepend_effects=(next_effect,))
 
 
 @dataclass(frozen=True)
@@ -641,19 +613,15 @@ class VolcanicSpiteTuckChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         if volcanic_spite_did_fizzle(host_or_query, controller, source_ref):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="spell_fizzled"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="spell_fizzled",
             )
         hand_refs = legal_hand_card_refs(host_or_query, controller)
         if not hand_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_hand"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="empty_hand",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{VOLCANIC_SPITE_NAME}: You may put a card from your hand on the bottom of your library. If you do, draw a card.",
             choice=ScalarChoice(
                 field_name="card_ref",
@@ -668,10 +636,6 @@ class VolcanicSpiteTuckChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -685,26 +649,22 @@ class VolcanicSpiteTuckChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         raw_choice = _extract_single_ref(response, "card_ref")
         if raw_choice == VOLCANIC_SPITE_OPTION_DECLINE or raw_choice == "":
-            return SemanticChoiceCompletion(
-                intents=(
-                    VolcanicSpiteTuckIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        card_ref="",
-                    ),
-                )
+            return intent_completion(
+                intent=VolcanicSpiteTuckIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    card_ref="",
+                ),
             )
         hand_refs = set(legal_hand_card_refs(host_or_query, controller))
         if raw_choice not in hand_refs:
             raise SemanticChoiceError(f"Illegal hand card for Volcanic Spite: {raw_choice}")
-        return SemanticChoiceCompletion(
-            intents=(
-                VolcanicSpiteTuckIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    card_ref=raw_choice,
-                ),
-            )
+        return intent_completion(
+            intent=VolcanicSpiteTuckIntent(
+                controller=controller,
+                source_ref=source_ref,
+                card_ref=raw_choice,
+            ),
         )
 
 

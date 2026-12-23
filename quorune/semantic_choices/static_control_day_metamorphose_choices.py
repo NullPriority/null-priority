@@ -47,6 +47,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, *field_names: str) -> str:
@@ -128,18 +129,15 @@ class DaysUndoingChoiceHandler:
     ) -> SemanticChoicePreparation:
         actor = str(effect.get("_actor") or effect.get("player") or "")
         source_ref = str(effect.get("_source_ref") or "")
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason=f"{DAYS_UNDOING_NAME} resolves with no player choice required",
-                prepend_effects=(
-                    {
-                        "op": DAYS_UNDOING_OP,
-                        "p2_b5_37_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                    },
-                ),
+        return automatic_preparation(
+            reason=f"{DAYS_UNDOING_NAME} resolves with no player choice required",
+            prepend_effects=(
+                {
+                    "op": DAYS_UNDOING_OP,
+                    "p2_b5_37_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                },
             ),
             continuation_effect=None,
         )
@@ -160,9 +158,8 @@ class DaysUndoingChoiceHandler:
             source_ref=source_ref,
             turn_sequence=_current_turn_sequence(state),
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -208,23 +205,15 @@ class MetamorphoseChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         preset_target = str(effect.get("target_ref") or "")
         if preset_target:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=f"{METAMORPHOSE_NAME} target already selected",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason=f"{METAMORPHOSE_NAME} target already selected",
                 continuation_effect=None,
             )
 
         legal = legal_metamorphose_targets(context, actor)
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=f"{METAMORPHOSE_NAME} has no legal opponent permanent target",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason=f"{METAMORPHOSE_NAME} has no legal opponent permanent target",
                 continuation_effect=None,
             )
 
@@ -235,10 +224,6 @@ class MetamorphoseChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                visibility="public",
                 controller_relation="opponent",
             ),
             public_context=FrozenMap(
@@ -251,7 +236,6 @@ class MetamorphoseChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=None,
         )
 
@@ -283,7 +267,7 @@ class MetamorphoseChoiceHandler:
                 opponent="",
                 turn_sequence=_current_turn_sequence(state),
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         opponent = _card_controller(card)
         if not opponent or opponent == actor:
@@ -305,8 +289,8 @@ class MetamorphoseChoiceHandler:
             source_ref=source_ref,
             target_ref=canonical_ref,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=(followup,),
         )
 
@@ -359,33 +343,21 @@ class MetamorphosePutChoiceHandler:
         if caster and source_ref and target_ref:
             tucked = was_metamorphose_target_tucked(context, caster, source_ref, target_ref)
             if tucked is False:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason=f"{METAMORPHOSE_NAME} target was not tucked; skip hand put",
-                        prepend_effects=(),
-                    ),
+                return automatic_preparation(
+                    reason=f"{METAMORPHOSE_NAME} target was not tucked; skip hand put",
                     continuation_effect=None,
                 )
 
         if "card_ref" in effect:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=f"{METAMORPHOSE_NAME} opponent choice already selected",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason=f"{METAMORPHOSE_NAME} opponent choice already selected",
                 continuation_effect=None,
             )
 
         legal = legal_metamorphose_put_cards(context, opponent)
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason=f"{opponent} has no eligible artifact, creature, enchantment, or land card in hand",
-                    prepend_effects=(),
-                ),
+            return automatic_preparation(
+                reason=f"{opponent} has no eligible artifact, creature, enchantment, or land card in hand",
                 continuation_effect=None,
             )
 
@@ -400,7 +372,6 @@ class MetamorphosePutChoiceHandler:
                 legal_refs=legal_refs,
                 zones=("hand",),
                 minimum=0,
-                maximum=1,
                 optional=True,
                 visibility="actor_private",
                 owner_relation="self",
@@ -415,7 +386,6 @@ class MetamorphosePutChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=None,
         )
 
@@ -436,7 +406,7 @@ class MetamorphosePutChoiceHandler:
         if caster and source_ref and target_ref:
             tucked = was_metamorphose_target_tucked(context, caster, source_ref, target_ref)
             if tucked is False:
-                return SemanticChoiceCompletion(intents=(), prepend_effects=())
+                return SemanticChoiceCompletion()
 
         if "card_ref" in effect:
             card_ref = str(effect.get("card_ref") or "")
@@ -461,9 +431,8 @@ class MetamorphosePutChoiceHandler:
             card_ref=card_ref,
             turn_sequence=_current_turn_sequence(state),
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

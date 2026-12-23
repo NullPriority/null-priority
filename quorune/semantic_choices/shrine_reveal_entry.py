@@ -15,6 +15,7 @@ from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..semantic_runtime.revealed_remainder_intent import RevealedBattlefieldMoveIntent
 from .revealed_entry_choices import ENTRY_INPUTS,PENDING_ENTRY_CHOICE,complete_revealed_entry_choice,revealed_entry_inputs
 from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import automatic_preparation, requested_preparation
 
 
 def _shuffle(actor):return FrozenMap(c10_shrine_shuffle_effect(actor))
@@ -47,22 +48,38 @@ class ShrineRevealEntryChoice:
             retained=revealed_entry_inputs(effect,(row.ref,))
             intent=c10_shrine_entry_intent(actor,row,context,retained,PublicBattlefieldController.ACTOR,
                 FrozenMap,RevealedBattlefieldMoveIntent)
-            return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=(intent,),
-                auto_continue=AutoContinue('Shuffle after the selected Shrine entry.',(_shuffle(actor),)))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=intent,
+                reason='Shuffle after the selected Shrine entry.',
+                prepend_effects=(_shuffle(actor),),
+            )
         if not c10_shrine_initial_fields_valid(effect):raise SemanticChoiceError('Shrine reveal has unknown initial fields')
         rows,matched=read_reveal_until_prefix(context.query,player=actor,stop_count=1,
             matches_row=lambda row:native_shrine_card_matches(list(row.subtypes),row.physical_card))
         reveal=c10_shrine_reveal_intents(actor,rows,context,RevealLibraryCardsIntent)
         if not c10_shrine_should_offer(matched):
-            return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=reveal,
-                auto_continue=AutoContinue('Shuffle after the reveal.',(_shuffle(actor),)))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=reveal,
+                reason='Shuffle after the reveal.',
+                prepend_effects=(_shuffle(actor),),
+            )
         row=rows[-1]
-        return SemanticChoicePreparation(SemanticChoiceRequest('You may put the revealed Shrine onto the battlefield.',
-            ObjectChoice(field_name='cards',legal_refs=(row.ref,),zones=('library',),minimum=0,maximum=1,
-                optional=True,visibility='public',owner_relation='you'),
-            FrozenMap(c10_shrine_choice_projection(context,row,OPERATION))),
-            FrozenMap(c10_shrine_selected_continuation(effect,context,row)),
-            preparation_intents=reveal)
+        return requested_preparation(
+            prompt='You may put the revealed Shrine onto the battlefield.',
+            choice=ObjectChoice(
+                field_name='cards',
+                legal_refs=(row.ref,),
+                zones=('library',),
+                minimum=0,
+                optional=True,
+                owner_relation='you',
+            ),
+            public_context=FrozenMap(c10_shrine_choice_projection(context,row,OPERATION)),
+            continuation_effect=FrozenMap(c10_shrine_selected_continuation(effect,context,row)),
+            preparation_intents=reveal,
+        )
     def complete(self,continuation,response,query):
         effect=continuation.effect;selected=effect.get('_selected')
         if not c10_shrine_selected_valid(selected, Mapping):raise SemanticChoiceError('The original revealed Shrine is missing')

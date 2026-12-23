@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -144,8 +145,7 @@ class RepeatedSourceAttackCastCostReductionTests(InheritedNativeFixture, unittes
         private = self.add(game.engine, "Murder", seat="D", zone="hand", ref="soprano-private-hand")
         for card in (source, instant, sorcery, artifact, bounce):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.cast(game, "B", bounce, [source.ref])
         self.resolve_top(game)
@@ -159,8 +159,7 @@ class RepeatedSourceAttackCastCostReductionTests(InheritedNativeFixture, unittes
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(1, sum(game.state.cards[land.object_id].tapped for land in lands))
         self.assertFalse(game.state.cards[wastes.object_id].tapped)
         self.assertEqual([rule.effect_id], [effect.effect_id for effect in self.cost_rules(game)])
@@ -187,8 +186,7 @@ class RepeatedSourceAttackCastCostReductionTests(InheritedNativeFixture, unittes
         lands = [self.add(game.engine, "Wastes", ref=f"maskmaker-wastes-{i}") for i in range(4)]
         for card in (source, first, second, artifact):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.assertIsNone(self.resolve(game))
         self.until(game, lambda s: s.state.phase == "postcombat_main")
@@ -197,8 +195,7 @@ class RepeatedSourceAttackCastCostReductionTests(InheritedNativeFixture, unittes
         for count, card in enumerate((first, second), start=1):
             action = "cast-morph:" + card.ref
             self.assertIn(action, self.action_ids(game))
-            accepted = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
             self.assertEqual(count * 2, sum(game.state.cards[land.object_id].tapped for land in lands))
             self.assertEqual([rule.effect_id], [effect.effect_id for effect in self.cost_rules(game)])
             self.assertIsNone(self.resolve(game))
@@ -217,9 +214,8 @@ class RepeatedSourceAttackCastCostReductionTests(InheritedNativeFixture, unittes
                    and s.state.pending_decision.kind == "cleanup.discard"))
         if not next_main(game):
             cleanup = game.packet("pilot:A", full=True)["decision"]["ctx"]
-            discarded = game.act("pilot:A", {"a": "discard",
+            discarded = scenario.accepted_action(self, game.act, "pilot:A", {"a": "discard",
                 "cards": [row["id"] for row in cleanup["hand"][:cleanup["count"]]]})
-            self.assertTrue(discarded.ok, discarded.summary)
             self.until(game, next_main)
         self.assertEqual([], self.cost_rules(game))
         self.replay(game, load=True)

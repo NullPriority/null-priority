@@ -1,4 +1,5 @@
 """Native evidence for opponent counter halving and its ordered replacement result."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -183,13 +184,11 @@ class OpponentCounterHalvingTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(0, self._amount(game, target))
                 command = {"action_id": "choose", "replacement": selected}
                 digest = authoritative_state_hash(game.state)
-                wrong = game.act("pilot:A", command)
-                self.assertFalse(wrong.ok)
+                wrong = scenario.rejected_action_without_message(self, game.act, "pilot:A", command)
                 self.assertEqual(digest, authoritative_state_hash(game.state))
                 self.assertNotIn(selected, json.dumps(game.packet("pilot:A", full=True)))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(0 if halve_first else 1, self._amount(game, target))
                 self.replay(game, load=True)
@@ -208,8 +207,7 @@ class OpponentCounterHalvingTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "B")
         offered, = [row for row in game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
                     if row["id"] == f"activate:{emperor.ref}:ab3"]
-        result = game.act("pilot:B", {"action_id": offered["id"], "targets": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offered["id"], "targets": []})
         self.assertEqual("activated_ability", game.state.stack[-1].kind)
         self.assertEqual(1, game.state.cards[emperor.object_id].counters["loyalty"])
         self.assertIsNone(self.resolve(game))

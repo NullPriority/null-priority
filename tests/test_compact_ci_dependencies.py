@@ -332,6 +332,263 @@ class Local:
         self.assertEqual({"fixture_file": fixture}, local["resolution"])
 
 
+    def native_factory_discovery(self, source):
+        from scripts.compact_ci_dependencies import discover_module_requirements
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests/fixtures").mkdir(parents=True)
+            for relative in ("fixtures/first.json", "fixtures/second.json", "outside.json"):
+                (root / "tests" / relative).write_text("{}", encoding="utf-8")
+            (root / "tests/test_native_factory.py").write_text(source, encoding="utf-8")
+            return discover_module_requirements("test_native_factory", root=root)
+
+    def test_native_fixture_factory_import_aliases_keep_local_ownership_and_provenance(self):
+        imports = (
+            ("from native_database_fixture import native_database_setup", "native_database_setup"),
+            ("from tests.native_database_fixture import native_database_setup as setup", "setup"),
+            ("import native_database_fixture as owner", "owner.native_database_setup"),
+            ("import tests.native_database_fixture", "tests.native_database_fixture.native_database_setup"),
+            ("from tests import native_database_fixture as owner", "owner.native_database_setup"),
+        )
+        for import_line, factory in imports:
+            with self.subTest(import_line=import_line):
+                source = f'''{import_line}
+class Local:
+    setUpClass = {factory}(filename="local.sqlite3", sources=("second.json", "first.json"), deck_name="Local")
+    def pick(self):
+        return self.db.lookup("Local Only")
+class Child(Local):
+    def pick(self):
+        return self.db.lookup("Inherited Local Only")
+class Shared:
+    def setUpClass(cls):
+        cls.db = CardDatabase(DB_PATH)
+    def pick(self):
+        return self.db.lookup("Shared Card")
+'''
+                static, dynamic, errors = self.native_factory_discovery(source)
+                self.assertFalse(dynamic + errors)
+                self.assertEqual({
+                    ("local_fixture_file", "tests/fixtures/first.json", "Local.setUpClass"),
+                    ("local_fixture_file", "tests/fixtures/second.json", "Local.setUpClass"),
+                    ("card_name", "Shared Card", "Shared.pick"),
+                }, {(row.kind, row.value, row.provenance.symbol) for row in static})
+                self.assertEqual({"test_native_factory"}, {row.provenance.module for row in static})
+                self.assertEqual({"tests/test_native_factory.py"}, {row.provenance.source for row in static})
+                self.assertEqual({3}, {row.provenance.line for row in static if row.kind == "local_fixture_file"})
+
+    def test_native_factory_function_imports_do_not_leak_into_shadowed_or_sibling_scopes(self):
+        source = '''from native_database_fixture import native_database_setup as setup
+import native_database_fixture as owner
+private_owner = unrelated
+def genuine():
+    import native_database_fixture as local_owner
+    class Nested:
+        setUpClass = local_owner.native_database_setup(filename="local.sqlite3", sources=("first.json",), deck_name="Local")
+def parameter_shadow(setup):
+    class ParameterShadow:
+        setUpClass = setup(sources=("second.json",))
+        def pick(self): return self.db.lookup("Parameter Card")
+def local_shadow():
+    owner = unrelated
+    class LocalShadow:
+        setUpClass = owner.native_database_setup(sources=("second.json",))
+        def pick(self): return self.db.lookup("Local Shadow Card")
+def sibling(local_owner):
+    class SiblingShadow:
+        setUpClass = local_owner.native_database_setup(sources=("second.json",))
+        def pick(self): return self.db.lookup("Sibling Card")
+class Container:
+    import native_database_fixture as private_owner
+    def method(self):
+        class MethodShadow:
+            setUpClass = private_owner.native_database_setup(sources=("second.json",))
+            def pick(self): return self.db.lookup("Class Scope Card")
+'''
+        static, dynamic, errors = self.native_factory_discovery(source)
+        self.assertFalse(dynamic + errors)
+        self.assertEqual({("tests/fixtures/first.json", "genuine.Nested.setUpClass")},
+                         {(row.value, row.provenance.symbol) for row in static if row.kind == "local_fixture_file"})
+        self.assertEqual({"Parameter Card", "Local Shadow Card", "Sibling Card", "Class Scope Card"},
+                         {row.value for row in static if row.kind == "card_name"})
+
+    def test_unrelated_same_named_factory_does_not_make_a_compact_class_local(self):
+        source = '''from unrelated import native_database_setup as setup
+class Compact:
+    def setUpClass(cls): cls.db = CardDatabase(DB_PATH)
+class Unrelated(Compact):
+    setUpClass = setup(sources=("first.json",))
+    def pick(self): return self.db.lookup("Compact Card")
+'''
+        static, dynamic, errors = self.native_factory_discovery(source)
+        self.assertFalse(dynamic + errors)
+        self.assertEqual({("card_name", "Compact Card")}, {(row.kind, row.value) for row in static})
+
+    def test_native_factory_ambiguous_bindings_and_unsupported_aliases_fail_closed(self):
+        cases = (
+            ("from native_database_fixture import native_database_setup as setup\nsetup = other", "setup", ""),
+            ("from native_database_fixture import native_database_setup as setup\nalias = setup", "alias", ""),
+            ("import native_database_fixture as owner\nalias = owner", "alias.native_database_setup", ""),
+            ("import tests.native_database_fixture\ntests.native_database_fixture = other", "tests.native_database_fixture.native_database_setup", ""),
+            ("from native_database_fixture import native_database_setup as setup\n[(setup := other) for item in items]", "setup", ""),
+            ("from native_database_fixture import native_database_setup as setup", "setup", "    setup = other\n"),
+            ("from native_database_fixture import *", "native_database_setup", ""),
+        )
+        for prefix, factory, trailing in cases:
+            with self.subTest(prefix=prefix, trailing=trailing):
+                source = f'''{prefix}
+class Compact:
+    def setUpClass(cls): cls.db = CardDatabase(DB_PATH)
+class Candidate(Compact):
+    setUpClass = {factory}(sources=("first.json",))
+{trailing}    def pick(self): return self.db.lookup("Still Compact")
+'''
+                static, dynamic, errors = self.native_factory_discovery(source)
+                self.assertFalse(dynamic)
+                self.assertTrue(errors)
+                self.assertTrue(all("native fixture" in error for error in errors))
+                self.assertEqual({("card_name", "Still Compact")}, {(row.kind, row.value) for row in static})
+
+        source = '''from native_database_fixture import native_database_setup as setup
+def outer():
+    setUpClass = None
+    class Candidate:
+        nonlocal setUpClass
+        setUpClass = setup(sources=("first.json",))
+'''
+        static, dynamic, errors = self.native_factory_discovery(source)
+        self.assertFalse(static + dynamic)
+        self.assertTrue(any("not assigned in the class namespace" in error for error in errors))
+
+    def test_annotation_only_names_do_not_shadow_the_native_factory_value(self):
+        source = '''from native_database_fixture import native_database_setup as setup
+setup: object
+class Local:
+    setup: object
+    setUpClass = setup(sources=("first.json",))
+'''
+        static, dynamic, errors = self.native_factory_discovery(source)
+        self.assertFalse(dynamic + errors)
+        self.assertEqual({("local_fixture_file", "tests/fixtures/first.json", "Local.setUpClass")},
+                         {(row.kind, row.value, row.provenance.symbol) for row in static})
+
+    def test_native_factory_unknown_sources_cannot_close_a_dependency_report(self):
+        for arguments in (
+            'sources=("local-only.json", unknown)',
+            'sources=choose_sources()',
+            'sources=("local-only.json",), **extra',
+            'filename="local.sqlite3"',
+        ):
+            with self.subTest(arguments=arguments), tempfile.TemporaryDirectory() as directory:
+                repository = TemporaryDependencyRepository(
+                    Path(directory),
+                    cards=[card("Shared Card", "00000000-0000-4000-8000-000000000001")],
+                    source=f'from native_database_fixture import native_database_setup\n'
+                           f'class Local:\n    setUpClass = native_database_setup({arguments})\n',
+                    extra_fixtures={"tests/fixtures/local-only.json": []},
+                )
+                result = repository.report()
+                self.assertFalse(result["closed"])
+                self.assertTrue(result["discovery_errors"])
+                self.assertTrue(all("literal string tuple or list" in error for error in result["discovery_errors"]))
+                self.assertEqual([], result["requirement_provenance"])
+
+    def test_native_factory_local_inputs_keep_the_existing_path_filter(self):
+        source = '''import native_database_fixture as owner
+class Local:
+    setUpClass = owner.native_database_setup(sources=("first.json", "missing.json", "../outside.json"))
+'''
+        static, dynamic, errors = self.native_factory_discovery(source)
+        self.assertFalse(dynamic + errors)
+        self.assertEqual({("local_fixture_file", "tests/fixtures/first.json")},
+                         {(row.kind, row.value) for row in static})
+
+    def test_native_factory_local_input_does_not_require_compact_manifest_membership(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repository = TemporaryDependencyRepository(
+                Path(directory),
+                cards=[card("Shared Card", "00000000-0000-4000-8000-000000000001")],
+                source='from native_database_fixture import native_database_setup\n'
+                       'class Local:\n'
+                       '    setUpClass = native_database_setup(sources=("local-only.json",))\n'
+                       '    def pick(self): return self.db.lookup("Local Only")\n',
+                extra_fixtures={"tests/fixtures/local-only.json": [
+                    card("Local Only", "00000000-0000-4000-8000-000000000002"),
+                ]},
+            )
+            result = repository.report()
+        self.assertTrue(result["closed"])
+        self.assertEqual([], result["missing_fixture_requirements"])
+        local, = result["requirement_provenance"]
+        self.assertEqual("local_fixture_file", local["kind"])
+        self.assertEqual("Local.setUpClass", local["provenance"]["symbol"])
+        self.assertEqual({"fixture_file": "tests/fixtures/local-only.json"}, local["resolution"])
+
+    def test_native_factory_fallback_preserves_an_explicit_compact_database_override(self):
+        source = '''from native_database_fixture import native_database_setup
+class UsesCompactOverride:
+    setUpClass = native_database_setup(sources=("first.json",))
+    def setUp(self): self.db = CardDatabase(DB_PATH)
+    def pick(self): return self.db.lookup("Compact Override")
+'''
+        static, dynamic, errors = self.native_factory_discovery(source)
+        self.assertFalse(dynamic + errors)
+        self.assertEqual({("local_fixture_file", "tests/fixtures/first.json"), ("card_name", "Compact Override")},
+                         {(row.kind, row.value) for row in static})
+
+    def test_native_resource_tail_keeps_builder_inputs_and_local_lookup_ownership(self):
+        for import_line, finish in (
+            ("import native_database_fixture as owner", "owner.finish_native_database"),
+            ("from tests.native_database_fixture import finish_native_database as finish", "finish"),
+        ):
+            with self.subTest(import_line=import_line):
+                source = f'''{import_line}
+class Local:
+    @classmethod
+    def setUpClass(cls):
+        build_fixture_database([ROOT / "tests/fixtures/first.json"], path)
+        {finish}(cls, path, deck_name="Local")
+    def pick(self): return self.db.lookup("Local Only")
+class Shared:
+    def setUpClass(cls): cls.db = CardDatabase(DB_PATH)
+    def pick(self): return self.db.lookup("Compact Card")
+'''
+                static, dynamic, errors = self.native_factory_discovery(source)
+                self.assertFalse(dynamic + errors)
+                self.assertEqual({
+                    ("local_fixture_file", "tests/fixtures/first.json", "Local.setUpClass", 5),
+                    ("card_name", "Compact Card", "Shared.pick", 10),
+                }, {(row.kind, row.value, row.provenance.symbol, row.provenance.line) for row in static})
+
+    def test_native_resource_tail_impostors_and_rebound_receivers_do_not_hide_compact_requirements(self):
+        for import_line, rebind, expect_error in (
+            ("from unrelated import finish_native_database as finish", "", False),
+            ("from native_database_fixture import finish_native_database as finish", "", True),
+            ("from native_database_fixture import finish_native_database as finish", "        cls = other\n", True),
+            ("from native_database_fixture import finish_native_database as finish",
+             '        build_fixture_database([ROOT / "tests/fixtures/first.json"], path)\n        path = DB_PATH\n', True),
+            ("from native_database_fixture import finish_native_database as finish\nfinish = other", "", True),
+        ):
+            with self.subTest(import_line=import_line, rebind=rebind):
+                source = f'''{import_line}
+class Compact:
+    def setUpClass(cls): cls.db = CardDatabase(DB_PATH)
+class Candidate(Compact):
+    @classmethod
+    def setUpClass(cls):
+{rebind}        finish(cls, path)
+    def pick(self): return self.db.lookup("Still Compact")
+'''
+                static, dynamic, errors = self.native_factory_discovery(source)
+                self.assertFalse(dynamic)
+                self.assertEqual(expect_error, bool(errors))
+                expected = {("card_name", "Still Compact")}
+                if "build_fixture_database" in rebind:
+                    expected.add(("local_fixture_file", "tests/fixtures/first.json"))
+                self.assertEqual(expected, {(row.kind, row.value) for row in static})
+
+
 class CompactDependencyArtifactTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

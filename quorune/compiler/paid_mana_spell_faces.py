@@ -45,11 +45,9 @@ def compile_cast_fact_spell_face(*,record,face_id,face_name,oracle_text,material
                               MAIN_PHASE_CAST_PREPARATION_TEMPLATE, MAIN_PHASE_CAST_UNTAP_TEMPLATE,
                               MAIN_PHASE_CAST_DISCARD_TEMPLATE}
               else 'Cast-dependent result requires complete condition and child closure')
-    residual_ids=(append_residual(residuals,kind='dependency_contract',text=oracle_text,span=span,
-        reason=reason,blockers=gate.blockers),) if gate.blockers else ()
+    residual_ids=gate.blocked_residuals(residuals,text=oracle_text,span=span,
+        reason=reason,)
     node=OracleNode(node_id=f'{face_id}:n1',kind='spell_ability',text=oracle_text,span=span,active_zone='stack',event='resolve',
         lowerable=True,exact=not residual_ids,template_id=template,effects=effects,target_schema=schema,mechanics=mechanics,
-        residual_ids=residual_ids,capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        residual_ids=residual_ids,**gate.node_capabilities(),)
     return OracleFaceIR(face_id=face_id,face_name=face_name,oracle_text=oracle_text,nodes=(node,),residuals=tuple(residuals))

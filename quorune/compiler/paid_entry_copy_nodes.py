@@ -64,15 +64,12 @@ def paid_entry_copy_keyword_nodes(*, record, node_id, line, material_line, span,
     gate = dependency_gate(mechanics=entry_mechanics, effects=effects, target_schema=schema,
         trusted_mechanics=trusted_mechanics, explicit_capabilities=(capability,),
         capability_registry=capability_registry, capability_profile=capability_profile)
-    ids = (append_residual(residuals, kind='dependency_contract', text=line, span=span,
-        reason='Paid entry copy needs its payment, occurrence and canonical copy owners', blockers=gate.blockers),) if gate.blockers else ()
+    ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason='Paid entry copy needs its payment, occurrence and canonical copy owners',)
     entry = OracleNode(node_id=node_id + ':entry', kind='triggered_ability', text=line,
         span=span, active_zone='battlefield', event='permanent.enter.self',
         event_condition={'field': 'paid_entry_copy_instance', 'op': 'eq', 'value': spec.instance_id},
         lowerable=True, exact=not ids, template_id=template,
         effects=effects, target_schema=schema, mechanics=entry_mechanics,
-        residual_ids=ids, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        residual_ids=ids, **gate.node_capabilities(),)
     return cost, entry

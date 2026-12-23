@@ -5,6 +5,7 @@ from dataclasses import replace
 from ..replacement.immutable import FrozenMap
 from ..rules.scheduled_life_return import scheduled_life_return_parts
 from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 _LOCAL = {"_choice_actor", "_stack_label", "_legal_objects"}
 
@@ -31,9 +32,9 @@ def prepare_scheduled_life_return(effect, context):
     cost, _ = _upkeep_choice(effect, actor=actor, controller=context.stack_controller,
         stack_ref=context.stack_ref, query=context.query)
     if actor not in context.query.active_seats:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("The upkeep participant has left the game."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The upkeep participant has left the game.",
         )
     prepared = prepare_fixed_payment_cost(cost, effect, context)
     request = replace(

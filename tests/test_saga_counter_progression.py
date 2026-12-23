@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -10,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, make_rules_fixture_session, load_fixture_decks
+from common import minimal_card_record
 from scripts.build_test_database import build_fixture_database
 from scripts.compact_ci_dependencies import read_card_fixture
 from quorune.card_programs import CardProgram
@@ -340,11 +342,10 @@ class SagaCounterProgressionTests(unittest.TestCase):
         ]
 
     def choose_replacement(self, session, seat: str, selection: str) -> None:
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {"action_id": "choose", "choices": {"replacement": selection}},
         )
-        self.assertTrue(result.ok, result.summary)
 
     def stage_competing_sources(self, engine, *, seat: str) -> None:
         prefix = seat.casefold()
@@ -397,7 +398,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
 
     @staticmethod
     def saga_record(*, read_ahead: bool = False) -> CardRecord:
-        return CardRecord(
+        return minimal_card_record(
             oracle_id=(
                 "00000000-0000-4000-8000-714300000001"
                 if not read_ahead
@@ -412,23 +413,11 @@ class SagaCounterProgressionTests(unittest.TestCase):
                 "(As this Saga enters and after your draw step, add a lore "
                 "counter. Sacrifice after III.)"
             ),
-            power=None,
-            toughness=None,
-            loyalty=None,
-            defense=None,
-            colors=(),
-            color_identity=(),
             keywords=(
                 ("Lifelink", "Read Ahead")
                 if read_ahead
                 else ("Lifelink",)
             ),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
 
     def test_ordinary_saga_card_form_is_source_spanned_and_closed(self):
@@ -656,8 +645,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
 
                 def pass_round():
                     for seat in ("A", "B", "C", "D"):
-                        result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-                        self.assertTrue(result.ok, result.summary)
+                        result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
 
                 # Replay must include the single placement crossing both thresholds.
                 pass_round()
@@ -674,15 +662,13 @@ class SagaCounterProgressionTests(unittest.TestCase):
                 self.assertEqual(2, len(refs))
                 self.assertEqual(2, len(set(refs)))
                 before = authoritative_state_hash(engine.state)
-                stale = session.act(
+                stale = scenario.rejected_action_without_message(self, session.act,
                     "pilot:A", {"action_id": "order", "triggers": [refs[0], "stale"]},
                 )
-                self.assertFalse(stale.ok)
                 self.assertEqual(before, authoritative_state_hash(engine.state))
-                accepted = session.act(
+                accepted = scenario.accepted_action(self, session.act,
                     "pilot:A", {"action_id": "order", "triggers": refs[::-1]},
                 )
-                self.assertTrue(accepted.ok, accepted.summary)
                 stack_events = [
                     engine.semantics.get(item.semantic_key).event for item in engine.state.stack
                 ]
@@ -1199,14 +1185,13 @@ class SagaCounterProgressionTests(unittest.TestCase):
                 self.db, restarted.engine.state
             )._decision("pilot:A")
             selection = restarted_projection["ctx"]["options"][0]["id"]
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
                     "choices": {"replacement": selection},
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             restarted_saga = restarted.engine.state.cards[saga.object_id]
             self.assertEqual(4, restarted_saga.counters["lore"])
             expected_hash = authoritative_state_hash(restarted.engine.state)
@@ -1276,14 +1261,13 @@ class SagaCounterProgressionTests(unittest.TestCase):
             event_options = context.get("event_order_options") or []
             if event_options:
                 response["replacement_event"] = event_options[-1]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
                     "choices": response,
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             choices += 1
             self.assertLessEqual(choices, 4)
 
@@ -2051,11 +2035,10 @@ class SagaCounterProgressionTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in ("A", "B"):
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {"a": "pass", "reason": "Resolve the chapter."},
             )
-            self.assertTrue(result.ok, result.summary)
 
         self.assertEqual("graveyard", saga.zone)
         expected_hash = authoritative_state_hash(engine.state)
@@ -2135,14 +2118,13 @@ class SagaCounterProgressionTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         selection = projected_a["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selection},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", saga.zone)
         self.assertIn(saga.counters["lore"], {3, 4})
         expected_hash = authoritative_state_hash(engine.state)
@@ -2197,14 +2179,13 @@ class SagaCounterProgressionTests(unittest.TestCase):
             for seat in ("B", "C", "D"):
                 self.assertIsNone(projector._decision(f"pilot:{seat}"))
             selection = projected_a["ctx"]["options"][0]["id"]
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
                     "choices": {"replacement": selection},
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             restarted_saga = restarted.engine.state.cards[saga.object_id]
             self.assertEqual("battlefield", restarted_saga.zone)
             self.assertIn(restarted_saga.counters["lore"], {3, 4})
@@ -2238,11 +2219,10 @@ class SagaCounterProgressionTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in ("A", "B"):
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {"a": "pass", "reason": "Advance to the main phase."},
             )
-            self.assertTrue(result.ok, result.summary)
 
         self.assertEqual(2, saga.counters["lore"])
         expected_hash = authoritative_state_hash(engine.state)

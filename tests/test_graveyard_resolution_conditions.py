@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -89,8 +90,7 @@ class GraveyardResolutionConditionTests(unittest.TestCase):
         friendly = self.add(session.engine, 'Generic Bound Body', ref='mastery-response-target')
         self.add(session.engine, 'Forest', ref='mastery-response-mana')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='mastery-private')
-        self.prepare(session, mana={'C':3, 'B':2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':3, 'B':2})
         offer = self.offered(session, spell)
         self.assertIsNotNone(offer, 'The previously supported conditional original must remain castable')
         self.assert_closed(session, spell)
@@ -127,8 +127,7 @@ class GraveyardResolutionConditionTests(unittest.TestCase):
         for index in range(2):
             self.add(session.engine, 'Generic Bound Growth', seat='B', zone='graveyard', ref='foreign-mastery-' + str(index))
         target = self.add(session.engine, 'Generic Bound Body', seat='C', ref='false-mastery-target')
-        self.prepare(session, mana={'C':3, 'B':2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':3, 'B':2})
         self.assert_closed(session, spell)
         accepted = session.act('pilot:A', {'action_id':'cast:' + spell.ref, 'targets':[target.ref], 'pay':'auto'})
         self.assertTrue(accepted.ok, accepted.summary)

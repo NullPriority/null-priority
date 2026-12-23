@@ -1,4 +1,5 @@
 """CR107.1b/608.2h and pinned Ajani rulings: life at resolution, frozen once."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError, replace
 import json, unittest
@@ -116,6 +117,7 @@ from pathlib import Path
 import tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -368,19 +370,16 @@ class CurrentLifeAmountNativeTests(InheritedNativeFixture,unittest.TestCase):
 class CurrentLifeMillTests(InheritedNativeFixture, unittest.TestCase):
     original = "Space-Time Anomaly"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "current-life-mill.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/current-life-mill-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Live controller life Mill", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="current-life-mill.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "current-life-mill-cards.json",
+        ),
+        deck_name="Live controller life Mill",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def cast_anomaly(self, game, spell, target):
         option, = [row for row in self.action(game, "A", spell)["cost_options"] if row["id"] == "normal"]
@@ -411,8 +410,7 @@ class CurrentLifeMillTests(InheritedNativeFixture, unittest.TestCase):
         game.state.players["B"].life = 7
         game.state.players["B"].mana_pool.update({"C": 4, "U": 2})
         game.state.players["C"].mana_pool["R"] = 1
-        self.prepare(game, mana={"C": 2, "W": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1, "U": 1})
         self.cast_anomaly(game, spell, "D")
         represented = game.state.stack[-1].ref
         self.cast_for(game, "B", takeover, [represented])
@@ -462,8 +460,7 @@ class CurrentLifeMillTests(InheritedNativeFixture, unittest.TestCase):
                 game.state.players["A"].life = life
                 self.truncate(game, "A", size)
                 library = tuple(game.state.players["A"].zones["library"])
-                self.prepare(game, mana={"C": 2, "W": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1, "U": 1})
                 self.cast_anomaly(game, spell, "A")
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(library[:size - milled], tuple(game.state.players["A"].zones["library"]))

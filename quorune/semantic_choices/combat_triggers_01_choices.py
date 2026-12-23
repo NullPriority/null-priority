@@ -29,6 +29,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.combat_triggers_08_runtime import (
     COMMON_GOAL_CAPABILITY,
@@ -118,22 +119,20 @@ def _unexplained_next_step(
             "_current_candidates": FrozenMap(eligible),
             "_stack_label": reason,
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Choose up to one target nonland permanent controlled by player {seat} "
-                    f"to exile (its controller will cloak the top card of their library)."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                ),
-                public_context=FrozenMap({"target_player": seat}),
+        return requested_preparation(
+            prompt=(
+                f"Choose up to one target nonland permanent controlled by player {seat} "
+                f"to exile (its controller will cloak the top card of their library)."
             ),
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("battlefield",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+            ),
+            public_context=FrozenMap({"target_player": seat}),
             continuation_effect=cont,
         )
 
@@ -145,13 +144,12 @@ def _unexplained_next_step(
         reason=reason,
     )
     if not targets:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            auto_continue=AutoContinue(reason="No nonland permanent chosen to exile."),
-            preparation_intents=(intent,),
+            reason="No nonland permanent chosen to exile.",
+            intent=intent,
         )
-    return SemanticChoiceCompletion(intents=(intent,))
+    return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,22 +191,20 @@ class UnexplainedAbsenceChoiceHandler:
             current_candidates = effect.get("_current_candidates")
             if type(current_seat) is str and isinstance(current_candidates, Mapping) and current_candidates:
                 legal_refs = tuple(sorted(current_candidates))
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=(
-                            f"Choose up to one target nonland permanent controlled by player {current_seat} "
-                            f"to exile (its controller will cloak the top card of their library)."
-                        ),
-                        choice=ObjectChoice(
-                            "cards",
-                            legal_refs,
-                            ("battlefield",),
-                            minimum=0,
-                            maximum=1,
-                            optional=True,
-                        ),
-                        public_context=FrozenMap({"target_player": current_seat}),
+                return requested_preparation(
+                    prompt=(
+                        f"Choose up to one target nonland permanent controlled by player {current_seat} "
+                        f"to exile (its controller will cloak the top card of their library)."
                     ),
+                    choice=ObjectChoice(
+                        "cards",
+                        legal_refs,
+                        ("battlefield",),
+                        minimum=0,
+                        maximum=1,
+                        optional=True,
+                    ),
+                    public_context=FrozenMap({"target_player": current_seat}),
                     continuation_effect=FrozenMap({**dict(effect), "_stack_label": reason}),
                 )
         else:
@@ -226,11 +222,10 @@ class UnexplainedAbsenceChoiceHandler:
             reason=reason,
         )
         if isinstance(step, SemanticChoiceCompletion):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No eligible nonland permanent to exile."),
-                preparation_intents=step.intents,
+                reason="No eligible nonland permanent to exile.",
+                intents=step.intents,
             )
         return step
 
@@ -363,52 +358,43 @@ class NacatlWarPrideAttackChoiceHandler:
             opponents = tuple(effect.get("_legal_opponents") or ())
             if len(assigned) >= total or len(opponents) <= 1:
                 final = tuple(assigned) if len(assigned) == total else (defender,) * total
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(reason="All Nacatl War-Pride token attackers assigned."),
-                    preparation_intents=(
-                        self._build_intent(
-                            actor=actor,
-                            stack_ref=context.stack_ref,
-                            effect=effect,
-                            assignments=final,
-                            reason=reason,
-                        ),
+                    reason="All Nacatl War-Pride token attackers assigned.",
+                    intent=self._build_intent(
+                        actor=actor,
+                        stack_ref=context.stack_ref,
+                        effect=effect,
+                        assignments=final,
+                        reason=reason,
                     ),
                 )
             token_index = len(assigned) + 1
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"Choose which opponent Nacatl War-Pride token {token_index} of {total} enters attacking.",
-                    choice=ScalarChoice(field_name="player", legal_values=opponents),
-                    public_context=FrozenMap({"token_index": token_index, "token_total": total}),
-                ),
+            return requested_preparation(
+                prompt=f"Choose which opponent Nacatl War-Pride token {token_index} of {total} enters attacking.",
+                choice=ScalarChoice(field_name="player", legal_values=opponents),
+                public_context=FrozenMap({"token_index": token_index, "token_total": total}),
                 continuation_effect=FrozenMap({**dict(effect), "_stack_label": reason}),
             )
 
         total = _count_defender_creatures_from_query(context.query, defender)
         if total <= 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Defending player controls no creatures."),
+                reason="Defending player controls no creatures.",
             )
         opponents = _attackable_opponents_from_query(context.query, actor)
         if len(opponents) <= 1:
             target = opponents[0] if opponents else defender
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason=f"Creating {total} attacking Nacatl War-Pride token(s)."),
-                preparation_intents=(
-                    self._build_intent(
-                        actor=actor,
-                        stack_ref=context.stack_ref,
-                        effect=effect,
-                        assignments=(target,) * total,
-                        reason=reason,
-                    ),
+                reason=f"Creating {total} attacking Nacatl War-Pride token(s).",
+                intent=self._build_intent(
+                    actor=actor,
+                    stack_ref=context.stack_ref,
+                    effect=effect,
+                    assignments=(target,) * total,
+                    reason=reason,
                 ),
             )
         cont = FrozenMap({
@@ -418,12 +404,10 @@ class NacatlWarPrideAttackChoiceHandler:
             "_legal_opponents": list(opponents),
             "_stack_label": reason,
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Choose which opponent Nacatl War-Pride token 1 of {total} enters attacking.",
-                choice=ScalarChoice(field_name="player", legal_values=opponents),
-                public_context=FrozenMap({"token_index": 1, "token_total": total}),
-            ),
+        return requested_preparation(
+            prompt=f"Choose which opponent Nacatl War-Pride token 1 of {total} enters attacking.",
+            choice=ScalarChoice(field_name="player", legal_values=opponents),
+            public_context=FrozenMap({"token_index": 1, "token_total": total}),
             continuation_effect=cont,
         )
 
@@ -456,16 +440,14 @@ class NacatlWarPrideAttackChoiceHandler:
                 "_assigned_opponents": assigned,
             })
             return SemanticChoiceCompletion(prepend_effects=(next_effect,))
-        return SemanticChoiceCompletion(
-            intents=(
-                self._build_intent(
-                    actor=actor,
-                    stack_ref=continuation.stack_ref,
-                    effect=effect,
-                    assignments=tuple(assigned),
-                    reason=reason,
-                ),
-            )
+        return intent_completion(
+            intent=self._build_intent(
+                actor=actor,
+                stack_ref=continuation.stack_ref,
+                effect=effect,
+                assignments=tuple(assigned),
+                reason=reason,
+            ),
         )
 
 
@@ -478,32 +460,7 @@ P2_B3_25_CHOICE_HANDLERS: tuple[Any, ...] = ()
 
 
 # === p2_b5_06_choices ===
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "card_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
 
 
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -609,8 +566,7 @@ class CommonGoalChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": COMMON_GOAL_OP,
@@ -621,11 +577,8 @@ class CommonGoalChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_targets",
             )
 
         if not legal_own or not legal_opp:
@@ -636,8 +589,7 @@ class CommonGoalChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": COMMON_GOAL_OP,
@@ -648,11 +600,8 @@ class CommonGoalChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         if "source_refs" in effect:
@@ -661,21 +610,18 @@ class CommonGoalChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal source creatures for {COMMON_GOAL_NAME}: {source_refs}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="proceed_to_opponent_target",
-                    prepend_effects=(
-                        FrozenMap(
-                            {
-                                "op": COMMON_GOAL_TARGET_OP,
-                                "p2_b5_06_version": 1,
-                                "_actor": actor,
-                                "_source_ref": source_ref,
-                                "source_refs": source_refs,
-                            }
-                        ),
+                reason="proceed_to_opponent_target",
+                prepend_effects=(
+                    FrozenMap(
+                        {
+                            "op": COMMON_GOAL_TARGET_OP,
+                            "p2_b5_06_version": 1,
+                            "_actor": actor,
+                            "_source_ref": source_ref,
+                            "source_refs": source_refs,
+                        }
                     ),
                 ),
             )
@@ -686,9 +632,7 @@ class CommonGoalChoiceHandler:
                 field_name="source_refs",
                 legal_refs=legal_own,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(2, len(legal_own)),
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -709,7 +653,6 @@ class CommonGoalChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -744,10 +687,9 @@ class CommonGoalChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=_current_turn_sequence(context),
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 FrozenMap(
                     {
@@ -825,8 +767,7 @@ class CommonGoalTargetChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": COMMON_GOAL_TARGET_OP,
@@ -837,11 +778,8 @@ class CommonGoalTargetChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_opponent_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_opponent_target",
             )
 
         if not legal_opp:
@@ -852,8 +790,7 @@ class CommonGoalTargetChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": COMMON_GOAL_TARGET_OP,
@@ -864,11 +801,8 @@ class CommonGoalTargetChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_opponent_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_opponent_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -877,9 +811,6 @@ class CommonGoalTargetChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_opp,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -902,7 +833,6 @@ class CommonGoalTargetChoiceHandler:
                     "source_refs": source_refs,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -931,7 +861,7 @@ class CommonGoalTargetChoiceHandler:
             target_ref=target_ref,
             turn_sequence=_current_turn_sequence(context),
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1023,13 +953,10 @@ class DathonModeChoiceHandler:
             followup = _mode_followup_effects(
                 mode, actor, source_ref, context, target_ref=target_ref
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="presupplied_mode",
-                    prepend_effects=followup,
-                ),
+                reason="presupplied_mode",
+                prepend_effects=followup,
             )
 
         request = SemanticChoiceRequest(
@@ -1057,7 +984,6 @@ class DathonModeChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1083,7 +1009,7 @@ class DathonModeChoiceHandler:
         followup = _mode_followup_effects(
             mode, actor, source_ref, context, target_ref=target_ref
         )
-        return SemanticChoiceCompletion(intents=(), prepend_effects=followup)
+        return SemanticChoiceCompletion(prepend_effects=followup)
 
 
 # ---------------------------------------------------------------------------
@@ -1141,8 +1067,7 @@ class DathonTembaChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DATHON_TEMBA_OP,
@@ -1152,11 +1077,8 @@ class DathonTembaChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -1166,8 +1088,7 @@ class DathonTembaChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DATHON_TEMBA_OP,
@@ -1177,11 +1098,8 @@ class DathonTembaChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1190,9 +1108,6 @@ class DathonTembaChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1213,7 +1128,6 @@ class DathonTembaChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1240,7 +1154,7 @@ class DathonTembaChoiceHandler:
             target_ref=target_ref,
             turn_sequence=_current_turn_sequence(context),
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1304,8 +1218,7 @@ class DathonShakaChoiceHandler:
                 card_ref=card_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DATHON_SHAKA_OP,
@@ -1316,11 +1229,8 @@ class DathonShakaChoiceHandler:
                         "card_ref": card_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_sacrifice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_sacrifice",
             )
 
         if not legal:
@@ -1331,8 +1241,7 @@ class DathonShakaChoiceHandler:
                 card_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DATHON_SHAKA_OP,
@@ -1343,11 +1252,8 @@ class DathonShakaChoiceHandler:
                         "card_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_nontoken_artifact_or_enchantment",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_nontoken_artifact_or_enchantment",
             )
 
         request = SemanticChoiceRequest(
@@ -1359,9 +1265,6 @@ class DathonShakaChoiceHandler:
                 field_name="card_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1383,7 +1286,6 @@ class DathonShakaChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1412,7 +1314,7 @@ class DathonShakaChoiceHandler:
             card_ref=card_ref,
             turn_sequence=_current_turn_sequence(context),
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_06_CHOICE_HANDLERS = (

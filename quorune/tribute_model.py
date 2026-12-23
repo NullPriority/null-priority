@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Immutable intrinsic Tribute and its identity-bound entry outcome."""
 
@@ -61,9 +62,7 @@ class TributeEntryOutcome:
             raise ValueError('Tribute cannot select its entering controller as opponent')
 
     def to_dict(self):
-        return {'spec':self.spec.to_dict(),'entry_id':self.entry_id,
-            'logical_object_id':self.logical_object_id,'controller':self.controller,
-            'opponent':self.opponent,'paid':self.paid}
+        return _value_record_to_dict(self, __class__, convert={'spec': 'record'})
 
     @classmethod
     def from_dict(cls,value):

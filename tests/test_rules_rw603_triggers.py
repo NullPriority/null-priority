@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import unittest
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import keep_all, load_assets, make_session
 from quorune.effect_runtime.linked_zone_movement import _apply_move_if_in_zone
 from quorune.model import CardInstance, StackItem
@@ -41,15 +42,7 @@ class Rw603TriggerRuleTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _add_card(
         self,

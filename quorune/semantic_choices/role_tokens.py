@@ -9,6 +9,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.domain_intent import DomainEffectIntent
 from .model import (AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,16 +40,22 @@ class RoleTokenChoiceHandler:
             raise SemanticChoiceError('Role creation requires one complete typed definition and controller')
         target_ref = effect.get('aura_target_ref')
         if target_ref is None:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='no selected Role attachment subject'))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='no selected Role attachment subject',
+            )
         target = context.query.object(str(target_ref), zones=('battlefield',))
         if target is None or target.phased_out or 'creature' not in target.types:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='Role attachment subject is absent or illegal'))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='Role attachment subject is absent or illegal',
+            )
         preview = tuple(context.query.token_creation_preview())
         if not preview:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='replacement creates no Role tokens'))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='replacement creates no Role tokens',
+            )
         count = sum(int(spec.get('quantity', 1)) for spec in preview)
         if count < 1 or any(spec.get('characteristics', {}).get('type_line') != 'Token Enchantment — Aura Role' for spec in preview):
             raise SemanticChoiceError('Role replacement needs a closed attached Role event')
@@ -56,14 +63,18 @@ class RoleTokenChoiceHandler:
         frozen = FrozenMap({**dict(effect), '_attachment_incarnation': target.logical_object_id,
             '_role_preview': preview, '_token_ids': ids, '_choice_actor': context.actor})
         if count == 1:
-            return SemanticChoicePreparation(request=None, continuation_effect=frozen,
-                preparation_intents=(self._intent(frozen, context.actor, (0,), context.stack_label),),
-                auto_continue=AutoContinue(reason='one Role receives its timestamp'))
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(
+            return automatic_preparation(
+                continuation_effect=frozen,
+                intent=self._intent(frozen, context.actor, (0,), context.stack_label),
+                reason='one Role receives its timestamp',
+            )
+        return requested_preparation(
             prompt='Order the Role tokens from earliest to latest timestamp.',
             choice=OrderingChoice(field_name='order', legal_refs=ids, visibility='public'),
             public_context=FrozenMap({'stack': context.stack_ref, 'tokens': [
-                {'id': key, 'name': str(effect['name'])} for key in ids]})), continuation_effect=frozen)
+                {'id': key, 'name': str(effect['name'])} for key in ids]}),
+            continuation_effect=frozen,
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
@@ -75,8 +86,10 @@ class RoleTokenChoiceHandler:
                 or target.phased_out or 'creature' not in target.types
                 or tuple(query.token_creation_preview()) != tuple(effect['_role_preview'])):
             raise SemanticChoiceError('Role order or attachment/replacement snapshot is stale or incomplete')
-        return SemanticChoiceCompletion(intents=(self._intent(effect, str(effect['_choice_actor']),
-            tuple(ids.index(key) for key in order), continuation.note),))
+        return intent_completion(
+            intent=self._intent(effect, str(effect['_choice_actor']),
+                tuple(ids.index(key) for key in order), continuation.note),
+        )
 
 
 ROLE_TOKEN_CHOICE_HANDLERS = (RoleTokenChoiceHandler(),)

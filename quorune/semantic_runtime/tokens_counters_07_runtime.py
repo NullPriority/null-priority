@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card
 from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b2_23_runtime ===
@@ -263,14 +264,9 @@ def execute_charnel_serenade_exile_self_intent(
     # CR 707.10a: a spell copy cannot be exiled as a card with time counters.
     if intent.is_copy:
         return None
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Charnel Serenade self-exile requires its current resolving stack spell")
+    item = _require_current_resolving_item(
+        sink, intent, 'Charnel Serenade self-exile requires its current resolving stack spell'
+    )
     card = sink.state.cards.get(intent.card_object_id or "")
     if card is None or card.zone != "stack" or card.object_kind != "card":
         return None
@@ -379,14 +375,9 @@ def execute_dinosaurs_token_intent(sink: Any, intent: DinosaursTokenIntent) -> t
     """Create a 2/2 red and white Dinosaur creature token with flying and haste."""
     from ..token_creation import create_tokens
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Dinosaurs token requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Dinosaurs token requires its current resolving stack trigger'
+    )
     created_refs = create_tokens(
         sink,
         intent.actor,

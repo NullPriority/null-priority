@@ -1,4 +1,5 @@
 """Per-opponent total mana-value exile and turn-only free-cast witnesses."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -84,8 +85,7 @@ class OpponentTotalManaFreeCastTests(InheritedNativeFixture,unittest.TestCase):
             card.known_to = []
             card.revealed_to = []
         actor_library = tuple(game.state.players["A"].zones["library"])
-        self.prepare(game, mana={"C": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 2})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(actor_library, tuple(game.state.players["A"].zones["library"]))

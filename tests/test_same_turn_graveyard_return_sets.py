@@ -1,5 +1,6 @@
 """The current graveyard incarnation must have arrived from the battlefield this turn."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -20,16 +22,11 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class SameTurnGraveyardReturnSetTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "same-turn-graveyard-return-sets.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/same-turn-graveyard-return-sets-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("The original graveyard arrival", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="same-turn-graveyard-return-sets.sqlite3",
+        sources=("same-turn-graveyard-return-sets-cards.json",),
+        deck_name="The original graveyard arrival",
+    )
 
     def test_complete_originals_keep_the_two_printed_owner_and_type_scopes(self):
         four_types = {"artifact", "creature", "enchantment", "land"}
@@ -73,8 +70,7 @@ class SameTurnGraveyardReturnSetTests(InheritedNativeFixture, unittest.TestCase)
         old = self.add(game.engine, "Sol Ring", zone="graveyard", ref="reward-prior-grave")
         for card in (reward, theft, wrath, recover, discard):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 9, "W": 3, "R": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 9, "W": 3, "R": 2, "G": 1})
         self.cast_for(game, "A", theft, [borrowed.ref], reserve={"C": 7, "W": 3, "R": 1, "G": 1})
         self.resolve_top(game)
         self.assertEqual(("A", "B"), (self.current(game, borrowed).controller, self.current(game, borrowed).owner))
@@ -117,8 +113,7 @@ class SameTurnGraveyardReturnSetTests(InheritedNativeFixture, unittest.TestCase)
         stale = self.add(game.engine, "Forest", seat="D", zone="graveyard", ref="sunrise-old-land")
         for card in (sunrise, within, wrath, disenchant, rain, walker):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 8, "W": 5, "G": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "W": 5, "G": 1, "R": 1})
         for cast, targets, reserve in (
             (within, [walker.ref], {"C": 6, "W": 5, "R": 1}),
             (wrath, [], {"C": 4, "W": 3, "R": 1}),
@@ -149,8 +144,7 @@ class SameTurnGraveyardReturnSetTests(InheritedNativeFixture, unittest.TestCase)
         attach_objects(game.state.cards, aura, creature, source_timestamp=aura.zone_timestamp, players=game.state.players)
         for card in (reward, wrath, army, aura):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "W": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "W": 4})
         self.cast_for(game, "A", wrath, reserve={"C": 4, "W": 2})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(["graveyard"] * 2, [self.current(game, card).zone for card in (aura, creature)])

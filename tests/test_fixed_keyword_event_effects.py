@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import (
     ROOT,
     keep_all,
@@ -216,8 +218,7 @@ class ExploitRuntimeTests(unittest.TestCase):
         source=self.add(engine,'Fell Stinger',zone='hand')
         victim=self.add(engine,'Generic Bound Body',ref='locked-controller-victim')
         action=self.ready(session,source,{'B':1,'C':2})
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         for _ in range(10):
             if engine.state.cards[source.object_id].zone=='battlefield':break
             accepted=session.act(session.pending_principals()[0],{'action_id':'pass'})
@@ -227,8 +228,7 @@ class ExploitRuntimeTests(unittest.TestCase):
         decision=self.resolve(session);self.assertEqual(['A'],list(decision.actors))
         legal=session.packet('pilot:A',full=True)['decision']['legal_actions'][0]['choice_schema']['legal_refs']
         self.assertIn(victim.ref,legal);self.assertNotIn(source.ref,legal)
-        accepted=session.act('pilot:A',{'action_id':'choose','cards':[victim.ref]})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[victim.ref]})
         self.assertEqual(['B'],list(engine.state.pending_decision.actors))
         self.assertEqual('semantic.target',engine.state.pending_decision.kind)
         accepted=session.act('pilot:B',{'action_id':'choose','targets':['D']})
@@ -452,16 +452,7 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -523,11 +514,10 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
         engine.state.step = "declare_attackers"
         engine.state.combat = CombatState()
         engine._issue_attackers()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {source.ref: target}},
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_keyword_event_effect_runtime_boundaries(self):
         player = PlayerState(seat="A", name="A")
@@ -608,11 +598,10 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
         )
         life_before = afflict_engine.state.players["B"].life
         afflict_engine._begin_blocker_decisions()
-        blocked = afflict_session.act(
+        blocked = scenario.accepted_action(self, afflict_session.act,
             "pilot:B",
             {"a": "block", "blk": {blocker.ref: afflict.ref}},
         )
-        self.assertTrue(blocked.ok, blocked.summary)
         afflict_item = next(
             item
             for item in afflict_engine.state.stack
@@ -652,11 +641,10 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
         )
         self.resolve_top(annihilator_engine)
         self.assertIsNotNone(annihilator_engine.state.pending_decision)
-        chosen = annihilator_session.act(
+        chosen = scenario.accepted_action(self, annihilator_session.act,
             "pilot:B",
             {"action_id": "choose", "cards": list(sacrifice_refs)},
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertTrue(
             all(
                 all(
@@ -911,7 +899,7 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
         )
         mobilize_session.commands.clear()
         mobilize_session.decisions.clear()
-        chosen = mobilize_session.act(
+        chosen = scenario.accepted_action(self, mobilize_session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -921,7 +909,6 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         warriors = [
             card
             for card in mobilize_engine.state.cards.values()
@@ -968,11 +955,10 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
                     "A"
                 ]["triggers"]
             ]
-            ordered = mobilize_session.act(
+            ordered = scenario.accepted_action(self, mobilize_session.act,
                 "pilot:A",
                 {"action_id": "order", "triggers": refs},
             )
-            self.assertTrue(ordered.ok, ordered.summary)
         while mobilize_engine.state.stack:
             self.resolve_top(mobilize_engine)
         self.assertEqual("outside", departing.zone)
@@ -1041,11 +1027,10 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
         ]
         self.assertIn(small.ref, target_schema["legal_refs"])
         self.assertNotIn(large.ref, target_schema["legal_refs"])
-        targeted = soulshift_session.act(
+        targeted = scenario.accepted_action(self, soulshift_session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [small.ref]},
         )
-        self.assertTrue(targeted.ok, targeted.summary)
         self.resolve_top(soulshift_engine)
         self.assertEqual("semantic.choice", soulshift_engine.state.pending_decision.kind)
         soulshift_session.initial_checkpoint = checkpoint_envelope(
@@ -1053,11 +1038,10 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
         )
         soulshift_session.commands.clear()
         soulshift_session.decisions.clear()
-        optional = soulshift_session.act(
+        optional = scenario.accepted_action(self, soulshift_session.act,
             "pilot:A",
             {"action_id": "choose", "choice": "apply"},
         )
-        self.assertTrue(optional.ok, optional.summary)
         self.assertEqual("hand", small.zone)
         self.assertEqual("graveyard", large.zone)
         expected_soulshift_hash = authoritative_state_hash(
@@ -1131,14 +1115,13 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         destinations = ("B", "C", walker_ref, battle_ref)
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "attacking": dict(zip(refs, destinations)),
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         warriors = [
             card
             for card in engine.state.cards.values()

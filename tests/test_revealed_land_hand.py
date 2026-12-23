@@ -1,4 +1,5 @@
 """Public reveal, optional land and subtype, simultaneous moves and random bottom."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -62,9 +63,7 @@ class RevealedLandHandTests(InheritedNativeFixture, unittest.TestCase):
                          for i, name in enumerate(names)]
                 for card in reversed(cards):
                     game.engine.move_card(card.object_id, "library", position="top", log=False)
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"G": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"G": 3})
                 self.cast(game, "A", spell)
                 pending = self.resolve(game)
                 self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))

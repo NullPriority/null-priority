@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -9,6 +11,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, make_rules_fixture_session, load_fixture_decks, prepare_fixture_main_phase
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -73,26 +76,13 @@ SELF_REDUCTION_FIXTURE_PATH = (
 
 
 def _record(text: str, suffix: int) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name="Fixed Spell Cost Fixture",
         mana_cost="{2}",
         mana_value=2.0,
         type_line="Artifact",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -206,8 +196,7 @@ class CavernHoardDragonTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Island", seat="B", ref="hoard-bounce-island")
         for card in (dragon, donate, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.assertNotIn(secret.ref, str(game.packet("pilot:A", full=True)))
         self.cast_dragon(game, dragon, 3)
         keywords = game.engine._combat_keywords(game.state.cards[dragon.object_id])
@@ -239,8 +228,7 @@ class CavernHoardDragonTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(997_601_063)
         dragon = self.add(game.engine, CAVERN_HOARD_DRAGON, zone="hand")
         self.add_artifacts(game, (5, 2, 3, 3))
-        self.prepare(game, mana={"C": 4, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 2})
         self.cast_dragon(game, dragon, 4)
         self.replay(game, load=True)
 
@@ -251,8 +239,7 @@ class CavernHoardDragonTests(InheritedNativeFixture, unittest.TestCase):
         foreign = artifacts["A"][0]
         game.engine.change_control(foreign.object_id, "B")
         game.state.players["B"].life = 5
-        self.prepare(game, mana={"R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 2})
         self.cast_dragon(game, dragon, 0)
         self.attack(game, [(dragon, "B")])
         self.until(game, lambda current: self.trigger_count(current, dragon) == 1)
@@ -954,8 +941,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         action = self.cast_action(engine, spell)
         option = next(value for value in action["cost_options"] if value["id"] == "normal")
         self.assertEqual(5, option["requirements"]["GENERIC"])
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", spell.zone)
         self.assertEqual("graveyard", counted.zone)
 
@@ -1014,8 +1000,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         committed_spell = engine._resolve_object(
             "B",
             spell.ref,
@@ -1144,8 +1129,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("stack", engine.state.cards[spell.object_id].zone)
         self.resolve_stack_with_passes(session)
         self.assertEqual("graveyard", engine.state.cards[spell.object_id].zone)
@@ -1488,11 +1472,10 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             reason="Party assignment stale-offer witness",
         )
         stale_before = authoritative_state_hash(engine.state)
-        stale = session.act(
+        stale = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"action_id": stale_action["id"], "pay": "auto"},
         )
-        self.assertFalse(stale.ok)
         self.assertEqual(stale_before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", engine.state.cards[spell_id].zone)
 
@@ -1536,11 +1519,10 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": action["id"], "pay": "auto"},
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("stack", engine.state.cards[spell_id].zone)
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
@@ -1577,9 +1559,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             value for value in action["cost_options"] if value["id"] == "normal"
         )
         self.assertEqual(4, option["requirements"]["GENERIC"])
-        result = session.act("pilot:B", {"action_id": action["id"]})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", spell.zone)
         self.assertEqual(0, engine.state.players["B"].mana_pool.get("C", 0))
 
@@ -1656,8 +1636,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
@@ -1833,9 +1812,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action["id"]})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", spell.zone)
         self.assertEqual(2, engine.state.players["B"].mana_pool.get("C", 0))
         self.resolve_stack_with_passes(session)
@@ -1873,9 +1850,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             value for value in action["cost_options"] if value["id"] == "normal"
         )
         self.assertEqual(2, option["requirements"]["GENERIC"])
-        result = session.act("pilot:B", {"action_id": action["id"]})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", spell.zone)
         self.assertEqual(2, engine.state.players["B"].mana_pool.get("C", 0))
 
@@ -1904,9 +1879,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             value for value in action["cost_options"] if value["id"] == "normal"
         )
         self.assertEqual(2, option["requirements"]["GENERIC"])
-        result = session.act("pilot:B", {"action_id": action["id"]})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", spell.zone)
         self.assertEqual(2, engine.state.players["B"].mana_pool.get("C", 0))
 
@@ -1936,8 +1909,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             reason="self-reduction stale-offer fixture",
         )
         before = authoritative_state_hash(engine.state)
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", spell.zone)
 
@@ -2054,8 +2026,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
@@ -2255,8 +2226,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.resolve_stack_with_passes(session)
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
             self.assertNotIn(
@@ -2343,8 +2313,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         self.prepare_main(session, seat)
         self._chosen_cost_checkpoint(session)
         offer = self._issued_chosen_cost_actions(session, seat)[f"cast:{source.ref}"]
-        cast = session.act(f"pilot:{seat}", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": offer["id"], "pay": "auto"})
         for _ in range(12):
             if session.state.pending_decision.kind == "replacement.order":
                 break
@@ -2358,8 +2327,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         other = "A" if seat == "B" else "B"
         self.assertFalse(session.act(f"pilot:{other}", response).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act(f"pilot:{seat}", response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, f"pilot:{seat}", response)
         current = session.state.cards[source.object_id]
         self.assertEqual("battlefield", current.zone)
         self.assertEqual(choice, current.annotations["chosen_creature_type"])
@@ -2448,11 +2416,10 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
                 self.assertNotIn(f"cast:{shock.ref}", actions)
                 if method == "evoke":
                     self.assertNotIn("normal", options)
-                accepted = session.act("pilot:B", {
+                accepted = scenario.accepted_action(self, session.act, "pilot:B", {
                     "action_id": offer["id"], "cost_option": method, "pay": "auto",
                     "targets": [] if method == "evoke" else ["A"],
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.assertEqual("stack", session.state.cards[spell.object_id].zone)
                 self.assertEqual(0, session.state.players["B"].mana_pool.get("C", 0))
                 self._replay_chosen_cost(session)
@@ -2463,22 +2430,16 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
 
 
 class MinimumSpellPowerCostTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "minimum-spell-power-cost.sqlite3"
-        build_fixture_database([
-            FIXTURE_PATH,
-            ROOT / "tests/fixtures/creature-subset-mana-value-search-cards.json",
-            ROOT / "tests/fixtures/casualty-cards.json",
-            ROOT / "tests/fixtures/all-kind-counter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Spell power pricing", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='minimum-spell-power-cost.sqlite3',
+        sources=(
+            'fixed-spell-cost-reduction-cards.json',
+            'creature-subset-mana-value-search-cards.json',
+            'casualty-cards.json',
+            'all-kind-counter-cards.json',
+        ),
+        deck_name='Spell power pricing',
+    )
 
     def test_goreclaw_exact_price_and_combat_clauses_require_the_new_capability(self):
         from quorune.rules.capabilities import CapabilityRegistry
@@ -2574,8 +2535,7 @@ class MinimumSpellPowerCostTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, goreclaw)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool.update({"C": 6, "G": 2})
-        self.prepare(game, mana={"C": 17, "G": 6, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 17, "G": 6, "R": 1})
 
         self.assertEqual(5, len(game.state.players["A"].zones["hand"]))
         self.assertEqual({"G": 2}, self.price(self.cast_offer(game, maro)))
@@ -2715,8 +2675,7 @@ class HistoricValueAndEquipTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((), self.db.lookup(self.name).keywords)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool.update({"C": 10, "U": 2, "R": 2})
-        self.prepare(game, mana={"C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7})
 
         offer = self.action(game, "A", equipment)
         normal, = (option for option in offer["cost_options"] if option["id"] == "normal")

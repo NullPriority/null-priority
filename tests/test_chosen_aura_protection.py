@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 614.12a/702.16n: source designation and protection belong to the Aura."""
@@ -242,8 +243,7 @@ class BenevolentBlessingTests(unittest.TestCase):
 
     def reject(self, game, actor, action):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, action)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, action)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def white_blessing(self, game, aura, body):
@@ -306,8 +306,7 @@ class BenevolentBlessingTests(unittest.TestCase):
         later_gear = self.add(game.engine, "Barbed Spike", ref="LATER-WHITE-EQUIP")
         for attacker in (creature, companion):
             attacker.acquired_control_turn_count = -1
-        self.prepare(game, mana={"C": 5, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "W": 2})
         game = self.white_blessing(game, blessing, creature)
         self.priority(game, "A")
         self.reject(game, "A", {"action_id": "cast:" + later_aura.ref, "targets": [creature.ref], "pay": "auto"})
@@ -373,8 +372,7 @@ class BenevolentBlessingTests(unittest.TestCase):
                                 for card in (blessing, owned, foreign)))
             command = {"action_id": "choose", "aura_target": creature.ref}
             self.reject(game, "D", command)
-            chosen = game.act("pilot:" + actor, command)
-            self.assertTrue(chosen.ok, chosen.summary)
+            chosen = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
             pending = self.resolve(game)
         self.assertEqual(["A", "A", "B"], actors)
         self.assertIsNone(pending)

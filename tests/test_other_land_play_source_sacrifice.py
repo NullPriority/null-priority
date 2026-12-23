@@ -1,5 +1,6 @@
 """A controller's other land play sacrifices only the observing incarnation."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,24 +26,21 @@ from scripts.build_test_database import build_fixture_database
 
 
 class OtherLandPlaySourceSacrificeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "other-land-play.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/actual-card-play-and-fixed-cleanup-limit-cards.json",
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/city-of-traitors-cards.json",
-            ROOT / "tests/fixtures/entry-copy-cards.json",
-            ROOT / "tests/fixtures/mana-tapped-land-next-untap-cards.json",
-            ROOT / "tests/fixtures/resolving-top-play-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Other land play", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 24),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="other-land-play.sqlite3",
+        sources=(
+            "actual-card-play-and-fixed-cleanup-limit-cards.json",
+            "bound-effect-program-cards.json",
+            "city-of-traitors-cards.json",
+            "entry-copy-cards.json",
+            "mana-tapped-land-next-untap-cards.json",
+            "resolving-top-play-cards.json",
+        ),
+        deck_name="Other land play",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+        land_count=24,
+    )
 
     def compile(self, record):
         return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
@@ -51,8 +50,7 @@ class OtherLandPlaySourceSacrificeTests(InheritedNativeFixture, unittest.TestCas
         action_id = f"play-land:{land.ref}"
         actions = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(action_id, {option["id"] for option in actions})
-        result = game.act(f"pilot:{seat}", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": action_id})
 
     def source_triggers(self, game, source):
         return [item for item in game.state.stack if item.kind == "triggered_ability"
@@ -124,8 +122,7 @@ class OtherLandPlaySourceSacrificeTests(InheritedNativeFixture, unittest.TestCas
         exploration = self.add(game.engine, "Exploration")
         for card in (city, exploration):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.play(game, "A", city)
         self.assert_no_self_play_trigger(game, city)
         self.assertFalse(game.state.stack)
@@ -141,8 +138,7 @@ class OtherLandPlaySourceSacrificeTests(InheritedNativeFixture, unittest.TestCas
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         mana, = (row for row in actions if row["id"].startswith(f"activate:{city.ref}:"))
-        result = game.act("pilot:A", {"action_id": mana["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": mana["id"]})
         self.assertTrue(game.state.cards[city.object_id].tapped)
         self.assertEqual(2, game.state.players["A"].mana_pool["C"])
         self.assertEqual(2, sum(game.state.players["A"].mana_pool.values()))
@@ -161,14 +157,12 @@ class OtherLandPlaySourceSacrificeTests(InheritedNativeFixture, unittest.TestCas
         for card in (city, spiral):
             self.assert_closed(game, card)
         game.state.players["A"].mana_pool.update({"G": 1, "U": 1})
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.play(game, "B", rival)
         self.assertFalse(self.source_triggers(game, city))
         self.cast_for(game, "A", spiral)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "card": placed.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": placed.ref})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[placed.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[city.object_id].zone)
@@ -187,8 +181,7 @@ class OtherLandPlaySourceSacrificeTests(InheritedNativeFixture, unittest.TestCas
         exploration = self.add(game.engine, "Exploration")
         for card in (original, copy, exploration):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.play(game, "A", copy)
         self.assertEqual("replacement.order", game.state.pending_decision.kind)
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
@@ -218,8 +211,7 @@ class OtherLandPlaySourceSacrificeTests(InheritedNativeFixture, unittest.TestCas
         flicker = self.add(game.engine, "Ghostly Flicker", zone="hand")
         for card in (city, flicker):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
         self.play(game, "A", other)
         original, = self.source_triggers(game, city)
         old_logical = game.state.cards[city.object_id].logical_object_id
@@ -240,9 +232,7 @@ class OtherLandPlaySourceSacrificeTests(InheritedNativeFixture, unittest.TestCas
 
         game = self.session(305_701_185)
         city = self.add(game.engine, "City of Traitors", zone="hand")
-        self.assert_closed(game, city)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, city)
         real_matcher = trigger_discovery.semantic_event_matches
 
         def omit_reference_comparison(host, program, source, event, context, *, source_zone=None):

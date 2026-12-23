@@ -24,6 +24,7 @@ from .model import (
     AutoContinue, ObjectChoice, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _STATE = "revealed_permanent_state_v1"
 _ORDER = "revealed_remainder_graveyard_order"
@@ -140,9 +141,15 @@ def _choose_entry_request(rows, eligible, context, operation=OPERATION):
     return SemanticChoiceRequest(
         "Choose up to one revealed nonland permanent card to put onto the battlefield." if operation == SINGLE else
         "Choose any number of eligible revealed permanent cards to put onto the battlefield.",
-        ObjectChoice(field_name="cards", legal_refs=eligible, zones=("library",), minimum=0,
-                     maximum=1 if operation == SINGLE else len(eligible), optional=True,
-                     visibility="public", owner_relation="actor"),
+        ObjectChoice(
+            field_name="cards",
+            legal_refs=eligible,
+            zones=("library",),
+            minimum=0,
+            maximum=1 if operation == SINGLE else len(eligible),
+            optional=True,
+            owner_relation="actor",
+        ),
         FrozenMap({"stack": context.stack_ref, "operation": operation, "revealed": tuple(row.ref for row in rows),
                    "objects": tuple({"id": row.ref, "name": row.printed_name} for row in rows)}),
     )
@@ -168,12 +175,11 @@ def prepare_revealed_remainder_order(host, continuation, intent, required, *, in
     retained = {
         "orders": orders.to_dict(), "replacement_selections": serialized_replacement_selections(intent.replacement_selections),
     }
-    return group.owner, SemanticChoicePreparation(
-        SemanticChoiceRequest(
-            "Order the cards entering your graveyard from bottom to top.", _order_choice(group),
-            FrozenMap({"operation": OPERATION, "stack": continuation.stack_ref, "objects": objects}),
-        ),
-        FrozenMap({**continuation.effect, _ORDER: retained}),
+    return group.owner, requested_preparation(
+        prompt="Order the cards entering your graveyard from bottom to top.",
+        choice=_order_choice(group),
+        public_context=FrozenMap({"operation": OPERATION, "stack": continuation.stack_ref, "objects": objects}),
+        continuation_effect=FrozenMap({**continuation.effect, _ORDER: retained}),
     )
 
 
@@ -204,39 +210,42 @@ class AnnouncedPermanentRevealHandler:
         phase, looked, selected = _state(effect, actor=actor)
         if self.operation == SINGLE and (phase == "remainder" or phase is None and (
                 not effect["amount"] or not context.query.library_refs(actor, top_first=True))):
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect),
-                preparation_intents=(ShuffleLibraryIntent(actor, actor, context.stack_label),),
-                auto_continue=AutoContinue("Shuffle the library."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=ShuffleLibraryIntent(actor, actor, context.stack_label),
+                reason="Shuffle the library.",
             )
         if phase == "enter":
             intent = _entry_intent(effect, context.query, actor, looked, selected, context.stack_label)
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), preparation_intents=(intent,),
-                auto_continue=AutoContinue("Finish the original public reveal after simultaneous entry.",
-                                           (_next(effect, "remainder", looked, selected),)),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=intent,
+                reason="Finish the original public reveal after simultaneous entry.",
+                prepend_effects=(_next(effect, "remainder", looked, selected),),
             )
         if phase == "remainder":
             intent = _remainder_intent(context.query, actor, looked, selected, context.stack_label)
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), preparation_intents=(intent,) if intent is not None else (),
-                auto_continue=AutoContinue("Finish the actual graveyard remainder."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=(intent,) if intent is not None else (),
+                reason="Finish the actual graveyard remainder.",
             )
         if phase is not None:
             raise SemanticChoiceError("The original public reveal cannot be issued twice")
         rows = _snapshot(context.query, actor, effect["amount"])
         if not rows:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No cards to reveal."))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No cards to reveal.")
         looked = tuple(_identity(row) for row in rows)
         eligible = _eligible(rows, effect["amount"], self.operation)
         reveal = RevealLibraryCardsIntent(
             actor, actor, actor, tuple(row.ref for row in rows), context.stack_label, public=True, announce_public_prefix=True,
         )
         if not eligible:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), preparation_intents=(reveal,),
-                auto_continue=AutoContinue("None of the revealed cards qualify.",
-                                           (_next(effect, "remainder", looked),)),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=reveal,
+                reason="None of the revealed cards qualify.",
+                prepend_effects=(_next(effect, "remainder", looked),),
             )
         return SemanticChoicePreparation(
             _choose_entry_request(rows, eligible, context, self.operation), _next(effect, "select", looked),
@@ -267,7 +276,7 @@ class AnnouncedPermanentRevealHandler:
             )
             if intent is None:
                 raise SemanticChoiceError("The original graveyard arrivals changed")
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
         if phase != "select":
             raise SemanticChoiceError("The revealed permanent selection is not current")
         selected = partition_refs(response["cards"], field="selected revealed cards")

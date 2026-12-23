@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -130,8 +131,7 @@ class OpeningHandBattlefieldRuntimeTests(unittest.TestCase):
 
     def keep(self,session):
         for seat in session.state.turn_order:
-            result=session.act('pilot:'+seat,{'action_id':'keep'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:'+seat,{'action_id':'keep'})
 
     def choose(self,session,refs=(),actor='A'):
         result=session.act('pilot:'+actor,{'action_id':'choose','choices':{'refs':list(refs)}})
@@ -146,8 +146,7 @@ class OpeningHandBattlefieldRuntimeTests(unittest.TestCase):
             decision=session.state.pending_decision
             self.assertEqual('priority',decision.kind)
             if decision.actors==[seat]:return
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Requested seat did not receive its priority')
 
     def _choose_opening_label(self, session, seat, label):
@@ -251,17 +250,14 @@ class OpeningHandBattlefieldRuntimeTests(unittest.TestCase):
         self.keep(session)
         self.assertTrue(session.state.started)
         land = self.card(session,"Gemstone Caverns")
-        self.prepare(session, mana={})
-        self.checkpoint(session)
-        played = session.act("pilot:A", {"action_id": "play-land:" + land.ref})
-        self.assertTrue(played.ok, played.summary)
+        scenario.prepare_checkpoint(self, session, mana={})
+        played = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "play-land:" + land.ref})
         land = session.state.cards[land.object_id]
         self.assertFalse(land.counters)
         before = authoritative_state_hash(session.state)
         self.assertFalse(self._activate_gemstone(session, land, "U").ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = self._activate_gemstone(session, land)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, self._activate_gemstone, session, land)
         self.assertEqual(1,session.state.players["A"].mana_pool["C"])
         self.replay(session, load=True)
 
@@ -274,8 +270,7 @@ class OpeningHandBattlefieldRuntimeTests(unittest.TestCase):
                 land.counters["luck"] = 1
                 spell = self.add(session.engine,"Opt",zone="hand")
                 hexmage = self.add(session.engine,"Vampire Hexmage")
-                self.prepare(session,mana={})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={})
                 if remove:
                     ability, = (value for value in session.engine._activated_abilities(hexmage)
                                 if not value.mana_ability)
@@ -287,8 +282,7 @@ class OpeningHandBattlefieldRuntimeTests(unittest.TestCase):
                     self.assertFalse(land.counters)
                     offered = session.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
                     self.assertNotIn("cast:"+spell.ref, {row["id"] for row in offered})
-                    accepted=self._activate_gemstone(session,land)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, self._activate_gemstone, session,land)
                     self.assertEqual(1, session.state.players["A"].mana_pool["C"])
                 else:
                     offered = session.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -474,8 +468,7 @@ class OpeningHandBattlefieldRuntimeTests(unittest.TestCase):
         self.assertEqual('hand',session.state.cards[aura.object_id].zone)
         session=self.replay(session,load=True)
         self.reject(session,'choose','A',aura_target=body.ref)
-        result=session.act('pilot:B',{'action_id':'choose','aura_target':body.ref})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B',{'action_id':'choose','aura_target':body.ref})
         self.assertEqual(body.object_id,session.state.cards[aura.object_id].attached_to)
         self.assertEqual('B',session.state.cards[aura.object_id].controller)
         self.assertEqual((3,7),tuple(session.engine._numeric_stat(body.object_id,k) for k in ('power','toughness')))
@@ -495,8 +488,7 @@ class OpeningHandBattlefieldRuntimeTests(unittest.TestCase):
         session=self.replay(session,load=True)
         self.choose(session,[aura.ref])
         self.assertEqual('aura.entry',session.state.pending_decision.kind)
-        result=session.act('pilot:A',{'action_id':'choose','aura_target':body.ref})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','aura_target':body.ref})
         self.assertEqual(body.object_id,session.state.cards[aura.object_id].attached_to)
         self.assertTrue(session.state.started)
         self.replay(session,load=True)
@@ -590,8 +582,7 @@ class OpeningHandBattlefieldRuntimeTests(unittest.TestCase):
         self.replay(session,load=True)
         session.state.players['B'].mana_pool.update({'U':2,'R':1})
         self.prepare(session,actor='A',active='C',mana={'C':3,'G':1,'W':1});self.checkpoint(session)
-        result=session.act('pilot:A',{'action_id':'cast:'+bears.ref,'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'cast:'+bears.ref,'pay':'auto'})
         self.assertEqual('semantic.target',session.state.pending_decision.kind)
         result=session.act('pilot:A',{'action_id':'choose','targets':['B']});self.assertTrue(result.ok,result.summary)
         spell_ref=next(item.ref for item in session.state.stack if item.card_object_id==bears.object_id)

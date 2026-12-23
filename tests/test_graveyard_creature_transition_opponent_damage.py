@@ -1,5 +1,6 @@
 """Native evidence for one graveyard-transition subscription and its damage result."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -24,16 +26,11 @@ LOOKBACK = "card.leave_graveyard.lookback.v1"
 
 
 class GraveyardCreatureTransitionOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "graveyard-creature-transition-opponent-damage.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/graveyard-creature-transition-opponent-damage-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Graveyard transition damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="graveyard-creature-transition-opponent-damage.sqlite3",
+        sources=("graveyard-creature-transition-opponent-damage-cards.json",),
+        deck_name="Graveyard transition damage",
+    )
 
     def program(self):
         original = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -130,8 +127,7 @@ class GraveyardCreatureTransitionOpponentDamageTests(InheritedNativeFixture, uni
         land = self.add(game.engine, "Forest", seat="D", zone="library", ref="konrad-hidden-forest")
         for card in (source, first, other, artifacts, land):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 1})
         foreign_view = json.dumps(game.packet("pilot:B", full=True))
         self.assertNotIn(first.ref, foreign_view)
         self.assertNotIn(other.ref, foreign_view)
@@ -152,8 +148,7 @@ class GraveyardCreatureTransitionOpponentDamageTests(InheritedNativeFixture, uni
         wipe = self.add(game.engine, "Damnation", seat="B", zone="hand")
         for card in (source, creature, second, wipe):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B", mana={"C": 2, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 2, "B": 2})
         self.cast_for(game, "B", wipe)
         self.assertEqual("trigger.order", self.resolve(game).kind)
         for card in (source, creature, second):
@@ -174,8 +169,7 @@ class GraveyardCreatureTransitionOpponentDamageTests(InheritedNativeFixture, uni
         second = self.add(game.engine, "Tormod's Crypt", seat="C", ref="konrad-second-crypt")
         for card in (source, owners_creature, controllers_creature, controllers_spell, first, second):
             self.assert_closed(game, card)
-        self.prepare(game, actor="C", active="C")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C")
         self.activate(game, "C", first, ["A"])
         self.resolve_top(game)
         self.assertEqual("exile", game.state.cards[owners_creature.object_id].zone)

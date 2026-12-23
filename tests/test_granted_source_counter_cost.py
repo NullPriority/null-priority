@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -223,8 +224,7 @@ class GrantedSourceCounterCostTests(InheritedNativeFixture, unittest.TestCase):
         empty = self.add(game.engine, "Grizzly Bears")
         self.assert_closed(game, donor)
         with patch("quorune.rules.activation.query._typed_granted_abilities", unpriced):
-            self.prepare(game)
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game)
             with self.assertRaisesRegex(AssertionError, "A zero-spore creature has the grant but cannot offer it"):
                 self.assert_empty_grant_unavailable(game, donor, empty)
 

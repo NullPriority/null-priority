@@ -1,5 +1,6 @@
 """Exercise the original card through native decisions and exact four-seat replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -31,17 +33,12 @@ PROFILE = "commander_review"
 
 
 class GenerousPlundererTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "generous-plunderer.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "generous-plunderer-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Generous Plunderer native Commander", [
-            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_database_setup(
+        filename="generous-plunderer.sqlite3",
+        sources=("generous-plunderer-cards.json",),
+        deck_name="Generous Plunderer native Commander",
+        commander="Sliver Hivelord",
+    )
 
     def assert_rejected(self, session, seat, command):
         before = authoritative_state_hash(session.state)
@@ -177,9 +174,7 @@ class GenerousPlundererTests(InheritedNativeFixture, unittest.TestCase):
         for index, name in enumerate(("Island", "Plains", "Plains")):
             self.add(game.engine, name, seat="C", ref="plunderer-response-land-" + str(index))
         hidden = self.add(game.engine, "Humble", seat="D", zone="hand", ref="plunderer-attack-private")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "R": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         source = game.state.cards[source.object_id]

@@ -1,4 +1,5 @@
 """P1 unlock owner tests for The Legend of Yangchen // Avatar Yangchen."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -138,12 +139,10 @@ class FamP1LegendOfYangchenTests(InheritedNativeFixture, unittest.TestCase):
             if pending.kind == "cleanup.discard":
                 ctx = game.packet(principal, full=True)["decision"]["ctx"]
                 cards = [row["id"] for row in ctx["hand"] if row["id"] not in ("opt1", "opt2")][:ctx["count"]]
-                res = game.act(principal, {"action_id": "discard", "cards": cards})
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
                 continue
             self.assertIn(pending.kind, commands)
-            res = game.act(principal, commands[pending.kind])
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, principal, commands[pending.kind])
         self.fail("Expected Saga choice did not arrive")
 
     def test_fam_p1_legend_of_yangchen_fails_closed_under_default_registry(self):
@@ -202,12 +201,10 @@ class FamP1LegendOfYangchenTests(InheritedNativeFixture, unittest.TestCase):
         own_big = self.add(game.engine, "Hill Giant", seat="A", ref="a-giant")
         opt1 = self.add(game.engine, "Opt", seat="A", zone="hand", ref="opt1")
         opt2 = self.add(game.engine, "Opt", seat="A", zone="hand", ref="opt2")
-        self.prepare(game, actor="A", active="A", mana={"C": 3, "W": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 3, "W": 2, "U": 2})
 
         # Cast Saga -> Chapter I: only opponent MV>=3 permanent (b-giant) is eligible!
-        cast = game.act("pilot:A", {"action_id": f"cast:{saga.ref}", "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"cast:{saga.ref}", "pay": "auto"})
         ch1 = self.resolve(game)
         self.assertIsNotNone(ch1)
         self.assertEqual("semantic.choice", ch1.kind)
@@ -269,8 +266,7 @@ class FamP1LegendOfYangchenTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("Avatar Yangchen", game.state.cards[saga.object_id].active_face)
 
         # Cast 2 spells in this turn -> second spell triggers airbend on b-bears!
-        self.prepare(game, actor="A", active="A", mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"U": 2})
         self.assertTrue(game.act("pilot:A", {"action_id": f"cast:{opt1.ref}", "pay": "auto"}).ok)
         scry1 = self.resolve(game)
         top1 = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"][0]["id"]

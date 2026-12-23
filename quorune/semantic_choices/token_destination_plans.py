@@ -6,6 +6,7 @@ from ..rules.attacking_card_entry import merge_attacking_recipients
 from ..semantic_runtime.intents import CreateTokenIntent
 from .model import (AutoContinue, DecisionMapChoice, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def attacking_opponents(query, actor):
@@ -50,8 +51,10 @@ def _attack_slots(preview):
 def prepare_attacking_destinations(effect, context, *, operation, label, prefix):
     destinations = legal_attacking_destinations(context.query, context.actor)
     if not destinations:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason='no defending recipient'))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason='no defending recipient',
+        )
     preview = tuple(context.query.token_creation_preview())
     slots = _attack_slots(preview)
     if not preview:
@@ -70,15 +73,19 @@ def prepare_attacking_destinations(effect, context, *, operation, label, prefix)
         result = complete_attacking_destinations(continuation, {'attacking': {}}, context.query,
             name=effect.get('name', ''), tapped=True if mobilize else effect['tapped'],
             sacrifice=mobilize, label=label, token_cleanup=cleanup)
-        return SemanticChoicePreparation(request=None, continuation_effect=continuation,
-            preparation_intents=result.intents, auto_continue=AutoContinue(reason='fixed token recipients'))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(prompt=f'Choose what each {label} token is attacking.',
-            choice=DecisionMapChoice(field_name='attacking', legal_refs=token_ids,
-                required=len(token_ids), legal_values=destinations),
-            public_context=FrozenMap({'stack': context.stack_ref, 'operation': operation,
-                'destinations': destinations})),
-        continuation_effect=continuation)
+        return automatic_preparation(
+            continuation_effect=continuation,
+            intents=result.intents,
+            reason='fixed token recipients',
+        )
+    return requested_preparation(
+        prompt=f'Choose what each {label} token is attacking.',
+        choice=DecisionMapChoice(field_name='attacking', legal_refs=token_ids,
+            required=len(token_ids), legal_values=destinations),
+        public_context=FrozenMap({'stack': context.stack_ref, 'operation': operation,
+            'destinations': destinations}),
+        continuation_effect=continuation,
+    )
 
 
 def complete_attacking_destinations(effect, response, query, *, name, tapped, sacrifice, label, token_cleanup=None):
@@ -98,12 +105,14 @@ def complete_attacking_destinations(effect, response, query, *, name, tapped, sa
         raise SemanticChoiceError(f'{label} recipient slot count changed')
     chosen = iter(decisions[token_id] for token_id in token_ids)
     assignments = tuple(target if target is not None else next(chosen) for target in slots)
-    return SemanticChoiceCompletion(intents=(CreateTokenIntent(actor=actor, controller=actor,
-        name=name, quantity=int(effect.get('quantity', 0)),
-        characteristics=FrozenMap(dict(effect.get('characteristics') or {})), tapped=tapped,
-        copy_of=effect.get('copy_of'),
-        copy_snapshot=FrozenMap(effect['copy_snapshot']) if 'copy_snapshot' in effect else None,
-        attacking_assignments=assignments,
-        attacking_groups=tuple('any' for _ in range(int(effect.get('quantity', 0)))),
-        sacrifice_at_end_step=sacrifice, token_cleanup=token_cleanup, reason=str(effect.get('_stack_label') or label),
-        replacement_selections=tuple(effect.get('_replacement_selections', ()))),))
+    return intent_completion(
+        intent=CreateTokenIntent(actor=actor, controller=actor,
+            name=name, quantity=int(effect.get('quantity', 0)),
+            characteristics=FrozenMap(dict(effect.get('characteristics') or {})), tapped=tapped,
+            copy_of=effect.get('copy_of'),
+            copy_snapshot=FrozenMap(effect['copy_snapshot']) if 'copy_snapshot' in effect else None,
+            attacking_assignments=assignments,
+            attacking_groups=tuple('any' for _ in range(int(effect.get('quantity', 0)))),
+            sacrifice_at_end_step=sacrifice, token_cleanup=token_cleanup, reason=str(effect.get('_stack_label') or label),
+            replacement_selections=tuple(effect.get('_replacement_selections', ()))),
+    )

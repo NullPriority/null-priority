@@ -1,5 +1,7 @@
 """One attack declaration grants double strike to the resolved countered set."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -43,11 +45,7 @@ class ChocoboKnightsTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "chocobo-knights.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(KNIGHTS, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Chocobo Knights', land='Generic Bound Plains')
 
     def test_knights_grant_double_strike_to_all_current_countered_controlled_creatures(self):
         game = self.session(7893345)
@@ -61,9 +59,7 @@ class ChocoboKnightsTests(InheritedNativeFixture, unittest.TestCase):
         countered.counters["shield"] = 1
         foreign.counters["+1/+1"] = 1
         artifact.counters["charge"] = 1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(ordinary, "B"), (countered, "C")])
         self.assertEqual(1, self.trigger_count(game, source))
         game = self.replay(game, load=True)

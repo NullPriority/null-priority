@@ -23,6 +23,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 _LOCAL_FIELDS = {"_choice_actor", "_legal_objects", "_stack_label"}
 _RESPONSE_FIELDS = {
@@ -92,41 +93,34 @@ class UpkeepFadeCounterTapChoiceHandler:
             )
         )
         if not rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no eligible untapped permanents"),
+                reason="no eligible untapped permanents",
             )
         if len(rows) <= count:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="all eligible untapped permanents must be tapped",
-                    prepend_effects=(FrozenMap(forced_tap_all_eligible_effect(player)),),
-                ),
+                reason="all eligible untapped permanents must be tapped",
+                prepend_effects=(FrozenMap(forced_tap_all_eligible_effect(player)),),
             )
         if any(not row.logical_object_id for row in rows):
             raise SemanticChoiceError("An eligible permanent lacks a current incarnation")
         refs = tuple(row.ref for row in rows)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Tap {count} untapped artifact, creature, or land permanent(s) you control.",
-                choice=ObjectChoice(
-                    field_name="objects",
-                    legal_refs=refs,
-                    zones=("battlefield",),
-                    minimum=count,
-                    maximum=count,
-                    optional=False,
-                ),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "operation": self.operation,
-                    "count": count,
-                    "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
-                }),
+        return requested_preparation(
+            prompt=f"Tap {count} untapped artifact, creature, or land permanent(s) you control.",
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=refs,
+                zones=("battlefield",),
+                minimum=count,
+                maximum=count,
             ),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "operation": self.operation,
+                "count": count,
+                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
+            }),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "_choice_actor": player,

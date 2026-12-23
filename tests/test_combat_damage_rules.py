@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -264,7 +265,7 @@ class CombatDamageRuleTests(unittest.TestCase):
         attacker, first, second = self.set_up_multiblock(session)
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
-        result_a = session.act(
+        result_a = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -282,7 +283,6 @@ class CombatDamageRuleTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(result_a.ok, result_a.summary)
         self.assertEqual(3, attacker.marked_damage)
         self.assertEqual(1, first.marked_damage)
         self.assertEqual(3, second.marked_damage)
@@ -381,11 +381,10 @@ class CombatDamageRuleTests(unittest.TestCase):
                 "amount": 2,
             },
         ]
-        result_a = session.act(
+        result_a = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "dmg", "assignments": assignments_a},
         )
-        self.assertTrue(result_a.ok, result_a.summary)
         self.assertEqual(["B"], engine.state.pending_decision.actors)
         self.assertEqual(0, first_blocker.marked_damage)
 
@@ -395,7 +394,7 @@ class CombatDamageRuleTests(unittest.TestCase):
         ][0]["combat"]
         self.assertEqual(assignments_a, combat["announced_assignments"])
         before_b = authoritative_state_hash(session.state)
-        rejected_b = session.act(
+        rejected_b = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {
                 "a": "dmg",
@@ -413,7 +412,6 @@ class CombatDamageRuleTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertFalse(rejected_b.ok)
         self.assertEqual(before_b, authoritative_state_hash(session.state))
         self.assertEqual(
             ["A"],
@@ -423,7 +421,7 @@ class CombatDamageRuleTests(unittest.TestCase):
                 if event.code == "combat.damage.assigned"
             ],
         )
-        result_b = session.act(
+        result_b = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "dmg",
@@ -441,7 +439,6 @@ class CombatDamageRuleTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(result_b.ok, result_b.summary)
         self.assertEqual(
             2,
             engine._resolve_object(
@@ -597,7 +594,7 @@ class CombatDamageRuleTests(unittest.TestCase):
         self.assertTrue(damage_item["context"]["combat"])
 
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "order",
@@ -607,7 +604,6 @@ class CombatDamageRuleTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             ["Damage was dealt trigger", "Witness died trigger"],
             [item.label for item in engine.state.stack],
@@ -625,7 +621,7 @@ class CombatDamageRuleTests(unittest.TestCase):
         session = self.make_session(51002)
         attacker, first, second = self.set_up_multiblock(session)
         before = authoritative_state_hash(session.state)
-        result_a = session.act(
+        result_a = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -638,7 +634,6 @@ class CombatDamageRuleTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertFalse(result_a.ok)
         self.assertIn("exactly 4", result_a.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual(0, attacker.marked_damage)
@@ -648,7 +643,7 @@ class CombatDamageRuleTests(unittest.TestCase):
         session = self.make_session(51003)
         attacker, first, second = self.set_up_multiblock(session)
         bystander = self.token(session.engine, "A", "Bystander", 10)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -666,8 +661,6 @@ class CombatDamageRuleTests(unittest.TestCase):
                 ],
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertIn("not assigning combat damage", result.summary)
 
     def test_attacker_cannot_assign_damage_to_unrelated_target(self):
@@ -679,7 +672,7 @@ class CombatDamageRuleTests(unittest.TestCase):
             "Unrelated Target",
             0,
         )
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -692,14 +685,12 @@ class CombatDamageRuleTests(unittest.TestCase):
                 ],
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertIn("illegal combat-damage target", result.summary)
 
     def test_assignment_rejects_client_supplied_semantic_fields(self):
         session = self.make_session(51006)
         attacker, first, second = self.set_up_multiblock(session)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -713,8 +704,6 @@ class CombatDamageRuleTests(unittest.TestCase):
                 ],
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertIn(
             "requires exactly source, target, and amount",
             result.summary,
@@ -724,7 +713,7 @@ class CombatDamageRuleTests(unittest.TestCase):
         session = self.make_session(51007)
         attacker, first, second = self.set_up_multiblock(session)
         attacker.annotations["copy_overrides"]["power"] = "0"
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -737,8 +726,6 @@ class CombatDamageRuleTests(unittest.TestCase):
                 ],
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertIn("power is 0 or less", result.summary)
 
     def test_blocked_attacker_assigns_nothing_after_blocker_leaves(self):

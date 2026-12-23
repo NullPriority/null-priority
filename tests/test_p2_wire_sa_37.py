@@ -74,6 +74,7 @@ from quorune.rules.p2_sa_37 import (
     should_trigger_zimone_end_step,
     validate_witherbloom_command_choices,
 )
+from p2_wire_compiler_assertions import assert_wire_card_complete
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -216,34 +217,9 @@ class P2WireSa37CompilerTests(unittest.TestCase):
         for card_name in FAMILY_CARDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                assert_wire_card_complete(
+                    self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertIsInstance(programs, list)
-                for prog in programs:
-                    self.assertTrue(prog.key)
-                    self.assertTrue(prog.label)
-                    self.assertTrue(prog.oracle_id)
-                    self.assertTrue(prog.ability_id)
-                    self.assertTrue(prog.active_zone)
-                    self.assertTrue(prog.event)
-                for face in ir.faces:
-                    for node in face.nodes:
-                        self.assertTrue(node.exact)
-                        self.assertEqual(
-                            node.capability_dependencies,
-                            tuple(sorted(node.capability_dependencies)),
-                        )
 
     def test_p2_wire_sa_37_preserves_exact_nodes_untouched(self) -> None:
         tomik_ir = compile_oracle_card(

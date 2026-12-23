@@ -1,5 +1,6 @@
 """Native choices, physical face changes and v3 replay for the original transform Saga."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -22,16 +24,12 @@ BACK = "The True Scriptures"
 
 
 class SheoldredSagaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "sheoldred-true-scriptures.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/sheoldred-true-scriptures-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked Saga witness", [
-            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_database_setup(
+        filename="sheoldred-true-scriptures.sqlite3",
+        sources=("sheoldred-true-scriptures-cards.json",),
+        deck_name="Linked Saga witness",
+        commander="Sliver Hivelord",
+    )
 
     def live(self, game, card):
         return game.state.cards[card.object_id]
@@ -106,9 +104,7 @@ class SheoldredSagaTests(InheritedNativeFixture, unittest.TestCase):
             characteristics={"type_line": "Token Creature — Bear", "power": "2", "toughness": "2"})
         token_creature = game.engine._resolve_object("D", token_creature_ref, zones={"battlefield"})
         private = self.add(game.engine, "Humble", seat="D", zone="hand", ref="private-sacrifice-seat")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "B": 2})
         self.cast(game, "A", source)
         self.assertEqual("choice.apnap", self.resolve(game).kind)
         self.assertIn("menace", game.engine._combat_keywords(self.live(game, source)))
@@ -145,8 +141,7 @@ class SheoldredSagaTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(game.engine, "Humble", seat="D", zone="hand", ref="private-transform-entry")
         for row in (source, sculpt, crypt, interrupt):
             self.assert_closed(game, row)
-        self.prepare(game, mana={"C": 5, "B": 1, "U": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 1, "U": 1, "R": 1})
         self.activate_front(game, source, available=False)
         before = len(game.state.players["B"].zones["graveyard"])
         self.cast(game, "A", sculpt, ["B"])
@@ -231,8 +226,7 @@ class SheoldredSagaTests(InheritedNativeFixture, unittest.TestCase):
             game.engine.move_card(object_id, "library", reason="fixture short hand", log=False)
         for card in (source, *plans):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "B": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "B": 1, "U": 2})
         self.activate_front(game, source)
         self.resolve_top(game)
         self.assertEqual(1, self.live(game, source).counters["lore"])

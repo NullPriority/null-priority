@@ -1,4 +1,5 @@
 """Original opposing payers and controller-owned unpaid results through real actions."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -9,7 +10,9 @@ from unittest.mock import patch
 import unittest
 
 from common import ROOT
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -27,33 +30,24 @@ PROFILE = "commander_review"
 
 
 class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-event-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-event-fixed-mana-payment-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opponent mana payment", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-event-mana.sqlite3",
+        sources=("opponent-event-fixed-mana-payment-cards.json",),
+        deck_name="Opponent mana payment",
+    )
 
     def start(self, game, *cards, actor="B", active="B", mana=None):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor=actor, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=actor, active=active, mana=mana)
 
     def act_ok(self, game, seat, command):
-        outcome = game.act("pilot:" + seat, command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def pay_offer(self, game, actor, amount, payable=True, *, automatic_decline=False):
@@ -337,8 +331,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
         archived = game.engine.semantics.programs_for_oracle(source.oracle_id)
         self.assertEqual(1, sum(any(effect.get("op") == "remora_tax" for effect in program.effects)
                                 for program in archived))
-        self.prepare(game, actor="B", active="B", mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"R": 1})
         self.cast(game, "B", shock, ["A"])
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))
@@ -465,26 +458,15 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
             resolved_opponent_event_mana_payment,
         )
 
-        isolation = CardRecord(
+        isolation = minimal_card_record(
             oracle_id="prw2-isolation-cell",
             name="Isolation Cell",
             mana_cost="{4}",
             mana_value=4.0,
             type_line="Artifact",
             oracle_text="Whenever an opponent casts a creature spell, that player loses 2 life unless they pay {2}.",
-            power=None,
-            toughness=None,
-            loyalty=None,
-            defense=None,
-            colors=(),
-            color_identity=(),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
             released_at="2011-05-13",
             legalities={},
-            faces=(),
-            raw={},
         )
         compiled = compile_oracle_card(isolation, capability_registry=self.registry, capability_profile=PROFILE)
         self.assertEqual("exact", compiled.status, compiled.material_residuals)

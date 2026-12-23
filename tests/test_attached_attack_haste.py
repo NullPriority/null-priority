@@ -1,3 +1,4 @@
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -60,24 +61,17 @@ class AttachedAttackHasteCompilerTests(unittest.TestCase):
 
 
 class AttachedAttackHasteNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attached-attack-haste.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "all-kind-counter-cards.json",
-            fixtures / "enchanted-player-static-cards.json",
-            fixtures / FIXTURE_NAME,
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Attack-only haste", [
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='attached-attack-haste.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'all-kind-counter-cards.json',
+            'enchanted-player-static-cards.json',
+            'attached-attack-haste-cards.json',
+        ),
+        deck_name='Attack-only haste',
+        land='Generic Bound Plains',
+    )
 
     def reject(self, session, seat, command):
         before = authoritative_state_hash(session.state)

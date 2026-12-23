@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import DB_PATH, keep_all, load_assets, make_session
 from damage_replacement_support import DamageReplacementPipelineBase
 from quorune.carddb import CardDatabase
@@ -475,14 +476,7 @@ class FixedMassDamageRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def stage_spell(session, source, program, *, targets=()):

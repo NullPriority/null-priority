@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, make_rules_fixture_session, load_fixture_decks, add_fixture_permanent
+from common import minimal_card_record
 from scripts.build_test_database import build_fixture_database
 from quorune.card_programs import CardProgram
 from quorune.card_programs.adapters import compile_card_program
@@ -152,7 +154,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
             if loyalty is not None
             else 310_400_000_001 if defense is not None else 110_000_000_001
         )
-        return CardRecord(
+        return minimal_card_record(
             oracle_id=(
                 "00000000-0000-4000-8000-" f"{suffix:012d}"
             ),
@@ -161,19 +163,9 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
             mana_value=2.0,
             type_line=type_line,
             oracle_text="Lifelink",
-            power=None,
-            toughness=None,
             loyalty=loyalty,
             defense=defense,
-            colors=(),
-            color_identity=(),
             keywords=("Lifelink",),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
 
     def test_intrinsic_card_form_compiler_declares_exact_typed_capability(self):
@@ -516,14 +508,13 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         selection = projected_a["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selection},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", walker.zone)
         self.assertIn(walker.counters["loyalty"], {9, 10})
         expected_hash = authoritative_state_hash(engine.state)
@@ -732,14 +723,13 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         for seat in ("B", "C", "D"):
             self.assertIsNone(projector._decision(f"pilot:{seat}"))
         first_selection = first["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": first_selection},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         entry_event = engine.state.pending_decision.continuation[
             "replacement_batch"
         ]["events"][0]
@@ -751,14 +741,13 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         )
         second = StateProjector(self.db, engine.state)._decision("pilot:A")
         second_selection = second["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": second_selection},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         walkers = [
             card
             for card in engine.state.cards.values()

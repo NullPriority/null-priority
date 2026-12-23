@@ -11,6 +11,7 @@ from .model import (
     AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _inspected_hand(query, owner):
@@ -60,14 +61,19 @@ def prepare_bounded_hand_cast(effect, context):
         )
         prompt = f"Cast one eligible spell from {owner}'s hand without paying its mana cost?"
     if not options:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason='The current hand offers no legal free cast.',
-                                       prepend_effects=_land_fallback(spec, context.actor)),
-            preparation_intents=preparation)
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(
-        prompt=prompt, choice=CastOrDeclineChoice(options), public_context=FrozenMap(private_context)),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason='The current hand offers no legal free cast.',
+            prepend_effects=_land_fallback(spec, context.actor),
+            intents=preparation,
+        )
+    return requested_preparation(
+        prompt=prompt,
+        choice=CastOrDeclineChoice(options),
+        public_context=FrozenMap(private_context),
         continuation_effect=FrozenMap({**continuation, '_options_fingerprint': discover_options_fingerprint(options)}),
-        preparation_intents=preparation)
+        preparation_intents=preparation,
+    )
 
 
 def _submitted_cast(response):
@@ -104,6 +110,7 @@ def complete_bounded_hand_cast(continuation, response, query):
         intent = ResolveBoundedHandCastIntent(actor, continuation.stack_ref, spec, fingerprint, _submitted_cast(response))
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoiceCompletion(
-        intents=(intent,), prepend_effects=_land_fallback(spec, actor) if intent.response is None else (),
+    return intent_completion(
+        intent=intent,
+        prepend_effects=_land_fallback(spec, actor) if intent.response is None else (),
     )

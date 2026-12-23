@@ -1,5 +1,6 @@
 """Layer 7b sets the specified base characteristics and preserves later counters."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from activated_oracle_fixture import ActivatedOracleFixture
@@ -19,9 +20,7 @@ class SingleCreatureBaseSettingsTests(ActivatedOracleFixture, unittest.TestCase)
         target = self.add(game.engine, "Air Elemental" if flying else "Colossal Dreadmaw")
         target.acquired_control_turn_count = -1
         target.counters["+1/+1"] = 1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         if attacking:
             self.attack(game, [(target, "B")])
         self.priority(game, "A")

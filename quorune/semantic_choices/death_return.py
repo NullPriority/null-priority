@@ -19,6 +19,7 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 _FIELDS = {
@@ -153,8 +154,7 @@ class DeathReturnWithCounterHandler:
             if can_return
             else None
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -168,13 +168,11 @@ class DeathReturnWithCounterHandler:
                     "rule_id": spec.rule_id,
                 }
             ),
-            preparation_intents=((intent,) if intent is not None else ()),
-            auto_continue=AutoContinue(
-                reason=(
-                    f"{spec.keyword} returned the same graveyard incarnation"
-                    if can_return
-                    else f"{spec.keyword} return condition no longer applies"
-                )
+            intents=((intent,) if intent is not None else ()),
+            reason=(
+                f"{spec.keyword} returned the same graveyard incarnation"
+                if can_return
+                else f"{spec.keyword} return condition no longer applies"
             ),
         )
 

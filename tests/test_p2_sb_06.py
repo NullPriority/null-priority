@@ -23,6 +23,7 @@ Covers:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -58,6 +59,7 @@ import _quorune_rules_native
 from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
@@ -275,7 +277,7 @@ def _add_synthetic(
 ) -> CardInstance:
     import re
     mv = sum(int(x) for x in re.findall(r"\{(\d+)\}", mana_cost)) + len(re.findall(r"\{[WUBRGC]\}", mana_cost))
-    rec = CardRecord(
+    rec = minimal_card_record(
         oracle_id=f"synth-{name.lower().replace(' ', '-').replace(',', '')}-{uuid.uuid4().hex[:6]}",
         name=name,
         mana_cost=mana_cost,
@@ -284,17 +286,8 @@ def _add_synthetic(
         oracle_text="",
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
         released_at="2024-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
     engine._p2_sb06_synth[rec.oracle_id] = rec  # type: ignore[attr-defined]
     return _attach_card(engine, rec, seat, zone, is_token=is_token)
@@ -534,8 +527,7 @@ class P2Sb06ShaunEngineTests(unittest.TestCase):
         self.assertNotIn(nonleg.ref, legal)
 
         # Select leg -> independent defender choice (choose C while Shaun attacks B!).
-        res = session.act("pilot:A", {"action_id": "choose", "cards": [leg.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [leg.ref]})
         dec2 = _pass_until_choice_or_clear(session)
         self.assertIsNotNone(dec2)
         defenders = _legal_values(session, "A")
@@ -565,8 +557,7 @@ class P2Sb06ShaunEngineTests(unittest.TestCase):
             return created
 
         with patch.object(_tc, "create_tokens", side_effect=_spy_create_tokens):
-            res2 = session.act("pilot:A", {"action_id": "choose", "defender": "C"})
-            self.assertTrue(res2.ok, res2.summary)
+            res2 = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "defender": "C"})
             _pass_until_choice_or_clear(session)
 
         after_tokens = [c for c in engine.state.cards.values() if c.is_token and c.object_id not in before_tokens]
@@ -610,8 +601,7 @@ class P2Sb06ShaunEngineTests(unittest.TestCase):
         _drive_attack_declaration(engine, "A", [(shaun.object_id, "B"), (leg.object_id, "B")])
         dec = _pass_until_choice_or_clear(session)
         self.assertIsNotNone(dec)
-        res = session.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": []})
         _pass_until_choice_or_clear(session)
         self.assertEqual([c for c in engine.state.cards.values() if c.is_token], [])
 
@@ -708,8 +698,7 @@ class P2Sb06MotherlodeEngineTests(unittest.TestCase):
         self.assertNotIn("A", opps)
         # Add another nonbasic land for B before resolution completes (checked AT resolution!).
         _add_synthetic(engine, "B", "battlefield", name="Nonbasic Late", type_line="Land", mana_cost="")
-        res = session.act("pilot:A", {"action_id": "choose", "player": "B"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "player": "B"})
         _pass_until_choice_or_clear(session)
         self.assertEqual(engine.state.players["A"].energy, 3)
 
@@ -731,8 +720,7 @@ class P2Sb06MotherlodeEngineTests(unittest.TestCase):
         dec = _pass_until_choice_or_clear(session)
         self.assertIsNotNone(dec)
         self.assertEqual(_legal_values(session, "A"), ["pay", "decline"])
-        res = session.act("pilot:A", {"action_id": "choose", "choice": "pay"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "pay"})
 
         # Step 2: target nonbasic land prompt (excludes basic land!).
         dec2 = _pass_until_choice_or_clear(session)
@@ -740,8 +728,7 @@ class P2Sb06MotherlodeEngineTests(unittest.TestCase):
         legal_lands = _legal_refs(session, "A")
         self.assertIn(nonbasic.ref, legal_lands)
         self.assertNotIn(basic.ref, legal_lands)
-        res2 = session.act("pilot:A", {"action_id": "choose", "cards": [nonbasic.ref]})
-        self.assertTrue(res2.ok, res2.summary)
+        res2 = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [nonbasic.ref]})
 
         # Reflexive trigger (CR 603.12) was placed on the stack and resolved separately after the parent trigger.
         self.assertTrue(
@@ -858,8 +845,7 @@ class P2Sb06AdmiralBrassEngineTests(unittest.TestCase):
         self.assertIsNotNone(dec)
         self.assertIn(pirate.ref, _legal_refs(session, "A"))
 
-        res = session.act("pilot:A", {"action_id": "choose", "cards": [pirate.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [pirate.ref]})
         _pass_until_choice_or_clear(session)
 
         self.assertEqual(pirate.zone, "battlefield")
@@ -920,8 +906,7 @@ class P2Sb06AdmiralBrassEngineTests(unittest.TestCase):
         self.assertNotIn(non_pirate.ref, legal)
         self.assertNotIn(opp_pirate.ref, legal)
         # Decline leaves Pirate in graveyard.
-        res = session.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": []})
         _pass_until_choice_or_clear(session)
         self.assertEqual(pirate.zone, "graveyard")
 

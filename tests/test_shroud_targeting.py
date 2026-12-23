@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from quorune.attachments import attach_objects, detach_object
 from quorune.keyword_abilities import normalized_characteristic_keywords
@@ -185,14 +186,7 @@ class ShroudTargetingIntegrationTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, seat: str, name: str):

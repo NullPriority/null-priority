@@ -1,5 +1,6 @@
 """CR 707.9 through 707.9d, November 2026. Exercise the native recipe boundary."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 import json
 import unittest
@@ -213,8 +214,7 @@ class CopyGrantInheritanceTests(unittest.TestCase):
         for card in (fervor, first, clone):
             self.assert_closed(session, card)
         for source, target, generic in ((first, model, 4), (clone, first, 3)):
-            self.prepare(session, mana={"C": generic, "U": 1})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={"C": generic, "U": 1})
             self.cast(session, "A", session.state.cards[source.object_id])
             session = self.choose_copy(session, session.state.cards[target.object_id])
             current = session.state.cards[source.object_id]
@@ -224,8 +224,7 @@ class CopyGrantInheritanceTests(unittest.TestCase):
             self.assertEqual(1, sum(fragment["kind"] == "granted_activated"
                                     for fragment in values["ability_fragments"]))
 
-        self.prepare(session, mana={"C": 2, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 2})
         self.assertEqual([], self.return_actions(session, session.state.cards[model.object_id]))
         original, = self.return_actions(session, session.state.cards[first.object_id])
         copied, = self.return_actions(session, session.state.cards[clone.object_id])

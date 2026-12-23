@@ -1,4 +1,5 @@
 """Batch 11 Wave 3: Dwindle, Essence Flare, Dystopia, Gleam of Resistance, Flying Crane Technique, Gideon, Martial Paragon."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -6,8 +7,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.affected_player_sacrifice_templates import fixed_affected_player_sacrifice_effect_template
 from quorune.compiler.fixed_effect_clause_sequences import fixed_effect_clause_sequence_template
@@ -20,19 +23,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b11-w3.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/b11-w3-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Batch 11 Wave 3 fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="b11-w3.sqlite3",
+        sources=("b11-w3-cards.json",),
+        deck_name="Batch 11 Wave 3 fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -41,18 +36,10 @@ class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
 
     def _assert_b11_w3_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=demoted,
-            capability_profile="commander_review",
+        assert_demoted_capability_blocks_card(
+            self, raw, record, capability_id,
+            lambda: CapabilityRegistry, lambda: compile_oracle_card,
         )
-        self.assertNotEqual("exact", ir.status, f"{record.name} should fail closed without {capability_id}")
-        self.assertTrue(ir.material_residuals)
 
     def _clear_hands(self, game):
         for card in list(game.state.cards.values()):
@@ -167,8 +154,7 @@ class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
         self._attach_aura(game, own_dwindle, own_bear)
         own_bear.entered_battlefield_turn_sequence = -1
         own_bear.acquired_control_turn_count = -1
-        self.prepare(game, actor="A", active="A", mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
         self.attack(game, [(own_bear, "B"), (attacker, "B")])
         self.assertEqual(0, self.trigger_count(game, own_dwindle))
         self.assertEqual("battlefield", game.state.cards[own_bear.object_id].zone)
@@ -197,8 +183,7 @@ class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
 
         # Positive 1: enchanted creature's controller B's upkeep adds one -0/-1 counter (4/1).
         self._clear_hands(game)
-        self.prepare(game, actor="A", active="A", mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
         self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep")
         self.assertEqual(1, self.trigger_count(game, flare))
         self.resolve(game)
@@ -225,8 +210,7 @@ class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
         bear = self.add(game.engine, "Grizzly Bears", seat="B", ref="b-green")
         hound = self.add(game.engine, "Isamaru, Hound of Konda", seat="B", ref="b-white")
         ring = self.add(game.engine, "Sol Ring", seat="B", ref="b-colorless")
-        self.prepare(game, actor="A", active="A", mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
 
         self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep")
         self.assertEqual(1, self.trigger_count(game, dystopia))
@@ -240,8 +224,7 @@ class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn(ring.ref, options)
         bad = game.act("pilot:B", {"action_id": "choose", "cards": [ring.ref]})
         self.assertFalse(bad.ok)
-        good = game.act("pilot:B", {"action_id": "choose", "cards": [hound.ref]})
-        self.assertTrue(good.ok, good.summary)
+        good = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": [hound.ref]})
         self.resolve(game)
         self.assertEqual("graveyard", game.state.cards[hound.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[bear.object_id].zone)
@@ -257,8 +240,7 @@ class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
         opp = self.add(game.engine, "Grizzly Bears", seat="B", ref="opp-bear")
         own.tapped = True
         opp.tapped = True
-        self.prepare(game, actor="A", active="A", mana={"W": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"W": 1, "C": 4})
 
         self.cast_for(game, "A", gleam)
         self.resolve(game)
@@ -277,8 +259,7 @@ class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
         opp = self.add(game.engine, "Grizzly Bears", seat="B", ref="opp-bear")
         own.tapped = True
         opp.tapped = True
-        self.prepare(game, actor="A", active="A", mana={"U": 1, "R": 1, "W": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"U": 1, "R": 1, "W": 1, "C": 3})
 
         self.cast_for(game, "A", crane)
         self.resolve(game)
@@ -302,8 +283,7 @@ class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
         opp = self.add(game.engine, "Grizzly Bears", seat="B", ref="opp-bear")
         own.tapped = True
         opp.tapped = True
-        self.prepare(game, actor="A", active="A", mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
 
         start_loyalty = game.state.cards[gideon.object_id].counters.get("loyalty", 0)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -317,8 +297,7 @@ class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
                 a for a in actions
                 if a.get("id", "").startswith(f"activate:{gideon.ref}:") and "+2" in json.dumps(a)
             )
-        activated = game.act("pilot:A", {"action_id": plus_two["id"]})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": plus_two["id"]})
         self.resolve(game)
         self.assertEqual(start_loyalty + 2, game.state.cards[gideon.object_id].counters.get("loyalty", 0))
         self.assertFalse(game.state.cards[own.object_id].tapped)

@@ -11,6 +11,7 @@ Covers:
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -121,12 +122,7 @@ class HellkiteCombatChoice:
     tap_self: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "controller": self.controller,
-            "eligible_opponents": list(self.eligible_opponents),
-            "chosen_opponent": self.chosen_opponent,
-            "tap_self": self.tap_self,
-        }
+        return _value_record_to_dict(self, __class__, convert={'eligible_opponents': 'list'})
 
 
 @dataclass(frozen=True, slots=True)
@@ -428,13 +424,7 @@ class CloudAttackResolution:
     treasure_count: int
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "controller": self.controller,
-            "equipped_attacking_count": self.equipped_attacking_count,
-            "draw_count": self.draw_count,
-            "cloud_power": self.cloud_power,
-            "treasure_count": self.treasure_count,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def validate_equipment_attach_to_creature(
@@ -712,15 +702,7 @@ class LightningRunnerResolution:
     extra_combat_phases_added: int
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "controller": self.controller,
-            "energy_before": self.energy_before,
-            "energy_after_gain": self.energy_after_gain,
-            "paid_energy": self.paid_energy,
-            "energy_final": self.energy_final,
-            "untap_creature_ids": list(self.untap_creature_ids),
-            "extra_combat_phases_added": self.extra_combat_phases_added,
-        }
+        return _value_record_to_dict(self, __class__, convert={'untap_creature_ids': 'list'})
 
 
 def resolve_lightning_runner_attack_trigger(

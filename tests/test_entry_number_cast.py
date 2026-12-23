@@ -1,4 +1,5 @@
 """Native linked public entry number and committed opponent casts."""
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -27,17 +28,12 @@ FIXTURE = ROOT / "tests/fixtures/entry-number-cast-cards.json"
 
 
 class EntryNumberCastTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-number-cast.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked entry number", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='entry-number-cast.sqlite3',
+        sources=('bound-effect-program-cards.json', 'entry-number-cast-cards.json'),
+        deck_name='Linked entry number',
+        land='Generic Bound Plains',
+    )
 
     def world(self, seed):
         game = self.session(seed)

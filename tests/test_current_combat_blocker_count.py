@@ -1,4 +1,5 @@
 """Native blockers, live combat changes, source incarnation, and replay."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -55,9 +56,7 @@ class CurrentCombatBlockerCountTests(InheritedNativeFixture, unittest.TestCase):
         for index in range(len(responses)):
             self.add(game.engine, "Plains", seat="B", ref=f"response-mana-{index}")
         self.add(game.engine, "Wastes", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         return game, source, blockers, spells, hidden
 
     def block(self, game, source, blockers):

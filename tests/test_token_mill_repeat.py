@@ -1,4 +1,5 @@
 """Behavioral witnesses for a token, a committed mill, and a source-scoped repeat."""
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -52,18 +53,13 @@ class TokenMillRepeatTests(unittest.TestCase):
     resolve = native.QualifiedHexproofTests.resolve
     replay = native.QualifiedHexproofTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "fixed-token-mill-repeat.sqlite3"
-        build_fixture_database([FIXTURES / "bound-effect-program-cards.json",
-                                FIXTURES / "token-mill-repeat-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Thread Keeper experiment", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry(OTHER, 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='fixed-token-mill-repeat.sqlite3',
+        sources=('bound-effect-program-cards.json', 'token-mill-repeat-cards.json'),
+        deck_name='Thread Keeper experiment',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

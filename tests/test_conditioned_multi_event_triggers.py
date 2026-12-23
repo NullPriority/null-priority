@@ -1,5 +1,6 @@
 """Native and admission checks for typed multi-event trigger subscriptions."""
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -18,21 +20,18 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ConditionedMultiEventTriggerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / 'conditioned-triggers.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/qualified-attack-cards.json',
-            ROOT / 'tests/fixtures/conditioned-multi-event-cards.json',
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Conditioned subscriptions', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20),
-        ], ['Generic Bound Commander'])
+    setUpClass = native_database_setup(
+        filename="conditioned-triggers.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "qualified-attack-cards.json",
+            "conditioned-multi-event-cards.json",
+        ),
+        deck_name="Conditioned subscriptions",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+        land_count=20,
+    )
 
     def samurai(self, session):
         return [card for card in session.state.cards.values()
@@ -50,8 +49,7 @@ class ConditionedMultiEventTriggerTests(InheritedNativeFixture, unittest.TestCas
                            ref='private-conditioned-event')
         for card in (source, ring, haste, unrelated, response):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 4, 'W': 1, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'W': 1, 'B': 1})
 
         self.cast(session, 'A', source)
         self.resolve_top(session)
@@ -93,8 +91,7 @@ class ConditionedMultiEventTriggerTests(InheritedNativeFixture, unittest.TestCas
         self.add(session.engine, 'Wastes', seat='B')
         for card in (source, ring, response):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 4, 'W': 1, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'W': 1, 'B': 1})
 
         self.cast(session, 'A', source)
         self.resolve_top(session)
@@ -108,9 +105,8 @@ class ConditionedMultiEventTriggerTests(InheritedNativeFixture, unittest.TestCas
         self.priority(session, 'B')
         offered = self.action(session, 'B', session.state.cards[response.object_id])
         before = authoritative_state_hash(session.state)
-        rejected = session.act('pilot:B', {'action_id': offered['id'],
+        rejected = scenario.rejected_action_without_message(self, session.act, 'pilot:B', {'action_id': offered['id'],
                                           'targets': [source.ref], 'pay': 'auto'})
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.cast_for(session, 'B', response, [ring.ref])
         self.resolve_top(session)
@@ -134,9 +130,7 @@ class ConditionedMultiEventTriggerTests(InheritedNativeFixture, unittest.TestCas
                 if controller == "B":
                     attacker = self.add(session.engine, "Generic Bound Body", ref="urchins-opposing-attacker")
                     attacker.acquired_control_turn_count = -1
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.attack(session, [(attacker, "B")])
                 if controller == "B":
                     self.assertEqual(0, self.trigger_count(session, source))
@@ -159,8 +153,7 @@ class ConditionedMultiEventTriggerTests(InheritedNativeFixture, unittest.TestCas
         land = self.add(engine, "Generic Bound Plains", zone="hand", ref="sentry-private-land")
         for card in (source, haste):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 3, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "B": 1})
         self.cast(session, "A", source)
         self.resolve_top(session)
         for index, selected in enumerate((nonland, land)):
@@ -175,8 +168,7 @@ class ConditionedMultiEventTriggerTests(InheritedNativeFixture, unittest.TestCas
             before = authoritative_state_hash(session.state)
             self.assertFalse(session.act("pilot:B", choice).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-            accepted = session.act("pilot:A", choice)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, "pilot:A", choice)
             current = session.state.cards[source.object_id]
             self.assertEqual(1, current.counters.get("+1/+1"))
             self.assertEqual("graveyard", session.state.cards[selected.object_id].zone)

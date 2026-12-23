@@ -35,6 +35,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -88,21 +89,17 @@ class AvalancheTuskerChoiceHandler:
         combat_id = str(effect.get("combat_id") or "")
 
         if not had_target or target_illegal:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="avalanche_tusker_target_illegal"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    AvalancheTuskerIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        defending_player=defending_player,
-                        target_creature_ref=target_ref,
-                        had_target=had_target,
-                        target_illegal=True,
-                        turn_sequence=turn_sequence,
-                        combat_id=combat_id,
-                    ),
+            return automatic_preparation(
+                reason="avalanche_tusker_target_illegal",
+                intent=AvalancheTuskerIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    target_creature_ref=target_ref,
+                    had_target=had_target,
+                    target_illegal=True,
+                    turn_sequence=turn_sequence,
+                    combat_id=combat_id,
                 ),
             )
 
@@ -110,23 +107,17 @@ class AvalancheTuskerChoiceHandler:
         if not defending_player:
             opponents = legal_opponent_seats(host_or_query, controller)
             if not opponents:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="avalanche_tusker_no_defending_player"
-                    ),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        AvalancheTuskerIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            defending_player="",
-                            target_creature_ref="",
-                            had_target=False,
-                            target_illegal=True,
-                            turn_sequence=turn_sequence,
-                            combat_id=combat_id,
-                        ),
+                return automatic_preparation(
+                    reason="avalanche_tusker_no_defending_player",
+                    intent=AvalancheTuskerIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        defending_player="",
+                        target_creature_ref="",
+                        had_target=False,
+                        target_illegal=True,
+                        turn_sequence=turn_sequence,
+                        combat_id=combat_id,
                     ),
                 )
             if len(opponents) == 1:
@@ -161,9 +152,7 @@ class AvalancheTuskerChoiceHandler:
                 )
                 return SemanticChoicePreparation(
                     request=request,
-                    auto_continue=None,
                     continuation_effect=FrozenMap(continuation),
-                    preparation_intents=(),
                 )
 
         # Step 2: if target is already bound, validate legality for resolution.
@@ -176,42 +165,30 @@ class AvalancheTuskerChoiceHandler:
                 source_ref=source_ref,
             )
             if not still_legal:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="avalanche_tusker_target_no_longer_legal"
-                    ),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        AvalancheTuskerIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            defending_player=defending_player,
-                            target_creature_ref=target_ref,
-                            had_target=had_target,
-                            target_illegal=True,
-                            turn_sequence=turn_sequence,
-                            combat_id=combat_id,
-                        ),
-                    ),
-                )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="avalanche_tusker_target_bound"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    AvalancheTuskerIntent(
+                return automatic_preparation(
+                    reason="avalanche_tusker_target_no_longer_legal",
+                    intent=AvalancheTuskerIntent(
                         controller=controller,
                         source_ref=source_ref,
                         defending_player=defending_player,
                         target_creature_ref=target_ref,
-                        had_target=True,
-                        target_illegal=False,
+                        had_target=had_target,
+                        target_illegal=True,
                         turn_sequence=turn_sequence,
                         combat_id=combat_id,
                     ),
+                )
+            return automatic_preparation(
+                reason="avalanche_tusker_target_bound",
+                intent=AvalancheTuskerIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    target_creature_ref=target_ref,
+                    had_target=True,
+                    target_illegal=False,
+                    turn_sequence=turn_sequence,
+                    combat_id=combat_id,
                 ),
             )
 
@@ -223,23 +200,17 @@ class AvalancheTuskerChoiceHandler:
             source_ref=source_ref,
         )
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="avalanche_tusker_no_legal_target"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    AvalancheTuskerIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        defending_player=defending_player,
-                        target_creature_ref="",
-                        had_target=False,
-                        target_illegal=True,
-                        turn_sequence=turn_sequence,
-                        combat_id=combat_id,
-                    ),
+            return automatic_preparation(
+                reason="avalanche_tusker_no_legal_target",
+                intent=AvalancheTuskerIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    target_creature_ref="",
+                    had_target=False,
+                    target_illegal=True,
+                    turn_sequence=turn_sequence,
+                    combat_id=combat_id,
                 ),
             )
 
@@ -262,8 +233,6 @@ class AvalancheTuskerChoiceHandler:
                 field_name="target_creature_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -276,9 +245,7 @@ class AvalancheTuskerChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -304,7 +271,6 @@ class AvalancheTuskerChoiceHandler:
                     f"{AVALANCHE_TUSKER_NAME}: illegal defending player {chosen_player!r}"
                 )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -329,18 +295,16 @@ class AvalancheTuskerChoiceHandler:
                 raise SemanticChoiceError(
                     f"{AVALANCHE_TUSKER_NAME}: illegal target creature ref {chosen_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    AvalancheTuskerIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        defending_player=defending_player,
-                        target_creature_ref=chosen_ref,
-                        had_target=True,
-                        target_illegal=False,
-                        turn_sequence=turn_sequence,
-                        combat_id=combat_id,
-                    ),
+            return intent_completion(
+                intent=AvalancheTuskerIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    target_creature_ref=chosen_ref,
+                    had_target=True,
+                    target_illegal=False,
+                    turn_sequence=turn_sequence,
+                    combat_id=combat_id,
                 ),
             )
 
@@ -385,18 +349,14 @@ class BringLowChoiceHandler:
         target_illegal = bool(effect.get("target_illegal", False))
 
         if not had_target or target_illegal:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="bring_low_target_illegal"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BringLowIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_creature_ref=target_ref,
-                        had_target=had_target,
-                        target_illegal=True,
-                    ),
+            return automatic_preparation(
+                reason="bring_low_target_illegal",
+                intent=BringLowIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_creature_ref=target_ref,
+                    had_target=had_target,
+                    target_illegal=True,
                 ),
             )
 
@@ -407,51 +367,37 @@ class BringLowChoiceHandler:
                 target_ref=target_ref,
             )
             if not still_legal:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="bring_low_target_no_longer_legal"
-                    ),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        BringLowIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_creature_ref=target_ref,
-                            had_target=had_target,
-                            target_illegal=True,
-                        ),
-                    ),
-                )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="bring_low_target_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BringLowIntent(
+                return automatic_preparation(
+                    reason="bring_low_target_no_longer_legal",
+                    intent=BringLowIntent(
                         controller=controller,
                         source_ref=source_ref,
                         target_creature_ref=target_ref,
-                        had_target=True,
-                        target_illegal=False,
+                        had_target=had_target,
+                        target_illegal=True,
                     ),
+                )
+            return automatic_preparation(
+                reason="bring_low_target_bound",
+                intent=BringLowIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_creature_ref=target_ref,
+                    had_target=True,
+                    target_illegal=False,
                 ),
             )
 
         legal_refs = legal_bring_low_targets(host_or_query, controller=controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="bring_low_no_legal_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BringLowIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_creature_ref="",
-                        had_target=False,
-                        target_illegal=True,
-                    ),
+            return automatic_preparation(
+                reason="bring_low_no_legal_target",
+                intent=BringLowIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_creature_ref="",
+                    had_target=False,
+                    target_illegal=True,
                 ),
             )
 
@@ -470,8 +416,6 @@ class BringLowChoiceHandler:
                 field_name="target_creature_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -482,9 +426,7 @@ class BringLowChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -504,15 +446,13 @@ class BringLowChoiceHandler:
             raise SemanticChoiceError(
                 f"{BRING_LOW_NAME}: illegal target creature ref {chosen_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                BringLowIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_creature_ref=chosen_ref,
-                    had_target=True,
-                    target_illegal=False,
-                ),
+        return intent_completion(
+            intent=BringLowIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_creature_ref=chosen_ref,
+                had_target=True,
+                target_illegal=False,
             ),
         )
 

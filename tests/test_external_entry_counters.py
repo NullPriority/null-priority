@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR614.12: existing sources modify prospective entry before counters/events."""
@@ -71,8 +72,7 @@ class ExternalEntryCounterTests(unittest.TestCase):
             source = self.add(session.engine, "Dearly Departed", seat=seat, zone=zone, ref=ref)
             self.assertTrue(self.binding(session, source)["strict_capability_ready"])
         entrant = self.add(session.engine, name, zone="hand", ref="entrant")
-        self.prepare(session, mana=mana)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana=mana)
         self.offered_cast(session, entrant, mana)
         session = self.finish_entry(session)
         permanent = session.state.cards[entrant.object_id]
@@ -90,8 +90,7 @@ class ExternalEntryCounterTests(unittest.TestCase):
         other.phased_out = True
         entrant = self.add(session.engine, "Serra Angel", zone="hand", ref="giada-entrant")
         self.assertTrue(self.binding(session, source)["strict_capability_ready"])
-        self.prepare(session, mana={"C": 3, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "W": 2})
         self.offered_cast(session, entrant, {"C": 3, "W": 2})
         session = self.finish_entry(session)
         return session, entrant
@@ -205,8 +204,7 @@ class ExternalEntryCounterTests(unittest.TestCase):
         bear = self.add(session.engine, 'Grizzly Bears', zone='hand')
         report = self.binding(session, globe)
         self.assertTrue(report['strict_capability_ready'], report['blockers'])
-        self.prepare(session, mana={'C': 5, 'R': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 5, 'R': 2, 'G': 1})
         self.offered_cast(session, dragon, {'C': 4, 'R': 2})
         session = self.finish_entry(session)
         self.assertEqual(('battlefield', 1), (session.state.cards[dragon.object_id].zone,

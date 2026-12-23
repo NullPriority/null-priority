@@ -30,6 +30,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_05_runtime import (
     TEAMWORK_KEYWORD_CAPABILITY,
     VISION_OF_LOVE_CAPABILITY,
@@ -207,27 +208,25 @@ class GuffRewritesHistoryChoiceHandler:
                         "_eligible": FrozenMap(eligible),
                     }
                 )
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=(
-                            f"{GUFF_REWRITES_HISTORY_NAME} — Choose a nonenchantment, "
-                            f"nonland permanent controlled by {seat}."
-                        ),
-                        choice=ObjectChoice(
-                            "cards",
-                            legal_refs,
-                            ("battlefield",),
-                            minimum=1,
-                            maximum=1,
-                            optional=False,
-                        ),
-                        public_context=FrozenMap(
-                            {
-                                "card_name": GUFF_REWRITES_HISTORY_NAME,
-                                "phase": "choose_targets",
-                                "target_player": seat,
-                            }
-                        ),
+                return requested_preparation(
+                    prompt=(
+                        f"{GUFF_REWRITES_HISTORY_NAME} — Choose a nonenchantment, "
+                        f"nonland permanent controlled by {seat}."
+                    ),
+                    choice=ObjectChoice(
+                        "cards",
+                        legal_refs,
+                        ("battlefield",),
+                        minimum=1,
+                        maximum=1,
+                        optional=False,
+                    ),
+                    public_context=FrozenMap(
+                        {
+                            "card_name": GUFF_REWRITES_HISTORY_NAME,
+                            "phase": "choose_targets",
+                            "target_player": seat,
+                        }
                     ),
                     continuation_effect=continuation,
                 )
@@ -239,24 +238,21 @@ class GuffRewritesHistoryChoiceHandler:
                 targets=tuple(chosen),
                 reason=f"{GUFF_REWRITES_HISTORY_NAME}:{stack_ref}",
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(shuffle_exile,),
-                auto_continue=AutoContinue(
-                    reason="Shuffled chosen permanents and exiled until nonland for each affected player.",
-                    prepend_effects=(
-                        {
-                            "op": GUFF_REWRITES_HISTORY_OP,
-                            "p2_b3_09_version": 1,
-                            "player": caster,
-                            "_caster": caster,
-                            "_stack_ref": stack_ref,
-                            "_phase": "cast_exiled",
-                            "_order": order,
-                            "_cast_index": 0,
-                        },
-                    ),
+                intent=shuffle_exile,
+                reason="Shuffled chosen permanents and exiled until nonland for each affected player.",
+                prepend_effects=(
+                    {
+                        "op": GUFF_REWRITES_HISTORY_OP,
+                        "p2_b3_09_version": 1,
+                        "player": caster,
+                        "_caster": caster,
+                        "_stack_ref": stack_ref,
+                        "_phase": "cast_exiled",
+                        "_order": order,
+                        "_cast_index": 0,
+                    },
                 ),
             )
 
@@ -265,12 +261,9 @@ class GuffRewritesHistoryChoiceHandler:
             queue = _guff_exiled_queue(effect)
             next_idx, entry = _guff_find_next_castable(query, queue, cast_index)
             if entry is None:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(
-                        reason="All exiled nonland cards from Guff Rewrites History have been offered.",
-                    ),
+                    reason="All exiled nonland cards from Guff Rewrites History have been offered.",
                 )
             seat = entry["player"]
             continuation = FrozenMap(
@@ -287,26 +280,24 @@ class GuffRewritesHistoryChoiceHandler:
                     "_exiled_queue": tuple(FrozenMap(e) for e in queue),
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{GUFF_REWRITES_HISTORY_NAME} — {seat}: You may cast "
-                        f"{entry['name']} without paying its mana cost."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="choice",
-                        legal_values=("cast", "decline"),
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": GUFF_REWRITES_HISTORY_NAME,
-                            "phase": "cast_exiled",
-                            "exiled_card_ref": entry["ref"],
-                            "exiled_card_name": entry["name"],
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{GUFF_REWRITES_HISTORY_NAME} — {seat}: You may cast "
+                    f"{entry['name']} without paying its mana cost."
+                ),
+                choice=ScalarChoice(
+                    field_name="choice",
+                    legal_values=("cast", "decline"),
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": GUFF_REWRITES_HISTORY_NAME,
+                        "phase": "cast_exiled",
+                        "exiled_card_ref": entry["ref"],
+                        "exiled_card_name": entry["name"],
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -461,20 +452,15 @@ class HarshMercyChoiceHandler:
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         caster, stack_ref, order, chosen, next_player = _harsh_mercy_state(effect, context.query)
         if next_player is None:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    HarshMercyDestroyIntent(
-                        actor=caster,
-                        stack_ref=stack_ref,
-                        chosen_types=chosen,
-                        reason=f"{HARSH_MERCY_NAME}:{stack_ref}",
-                    ),
+                intent=HarshMercyDestroyIntent(
+                    actor=caster,
+                    stack_ref=stack_ref,
+                    chosen_types=chosen,
+                    reason=f"{HARSH_MERCY_NAME}:{stack_ref}",
                 ),
-                auto_continue=AutoContinue(
-                    reason="All players chose a creature type for Harsh Mercy.",
-                ),
+                reason="All players chose a creature type for Harsh Mercy.",
             )
 
         continuation = FrozenMap(
@@ -488,22 +474,20 @@ class HarshMercyChoiceHandler:
                 "_chosen_types": chosen,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{HARSH_MERCY_NAME} — {next_player}: Choose a creature type.",
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=CANONICAL_CREATURE_TYPES,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": HARSH_MERCY_NAME,
-                        "choosing_player": next_player,
-                        "chosen_types": FrozenMap({seat: ctype for seat, ctype in chosen}),
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{HARSH_MERCY_NAME} — {next_player}: Choose a creature type.",
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=CANONICAL_CREATURE_TYPES,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": HARSH_MERCY_NAME,
+                    "choosing_player": next_player,
+                    "chosen_types": FrozenMap({seat: ctype for seat, ctype in chosen}),
+                }
             ),
             continuation_effect=continuation,
         )
@@ -674,13 +658,9 @@ class VisionOfLoveChoiceHandler:
         )
 
         if len(options) == 1:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="no_artifact_or_hand_card_to_pay",
-                    prepend_effects=(),
-                ),
+                reason="no_artifact_or_hand_card_to_pay",
             )
 
         request = SemanticChoiceRequest(
@@ -701,7 +681,6 @@ class VisionOfLoveChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -720,7 +699,7 @@ class VisionOfLoveChoiceHandler:
 
         option = _extract_scalar_value(response, "option")
         if option == VISION_OPTION_DECLINE:
-            return SemanticChoiceCompletion(intents=(), prepend_effects=())
+            return SemanticChoiceCompletion()
 
         if option == VISION_OPTION_SACRIFICE_ARTIFACT:
             artifact_refs = tuple(
@@ -741,7 +720,7 @@ class VisionOfLoveChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             )
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(followup,))
+            return SemanticChoiceCompletion(prepend_effects=(followup,))
 
         if option == VISION_OPTION_DISCARD_CARD:
             hand_refs = tuple(
@@ -762,7 +741,7 @@ class VisionOfLoveChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             )
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(followup,))
+            return SemanticChoiceCompletion(prepend_effects=(followup,))
 
         raise SemanticChoiceError(f"{VISION_OF_LOVE_NAME}: invalid option {option!r}")
 
@@ -800,13 +779,9 @@ class VisionOfLoveSacrificeArtifactChoiceHandler:
         )
 
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="no_legal_artifact_to_sacrifice",
-                    prepend_effects=(),
-                ),
+                reason="no_legal_artifact_to_sacrifice",
             )
 
         continuation = FrozenMap(
@@ -824,9 +799,6 @@ class VisionOfLoveSacrificeArtifactChoiceHandler:
                 field_name="artifact_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -840,7 +812,6 @@ class VisionOfLoveSacrificeArtifactChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -872,7 +843,7 @@ class VisionOfLoveSacrificeArtifactChoiceHandler:
             artifact_ref=artifact_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -908,13 +879,9 @@ class VisionOfLoveDiscardCardChoiceHandler:
         )
 
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="no_card_in_hand_to_discard",
-                    prepend_effects=(),
-                ),
+                reason="no_card_in_hand_to_discard",
             )
 
         continuation = FrozenMap(
@@ -932,9 +899,6 @@ class VisionOfLoveDiscardCardChoiceHandler:
                 field_name="card_ref",
                 legal_refs=legal,
                 zones=("hand",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -947,7 +911,6 @@ class VisionOfLoveDiscardCardChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -979,7 +942,7 @@ class VisionOfLoveDiscardCardChoiceHandler:
             card_ref=card_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -998,13 +961,9 @@ class WidowsBiteKeywordChoiceHandler:
     replay_fixture: str = "widows_bite_keyword"
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            auto_continue=AutoContinue(
-                reason="teamwork_keyword_cast_time_cost",
-                prepend_effects=(),
-            ),
+            reason="teamwork_keyword_cast_time_cost",
         )
 
     def complete(
@@ -1013,7 +972,7 @@ class WidowsBiteKeywordChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -1077,13 +1036,10 @@ class WidowsBiteChoiceHandler:
                 teamwork_already_paid=True,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                auto_continue=AutoContinue(
-                    reason="teamwork_choose_both",
-                    prepend_effects=(first_followup, second_followup),
-                ),
+                reason="teamwork_choose_both",
+                prepend_effects=(first_followup, second_followup),
             )
 
         continuation = FrozenMap(
@@ -1118,7 +1074,6 @@ class WidowsBiteChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1152,7 +1107,7 @@ class WidowsBiteChoiceHandler:
             teamwork_already_paid=already_paid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(), prepend_effects=(followup,))
+        return SemanticChoiceCompletion(prepend_effects=(followup,))
 
 
 # ---------------------------------------------------------------------------
@@ -1219,14 +1174,10 @@ class WidowsBiteDeathtouchChoiceHandler:
                 teamwork_already_paid=already_paid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1235,9 +1186,6 @@ class WidowsBiteDeathtouchChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1252,7 +1200,6 @@ class WidowsBiteDeathtouchChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1288,7 +1235,7 @@ class WidowsBiteDeathtouchChoiceHandler:
             teamwork_already_paid=already_paid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1355,14 +1302,10 @@ class WidowsBiteMinusTwoChoiceHandler:
                 teamwork_already_paid=already_paid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1371,9 +1314,6 @@ class WidowsBiteMinusTwoChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1388,7 +1328,6 @@ class WidowsBiteMinusTwoChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -1424,7 +1363,7 @@ class WidowsBiteMinusTwoChoiceHandler:
             teamwork_already_paid=already_paid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_25_CHOICE_HANDLERS = (

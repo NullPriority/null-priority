@@ -21,6 +21,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _eligible_library_lands(query: Any, player: str) -> FrozenMap:
@@ -85,34 +86,29 @@ class StrataScytheImprintChoiceHandler:
         candidates = _eligible_library_lands(context.query, player)
         if not candidates:
             # CR 701.24a: Even when no land cards exist in the library, still shuffle.
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "_candidates": FrozenMap({})}),
-                auto_continue=AutoContinue(
-                    reason="No land cards in your library; shuffle your library.",
-                ),
+                reason="No land cards in your library; shuffle your library.",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{STRATA_SCYTHE_NAME}: Search your library for a land card, "
-                    "exile it, then shuffle."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("library",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                ),
-                public_context=FrozenMap({
-                    "source_ref": source_ref,
-                    "controller": player,
-                }),
+        return requested_preparation(
+            prompt=(
+                f"{STRATA_SCYTHE_NAME}: Search your library for a land card, "
+                "exile it, then shuffle."
             ),
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("library",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap({
+                "source_ref": source_ref,
+                "controller": player,
+            }),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
 
@@ -150,19 +146,17 @@ class StrataScytheImprintChoiceHandler:
 
         if not selected:
             # CR 701.23b: Fail to find — still shuffle library.
-            return SemanticChoiceCompletion(
-                intents=(
-                    StrataScytheImprintIntent(
-                        actor=player,
-                        stack_ref=stack_ref,
-                        source_object_id=source_oid,
-                        source_logical_object_id=source_logical,
-                        source_ref=source_ref,
-                        target_card_ref=None,
-                        expected_logical_object_id=None,
-                        reason=f"{STRATA_SCYTHE_NAME} — Imprint (fail to find)",
-                    ),
-                )
+            return intent_completion(
+                intent=StrataScytheImprintIntent(
+                    actor=player,
+                    stack_ref=stack_ref,
+                    source_object_id=source_oid,
+                    source_logical_object_id=source_logical,
+                    source_ref=source_ref,
+                    target_card_ref=None,
+                    expected_logical_object_id=None,
+                    reason=f"{STRATA_SCYTHE_NAME} — Imprint (fail to find)",
+                ),
             )
 
         ref = selected[0]
@@ -176,34 +170,30 @@ class StrataScytheImprintChoiceHandler:
             or row.logical_object_id != expected_logical
             or "land" not in {str(t).casefold() for t in row.types}
         ):
-            return SemanticChoiceCompletion(
-                intents=(
-                    StrataScytheImprintIntent(
-                        actor=player,
-                        stack_ref=stack_ref,
-                        source_object_id=source_oid,
-                        source_logical_object_id=source_logical,
-                        source_ref=source_ref,
-                        target_card_ref=None,
-                        expected_logical_object_id=None,
-                        reason=f"{STRATA_SCYTHE_NAME} — Imprint (no longer legal)",
-                    ),
-                )
-            )
-
-        return SemanticChoiceCompletion(
-            intents=(
-                StrataScytheImprintIntent(
+            return intent_completion(
+                intent=StrataScytheImprintIntent(
                     actor=player,
                     stack_ref=stack_ref,
                     source_object_id=source_oid,
                     source_logical_object_id=source_logical,
                     source_ref=source_ref,
-                    target_card_ref=ref,
-                    expected_logical_object_id=expected_logical,
-                    reason=f"{STRATA_SCYTHE_NAME} — Imprint",
+                    target_card_ref=None,
+                    expected_logical_object_id=None,
+                    reason=f"{STRATA_SCYTHE_NAME} — Imprint (no longer legal)",
                 ),
             )
+
+        return intent_completion(
+            intent=StrataScytheImprintIntent(
+                actor=player,
+                stack_ref=stack_ref,
+                source_object_id=source_oid,
+                source_logical_object_id=source_logical,
+                source_ref=source_ref,
+                target_card_ref=ref,
+                expected_logical_object_id=expected_logical,
+                reason=f"{STRATA_SCYTHE_NAME} — Imprint",
+            ),
         )
 
 

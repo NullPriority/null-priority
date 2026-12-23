@@ -21,6 +21,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _snapshot(value):
@@ -97,28 +98,26 @@ class CloakChoiceHandler:
         if any(row is None for row in rows):
             raise SemanticChoiceError("Cloak cannot bind its current library cards")
         if not rows:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No library card to cloak"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No library card to cloak",
             )
         if form == "top":
             row, = rows
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                preparation_intents=(_manifest_intent(row.ref, row.logical_object_id, actor, context.stack_label, cloaked=True),),
-                auto_continue=AutoContinue(reason="Cloak the current top library card"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=_manifest_intent(row.ref, row.logical_object_id, actor, context.stack_label, cloaked=True),
+                reason="Cloak the current top library card",
             )
         count = min(2, len(rows))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose the cards in the order they enter face down.",
-                choice=ObjectChoice(field_name="cards", legal_refs=refs, zones=("library",),
-                                    minimum=count, maximum=count, visibility="actor_private", owner_relation="actor",
-                                    schema_extras=FrozenMap({"order": "selection_order"})),
-                public_context=FrozenMap({"stack": context.stack_ref, "objects": [
-                    {"id": row.ref, "name": row.printed_name} for row in rows
-                ]}),
-            ),
+        return requested_preparation(
+            prompt="Choose the cards in the order they enter face down.",
+            choice=ObjectChoice(field_name="cards", legal_refs=refs, zones=("library",),
+                                minimum=count, maximum=count, visibility="actor_private", owner_relation="actor",
+                                schema_extras=FrozenMap({"order": "selection_order"})),
+            public_context=FrozenMap({"stack": context.stack_ref, "objects": [
+                {"id": row.ref, "name": row.printed_name} for row in rows
+            ]}),
             continuation_effect=FrozenMap({**effect, "_looked_entries": [(row.ref, row.logical_object_id) for row in rows]}),
             preparation_intents=(RevealLibraryCardsIntent(
                 actor=actor, player=actor, viewer=actor, refs_top_first=refs, reason=context.stack_label,
@@ -173,14 +172,14 @@ class CloakRemainderHandler:
         looked = _snapshot(effect["looked"])
         chosen = _chosen(effect["selected"], looked)
         refs = _remaining_objects(context.query, context.actor, looked, chosen)
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            preparation_intents=(MoveLibraryCardsToBottomIntent(
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=MoveLibraryCardsToBottomIntent(
                 actor=context.actor, player=context.actor, refs=refs,
                 looked_count=len(looked), reason=context.stack_label,
                 random_source_stack_ref=context.stack_ref,
-            ),),
-            auto_continue=AutoContinue(reason="Finish the original random library bottom placement"),
+            ),
+            reason="Finish the original random library bottom placement",
         )
 
     def complete(self, continuation, response, query):

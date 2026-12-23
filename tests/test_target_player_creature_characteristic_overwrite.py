@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -22,16 +23,11 @@ from test_controller_creature_keyword_absence import register_card
 class TargetPlayerCreatureCharacteristicOverwriteTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-player-creature-characteristic-overwrite.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/target-player-creature-characteristic-overwrite-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed current creatures and layers", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="target-player-creature-characteristic-overwrite.sqlite3",
+        sources=("target-player-creature-characteristic-overwrite-cards.json",),
+        deck_name="Fixed current creatures and layers",
+    )
 
     def test_complete_originals_keep_exact_result_and_split_second(self):
         for name, form, sibling_count, changed_stat in (

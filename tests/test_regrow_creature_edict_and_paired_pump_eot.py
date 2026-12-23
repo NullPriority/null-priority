@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.characteristic_evaluation import type_parts
 from quorune.oracle_ir import compile_oracle_card
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
@@ -209,47 +210,29 @@ def _case_test_grave_exchange_and_joint_assault_wire_specs_compile_exact() -> No
     assert len(ge_handlers) == 1
     assert len(ja_handlers) == 1
 
-    ge_record = CardRecord(
+    ge_record = minimal_card_record(
         oracle_id="cc7d902e-c86e-4771-ba66-2f63e847cff1",
         name="Grave Exchange",
         mana_cost="{4}{B}{B}",
         mana_value=6.0,
         type_line="Sorcery",
         oracle_text="Return target creature card from your graveyard to your hand. Target player sacrifices a creature of their choice.",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2012-05-04",
         legalities={},
-        faces=(),
-        raw={},
     )
-    ja_record = CardRecord(
+    ja_record = minimal_card_record(
         oracle_id="0f719e56-5203-4138-bbe9-6a37b8ac2512",
         name="Joint Assault",
         mana_cost="{G}",
         mana_value=1.0,
         type_line="Instant",
         oracle_text="Target creature gets +2/+2 until end of turn. If it's paired with a creature, that creature also gets +2/+2 until end of turn.",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2012-05-04",
         legalities={},
-        faces=(),
-        raw={},
     )
     ge_prog = compile_oracle_card(ge_record)
     ja_prog = compile_oracle_card(ja_record)

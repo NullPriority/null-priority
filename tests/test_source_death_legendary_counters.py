@@ -1,4 +1,5 @@
 """Aerith copies the dying incarnation's counters to the live legendary cohort."""
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -46,12 +47,7 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
             bound, named_copies, fixture_dir / "source-death-legendary-counters-cards.json",
             fixture_dir / "ability-source-counter-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Aerith death witness', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+        native_fixture.finish_native_database(cls, path, deck_name='Aerith death witness', land='Generic Bound Plains')
 
     def aerith(self, game, *, seat='A', plus=2):
         source = self.add(game.engine, 'Aerith Gainsborough', seat=seat)

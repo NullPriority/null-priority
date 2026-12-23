@@ -12,6 +12,7 @@ from .model import (
     AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def commit_public_zone_move_intent(host, intent):
@@ -125,25 +126,29 @@ class OwnerBottomChoiceHandler:
             context.query, context.stack_ref, context.stack_controller, effect,
         )
         if not pending:
-            return SemanticChoicePreparation(
-                None, state, preparation_intents=_bottom_intents(parent, cards, order),
-                auto_continue=AutoContinue(reason="No private permutation needed"),
+            return automatic_preparation(
+                continuation_effect=state,
+                intents=_bottom_intents(parent, cards, order),
+                reason="No private permutation needed",
             )
         seat, refs = pending[0]
         if seat != context.actor:
             if dict(effect) != owner_bottom_effect():
                 raise SemanticChoiceError("Only the current owner may choose")
-            return SemanticChoicePreparation(None, state, auto_continue=AutoContinue(
-                reason="Ask the first affected library owner", prepend_effects=(state,),
-            ))
-        return SemanticChoicePreparation(SemanticChoiceRequest(
+            return automatic_preparation(
+                continuation_effect=state,
+                reason="Ask the first affected library owner",
+                prepend_effects=(state,),
+            )
+        return requested_preparation(
             prompt="Order your cards from the bottom of your library upward.",
             choice=OrderingChoice("cards", tuple(refs), visibility="actor_private",
                                   schema_extras=FrozenMap({"order": "bottom_to_top"})),
             public_context=FrozenMap({"stack": parent.ref, "operation": self.operation,
                 "objects": [{"id": row.ref, "name": row.printed_name if row.known_to_actor else "Face-down card"}
                             for row in cards if row.ref in refs]}),
-        ), state)
+            continuation_effect=state,
+        )
 
     def complete(self, continuation, response, query):
         from _quorune_rules_native import owner_bottom_batch

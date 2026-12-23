@@ -10,6 +10,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import find_fixture_card, keep_all, load_assets, make_session
 from quorune.model import CardInstance
 from quorune.oracle_ir import register_generated_programs
@@ -40,15 +41,7 @@ class B1w12TriggerAndPlayTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _add_card(
         self,

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 """Focused live CR 508.1c/d/g/h/i/j, 508.5a, and 509.1b/c/d/e/f tests (Rules B6-w4)."""
 
 from dataclasses import replace
@@ -213,11 +215,9 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
         locked_engine._issue_attackers()
         before_locked = authoritative_state_hash(locked_session.state)
         for attempt in ({a1.ref: "B"}, {a2.ref: "B"}, {a1.ref: "B", a2.ref: "B"}):
-            res = locked_session.act("pilot:A", {"a": "attack", "atk": attempt})
-            self.assertFalse(res.ok, res.summary)
+            res = scenario.rejected_action(self, locked_session.act, "pilot:A", {"a": "attack", "atk": attempt})
             self.assertEqual(before_locked, authoritative_state_hash(locked_session.state))
-        empty = locked_session.act("pilot:A", {"a": "attack", "atk": {}})
-        self.assertTrue(empty.ok, empty.summary)
+        empty = scenario.accepted_action(self, locked_session.act, "pilot:A", {"a": "attack", "atk": {}})
 
     def test_b6w4_508_1c_parser_fails_closed_on_unresolved_static_restriction(self):
         unresolved = parse_declaration_restriction_line(
@@ -249,12 +249,10 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
 
         for illegal in ({}, {vanilla.ref: "B"}, {eager.ref: "B", vanilla.ref: "B"}):
             with self.subTest(illegal=illegal):
-                res = session.act("pilot:A", {"a": "attack", "atk": illegal})
-                self.assertFalse(res.ok, res.summary)
+                res = scenario.rejected_action(self, session.act, "pilot:A", {"a": "attack", "atk": illegal})
                 self.assertEqual(before, authoritative_state_hash(session.state))
 
-        legal = session.act("pilot:A", {"a": "attack", "atk": {eager.ref: "B"}})
-        self.assertTrue(legal.ok, legal.summary)
+        legal = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {eager.ref: "B"}})
         self.assertEqual({eager.object_id: "B"}, session.state.combat.attackers)
         self._assert_replay(session)
 
@@ -272,8 +270,7 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
         )
         land = self._colorless_land(engine, "A")
         engine._issue_attackers()
-        session_res = taxed.act("pilot:A", {"a": "attack", "atk": {}})
-        self.assertTrue(session_res.ok, session_res.summary)
+        session_res = scenario.accepted_action(self, taxed.act, "pilot:A", {"a": "attack", "atk": {}})
         self.assertFalse(engine.state.cards[land.object_id].tapped)
 
         # Repeated combat in the same turn enforces the requirement again.
@@ -384,14 +381,13 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
         )
         self.assertEqual(before_decline, authoritative_state_hash(vig.state))
 
-        paid = vig.act(
+        paid = scenario.accepted_action(self, vig.act,
             "pilot:A",
             {
                 "a": "attack", "atk": {vig_dork.ref: "B"}, "pay": "manual",
                 "mana": [{"source": vig_dork.ref, "bundle": {"C": 1}}], "payment": {"C": 1},
             },
         )
-        self.assertTrue(paid.ok, paid.summary)
         self.assertTrue(ve.state.cards[vig_dork.object_id].tapped)
         self.assertEqual({vig_dork.object_id: "B"}, ve.state.combat.attackers)
         self._assert_replay(vig)
@@ -426,17 +422,16 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
                 before = authoritative_state_hash(session.state)
 
                 # Partial payment (omitting Phyrexian life/mana method) rolls back atomically.
-                partial = session.act(
+                partial = scenario.rejected_action(self, session.act,
                     "pilot:A",
                     {"a": "attack", "atk": {attacker.ref: "B"}, "pay": "auto", "declaration_payment_order": order},
                 )
-                self.assertFalse(partial.ok, partial.summary)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 self.assertFalse(engine.state.cards[land.object_id].tapped)
                 self.assertEqual(life_before, session.state.players["A"].life)
 
                 # Full payment succeeds in the requested order and replays.
-                full = session.act(
+                full = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {
                         "a": "attack", "atk": {attacker.ref: "B"}, "pay": "auto",
@@ -444,7 +439,6 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
                         "declaration_payment_order": order,
                     },
                 )
-                self.assertTrue(full.ok, full.summary)
                 self.assertEqual(life_before - 2, session.state.players["A"].life)
                 self.assertTrue(engine.state.cards[land.object_id].tapped)
                 receipt = next(e.details for e in reversed(session.state.events) if e.code == "combat.attack")
@@ -475,14 +469,13 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
         )
 
         engine._issue_attackers()
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
                 "atk": {atk_b.ref: "B", atk_c.ref: walker.ref, atk_d.ref: battle.ref},
             },
         )
-        self.assertTrue(res.ok, res.summary)
         self.assertEqual("B", engine._defending_player_for_attacker(atk_b.object_id, "B"))
         self.assertEqual("C", engine._defending_player_for_attacker(atk_c.object_id, walker.ref))
         self.assertEqual("D", engine._defending_player_for_attacker(atk_d.object_id, battle.ref))
@@ -543,14 +536,12 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
 
         for illegal in ({}, {req_blocker.ref: menacer.ref}, {vanilla.ref: menacer.ref}):
             with self.subTest(illegal=illegal):
-                res = session.act("pilot:B", {"a": "block", "blocks": illegal})
-                self.assertFalse(res.ok, res.summary)
+                res = scenario.rejected_action(self, session.act, "pilot:B", {"a": "block", "blocks": illegal})
                 self.assertEqual(before, authoritative_state_hash(session.state))
 
-        legal = session.act(
+        legal = scenario.accepted_action(self, session.act,
             "pilot:B", {"a": "block", "blocks": {req_blocker.ref: menacer.ref, vanilla.ref: menacer.ref}},
         )
-        self.assertTrue(legal.ok, legal.summary)
         self.assertEqual(
             {req_blocker.object_id, vanilla.object_id},
             set(session.state.combat.blockers[menacer.object_id]),
@@ -574,8 +565,7 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
         )
         atk.attacking = "B"
         ce._issue_next_blocker()
-        pass_res = costed.act("pilot:B", {"a": "block", "blocks": {}})
-        self.assertTrue(pass_res.ok, pass_res.summary)
+        pass_res = scenario.accepted_action(self, costed.act, "pilot:B", {"a": "block", "blocks": {}})
         self.assertFalse(ce.state.cards[land.object_id].tapped)
 
     # ------------------------------------------------------------------
@@ -661,7 +651,7 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
         )
         self.assertEqual(before_decline, authoritative_state_hash(session.state))
 
-        paid = session.act(
+        paid = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -671,7 +661,6 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
                 "payment": {"W": 1},
             },
         )
-        self.assertTrue(paid.ok, paid.summary)
         self.assertNotIn(sac_blocker.object_id, engine.state.combat.blockers)
         self.assertEqual(attacker.object_id, engine.state.cards[survivor.object_id].blocking)
         self._assert_replay(session)
@@ -704,25 +693,23 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
                 session.initial_checkpoint = checkpoint_envelope(session.state)
                 before = authoritative_state_hash(session.state)
 
-                partial = session.act(
+                partial = scenario.rejected_action(self, session.act,
                     "pilot:B",
                     {
                         "a": "block", "blocks": {b1.ref: attacker.ref, b2.ref: attacker.ref},
                         "pay": "manual", "mana": mana[:1], "payment": {"C": 1},
                     },
                 )
-                self.assertFalse(partial.ok, partial.summary)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 self.assertFalse(engine.state.combat.blockers)
 
-                full = session.act(
+                full = scenario.accepted_action(self, session.act,
                     "pilot:B",
                     {
                         "a": "block", "blocks": {b1.ref: attacker.ref, b2.ref: attacker.ref},
                         "pay": "manual", "mana": mana, "payment": {"C": 2},
                     },
                 )
-                self.assertTrue(full.ok, full.summary)
                 self.assertEqual(mana, next(e.details for e in reversed(session.state.events) if e.code == "combat.block")["mana_sources"])
                 self._assert_replay(session)
 
@@ -732,26 +719,18 @@ class RulesB6W4OptionalAttackCostTests(unittest.TestCase):
 
     register_fixture_cards_on_add = True
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b6w4_exert_enlist.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/exert-cards.json",
-                ROOT / "tests/fixtures/enlist-cards.json",
-                ROOT / "tests/fixtures/fixed-triggered-mana-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "B6W4Optional",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='b6w4_exert_enlist.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'exert-cards.json',
+            'enlist-cards.json',
+            'fixed-triggered-mana-cards.json',
+        ),
+        deck_name='B6W4Optional',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

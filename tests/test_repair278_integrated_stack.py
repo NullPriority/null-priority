@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 from copy import copy
 from types import SimpleNamespace
@@ -18,8 +19,7 @@ class StackTests(fixture.InheritedNativeFixture, unittest.TestCase):
         bear = self.add(engine, "Grizzly Bears", zone="hand")
         moon = self.add(engine, "Moonlace", zone="hand")
         self.add(engine, "Island", ref="current-spell-island")
-        self.prepare(session, mana={"C": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "G": 1})
         self.cast(session, "A", bear)
         spell = session.state.stack[-1]
         self.assertEqual(stack_targeting_source(engine, spell).colors, frozenset("G"))

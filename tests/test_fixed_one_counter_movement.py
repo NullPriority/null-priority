@@ -1,5 +1,6 @@
 """Original optional and mandatory target roles reuse one atomic +1/+1 motion."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,17 +26,11 @@ PROFILE = "commander_review"
 class FixedOneCounterMovementTests(InheritedNativeFixture, unittest.TestCase):
     reject = movement_fixture.MonarchMovementReplacementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-one-counter-movement.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-one-counter-movement-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("One-counter movement", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="fixed-one-counter-movement.sqlite3",
+        sources=("fixed-one-counter-movement-cards.json",),
+        deck_name="One-counter movement",
+    )
 
     def add_counted(self, game, name, count, *, seat="A", ref=None):
         settings = {"seat": seat, **({"ref": ref} if ref else {})}
@@ -54,8 +50,7 @@ class FixedOneCounterMovementTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor=actor, active=actor)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=actor, active=actor)
 
     def activate(self, game, source, ability, targets):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

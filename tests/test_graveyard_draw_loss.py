@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -37,10 +39,7 @@ class GraveyardDrawLossTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "death.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Death", [DeckEntry(commander, 1, "commander"),
-                                            DeckEntry("Generic Bound Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, db, deck_name='Death', land='Generic Bound Plains')
 
     def test_shape_and_withdrawal(self):
         self.assertIsNone(death_result(BODY.replace("creature cards", "cards")))
@@ -59,8 +58,7 @@ class GraveyardDrawLossTests(InheritedNativeFixture, unittest.TestCase):
             kill = self.add(s.engine, "Murder", zone="hand")
             for i in range(2):
                 self.add(s.engine, "Grizzly Bears", zone="graveyard", seat="B", ref=f"bear-{i}")
-            self.prepare(s, mana={"C": 1, "B": 2})
-            self.checkpoint(s)
+            scenario.prepare_checkpoint(self, s, mana={"C": 1, "B": 2})
             self.cast(s, "A", kill, [source.ref])
             self.assertEqual("semantic.target", self.resolve(s).kind)
             self.target(s, "A", [seat])

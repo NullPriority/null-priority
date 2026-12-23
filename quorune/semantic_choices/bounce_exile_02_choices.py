@@ -68,6 +68,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_04_choices ===
@@ -250,12 +251,9 @@ class WarDoctorAttackTargetChoiceHandler:
                         intents=(intent,),
                     ),
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Prebound target for The War Doctor is no longer legal.",
-                ),
+                reason="Prebound target for The War Doctor is no longer legal.",
             )
 
         legal_options: list[str] = list(active_seats)
@@ -264,17 +262,14 @@ class WarDoctorAttackTargetChoiceHandler:
                 legal_options.append(str(row.ref))
 
         if not legal_options:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No legal targets for The War Doctor."),
+                reason="No legal targets for The War Doctor.",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose any target for The War Doctor's attack trigger.",
-                choice=ScalarChoice("target", tuple(legal_options)),
-            ),
+        return requested_preparation(
+            prompt="Choose any target for The War Doctor's attack trigger.",
+            choice=ScalarChoice("target", tuple(legal_options)),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -291,31 +286,27 @@ class WarDoctorAttackTargetChoiceHandler:
             raise SemanticChoiceError("Choose a valid target for The War Doctor")
         active_seats = {str(s) for s in query.active_seats}
         if target in active_seats:
-            return SemanticChoiceCompletion(
-                intents=(
-                    _make_war_doctor_intent(
-                        effect,
-                        actor=actor,
-                        stack_ref=str(continuation.stack_ref),
-                        target_kind="player",
-                        target_id=target,
-                        target_logical=None,
-                    ),
+            return intent_completion(
+                intent=_make_war_doctor_intent(
+                    effect,
+                    actor=actor,
+                    stack_ref=str(continuation.stack_ref),
+                    target_kind="player",
+                    target_id=target,
+                    target_logical=None,
                 ),
             )
         row = _row_by_ref(query, target)
         if not _is_legal_any_target_row(row, actor=actor):
             raise SemanticChoiceError(f"Target {target!r} is not a legal target for The War Doctor")
-        return SemanticChoiceCompletion(
-            intents=(
-                _make_war_doctor_intent(
-                    effect,
-                    actor=actor,
-                    stack_ref=str(continuation.stack_ref),
-                    target_kind="permanent",
-                    target_id=str(row.ref),
-                    target_logical=str(getattr(row, "logical_object_id", "") or "") or None,
-                ),
+        return intent_completion(
+            intent=_make_war_doctor_intent(
+                effect,
+                actor=actor,
+                stack_ref=str(continuation.stack_ref),
+                target_kind="permanent",
+                target_id=str(row.ref),
+                target_logical=str(getattr(row, "logical_object_id", "") or "") or None,
             ),
         )
 
@@ -366,12 +357,9 @@ class ThisIsHowItEndsChoiceHandler:
             if isinstance(prebound, str) and prebound:
                 row = _row_by_ref(context.query, prebound)
                 if not _is_legal_creature_row(row, actor=caster):
-                    return SemanticChoicePreparation(
-                        request=None,
+                    return automatic_preparation(
                         continuation_effect=FrozenMap(dict(effect)),
-                        auto_continue=AutoContinue(
-                            reason="Target creature for This Is How It Ends is no longer legal (fizzle).",
-                        ),
+                        reason="Target creature for This Is How It Ends is no longer legal (fizzle).",
                     )
                 owner = str(getattr(row, "owner", "") or "")
                 logical_id = str(getattr(row, "logical_object_id", "") or "")
@@ -408,38 +396,32 @@ class ThisIsHowItEndsChoiceHandler:
                 if _is_legal_creature_row(row, actor=caster)
             )
             if not legal_refs:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(reason="No legal creature targets for This Is How It Ends."),
+                    reason="No legal creature targets for This Is How It Ends.",
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="Choose a target creature for This Is How It Ends.",
-                    choice=ScalarChoice("target", legal_refs),
-                ),
+            return requested_preparation(
+                prompt="Choose a target creature for This Is How It Ends.",
+                choice=ScalarChoice("target", legal_refs),
                 continuation_effect=FrozenMap(dict(effect)),
             )
 
         if phase == "villainous":
             owner = str(effect.get("_owner") or "")
             if not owner or owner not in active_seats:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(reason="Target creature's owner is no longer active."),
+                    reason="Target creature's owner is no longer active.",
                 )
             if context.actor != owner:
                 raise SemanticChoiceError("Only the target creature's owner faces the villainous choice")
             # Per Scryfall ruling 26641: both options are ALWAYS legal, even if impossible.
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        "Face a villainous choice: lose 5 life, or shuffle another creature "
-                        "you own into your library."
-                    ),
-                    choice=ScalarChoice("choice", THIS_IS_HOW_IT_ENDS_OPTIONS),
+            return requested_preparation(
+                prompt=(
+                    "Face a villainous choice: lose 5 life, or shuffle another creature "
+                    "you own into your library."
                 ),
+                choice=ScalarChoice("choice", THIS_IS_HOW_IT_ENDS_OPTIONS),
                 continuation_effect=FrozenMap(dict(effect)),
             )
 
@@ -447,10 +429,9 @@ class ThisIsHowItEndsChoiceHandler:
             owner = str(effect.get("_owner") or "")
             excluded = str(effect.get("_excluded_logical") or "") or None
             if not owner or owner not in active_seats:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(reason="Target creature's owner is no longer active."),
+                    reason="Target creature's owner is no longer active.",
                 )
             if context.actor != owner:
                 raise SemanticChoiceError("Only the target creature's owner chooses which creature to shuffle")
@@ -459,18 +440,13 @@ class ThisIsHowItEndsChoiceHandler:
                 for row in _other_owned_creature_rows(context.query, owner=owner, excluded_logical=excluded)
             )
             if not other_refs:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(
-                        reason="Owner owns no other creatures on the battlefield to shuffle.",
-                    ),
+                    reason="Owner owns no other creatures on the battlefield to shuffle.",
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="Choose another creature you own to shuffle into your library.",
-                    choice=ScalarChoice("target", other_refs),
-                ),
+            return requested_preparation(
+                prompt="Choose another creature you own to shuffle into your library.",
+                choice=ScalarChoice("target", other_refs),
                 continuation_effect=FrozenMap(dict(effect)),
             )
 
@@ -513,8 +489,8 @@ class ThisIsHowItEndsChoiceHandler:
                 "_excluded_logical": logical_id,
                 "current_player": owner,
             })
-            return SemanticChoiceCompletion(
-                intents=(shuffle_intent,),
+            return intent_completion(
+                intent=shuffle_intent,
                 prepend_effects=(next_effect,),
             )
 
@@ -525,14 +501,12 @@ class ThisIsHowItEndsChoiceHandler:
             if choice not in THIS_IS_HOW_IT_ENDS_OPTIONS:
                 raise SemanticChoiceError("Choose one of the two villainous choice options")
             if choice == "lose_5_life":
-                return SemanticChoiceCompletion(
-                    intents=(
-                        ThisIsHowItEndsLifeLossIntent(
-                            actor=owner,
-                            stack_ref=str(continuation.stack_ref),
-                            player=owner,
-                            amount=life_loss,
-                        ),
+                return intent_completion(
+                    intent=ThisIsHowItEndsLifeLossIntent(
+                        actor=owner,
+                        stack_ref=str(continuation.stack_ref),
+                        player=owner,
+                        amount=life_loss,
                     ),
                 )
             other_rows = _other_owned_creature_rows(query, owner=owner, excluded_logical=excluded)
@@ -564,15 +538,13 @@ class ThisIsHowItEndsChoiceHandler:
             row = other_rows.get(target)
             if row is None:
                 raise SemanticChoiceError(f"{target!r} is not another creature owned by {owner}")
-            return SemanticChoiceCompletion(
-                intents=(
-                    ThisIsHowItEndsShuffleSecondIntent(
-                        actor=owner,
-                        stack_ref=str(continuation.stack_ref),
-                        target_ref=str(row.ref),
-                        expected_logical_object_id=str(getattr(row, "logical_object_id", "") or ""),
-                        owner=owner,
-                    ),
+            return intent_completion(
+                intent=ThisIsHowItEndsShuffleSecondIntent(
+                    actor=owner,
+                    stack_ref=str(continuation.stack_ref),
+                    target_ref=str(row.ref),
+                    expected_logical_object_id=str(getattr(row, "logical_object_id", "") or ""),
+                    owner=owner,
                 ),
             )
 
@@ -638,32 +610,7 @@ P2_B3_04_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_04_choices ===
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "card_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
 
 
 def _extract_bool(response: Any, field_name: str) -> bool:
@@ -749,8 +696,7 @@ class GenesisChoiceHandler:
                 pay=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GENESIS_OP,
@@ -760,11 +706,8 @@ class GenesisChoiceHandler:
                         "pay": False,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="genesis_not_in_graveyard",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="genesis_not_in_graveyard",
             )
 
         if "pay" in effect:
@@ -782,8 +725,7 @@ class GenesisChoiceHandler:
                 if effective_pay
                 else ()
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GENESIS_OP,
@@ -793,11 +735,9 @@ class GenesisChoiceHandler:
                         "pay": want_pay,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_pay" if not want_pay or can_pay else "insufficient_mana",
-                    prepend_effects=prepend,
-                ),
+                intent=intent,
+                reason="presupplied_pay" if not want_pay or can_pay else "insufficient_mana",
+                prepend_effects=prepend,
             )
 
         if not can_pay_genesis_cost(context, actor):
@@ -807,8 +747,7 @@ class GenesisChoiceHandler:
                 pay=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GENESIS_OP,
@@ -818,11 +757,8 @@ class GenesisChoiceHandler:
                         "pay": False,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="insufficient_mana",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="insufficient_mana",
             )
 
         request = SemanticChoiceRequest(
@@ -851,7 +787,6 @@ class GenesisChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(cont),
-            auto_continue=None,
         )
 
     def complete(
@@ -879,8 +814,8 @@ class GenesisChoiceHandler:
             if want_pay and genesis_in_owner_graveyard(context, source_ref, actor) and can_pay_genesis_cost(context, actor)
             else ()
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=prepend,
         )
 
@@ -944,8 +879,7 @@ class GenesisReturnChoiceHandler:
                 card_ref=card_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GENESIS_RETURN_OP,
@@ -955,11 +889,8 @@ class GenesisReturnChoiceHandler:
                         "card_ref": card_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_graveyard_creature",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_graveyard_creature",
             )
 
         if not legal:
@@ -969,8 +900,7 @@ class GenesisReturnChoiceHandler:
                 card_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GENESIS_RETURN_OP,
@@ -980,11 +910,8 @@ class GenesisReturnChoiceHandler:
                         "card_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_creature_cards_in_graveyard",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_creature_cards_in_graveyard",
             )
 
         request = SemanticChoiceRequest(
@@ -993,9 +920,6 @@ class GenesisReturnChoiceHandler:
                 field_name="card_ref",
                 legal_refs=legal,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1016,7 +940,6 @@ class GenesisReturnChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1044,9 +967,8 @@ class GenesisReturnChoiceHandler:
             card_ref=card_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1136,8 +1058,7 @@ class LightYearsChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LIGHT_YEARS_OP,
@@ -1147,11 +1068,9 @@ class LightYearsChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=prepend,
-                ),
+                intent=intent,
+                reason="presupplied_target",
+                prepend_effects=prepend,
             )
 
         if not legal:
@@ -1161,8 +1080,7 @@ class LightYearsChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LIGHT_YEARS_OP,
@@ -1172,11 +1090,8 @@ class LightYearsChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1185,9 +1100,6 @@ class LightYearsChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1208,7 +1120,6 @@ class LightYearsChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1242,8 +1153,8 @@ class LightYearsChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=prepend,
         )
 
@@ -1306,8 +1217,7 @@ class LightYearsSearchChoiceHandler:
                 decline=True,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LIGHT_YEARS_SEARCH_OP,
@@ -1318,11 +1228,8 @@ class LightYearsSearchChoiceHandler:
                         "decline": True,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="search_declined",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="search_declined",
             )
 
         if "card_ref" in effect:
@@ -1339,8 +1246,7 @@ class LightYearsSearchChoiceHandler:
                 decline=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": LIGHT_YEARS_SEARCH_OP,
@@ -1351,11 +1257,8 @@ class LightYearsSearchChoiceHandler:
                         "decline": False,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_search_result",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_search_result",
             )
 
         request = SemanticChoiceRequest(
@@ -1368,8 +1271,6 @@ class LightYearsSearchChoiceHandler:
                 legal_refs=legal,
                 zones=("library",),
                 minimum=0,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1389,7 +1290,6 @@ class LightYearsSearchChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1413,7 +1313,7 @@ class LightYearsSearchChoiceHandler:
                 decline=True,
                 turn_sequence=_current_turn_sequence(context),
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         card_ref = _extract_optional_ref(response, "card_ref")
         if card_ref is not None and card_ref not in legal:
@@ -1428,9 +1328,8 @@ class LightYearsSearchChoiceHandler:
             decline=False,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

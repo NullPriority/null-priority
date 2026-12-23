@@ -31,6 +31,7 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 APNAP_OBJECT_COMMIT_OPERATION = "commit_apnap_object_choices"
@@ -244,9 +245,10 @@ class ApnapObjectCommitHandler:
                                              effect["greatest_discard_loss"], context.stack_label, context.source_ref)
             except ValueError as exc:
                 raise SemanticChoiceError(str(exc)) from exc
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="Greatest committed discard loss applied"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=intent,
+                reason="Greatest committed discard loss applied",
             )
         if OPPONENT_BLIGHT_BATCH_KIND in effect:
             try:
@@ -257,9 +259,10 @@ class ApnapObjectCommitHandler:
                     raise ValueError("Opposing-player Blight lost its original controller or source")
             except (TypeError, ValueError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="Opposing-player Blight choices are complete."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=intent,
+                reason="Opposing-player Blight choices are complete.",
             )
 
         intents = _intents(effect, source_ref=context.source_ref,

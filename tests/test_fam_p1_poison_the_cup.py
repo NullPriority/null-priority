@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Poison the Cup (foretold cast-fact condition)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -209,8 +210,7 @@ class FamP1PoisonTheCupTests(InheritedNativeFixture, unittest.TestCase):
         # Save top1 ref on the normal test too
         top1 = self.add(game.engine, "Swamp", seat="A", zone="library", ref="lib-1")
         self.add(game.engine, "Plains", seat="A", zone="library", ref="lib-2")
-        self.prepare(game, actor="A", active="A", mana={"B": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"B": 2, "C": 1})
 
         # Save library order before casting normally.
         lib_before = list(game.state.players["A"].zones["library"])
@@ -233,15 +233,13 @@ class FamP1PoisonTheCupTests(InheritedNativeFixture, unittest.TestCase):
         # Foretell from hand for {2}.
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         foretell_action = next(a for a in actions if "foretell" in str(a.get("id", "")).lower() or "foretell" in str(a.get("label", "")).lower())
-        res = game.act("pilot:A", {"action_id": foretell_action["id"]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": foretell_action["id"]})
         self.assertEqual("exile", game.state.cards[cup.object_id].zone)
 
         # Advance turn so foretold card may be cast on a later turn (CR 702.143a).
         from common import advance_fixture_turn
         advance_fixture_turn(game.engine)
-        self.prepare(game, actor="A", active="A", mana={"B": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"B": 1, "C": 1})
         exiled_id = game.state.players["A"].zones["exile"][0]
         cup_exiled = game.state.cards[exiled_id]
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -250,11 +248,10 @@ class FamP1PoisonTheCupTests(InheritedNativeFixture, unittest.TestCase):
             if any(opt.get("id") == "foretell" for opt in a.get("cost_options", ()))
             and a.get("card") == cup_exiled.ref
         )
-        cast = game.act(
+        cast = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": cast_action["id"], "cost_option": "foretell", "targets": [bear.ref]},
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.assertTrue(game.state.stack[-1].context.get("was_foretold"))
         # Resolve Poison the Cup -> destroys bear AND opens scry 2 pending semantic choice!
         pending = self.resolve(game)

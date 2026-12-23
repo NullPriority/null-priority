@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -142,15 +143,13 @@ class DeclareBlockersRuleTests(unittest.TestCase):
         self.assertEqual([attacker.ref], payload["legal_blocks"][blocker.ref])
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
                 "blk": {blocker.ref: attacker.ref},
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(session.state.combat.blockers_declared)
         self.assertEqual(
             [blocker.object_id],
@@ -192,15 +191,13 @@ class DeclareBlockersRuleTests(unittest.TestCase):
         ]
         self.assertEqual(1, constraints["maximum_requirements"])
         before = authoritative_state_hash(session.state)
-        rejected = session.act("pilot:B", {"a": "block", "blk": {}})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"a": "block", "blk": {}})
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {blocker.ref: attacker.ref}},
         )
-        self.assertTrue(result.ok, result.summary)
 
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "block-requirement"
@@ -234,8 +231,7 @@ class DeclareBlockersRuleTests(unittest.TestCase):
             "declaration_constraints"
         ]
         self.assertEqual(0, constraints["maximum_requirements"])
-        result = session.act("pilot:B", {"a": "block", "blk": {}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"a": "block", "blk": {}})
 
     def test_two_blockers_satisfy_menace_and_the_block_requirement(self):
         session = self.make_session(50908)
@@ -263,7 +259,7 @@ class DeclareBlockersRuleTests(unittest.TestCase):
             "declaration_constraints"
         ]
         self.assertEqual(1, constraints["maximum_requirements"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -273,7 +269,6 @@ class DeclareBlockersRuleTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_blocker_each_combat_requirement_is_enforced(self):
         session = self.make_session(50909)
@@ -295,13 +290,11 @@ class DeclareBlockersRuleTests(unittest.TestCase):
         )
         engine._begin_blocker_decisions()
 
-        rejected = session.act("pilot:B", {"a": "block", "blk": {}})
-        self.assertFalse(rejected.ok)
-        result = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"a": "block", "blk": {}})
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {blocker.ref: attacker.ref}},
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_lure_requirement_maximizes_every_able_blocker(self):
         session = self.make_session(50907)
@@ -328,12 +321,11 @@ class DeclareBlockersRuleTests(unittest.TestCase):
             "declaration_constraints"
         ]
         self.assertEqual(2, constraints["maximum_requirements"])
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {first.ref: attacker.ref}},
         )
-        self.assertFalse(rejected.ok)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -343,7 +335,6 @@ class DeclareBlockersRuleTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_phased_or_tapped_creature_is_not_offered_as_blocker(self):
         session = self.make_session(50902)
@@ -378,7 +369,7 @@ class DeclareBlockersRuleTests(unittest.TestCase):
         phased.phased_out = True
         before = authoritative_state_hash(session.state)
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -388,8 +379,6 @@ class DeclareBlockersRuleTests(unittest.TestCase):
                 },
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertIn("cannot block", result.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual({}, session.state.combat.blockers)
@@ -403,14 +392,13 @@ class DeclareBlockersRuleTests(unittest.TestCase):
     def test_blocking_marker_clears_when_combat_phase_ends(self):
         session = self.make_session(50904)
         attacker, blocker = self.set_up_blocker_decision(session)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
                 "blk": {blocker.ref: attacker.ref},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(attacker.object_id, blocker.blocking)
 
         session.engine._finish_combat_phase()

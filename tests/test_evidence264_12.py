@@ -1,5 +1,7 @@
 """Runtime witnesses for predefined tokens, spell copies and duration boundaries."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,29 +60,25 @@ class ArtifactCostTests(PublicStateActionFixture, unittest.TestCase):
 
 
 class ResolutionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "resolution.sqlite3"
-        files = (
-            "bound-effect-program-cards", "edhrec-c9-originals", "impending-cards",
-            "ojer-taq-cards", "aggregated-zone-event-triggers",
-            "fixed-three-controlled-permanent-spell-copies-cards",
-        )
-        build_fixture_database([ROOT / "tests/fixtures" / (name + ".json") for name in files], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Resolution", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='resolution.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'edhrec-c9-originals.json',
+            'impending-cards.json',
+            'ojer-taq-cards.json',
+            'aggregated-zone-event-triggers.json',
+            'fixed-three-controlled-permanent-spell-copies-cards.json',
+        ),
+        deck_name='Resolution',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_heartwood_rejects_blue_then_taps_once_for_red(self):
         game = self.session(2641203)
         source = self.add(game.engine, "Aerid Konstrari", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "R": 1, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "R": 1, "G": 2})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.priority(game, "A")
@@ -112,8 +110,7 @@ class ResolutionTests(InheritedNativeFixture, unittest.TestCase):
         alarm = self.add(game.engine, "Raise the Alarm", zone="hand")
         for card in (vigor, copier, alarm):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "G": 2, "U": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 2, "U": 1, "W": 1})
         self.cast_for(game, "A", bear, reserve={"G": 1, "U": 1, "C": 1, "W": 1})
         self.cast_for(game, "A", copier, [game.state.stack[-1].ref], reserve={"C": 1, "W": 1})
         self.resolve_top(game)

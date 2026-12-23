@@ -1,4 +1,5 @@
 """Native delegated targeting with the original control exchange entrant."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -77,10 +78,8 @@ class EntryControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
         other_land = self.add(session.engine, "Forest", seat="C", ref="other-controller-land")
         for card in (source, entrant, legal_hexproof, other_land):
             self.assert_closed(session, card)
-        self.prepare(session, active="B", actor="B")
-        self.checkpoint(session)
-        result = session.act("pilot:B", {"action_id": f"play-land:{entrant.ref}"})
-        self.assertTrue(result.ok, result.summary)
+        scenario.prepare_checkpoint(self, session, active="B", actor="B")
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": f"play-land:{entrant.ref}"})
         self.pending_targets(session, chooser="B", controller="A", expected=[legal_hexproof.ref, other_land.ref])
         before = authoritative_state_hash(session.state)
         self.assertFalse(self.choose(session, "A", [legal_hexproof.ref]).ok)
@@ -88,8 +87,7 @@ class EntryControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(self.choose(session, "B", [own_land.ref]).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = self.choose(session, "B", [legal_hexproof.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, "B", [legal_hexproof.ref])
         copy_probe = self.replay(session, load=True)
         engine = copy_probe.engine
         item = copy_probe.state.stack[-1]
@@ -113,14 +111,11 @@ class EntryControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
         candidate = self.add(session.engine, "Grizzly Bears", seat="C")
         bounce = self.add(session.engine, "Unsummon", zone="hand")
         self.add(session.engine, "Island")
-        self.assert_closed(session, source)
-        self.prepare(session, active="B", actor="B")
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, active="B", actor="B")
         self.cast(session, "B", entrant)
         self.resolve_top(session)
         item = self.pending_targets(session, chooser="B", controller="A", expected=[candidate.ref])
-        result = self.choose(session, "B", [candidate.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, "B", [candidate.ref])
         self.cast(session, "A", bounce, [entrant.ref])
         self.resolve_top(session)
         self.assertEqual("hand", session.state.cards[entrant.object_id].zone)
@@ -139,14 +134,11 @@ class EntryControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(701120603)
         source = self.add(session.engine, self.source, zone="hand")
         other = self.add(session.engine, "Fervor", seat="B")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 3, "R": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 3, "R": 2})
         self.cast(session, "A", source)
         self.resolve_top(session)
         self.pending_targets(session, chooser="A", controller="A", expected=[other.ref])
-        result = self.choose(session, "A", [other.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, "A", [other.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(("B", "A"), (session.state.cards[source.object_id].controller,
                                      session.state.cards[other.object_id].controller))

@@ -6,6 +6,7 @@ from _quorune_rules_native import (native_port_c10_plot_choice_start,native_port
 from ..replacement.immutable import FrozenMap
 from ..rules.optional_hand_plot import CAPABILITY,OPERATION,OptionalHandPlotIntent
 from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 @dataclass(frozen=True,slots=True)
 class OptionalHandPlotChoice:
@@ -25,13 +26,22 @@ class OptionalHandPlotChoice:
             raise SemanticChoiceError('Hand Plot lost its resolving controller')
         candidates=context.query.objects(zones=('hand',),owner=context.actor)
         rows=tuple(candidates[index] for index in native_port_c10_plot_eligible_order(candidates,native_plot_hand_eligible))
-        if not rows:return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('No eligible hand card can be plotted.'))
-        return SemanticChoicePreparation(SemanticChoiceRequest('You may exile one eligible card to plot it.',
-            ObjectChoice(field_name='cards',legal_refs=tuple(row.ref for row in rows),zones=('hand',),minimum=0,maximum=1,
-                optional=True,visibility='actor_private',owner_relation='you'),
+        if not rows:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No eligible hand card can be plotted.')
+        return requested_preparation(
+            prompt='You may exile one eligible card to plot it.',
+            choice=ObjectChoice(
+                field_name='cards',
+                legal_refs=tuple(row.ref for row in rows),
+                zones=('hand',),
+                minimum=0,
+                optional=True,
+                visibility='actor_private',
+                owner_relation='you',
+            ),
             public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,
-                'cards':[{'ref':row.ref,'name':row.printed_name} for row in rows]})),
-            FrozenMap({**effect,'_stack_ref':context.stack_ref,'_hand':{row.ref:row.logical_object_id for row in rows}}))
+                'cards':[{'ref':row.ref,'name':row.printed_name} for row in rows]}),
+            continuation_effect=FrozenMap({**effect,'_stack_ref':context.stack_ref,'_hand':{row.ref:row.logical_object_id for row in rows}}),
+        )
     def complete(self,continuation,response,query):
         effect=continuation.effect;refs=native_port_c10_plot_choice_answer(effect,response,continuation.stack_ref)
         if refs is None:
@@ -41,4 +51,4 @@ class OptionalHandPlotChoice:
         if (not native_port_c10_plot_row_identity(row,actor,refs[0],effect['_hand'])
                 or not native_plot_hand_eligible(list(row.types),float(row.mana_value),row.physical_card)):
             raise SemanticChoiceError('The original eligible hand incarnation changed')
-        return SemanticChoiceCompletion(intents=(OptionalHandPlotIntent(actor,continuation.stack_ref,row.ref,row.logical_object_id),))
+        return intent_completion(intent=OptionalHandPlotIntent(actor,continuation.stack_ref,row.ref,row.logical_object_id))

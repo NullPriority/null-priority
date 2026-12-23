@@ -1,5 +1,7 @@
 """A sacrificed land mills before a mandatory current-graveyard creature choice."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -43,11 +45,7 @@ class PortOfKarfellTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "port.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(PORT, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Port of Karfell', land='Generic Bound Plains')
 
     def test_port_mills_before_required_choice(self):
         for new in (False, True):
@@ -59,8 +57,7 @@ class PortOfKarfellTests(InheritedNativeFixture, unittest.TestCase):
             foreign = self.add(game.engine, "Isamaru, Hound of Konda", seat="B", zone="graveyard", ref="foreign")
             self.assert_closed(game, source)
             source.tapped = False
-            self.prepare(game, mana={"C": 3, "U": 1, "B": 2})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1, "B": 2})
             before = len(game.state.players["A"].zones["library"])
             self.priority(game, "A")
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

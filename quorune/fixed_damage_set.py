@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 import hashlib
@@ -76,13 +77,7 @@ class FixedDamageSetRecipient:
         )
 
     def to_dict(self) -> dict[str, str | None]:
-        return {
-            "kind": self.kind,
-            "ref": self.ref,
-            "controller": self.controller,
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 @dataclass(frozen=True, slots=True)

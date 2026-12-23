@@ -1,5 +1,7 @@
 """Mode-locked native exact-X targets and single 2X life events."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -28,22 +30,20 @@ ORACLE = ("Choose one —\n"
 
 
 class AnnouncedXModalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "announced-x-modal.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "announced-x-modal-cards.json",
-            "cast-target-copy-cards.json", "state-qualified-zone-cards.json",
-            "ability-source-counter-cards.json", "counter-prohibition-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Announced X modal", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='announced-x-modal.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'announced-x-modal-cards.json',
+            'cast-target-copy-cards.json',
+            'state-qualified-zone-cards.json',
+            'ability-source-counter-cards.json',
+            'counter-prohibition-cards.json',
+        ),
+        deck_name='Announced X modal',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_compiler_and_binding_require_closed_modes_and_original_x_ownership(self):
         record = replace(query_record(ORACLE), type_line="Instant", mana_cost="{X}{W}{W}")
@@ -82,8 +82,7 @@ class AnnouncedXModalTests(InheritedNativeFixture, unittest.TestCase):
     def start(self, game, spell, x, *support):
         for card in (spell, *support):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": x, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": x, "W": 2})
 
     def command(self, game, spell, mode, x, targets):
         self.priority(game, "A")
@@ -91,8 +90,7 @@ class AnnouncedXModalTests(InheritedNativeFixture, unittest.TestCase):
         return {"action_id": action["id"], "modes": [mode], "x": x, "targets": targets, "pay": "auto"}
 
     def accepted(self, game, command):
-        receipt = game.act("pilot:A", command)
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, game.act, "pilot:A", command)
         item = game.state.stack[-1]
         self.assertEqual(command["modes"], item.modes)
         self.assertEqual(command["x"], item.x_value)
@@ -163,8 +161,7 @@ class AnnouncedXModalTests(InheritedNativeFixture, unittest.TestCase):
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["D"]), (decision.kind, decision.actors))
         game = self.replay(game, load=True)
-        acknowledge = game.act("pilot:D", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(acknowledge.ok, acknowledge.summary)
+        acknowledge = scenario.accepted_action(self, game.act, "pilot:D", {"action_id": "choose", "targets": ["C"]})
         copy = game.state.stack[-1]
         self.assertEqual(("spell_copy", "D", [LIFE_MODE], 3, ["C"]),
                          (copy.kind, copy.controller, copy.modes, copy.x_value, copy.targets))

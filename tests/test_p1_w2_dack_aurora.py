@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import os
 import re
@@ -187,9 +188,7 @@ class P1W2DackAuroraTests(InheritedNativeFixture, unittest.TestCase):
         alpha = self.add(game.engine, "P112 Bear Alpha", zone="library", ref="dack-alpha")
         self.add(game.engine, "P112 Blank Sorcery", zone="library", ref="dack-sorcery")
         hidden = self.add(game.engine, "Generic Bound Body", seat="D", zone="hand", ref="dack-hidden")
-        self.assert_closed(game, dack)
-        self.prepare(game, mana={"C": 4, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, dack, mana={"C": 4, "W": 2})
         before_shuffles = game.state.players["A"].stats.get("shuffle_count", 0)
 
         self.cast(game, "A", dack)
@@ -275,9 +274,7 @@ class P1W2DackAuroraTests(InheritedNativeFixture, unittest.TestCase):
         bear = self.add(game.engine, "P112 Bear Alpha", zone="library", ref="aurora-bear")
         sorcery = self.add(game.engine, "P112 Blank Sorcery", zone="library", ref="aurora-sorcery")
         hidden = self.add(game.engine, "Generic Bound Body", seat="D", zone="hand", ref="aurora-hidden")
-        self.assert_closed(game, aurora)
-        self.prepare(game, mana={"C": 6, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, aurora, mana={"C": 6, "G": 1})
 
         self.cast(game, "A", aurora)
         self.resolve_top(game)

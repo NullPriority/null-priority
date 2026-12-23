@@ -9,6 +9,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _dwarves(query, actor):
@@ -48,21 +49,19 @@ class DwarfEquipmentChoiceHandler:
         else:
             candidates = {}
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("There are no eligible objects for this instruction"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="There are no eligible objects for this instruction",
             )
         choose_dwarf = recipient is None
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=("Choose a Dwarf you control." if choose_dwarf else
-                        "Choose any Equipment you control to attach to this Dwarf."),
-                choice=ObjectChoice("cards", tuple(sorted(candidates)), ("battlefield",),
-                                    minimum=1 if choose_dwarf else 0,
-                                    maximum=1 if choose_dwarf else len(candidates), optional=not choose_dwarf),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": OPERATION,
-                                          **({"recipient": recipient} if not choose_dwarf else {})}),
-            ),
+        return requested_preparation(
+            prompt=("Choose a Dwarf you control." if choose_dwarf else
+                    "Choose any Equipment you control to attach to this Dwarf."),
+            choice=ObjectChoice("cards", tuple(sorted(candidates)), ("battlefield",),
+                                minimum=1 if choose_dwarf else 0,
+                                maximum=1 if choose_dwarf else len(candidates), optional=not choose_dwarf),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": OPERATION,
+                                      **({"recipient": recipient} if not choose_dwarf else {})}),
             continuation_effect=FrozenMap({**effect, "candidates": candidates}),
         )
 

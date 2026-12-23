@@ -433,10 +433,7 @@ def _build_wired_node(
         runtime_coverage=runtime_coverage,
         mechanics=mechanics,
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
         linked_static_paragraph=linked_static_paragraph,
     )
 

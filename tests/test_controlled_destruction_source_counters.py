@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -40,24 +41,18 @@ TRIGGER_TEXT = (
 
 
 class ControlledDestructionSourceCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-destruction-source-counters.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "scryfall-exact-lists.json",
-            fixtures / "announced-destruction-controller-tokens-cards.json",
-            fixtures / "trigger-view-equivalence-cards.json",
-            fixtures / "combat-removal-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Grouped source reward", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controlled-destruction-source-counters.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "scryfall-exact-lists.json",
+            "announced-destruction-controller-tokens-cards.json",
+            "trigger-view-equivalence-cards.json",
+            "combat-removal-cards.json",
+        ),
+        deck_name="Grouped source reward",
+        land="Generic Bound Plains",
+    )
 
     def test_complete_grouped_trigger_and_withdrawal_close_exactly(self):
         card = replace(query_record(TRIGGER_TEXT), type_line="Artifact — Vehicle", power="4", toughness="3")

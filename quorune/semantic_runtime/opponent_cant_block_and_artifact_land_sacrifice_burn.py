@@ -102,16 +102,7 @@ OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_INTENT_TYPES: tuple[type[An
 # ---------------------------------------------------------------------------
 
 
-def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    if isinstance(cards, (list, tuple)):
-        return list(cards)
-    return []
+from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
 
 
 def _card_ref(card: Any) -> str:

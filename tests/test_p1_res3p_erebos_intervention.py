@@ -1,4 +1,5 @@
 """P1 slice W18 Wave 2: Erebos's Intervention (twice-X cardinality + closed modal owner)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -153,8 +154,7 @@ class ErebosInterventionTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
 
         cmd = self._cast(game, spell, SHRINK_MODE, 2, [target.ref])
-        res = game.act("pilot:A", cmd)
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:A", cmd)
         self.resolve_top(game)
 
         self.assertEqual(1, game.engine._numeric_stat(target.object_id, "power"))
@@ -175,19 +175,16 @@ class ErebosInterventionTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, spell)
         for c in (g3, g4, g5):
             self.assert_closed(game, c)
-        self.prepare(game, mana={"C": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 1})
 
         # Reject 5 targets when X=2 (max is 2*2=4).
         cmd = self._cast(game, spell, GRAVEYARD_EXILE_MODE, 2, [g1.ref, g2.ref, g3.ref, g4.ref, g5.ref])
         before = authoritative_state_hash(game.state)
-        bad = game.act("pilot:A", cmd)
-        self.assertFalse(bad.ok)
+        bad = scenario.rejected_action_without_message(self, game.act, "pilot:A", cmd)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
         # Exile 3 targets (<= 4) across two graveyards.
-        res = game.act("pilot:A", {**cmd, "targets": [g1.ref, g2.ref, g3.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:A", {**cmd, "targets": [g1.ref, g2.ref, g3.ref]})
         self.resolve_top(game)
 
         for card in (g1, g2, g3):
@@ -202,17 +199,13 @@ class ErebosInterventionTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(18280003)
         spell = self.add(game.engine, CARD, zone="hand")
         g1 = self.add(game.engine, "Plains", seat="B", zone="graveyard")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"B": 1})
 
         cmd = self._cast(game, spell, GRAVEYARD_EXILE_MODE, 0, [g1.ref])
         before = authoritative_state_hash(game.state)
-        bad = game.act("pilot:A", cmd)
-        self.assertFalse(bad.ok)
+        bad = scenario.rejected_action_without_message(self, game.act, "pilot:A", cmd)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
-        res = game.act("pilot:A", {**cmd, "targets": []})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:A", {**cmd, "targets": []})
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[g1.object_id].zone)

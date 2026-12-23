@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -225,8 +226,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             and session.state.pending_decision.kind == "mulligan.declare"
         ):
             for principal in list(session.pending_principals()):
-                result = session.act(principal, {"a": "keep"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         return session
 
     @staticmethod
@@ -478,7 +478,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             and action.get("card") == commander.ref
         )
         self.assertIn("The Sackville-Bagginses", projected_cast["label"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action": "cast",
@@ -487,7 +487,6 @@ class BasicLandTypeManaTests(unittest.TestCase):
                 "auto_pay": True,
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", commander.zone)
         self.assertTrue(citadel.tapped)
         self.assertTrue(agadeem.tapped)
@@ -509,7 +508,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action": "cast",
@@ -518,7 +517,6 @@ class BasicLandTypeManaTests(unittest.TestCase):
                 "auto_pay": True,
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(citadel.tapped)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "urborg-replay"
@@ -545,8 +543,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             if action.get("source") == citadel.ref
             and action.get("ability") == "intrinsic_swamp"
         )
-        result = session.act("pilot:A", {"action_id": activate["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": activate["id"]})
         self.assertTrue(citadel.tapped)
         self.assertEqual(1, engine.state.players["A"].mana_pool["B"])
 
@@ -556,8 +553,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             for action in legal["actions"]
             if action.get("action") == "undo_mana"
         )
-        result = session.act("pilot:A", {"action_id": undo["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": undo["id"]})
         self.assertFalse(citadel.tapped)
         self.assertEqual(0, engine.state.players["A"].mana_pool["B"])
 
@@ -580,10 +576,9 @@ class BasicLandTypeManaTests(unittest.TestCase):
             if action.get("source") == swamp.ref
             and action.get("mana_ability") is True
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": activate["id"]}
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(swamp.tapped)
         self.assertEqual(1, engine.state.players["A"].mana_pool["B"])
 
@@ -593,8 +588,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             for action in legal["actions"]
             if action.get("action") == "undo_mana"
         )
-        result = session.act("pilot:A", {"action_id": undo["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": undo["id"]})
         self.assertFalse(swamp.tapped)
         self.assertEqual(0, engine.state.players["A"].mana_pool["B"])
 

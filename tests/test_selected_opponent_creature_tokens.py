@@ -1,5 +1,6 @@
 """Strive announces distinct opponents, then counts their live creatures once."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,26 +25,20 @@ PROFILE = "commander_review"
 
 
 class SelectedOpponentCreatureTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "opponent-creatures.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/selected-opponent-creature-token-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Selected opponent creature tokens", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-creatures.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "selected-opponent-creature-token-cards.json",
+        ),
+        deck_name="Selected opponent creature tokens",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def ready(self, game, spell, **mana):
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana=mana)
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)

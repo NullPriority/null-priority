@@ -1,5 +1,7 @@
 """Both casting origins require the same artifact-or-creature sacrifice."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -44,11 +46,7 @@ class EvisceratorsInsightTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "eviscerators-insight.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(INSIGHT, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name="Eviscerator's Insight", land='Generic Bound Plains')
 
     def test_eviscerators_insight_pays_sacrifice_on_both_origin_paths(self):
         game = self.session(4463335)
@@ -57,9 +55,7 @@ class EvisceratorsInsightTests(InheritedNativeFixture, unittest.TestCase):
         creature = self.add(game.engine, "Grizzly Bears", ref="insight-creature-price")
         land = self.add(game.engine, "Generic Bound Plains", ref="insight-invalid-land")
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="insight-foreign-creature")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 5, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 5, "B": 2})
         for mode, price, amount, destination in (
             ("normal", artifact, 1, "graveyard"),
             (FLASHBACK_CAST_OPTION_ID, creature, 4, "exile"),

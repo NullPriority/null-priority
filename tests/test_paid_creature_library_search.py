@@ -1,4 +1,5 @@
 """A real paid-creature cast seals its private upper bound through replay."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -24,19 +26,16 @@ from scripts.update_capability_evidence import build_index
 
 
 class PaidCreatureLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "paid-creature-search.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/paid-creature-search-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid creature search", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="paid-creature-search.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "paid-creature-search-cards.json",
+        ),
+        deck_name="Paid creature search",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_exact_source_and_dependency_withdrawal(self):
         original = self.db.lookup("Eldritch Evolution")
@@ -79,9 +78,7 @@ class PaidCreatureLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         if enter_replacement:
             self.add(game.engine, "Orb of Dreams", ref="evolution-entry-orb")
             self.add(game.engine, "Archelos, Lagoon Mystic", seat="C", ref="evolution-entry-archelos")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "G": 2})
         return game, spell, paid, foreign, good, high
 
     def cast_with_paid_creature(self, game, spell, paid, foreign, *, displaced):

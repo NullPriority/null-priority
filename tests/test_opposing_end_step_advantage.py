@@ -1,4 +1,6 @@
 """Independent current opposing-end-step creature and land checks with exact replay."""
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -218,23 +220,21 @@ class OpponentEndStepLossFreeCounterTests(InheritedNativeFixture, unittest.TestC
 
 
 class OpposingEndStepAdvantageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "opposing-end-step.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "opposing-end-step-advantage-cards.json",
-            "state-qualified-zone-cards.json", "activated-self-transform-cards.json",
-            "ability-source-counter-cards.json", "colorless-nonland-target-cards.json",
-            "controller-turn-basic-land-threshold-power-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Opposing end-step comparisons", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='opposing-end-step.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'opposing-end-step-advantage-cards.json',
+            'state-qualified-zone-cards.json',
+            'activated-self-transform-cards.json',
+            'ability-source-counter-cards.json',
+            'colorless-nonland-target-cards.json',
+            'controller-turn-basic-land-threshold-power-cards.json',
+        ),
+        deck_name='Opposing end-step comparisons',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_compiles_independent_exact_conditions_and_current_result_bindings(self):
         pinned = self.db.lookup(CARD, fuzzy=False)
@@ -281,8 +281,7 @@ class OpposingEndStepAdvantageTests(InheritedNativeFixture, unittest.TestCase):
         for _ in range(8):
             if game.state.step == "end_step":
                 return
-            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         self.fail("Did not reach the end-step occurrence")
 
     def seed(self, seed, *, b_creatures=2, b_lands=2):
@@ -313,13 +312,11 @@ class OpposingEndStepAdvantageTests(InheritedNativeFixture, unittest.TestCase):
                 return pending
             if not any(item.ref == current for item in game.state.stack):
                 return None
-            receipt = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(receipt.ok, receipt.summary)
+            receipt = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         self.fail("Top end-step instruction failed to finish")
 
     def choice(self, game, choices):
-        answer = game.act("pilot:A", {"action_id": "choose", **choices})
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", **choices})
 
     def test_priority_response_removes_only_the_creature_result_then_searches_tapped_plains(self):
         game, keeper, creatures = self.seed(60345131, b_lands=4)
@@ -355,8 +352,7 @@ class OpposingEndStepAdvantageTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(wrong_land.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertNotIn(selected.ref, json.dumps(game.packet("pilot:B", full=True)))
-        rejected = game.act("pilot:B", {"action_id": "choose", **args})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, game.act, "pilot:B", {"action_id": "choose", **args})
         self.assertEqual(before, authoritative_state_hash(game.state))
         before_shuffles = game.state.players["A"].stats.get("shuffle_count", 0)
         self.choice(game, args)

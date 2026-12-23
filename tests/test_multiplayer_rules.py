@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 import uuid
 
@@ -105,8 +106,7 @@ class MultiplayerRuleTests(unittest.TestCase):
         engine.create_token("A", name="Mishra, Eminent One", copy_of=original_ref, reason="test copy")
         self.assertTrue(engine._stabilize())
         self.assertEqual("state.legend", engine.state.pending_decision.kind)
-        result = session.act("pilot:A", {"a": "choose", "card": original_ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "choose", "card": original_ref})
         battlefield_legends = [oid for oid in engine.state.players["A"].zones["battlefield"] if engine.display_name(oid) == "Mishra, Eminent One"]
         self.assertEqual(1, len(battlefield_legends))
 
@@ -215,8 +215,7 @@ class MultiplayerRuleTests(unittest.TestCase):
                     self.assertFalse(failed.ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 self.assertEqual([principal], list(session.pending_principals()))
-            result = session.act(principal, response)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, response)
         self.assertEqual(["graveyard"] * 3, [session.state.cards[key].zone for key in identities])
 
     def test_apnap_round_rejects_skipped_or_repeated_seats(self):
@@ -354,7 +353,7 @@ class MultiplayerRuleTests(unittest.TestCase):
         engine.state.phase_index = 5
         engine._enter_step()
         self.assertEqual("combat.attackers", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -364,7 +363,6 @@ class MultiplayerRuleTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             {first: "B", second: "C"},
             {

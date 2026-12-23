@@ -1,4 +1,5 @@
 """Typed public creature counts at instruction resolution."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_public_history_queries as history_controls
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -127,22 +129,19 @@ class QualifiedLiveCreatureCountTests(unittest.TestCase):
 
 
 class QualifiedLiveCreatureCountActionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / 'qualified-live-creatures.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/conditioned-multi-event-cards.json',
-            ROOT / 'tests/fixtures/creature-power-multiple-cards.json',
-            ROOT / 'tests/fixtures/qualified-live-creature-count-cards.json',
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Qualified live creature counts', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20),
-        ], ['Generic Bound Commander'])
+    setUpClass = native_database_setup(
+        filename="qualified-live-creatures.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "conditioned-multi-event-cards.json",
+            "creature-power-multiple-cards.json",
+            "qualified-live-creature-count-cards.json",
+        ),
+        deck_name="Qualified live creature counts",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+        land_count=20,
+    )
 
     def test_original_goliath_draw_counts_response_and_earlier_counters(self):
         session = self.session(608_208_221)
@@ -164,13 +163,11 @@ class QualifiedLiveCreatureCountActionTests(InheritedNativeFixture, unittest.Tes
         self.assertFalse(binding['strict'])
         self.assertIn('capability:undeclared_runtime_dependency:' + LIVE_QUALIFIED_CREATURE_COUNT_CAPABILITY,
                       binding['blockers'])
-        self.prepare(session, mana={'C': 4, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'G': 1})
         before = set(session.state.players['A'].zones['hand'])
         action = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                       if row['id'].startswith(f'activate:{source.ref}:'))
-        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.cast_for(session, 'B', response, [bear.ref])
         self.resolve_top(session)
         self.assertEqual(2, session.engine._numeric_stat(source.object_id, 'power'))
@@ -194,14 +191,11 @@ class QualifiedLiveCreatureCountActionTests(InheritedNativeFixture, unittest.Tes
         self.add(session.engine, 'Grizzly Bears', ref='creature-without-counters')
         opponent = self.add(session.engine, 'Grizzly Bears', seat='C', ref='opposing-countered-creature')
         opponent.counters['+1/+1'] = 1
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4, 'G': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4, 'G': 2})
         before = len(session.state.players['A'].zones['hand'])
         action = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                       if row['id'].startswith(f'activate:{source.ref}:'))
-        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(3, session.state.cards[source.object_id].counters['+1/+1'])
         self.assertEqual(before + 2, len(session.state.players['A'].zones['hand']))
@@ -223,8 +217,7 @@ class QualifiedLiveCreatureCountActionTests(InheritedNativeFixture, unittest.Tes
             attach_objects(session.state.cards, source, recipient, source_timestamp=source.zone_timestamp,
                            players=session.state.players)
             self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         before = len(session.state.players['A'].zones['hand'])
 
         self.attack(session, [(attacker, 'B')])
@@ -246,9 +239,7 @@ class QualifiedLiveCreatureCountActionTests(InheritedNativeFixture, unittest.Tes
                 self.add(session.engine, 'Serra Angel', seat='B')
                 if expected:
                     self.add(session.engine, 'Vampire Nighthawk', seat='D', ref='opposing-black-creature')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 3, 'G': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 3, 'G': 1})
                 before = len(session.state.players['A'].zones['hand'])
                 self.cast(session, 'A', source)
                 self.assertIsNone(self.resolve(session))
@@ -266,8 +257,7 @@ class QualifiedLiveCreatureCountActionTests(InheritedNativeFixture, unittest.Tes
         shield = self.add(session.engine, 'Healing Salve', seat='B', zone='hand')
         self.add(session.engine, 'Island', seat='B')
         self.add(session.engine, 'Generic Bound Plains', seat='B')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         for card in (source, bounce, shield):
             self.assert_closed(session, card)
         private = session.state.cards[session.state.players['D'].zones['hand'][0]].ref
@@ -282,8 +272,7 @@ class QualifiedLiveCreatureCountActionTests(InheritedNativeFixture, unittest.Tes
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:C', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:B', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', command)
         self.resolve_top(session)
         self.assertEqual([40, 40, 40, 40], [session.state.players[seat].life for seat in 'ABCD'])
 
@@ -310,9 +299,7 @@ class QualifiedLiveCreatureCountActionTests(InheritedNativeFixture, unittest.Tes
         removed.counters['charge'] = 1
         bounce = self.add(session.engine, 'Unsummon', seat='B', zone='hand')
         self.add(session.engine, 'Island', seat='B')
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
 
         self.attack(session, [(source, 'B')])
         self.target(session, 'A', [target.ref])
@@ -337,9 +324,7 @@ class QualifiedLiveCreatureCountActionTests(InheritedNativeFixture, unittest.Tes
                 growth = self.add(session.engine, 'Giant Growth', zone='hand')
                 bounce = self.add(session.engine, 'Unsummon', seat='B', zone='hand')
                 self.add(session.engine, 'Island', seat='B')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 2, 'U': 1, 'G': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'U': 1, 'G': 1})
                 self.cast_for(session, 'A', growth, [source.ref])
                 self.resolve_top(session)
                 power = session.engine._numeric_stat(source.object_id, 'power')
@@ -370,9 +355,7 @@ class QualifiedLiveCreatureCountActionTests(InheritedNativeFixture, unittest.Tes
         high = self.add(session.engine, 'Serra Angel', ref='avalanche-high')
         low = self.add(session.engine, 'Grizzly Bears', ref='avalanche-low')
         opponent = self.add(session.engine, 'Serra Angel', seat='C', ref='avalanche-opponent')
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={'C': 4, 'G': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={'C': 4, 'G': 2})
         count = len(session.state.players['A'].zones['hand'])
         self.cast(session, 'A', spell)
         self.assertEqual(count - 1, len(session.state.players['A'].zones['hand']))

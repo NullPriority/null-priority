@@ -16,15 +16,18 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoicePreparation, SemanticChoiceCompletion,
     SemanticChoiceRequest, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _automatic(effect, context, spec, hands, selected):
     players = tuple(context.query.apnap_order) if spec.scope is Scope.ALL_PLAYERS else (context.actor,)
     intent = HandLibraryRedrawIntent(context.stack_controller,players,spec,hands,selected,context.stack_label)
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
-        auto_continue=AutoContinue(reason='Hand returns commit before result-bound draws',
-                                  player_draws_from_result=HandLibraryResultDraws(0,offset=spec.draw_offset)))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intent=intent,
+        reason='Hand returns commit before result-bound draws',
+        player_draws_from_result=HandLibraryResultDraws(0,offset=spec.draw_offset),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +56,7 @@ class HandLibraryRedrawHandler:
             if not hands:
                 if spec.scope is not Scope.EVENT_PLAYER:
                     raise ValueError('Hand redraw has no represented recipients')
-                return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue(reason='Draw-step participant left'))
+                return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Draw-step participant left')
             players = tuple(context.query.apnap_order) if spec.scope is Scope.ALL_PLAYERS else (context.actor,)
             if set(hands) != set(players):
                 raise ValueError('Hand redraw snapshot recipients changed')
@@ -72,18 +75,18 @@ class HandLibraryRedrawHandler:
             if len(players) != 1 or context.actor not in context.query.active_seats:
                 raise ValueError('Private hand selection requires its active owner')
             minimum = len(rows) if spec.selection is Selection.ALL else 0
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=('Choose cards from your hand and order them bottom card first.' if spec.placement is Placement.BOTTOM
-                            else 'Choose any number of cards from your hand to shuffle into your library.'),
-                    choice=ObjectChoice(field_name='cards',legal_refs=tuple(row.ref for row in rows),zones=('hand',),
-                        minimum=minimum,maximum=len(rows),optional=spec.selection is Selection.ANY,
-                        visibility='actor_private',owner_relation='actor',
-                        schema_extras=FrozenMap({'order':'bottom_to_top'} if spec.placement is Placement.BOTTOM else {})),
-                    public_context=FrozenMap({'stack':context.stack_ref,'operation':OP,
-                        'objects':[{'id':row.ref,'name':row.printed_name} for row in rows]})),
+            return requested_preparation(
+                prompt=('Choose cards from your hand and order them bottom card first.' if spec.placement is Placement.BOTTOM
+                        else 'Choose any number of cards from your hand to shuffle into your library.'),
+                choice=ObjectChoice(field_name='cards',legal_refs=tuple(row.ref for row in rows),zones=('hand',),
+                    minimum=minimum,maximum=len(rows),optional=spec.selection is Selection.ANY,
+                    visibility='actor_private',owner_relation='actor',
+                    schema_extras=FrozenMap({'order':'bottom_to_top'} if spec.placement is Placement.BOTTOM else {})),
+                public_context=FrozenMap({'stack':context.stack_ref,'operation':OP,
+                    'objects':[{'id':row.ref,'name':row.printed_name} for row in rows]}),
                 continuation_effect=FrozenMap({**base,'_choice_actor':context.actor,'_hands':hands,
-                    '_hand_incarnations':{row.ref:row.logical_object_id for row in rows},'_stack_label':context.stack_label}))
+                    '_hand_incarnations':{row.ref:row.logical_object_id for row in rows},'_stack_label':context.stack_label}),
+            )
         except (ValueError,TypeError,KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
 

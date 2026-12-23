@@ -1,5 +1,6 @@
 """Actual monarch tenure changes feed an ordinary triggered sacrifice."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,24 +25,17 @@ PROFILE = "commander_review"
 
 
 class MonarchTransitionSacrificeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "monarch-transition-sacrifice.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/monarch-transition-sacrifice-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Monarch transition", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="monarch-transition-sacrifice.sqlite3",
+        sources=("monarch-transition-sacrifice-cards.json",),
+        deck_name="Monarch transition",
+    )
 
     def start(self, game, *cards, mana=None):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def sacrifice(self, game, seat, card):
         choice = self.resolve(game)
@@ -52,8 +47,7 @@ class MonarchTransitionSacrificeTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
         self.replay(game, load=True)
@@ -116,8 +110,7 @@ class MonarchTransitionSacrificeTests(InheritedNativeFixture, unittest.TestCase)
                     else:
                         self.assertEqual("priority", decision.kind)
                         command = {"action_id": "pass"}
-                    result = game.act(game.pending_principals()[0], command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
                 else:
                     self.fail("The real title transfer did not produce its ordinary target")
                 self.assertEqual("A", game.state.monarch)

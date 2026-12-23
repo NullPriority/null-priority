@@ -15,6 +15,7 @@ from ..semantic_runtime.tokens_counters_08_runtime import (
     SYNTH_ATTACK_OP,
     SynthAttackExileChoiceIntent,
 )
+from .model import prepare_choice_request
 from .model import (
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -49,6 +50,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_13_runtime import (
     GEOMETRIC_NEXUS_CHARGE_CAPABILITY,
     GEOMETRIC_NEXUS_CHARGE_HANDLER_ID,
@@ -171,19 +173,17 @@ class SynthAttackExileChoiceHandler:
             if exiled_ref is not None
             else f"Your library was empty. Get {{E}}{{E}} ({energy} energy counters)?"
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt,
-                choice=ScalarChoice(
-                    "get_energy",
-                    legal_values=(True, False),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "energy": energy,
-                        "exiled_card_ref": exiled_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=ScalarChoice(
+                "get_energy",
+                legal_values=(True, False),
+            ),
+            public_context=FrozenMap(
+                {
+                    "energy": energy,
+                    "exiled_card_ref": exiled_ref,
+                }
             ),
             continuation_effect=continuation_effect,
             preparation_intents=tuple(pre_intents),
@@ -225,7 +225,7 @@ class SynthAttackExileChoiceHandler:
                 else "Synth Eradicator"
             ),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # === p2_b3_45_choices ===
@@ -270,25 +270,23 @@ class DenryKlinEntersWithChoiceHandler:
                 "_source_ref": source_ref,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{DENRY_KLIN_NAME}: Choose a counter kind to enter with "
-                    "(+1/+1, first strike, or vigilance)."
-                ),
-                choice=ScalarChoice(
-                    field_name="counter_kind",
-                    legal_values=DENRY_KLIN_COUNTER_CHOICES,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": DENRY_KLIN_NAME,
-                        "source_ref": source_ref,
-                        "legal_counters": DENRY_KLIN_COUNTER_CHOICES,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{DENRY_KLIN_NAME}: Choose a counter kind to enter with "
+                "(+1/+1, first strike, or vigilance)."
+            ),
+            choice=ScalarChoice(
+                field_name="counter_kind",
+                legal_values=DENRY_KLIN_COUNTER_CHOICES,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": DENRY_KLIN_NAME,
+                    "source_ref": source_ref,
+                    "legal_counters": DENRY_KLIN_COUNTER_CHOICES,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -317,16 +315,13 @@ class DenryKlinEntersWithChoiceHandler:
             raise SemanticChoiceError(
                 f"Invalid counter choice {chosen!r}; must be one of {DENRY_KLIN_COUNTER_CHOICES}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                DenryKlinEntersWithIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    counter_kind=chosen,
-                    reason=DENRY_KLIN_NAME,
-                ),
+        return intent_completion(
+            intent=DenryKlinEntersWithIntent(
+                actor=actor,
+                source_ref=source_ref,
+                counter_kind=chosen,
+                reason=DENRY_KLIN_NAME,
             ),
-            prepend_effects=(),
         )
 
 
@@ -387,15 +382,12 @@ class DenryKlinEtbTriggerChoiceHandler:
             lki_counters=tuple(lki_counters),
             reason=DENRY_KLIN_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=(
-                    f"{DENRY_KLIN_NAME}: copy each kind and number of counters "
-                    f"onto entering nontoken creature {target_creature_ref}."
-                ),
+            intent=intent,
+            reason=(
+                f"{DENRY_KLIN_NAME}: copy each kind and number of counters "
+                f"onto entering nontoken creature {target_creature_ref}."
             ),
         )
 
@@ -454,49 +446,45 @@ class ExoticPetsChoiceHandler:
             }
         )
         if token_refs:
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{EXOTIC_PETS_NAME}: Choose which Fish token receives "
-                        f"a {next_kind} counter."
-                    ),
-                    choice=ObjectChoice(
-                        "token",
-                        token_refs,
-                        ("battlefield",),
-                        minimum=1,
-                        maximum=1,
-                        optional=False,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": EXOTIC_PETS_NAME,
-                            "token_refs": token_refs,
-                            "counter_kind": next_kind,
-                        }
-                    ),
-                ),
-                continuation_effect=continuation,
-            )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
+            return requested_preparation(
                 prompt=(
-                    f"{EXOTIC_PETS_NAME}: Choose which Fish token (fish_1 or fish_2) "
-                    f"receives a {next_kind} counter."
+                    f"{EXOTIC_PETS_NAME}: Choose which Fish token receives "
+                    f"a {next_kind} counter."
                 ),
-                choice=ScalarChoice(
-                    field_name="token_slot",
-                    legal_values=("fish_1", "fish_2"),
-                    value_type="string",
-                    nonempty=True,
+                choice=ObjectChoice(
+                    "token",
+                    token_refs,
+                    ("battlefield",),
+                    minimum=1,
+                    maximum=1,
+                    optional=False,
                 ),
                 public_context=FrozenMap(
                     {
                         "card_name": EXOTIC_PETS_NAME,
-                        "token_refs": ("fish_1", "fish_2"),
+                        "token_refs": token_refs,
                         "counter_kind": next_kind,
                     }
                 ),
+                continuation_effect=continuation,
+            )
+        return requested_preparation(
+            prompt=(
+                f"{EXOTIC_PETS_NAME}: Choose which Fish token (fish_1 or fish_2) "
+                f"receives a {next_kind} counter."
+            ),
+            choice=ScalarChoice(
+                field_name="token_slot",
+                legal_values=("fish_1", "fish_2"),
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": EXOTIC_PETS_NAME,
+                    "token_refs": ("fish_1", "fish_2"),
+                    "counter_kind": next_kind,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -536,13 +524,10 @@ class ExoticPetsChoiceHandler:
                 counter_assignments=assignments,
                 reason=EXOTIC_PETS_NAME,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{EXOTIC_PETS_NAME}: create two 1/1 blue unblockable Fish tokens.",
-                ),
+                intent=intent,
+                reason=f"{EXOTIC_PETS_NAME}: create two 1/1 blue unblockable Fish tokens.",
             )
 
         return self._build_request(effect, actor, token_refs, remaining, assignments)
@@ -600,20 +585,16 @@ class ExoticPetsChoiceHandler:
                 "_assignments": updated_assignments,
             }
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(follow_up),),
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ExoticPetsIntent(
-                    actor=actor,
-                    token_refs=out_token_refs,
-                    counter_assignments=updated_assignments,
-                    reason=EXOTIC_PETS_NAME,
-                ),
+        return intent_completion(
+            intent=ExoticPetsIntent(
+                actor=actor,
+                token_refs=out_token_refs,
+                counter_assignments=updated_assignments,
+                reason=EXOTIC_PETS_NAME,
             ),
-            prepend_effects=(),
         )
 
 
@@ -768,10 +749,9 @@ class WildEndeavorChoiceHandler:
         land_limit = die_results[1 - chosen_index]
         candidates = legal_basic_land_library_refs(context, actor)
         if not candidates or land_limit <= 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(continuation),
-                auto_continue=AutoContinue(reason="no_basic_lands_to_find"),
+                reason="no_basic_lands_to_find",
             )
         maximum = min(land_limit, len(candidates))
         request = SemanticChoiceRequest(
@@ -843,15 +823,13 @@ class WildEndeavorChoiceHandler:
                 raise SemanticChoiceError(
                     f"Wild Endeavor selected ref is not a legal basic land in library: {ref}"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                WildEndeavorIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    die_results=(r0, r1),
-                    chosen_index=idx,
-                    selected_land_refs=selected,
-                ),
+        return intent_completion(
+            intent=WildEndeavorIntent(
+                actor=actor,
+                source_ref=source_ref,
+                die_results=(r0, r1),
+                chosen_index=idx,
+                selected_land_refs=selected,
             ),
         )
 
@@ -911,10 +889,9 @@ class GeometricNexusChargeTriggerChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b4_19_version") != 1:
             raise SemanticChoiceError("Unsupported p2_b4_19_version for Geometric Nexus")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            auto_continue=AutoContinue(reason="geometric_nexus_charge_counters"),
+            reason="geometric_nexus_charge_counters",
         )
 
     def complete(
@@ -929,14 +906,12 @@ class GeometricNexusChargeTriggerChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         spell_ref = str(effect.get("_spell_ref") or "")
         mana_value = max(0, int(effect.get("_mana_value") or 0))
-        return SemanticChoiceCompletion(
-            intents=(
-                GeometricNexusChargeTriggerIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    mana_value=mana_value,
-                    spell_ref=spell_ref,
-                ),
+        return intent_completion(
+            intent=GeometricNexusChargeTriggerIntent(
+                actor=actor,
+                source_ref=source_ref,
+                mana_value=mana_value,
+                spell_ref=spell_ref,
             ),
         )
 
@@ -976,10 +951,9 @@ class GeometricNexusFractalChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b4_19_version") != 1:
             raise SemanticChoiceError("Unsupported p2_b4_19_version for Geometric Nexus")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            auto_continue=AutoContinue(reason="geometric_nexus_fractal_token"),
+            reason="geometric_nexus_fractal_token",
         )
 
     def complete(
@@ -993,13 +967,11 @@ class GeometricNexusFractalChoiceHandler:
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         removed = max(0, int(effect.get("_removed_charge_counters") or 0))
-        return SemanticChoiceCompletion(
-            intents=(
-                GeometricNexusFractalIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    removed_charge_counters=removed,
-                ),
+        return intent_completion(
+            intent=GeometricNexusFractalIntent(
+                actor=actor,
+                source_ref=source_ref,
+                removed_charge_counters=removed,
             ),
         )
 
@@ -1081,7 +1053,7 @@ class UnsealTheNecropolisChoiceHandler:
             effect.get("source_ref") or getattr(item, "ref", "") or ""
         )
         mill_count = _nonneg_int(effect.get("mill_count"), UNSEAL_MILL_COUNT)
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{UNSEAL_THE_NECROPOLIS_NAME}: Each player mills {mill_count} cards.",
             choice=ScalarChoice(
                 field_name="action",
@@ -1096,10 +1068,6 @@ class UnsealTheNecropolisChoiceHandler:
                     "mill_count": mill_count,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1131,8 +1099,8 @@ class UnsealTheNecropolisChoiceHandler:
                 "source_ref": source_ref,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=(followup,),
         )
 
@@ -1160,13 +1128,11 @@ class UnsealTheNecropolisReturnChoiceHandler:
         )
         legal_refs = legal_graveyard_creature_cards(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_cards_in_graveyard"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creature_cards_in_graveyard",
             )
         max_return = min(UNSEAL_MAX_RETURN, len(legal_refs))
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{UNSEAL_THE_NECROPOLIS_NAME}: Return up to {max_return} creature "
                 "card(s) from your graveyard to your hand."
@@ -1178,7 +1144,6 @@ class UnsealTheNecropolisReturnChoiceHandler:
                 minimum=0,
                 maximum=max_return,
                 optional=True,
-                distinct=True,
                 owner_relation="you",
             ),
             public_context=FrozenMap(
@@ -1190,10 +1155,6 @@ class UnsealTheNecropolisReturnChoiceHandler:
                     "max_return": max_return,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1231,7 +1192,7 @@ class UnsealTheNecropolisReturnChoiceHandler:
             return_refs=selected,
             turn_sequence=_current_turn_sequence(host_or_query),
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -1257,17 +1218,13 @@ class ElrondScryCountersChoiceHandler:
         )
         scry_count = _extract_scry_count(effect, item)
         if scry_count <= 0:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_cards_looked_at_while_scrying"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_cards_looked_at_while_scrying",
             )
         legal_refs = legal_battlefield_creatures(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creatures",
             )
         max_targets = min(scry_count, len(legal_refs))
         request = SemanticChoiceRequest(
@@ -1282,7 +1239,6 @@ class ElrondScryCountersChoiceHandler:
                 minimum=0,
                 maximum=max_targets,
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1337,7 +1293,7 @@ class ElrondScryCountersChoiceHandler:
             target_refs=selected,
             turn_sequence=_current_turn_sequence(host_or_query),
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -1365,10 +1321,8 @@ class ElrondTargetDrawChoiceHandler:
         targeting_controller = str(effect.get("targeting_controller") or "")
 
         if targeting_controller and targeting_controller == controller:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="targeting_controller_not_opponent"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="targeting_controller_not_opponent",
             )
         if target_ref:
             card = _card_by_ref(host_or_query, target_ref)
@@ -1380,15 +1334,11 @@ class ElrondTargetDrawChoiceHandler:
                 or not _is_creature_card(host_or_query, card)
                 or _plus_one_counter_count(card) <= 0
             ):
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="target_not_controlled_creature_with_plus_one_counter"
-                    ),
-                    continuation_effect=FrozenMap({}),
+                return automatic_preparation(
+                    reason="target_not_controlled_creature_with_plus_one_counter",
                 )
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{ELROND_NAME}: You may draw a card.",
             choice=ScalarChoice(
                 field_name="draw",
@@ -1404,10 +1354,6 @@ class ElrondTargetDrawChoiceHandler:
                     "targeting_controller": targeting_controller,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1435,7 +1381,7 @@ class ElrondTargetDrawChoiceHandler:
             draw=draw,
             turn_sequence=_current_turn_sequence(host_or_query),
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B6_35_CHOICE_HANDLERS: tuple[Any, ...] = (

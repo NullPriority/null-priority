@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 import json
 from pathlib import Path
@@ -478,13 +479,12 @@ class PreventionTriggerStackTests(DamageReplacementPipelineBase):
 
         capability = engine.permissions.capability_for("pilot:B")
         self.assertIsNotNone(capability)
-        response = engine.submit(
+        response = scenario.accepted_action(self, engine.submit,
             token=capability.token,
             principal="pilot:B",
             action="choose",
             payload={"targets": ["A"]},
         )
-        self.assertTrue(response.ok, response.summary)
         self.assertEqual(["A"], engine.state.stack[-1].targets)
 
         engine.permissions.invalidate_current()
@@ -623,8 +623,7 @@ class PreventionTriggerStackTests(DamageReplacementPipelineBase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            response = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(response.ok, response.summary)
+            response = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertEqual(40, engine.state.players["A"].life)
         self.assertEqual(
@@ -680,8 +679,7 @@ class StaticSelfPreventionTriggerTests(InheritedNativeFixture, unittest.TestCase
         ], ["Generic Bound Commander"])
 
     def submit(self, game, seat, action, **params):
-        result = game.act(f"pilot:{seat}", {"action_id": action, **params})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": action, **params})
 
     def reject(self, game, seat, action, **params):
         before = authoritative_state_hash(game.state)
@@ -749,9 +747,7 @@ class StaticSelfPreventionTriggerTests(InheritedNativeFixture, unittest.TestCase
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="private-hand-card")
         for card in (source, second, other):
             card.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         self.submit(game, "A", "attack", attackers={source.ref: "B", second.ref: "B", other.ref: "D"})
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")

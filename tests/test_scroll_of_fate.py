@@ -1,5 +1,7 @@
 """Scroll of Fate privately chooses one original hand card and manifests it."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -24,21 +26,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class ScrollOfFateTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "scroll-of-fate.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "scroll-of-fate-cards.json"], database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Manifest from hand",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='scroll-of-fate.sqlite3',
+        sources=('bound-effect-program-cards.json', 'scroll-of-fate-cards.json'),
+        deck_name='Manifest from hand',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -57,20 +51,16 @@ class ScrollOfFateTests(InheritedNativeFixture, unittest.TestCase):
         unchosen = self.add(game.engine, "Generic Bound Body", zone="hand", ref="manifest-hand-unchosen")
         foreign = self.add(game.engine, "Grizzly Bears", zone="hand", seat="B", ref="manifest-hand-foreign")
         library = self.add(game.engine, "Grizzly Bears", zone="library", ref="manifest-hand-library")
-        self.assert_closed(game, scroll)
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, scroll, mana={"W": 1})
         offered, = [row for row in self._actions(game) if row["id"].startswith(f"activate:{scroll.ref}:")]
-        result = game.act("pilot:A", {"action_id": offered["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "pay": "auto"})
         self.assertTrue(game.state.cards[scroll.object_id].tapped)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         return game, scroll, chosen, unchosen, foreign, library
 
     def _choose(self, game, card):
-        result = game.act("pilot:A", {"action_id": "choose", "card": card.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": card.ref})
         self.assertIsNone(self.resolve(game))
         live = game.state.cards[card.object_id]
         self.assertEqual(("battlefield", "A"), (live.zone, live.controller))
@@ -103,8 +93,7 @@ class ScrollOfFateTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn("Elite Vanguard", json.dumps(game.packet("pilot:B", full=True)))
         offered, = [row for row in self._actions(game)
                     if row["id"] == f"turn-face-up:{chosen.ref}:manifest"]
-        result = game.act("pilot:A", {"action_id": offered["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "pay": "auto"})
         self.assertFalse(game.state.cards[chosen.object_id].face_down)
         self.assertEqual(1, game.engine._numeric_stat(chosen.object_id, "toughness"))
         self.replay(game, load=True)

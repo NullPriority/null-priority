@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import DB_PATH, keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.ability_fragments import (
     AbilityFragmentError,
     CounterMaximumSpec,
@@ -49,7 +50,7 @@ def maximum_record(
         "Rasputin can't have more than seven dream counters on it."
     ),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000704005",
         name="Rasputin Dreamweaver",
         mana_cost="{4}{W}{U}",
@@ -58,17 +59,9 @@ def maximum_record(
         oracle_text=oracle_text,
         power="4",
         toughness="1",
-        loyalty=None,
-        defense=None,
         colors=("U", "W"),
         color_identity=("U", "W"),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="1994-06-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

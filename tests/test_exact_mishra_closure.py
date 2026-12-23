@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 import tempfile
 from dataclasses import replace
@@ -150,7 +151,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         self.assertEqual(
             "semantic.choice", engine.state.pending_decision.kind
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -159,7 +160,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Put the selected artifact onto the battlefield.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", deployed.zone)
 
     def test_loki_scepter_temporary_control_untap_type_and_haste(self):
@@ -183,7 +183,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         self.assertEqual(
             "semantic.target", engine.state.pending_decision.kind
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -192,7 +192,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Take the opposing creature for the turn.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(engine)
         self.assertEqual("A", victim.controller)
         self.assertFalse(victim.tapped)
@@ -276,7 +275,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         self.assertEqual(
             "semantic.choice", engine.state.pending_decision.kind
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -285,7 +284,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Keep both cards on top.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
@@ -560,7 +558,7 @@ class ExactMishraClosureTests(unittest.TestCase):
             self.assertEqual(
                 "semantic.choice", engine.state.pending_decision.kind
             )
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
@@ -569,7 +567,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                     "reason": "Retarget the copied spell.",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             copied = next(
                 item
                 for item in engine.state.stack
@@ -785,7 +782,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         self.assertEqual(0, sum(engine.state.players["A"].mana_pool.values()))
         self.resolve_top(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -794,7 +791,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Move the effect to the other legal permanent.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual([second.ref], targeted.targets)
         self.assertEqual("graveyard", swat.zone)
 
@@ -845,7 +841,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
@@ -854,7 +850,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "payment": {"C": 3},
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.assertEqual("graveyard", discard.zone)
         self.assertTrue(vault.tapped)
         self.assertFalse(any(engine.state.players["A"].mana_pool.values()))
@@ -879,8 +874,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         top = [engine.state.cards[card.object_id] for card in top]
         chosen = engine.state.cards[chosen_id]
         library = engine.state.players["A"].zones["library"]
-        result = session.act("pilot:A", {"action_id": "choose", "cards": [chosen.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [chosen.ref]})
         for _ in range(8):
             if not engine.state.stack:
                 break
@@ -918,7 +912,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
@@ -927,7 +921,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "payment": {"C": 3},
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         for _ in range(8):
             if not engine.state.stack:
                 break
@@ -995,22 +988,20 @@ class ExactMishraClosureTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        activated = session.act("pilot:A", {
+        activated = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": action_id, "cost_cards": [discard.ref],
             "pay": "manual", "payment": {"C": 3},
         })
-        self.assertTrue(activated.ok, activated.summary)
         self.assertEqual("graveyard", discard.zone)
         for _ in range(8):
             if engine.state.pending_decision.kind == "semantic.choice":
                 break
             pass_current(session)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "choose", "card": top[1].ref,
             "plan": "SELECT_CARD", "reason": "Keep the selected card.",
         })
-        self.assertTrue(result.ok, result.summary)
         for _ in range(8):
             if not engine.state.stack:
                 break
@@ -1099,20 +1090,18 @@ class ExactMishraClosureTests(unittest.TestCase):
         initial_capability = engine.permissions.capability_for("pilot:A")
         self.assertIsNotNone(initial_capability)
         original_hash = authoritative_state_hash(session.state)
-        rejected = session.act("pilot:A", {
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
             "action_id": f"activate:{mindslaver.ref}:ab1", "targets": ["missing-player"],
             "pay": "manual", "payment": {"C": 4},
         })
-        self.assertFalse(rejected.ok)
         self.assertEqual(original_hash, authoritative_state_hash(session.state))
         self.assertFalse(session.commands)
-        activated = session.act("pilot:A", {
+        activated = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": f"activate:{mindslaver.ref}:ab1",
             "targets": ["B"],
             "pay": "manual",
             "payment": {"C": 4},
         })
-        self.assertTrue(activated.ok, activated.summary)
         self.assertEqual("graveyard", engine.state.cards[mindslaver.object_id].zone)
         for _ in range(60):
             delegated = engine.permissions.capability_for("pilot:A")
@@ -1142,24 +1131,21 @@ class ExactMishraClosureTests(unittest.TestCase):
             (own_view["cap"], "pilot:A"),
             (initial_capability.token, "pilot:A"),
         ):
-            rejected = engine.try_submit(
+            rejected = scenario.rejected_action_without_message(self, engine.try_submit,
                 token=token, principal=principal, action="concede",
                 payload={"confirm_concede": True},
             )
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
-        mismatched = engine.try_submit(
+        mismatched = scenario.rejected_action_without_message(self, engine.try_submit,
             token=delegated.token, principal="pilot:A", action="pass",
             payload={"action": "concede", "confirm_concede": True},
         )
-        self.assertFalse(mismatched.ok)
         self.assertIn("Payload action", mismatched.summary)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertFalse(engine.permissions.capability_for("pilot:A").consumed)
-        rejected = session.act("pilot:A", {
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
             "action_id": "concede", "confirm_concede": True,
         })
-        self.assertFalse(rejected.ok)
         self.assertEqual(accepted, len(session.commands))
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
@@ -1170,10 +1156,9 @@ class ExactMishraClosureTests(unittest.TestCase):
             self.assertNotEqual(own_view["cap"], restored["cap"])
             self.assertEqual(["concede"], restored["allow"])
             self.assertEqual(before, authoritative_state_hash(loaded.state))
-            conceded = loaded.act("pilot:B", {
+            conceded = scenario.accepted_action(self, loaded.act, "pilot:B", {
                 "action_id": "concede", "confirm_concede": True,
             })
-            self.assertTrue(conceded.ok, conceded.summary)
             self.assertFalse(loaded.state.players["B"].in_game)
             self.assertTrue(loaded.state.players["A"].in_game)
             self.assertEqual("pilot:B", loaded.commands[-1]["principal"])
@@ -1213,8 +1198,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         session.decisions.clear()
 
         def command(game, principal, payload):
-            result = game.act(principal, payload)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, payload)
 
         def priority_for(seat):
             for _ in range(120):
@@ -1333,8 +1317,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         session.decisions.clear()
 
         def command(game, principal, payload):
-            outcome = game.act(principal, payload)
-            self.assertTrue(outcome.ok, outcome.summary)
+            outcome = scenario.accepted_action(self, game.act, principal, payload)
 
         def until(game, predicate):
             for _ in range(100):
@@ -1412,7 +1395,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
@@ -1420,7 +1403,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "payment": {"C": 4},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         choices = {"semantic.choice", "replacement.order"}
         for _ in range(16):
             if engine.state.pending_decision.kind in choices:
@@ -1442,8 +1424,7 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "plan": "SELECT_TYPE",
                 "reason": "Double the Goblin Engineer trigger.",
             }
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("battlefield", throne.zone)
         self.assertIn(
             "goblin",
@@ -1504,7 +1485,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         )
         self.resolve_top(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1513,7 +1494,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Cannot pay ward.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertNotIn(targeted, engine.state.stack)
 
     def test_sundial_ends_turn_and_exiles_stack(self):
@@ -1576,7 +1556,7 @@ class ExactMishraClosureTests(unittest.TestCase):
                 semantic_events=True,
             )
             self.assertTrue(engine._stabilize())
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
@@ -1586,7 +1566,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                     "reason": "Select the draw mode.",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             self.resolve_top(engine)
             self.assertEqual(
                 before + 2,
@@ -1617,7 +1596,7 @@ class ExactMishraClosureTests(unittest.TestCase):
                 semantic_events=True,
             )
             self.assertTrue(engine._stabilize())
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
@@ -1627,7 +1606,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                     "reason": "Apply the temporary reduction.",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             self.resolve_top(engine)
             self.assertEqual(
                 5, engine._numeric_stat(target.object_id, "power")
@@ -1777,7 +1755,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         )
         self.resolve_top(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -1786,7 +1764,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Exchange two cards for two fresh draws.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(5, daretti.counters["loyalty"])
         self.assertEqual(
             before_hand, len(engine.state.players["A"].zones["hand"])
@@ -1809,7 +1786,7 @@ class ExactMishraClosureTests(unittest.TestCase):
             },
         )
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -1818,7 +1795,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Exchange the small artifact for Sol Ring.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", sacrifice.zone)
         self.assertEqual("battlefield", returned.zone)
 
@@ -1898,7 +1874,7 @@ class ExactMishraClosureTests(unittest.TestCase):
             semantic_events=True,
         )
         self.assertTrue(engine._stabilize())
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -1910,7 +1886,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Destroy one creature controlled by each player.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(engine)
         self.assertTrue(
             all(card.zone != "battlefield" for card in creatures.values())
@@ -1983,7 +1958,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
         self.assertEqual("choice.apnap", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1992,7 +1967,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Sacrifice the required creature.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertNotEqual("battlefield", victim.zone)
 
         craft_ref = engine.create_token(
@@ -2061,7 +2035,7 @@ class ExactMishraClosureTests(unittest.TestCase):
             },
         )
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -2070,8 +2044,7 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Sacrifice the two-mana artifact.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -2080,9 +2053,8 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Find the four-mana artifact.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -2091,7 +2063,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Pay the two-mana difference.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", found.zone)
         self.assertEqual("graveyard", sacrifice.zone)
 
@@ -2124,10 +2095,9 @@ class ExactMishraClosureTests(unittest.TestCase):
         session.decisions.clear()
         shuffle_count = engine.state.players["A"].stats.get("shuffle_count", 0)
 
-        cast = session.act("pilot:A", {
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": f"cast:{spell.ref}", "pay": "manual", "payment": {"U": 2},
         })
-        self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("battlefield", sacrifice.zone)
         for _ in range(12):
             if engine.state.pending_decision.kind == "semantic.choice":
@@ -2148,8 +2118,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         self.assertIn(copy_model.ref, candidate_refs)
         self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
 
-        selected = session.act("pilot:A", {"action_id": "choose", "card": found.ref})
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "card": found.ref})
         pending_hash = authoritative_state_hash(session.state)
         with tempfile.TemporaryDirectory() as directory:
             session.save(directory)
@@ -2158,8 +2127,7 @@ class ExactMishraClosureTests(unittest.TestCase):
             pending_payment = loaded.packet("pilot:A", full=True)["decision"]["ctx"]
             self.assertEqual({"GENERIC": 2}, pending_payment["cost"])
             self.assertEqual("library", loaded.state.cards[found.object_id].zone)
-            decline = loaded.act("pilot:A", {"action_id": "choose", "pay": False})
-            self.assertTrue(decline.ok, decline.summary)
+            decline = scenario.accepted_action(self, loaded.act, "pilot:A", {"action_id": "choose", "pay": False})
             self.assertEqual("graveyard", loaded.state.cards[found.object_id].zone)
             self.assertEqual("graveyard", loaded.state.cards[spell.object_id].zone)
             self.assertEqual(2, loaded.state.players["A"].mana_pool["C"])
@@ -2225,10 +2193,9 @@ class ExactMishraClosureTests(unittest.TestCase):
                 session.commands.clear()
                 session.decisions.clear()
                 shuffle_count = engine.state.players["A"].stats.get("shuffle_count", 0)
-                cast = session.act("pilot:A", {
+                cast = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": f"cast:{spell.ref}", "pay": "manual", "payment": {"U": 2},
                 })
-                self.assertTrue(cast.ok, cast.summary)
                 self.assertEqual("battlefield", sacrifice.zone)
                 for _ in range(12):
                     if engine.state.pending_decision.kind == "semantic.choice":
@@ -2260,8 +2227,7 @@ class ExactMishraClosureTests(unittest.TestCase):
                     self.assertFalse(rejected.ok)
                     self.assertEqual(before, authoritative_state_hash(engine.state))
                     self.assertEqual(accepted, len(session.commands))
-                    failed_to_find = session.act("pilot:A", {"action_id": "choose"})
-                    self.assertTrue(failed_to_find.ok, failed_to_find.summary)
+                    failed_to_find = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose"})
 
                 self.assertEqual("graveyard", engine.state.cards[sacrifice.object_id].zone)
                 self.assertEqual("graveyard", engine.state.cards[spell.object_id].zone)
@@ -2332,10 +2298,9 @@ class ExactMishraClosureTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         shuffles = engine.state.players["A"].stats.get("shuffle_count", 0)
-        cast = session.act("pilot:A", {
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": f"cast:{source.ref}", "pay": "manual", "payment": {"U": 2},
         })
-        self.assertTrue(cast.ok, cast.summary)
         for _ in range(12):
             if source.zone != "stack":
                 break
@@ -2372,10 +2337,9 @@ class ExactMishraClosureTests(unittest.TestCase):
                 session.commands.clear()
                 session.decisions.clear()
                 shuffles = engine.state.players["A"].stats.get("shuffle_count", 0)
-                cast = session.act("pilot:A", {
+                cast = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": f"cast:{spell.ref}", "pay": "manual", "payment": {"U": 2},
                 })
-                self.assertTrue(cast.ok, cast.summary)
                 for _ in range(12):
                     if engine.state.pending_decision.kind == "semantic.choice":
                         break
@@ -2437,10 +2401,9 @@ class ExactMishraClosureTests(unittest.TestCase):
             return (*collect(host, **kwargs), *redirects)
 
         with patch.object(zone_replacements, "collect_zone_change_replacement_effects", with_redirects):
-            cast = session.act("pilot:A", {
+            cast = scenario.accepted_action(self, session.act, "pilot:A", {
                 "action_id": f"cast:{spell.ref}", "pay": "manual", "payment": {"U": 2},
             })
-            self.assertTrue(cast.ok, cast.summary)
             for _ in range(12):
                 if engine.state.pending_decision.kind == "semantic.choice":
                     break
@@ -2448,8 +2411,7 @@ class ExactMishraClosureTests(unittest.TestCase):
             else:
                 self.fail("Artifact exchange did not reach its sacrifice choice")
             for choice in ({"card": sacrifice.ref}, {"card": found.ref}, {"pay": True}):
-                result = session.act("pilot:A", {"action_id": "choose", **choice})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", **choice})
             self.assertEqual("replacement.order", engine.state.pending_decision.kind)
             self.assertEqual("library", found.zone)
             self.assertEqual(0, engine.state.players["A"].mana_pool["C"])
@@ -2462,10 +2424,9 @@ class ExactMishraClosureTests(unittest.TestCase):
                 self.assertEqual(before_restore, authoritative_state_hash(restored.state))
                 options = restored.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
                 self.assertEqual(2, len(options))
-                replacement = restored.act("pilot:A", {
+                replacement = scenario.accepted_action(self, restored.act, "pilot:A", {
                     "action_id": "choose", "replacement": options[0]["id"],
                 })
-                self.assertTrue(replacement.ok, replacement.summary)
                 self.assertIn(restored.state.cards[found.object_id].zone, {"hand", "exile"})
                 self.assertEqual(0, restored.state.players["A"].mana_pool["C"])
                 self.assertEqual(shuffles + 1, restored.state.players["A"].stats["shuffle_count"])
@@ -2559,7 +2520,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         self.assertEqual("semantic.search", engine.state.pending_decision.kind)
         decision = session.packet("pilot:A", full=True)["decision"]
         self.assertIn(found.ref, decision["legal_actions"][0]["choice_schema"]["legal_refs"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -2567,7 +2528,6 @@ class ExactMishraClosureTests(unittest.TestCase):
                 "reason": "Put Sol Ring onto the battlefield.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", found.zone)
         self.assertEqual("graveyard", saga.zone)
 

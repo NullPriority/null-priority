@@ -1,4 +1,5 @@
 """CR 702.123 and 603.2: a live static grant supplies separate Fabricate triggers."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -6,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -15,21 +17,14 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CaythFabricateGrantTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cayth.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "cayth-famed-mechanist-cards.json",
-            fixtures / "targeted-same-turn-graveyard-return-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Fabricate grant", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                                DeckEntry("Plains", 30)], ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="cayth.sqlite3",
+        sources=(
+            "cayth-famed-mechanist-cards.json",
+            "targeted-same-turn-graveyard-return-cards.json",
+        ),
+        deck_name="Fabricate grant",
+    )
 
     def test_full_oracle_grants_a_separate_source_spanned_fabricate_trigger(self):
         card = self.db.lookup("Cayth, Famed Mechanist")
@@ -62,8 +57,7 @@ class CaythFabricateGrantTests(InheritedNativeFixture, unittest.TestCase):
         army = self.add(game.engine, "Raise the Alarm", zone="hand")
         for card in (cayth, bear, army):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "U": 1, "R": 1, "W": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1, "R": 1, "W": 2, "G": 1})
 
         self.cast_for(game, "A", cayth, reserve={"C": 2, "W": 1, "G": 1})
         self.resolve_top(game)

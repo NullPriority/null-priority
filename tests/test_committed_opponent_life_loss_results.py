@@ -1,5 +1,7 @@
 """Use committed opponent loss for fully registered life and mill triggers."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -26,18 +28,11 @@ MINDCRANK = "Mindcrank"
 
 
 class CommittedOpponentLifeLossResultTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "committed-opponent-loss.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "committed-opponent-life-loss-results-cards.json", "first-own-turn-life-loss-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Committed opponent life loss", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='committed-opponent-loss.sqlite3',
+        sources=('committed-opponent-life-loss-results-cards.json', 'first-own-turn-life-loss-cards.json'),
+        deck_name='Committed opponent life loss',
+    )
 
     def test_valgavoth_first_own_turn_loss_requires_its_exact_event_and_source_result(self):
         from quorune.rules.first_own_turn_life_loss import CAPABILITY, EVENT, first_own_turn_loss_results
@@ -124,9 +119,7 @@ class CommittedOpponentLifeLossResultTests(InheritedNativeFixture, unittest.Test
         self.add(game.engine, "Mountain", ref="valgavoth-now")
         for index in range(2):
             self.add(game.engine, "Mountain", seat="B", ref=f"valgavoth-red-{index}")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"R": 1})
         def count(game):
             return sum(item.context.get("event") == EVENT for item in game.state.stack)
 
@@ -162,8 +155,7 @@ class CommittedOpponentLifeLossResultTests(InheritedNativeFixture, unittest.Test
             self.assertEqual(before, authoritative_state_hash(game.state))
             if index == 0:
                 game = self.replay(game, load=True)
-            result = game.act("pilot:B", pay)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:B", pay)
             self.assertEqual(1 if index == 0 else 0, count(game))
             if index == 0:
                 trigger, = (item for item in game.state.stack if item.context.get("event") == EVENT)
@@ -244,8 +236,7 @@ class CommittedOpponentLifeLossResultTests(InheritedNativeFixture, unittest.Test
     def enter(self, game, source, mana, *controls):
         for card in (source, *controls):
             self.assert_closed(game, card)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
@@ -322,8 +313,7 @@ class CommittedOpponentLifeLossResultTests(InheritedNativeFixture, unittest.Test
         state = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(state, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual({seat: amount - (6 if seat != "A" else 0) for seat, amount in before.items()},
                          {seat: player.life for seat, player in game.state.players.items()})
         self.assertEqual(3, self.trigger_count(game, source))

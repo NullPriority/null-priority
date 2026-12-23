@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -95,8 +97,7 @@ class BattlefieldActivationGrantTests(InheritedNativeFixture, unittest.TestCase)
         first.tapped = second.tapped = True
         same_name.annotations['copy_overrides'] = {**engine._copyable_characteristics(same_name), 'name':SOURCE}
         marvin.acquired_control_turn_count = game.state.players['A'].turns_begun
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         grants = self.grants(game,marvin)
         self.assertEqual(2,len([ability for ability in grants if ability.mana_ability]))
         self.assertEqual(3,len({ability.ability_id for ability in grants}))
@@ -121,9 +122,7 @@ class BattlefieldActivationGrantTests(InheritedNativeFixture, unittest.TestCase)
         marvin.acquired_control_turn_count = -1
         elf = self.add(engine, 'Llanowar Elves')
         elf.tapped = True
-        self.assert_closed(game,marvin)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, marvin)
         ability, = self.grants(game,marvin)
         self.assertTrue(ability.tap_source)
         opponent_offer = self.options(game,'B',marvin)
@@ -207,8 +206,7 @@ class BattlefieldActivationGrantTests(InheritedNativeFixture, unittest.TestCase)
                 second.annotations['copy_overrides'] = {**copy,'name':'Other name fixture', 'type_line':'Artifact Creature — Toy'}
                 if not earlier_is_creature:
                     aura = self.add(engine,'One with the Stars',zone='hand')
-                self.prepare(game,mana={'C':3,'U':1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={'C':3,'U':1})
                 if not earlier_is_creature:
                     self.cast_for(game,'A',aura,[first.ref])
                     self.resolve_top(game)
@@ -235,10 +233,7 @@ class BattlefieldActivationGrantTests(InheritedNativeFixture, unittest.TestCase)
         marvin.acquired_control_turn_count = -1
         donor = self.add(engine,'Memnite')
         equipment = self.add(engine,"Wolfhunter's Quiver")
-        self.assert_closed(game,marvin)
-        self.assert_closed(game,equipment)
-        self.prepare(game,mana={'C':5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, marvin, equipment, mana={'C':5})
         self.assertEqual([],self.grants(game,marvin))
         equips = [row for row in game.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
                   if row['id'].startswith(f'activate:{equipment.ref}:')]
@@ -331,8 +326,7 @@ class GraveyardCreatureActivationGrantTests(InheritedNativeFixture, unittest.Tes
         top = self.add(host, "Phyrexian Devourer", zone="library", ref="ooze-top-six")
         for card in (ooze, donor, elf):
             self.assert_closed(game, card)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
 
         self.assertEqual((), host._activated_abilities(inactive_ooze))
         options = self.options(game, "A", ooze)
@@ -401,17 +395,11 @@ DRANA_PREFIX = "opponent-creature:"
 
 
 class OpponentCreatureActivationGrantTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "drana-linvala.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/drana-linvala-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opposing creature activations", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="drana-linvala.sqlite3",
+        sources=("drana-linvala-cards.json",),
+        deck_name="Opposing creature activations",
+    )
 
     def send(self, game, seat, command, *, valid=True):
         before = authoritative_state_hash(game.state)

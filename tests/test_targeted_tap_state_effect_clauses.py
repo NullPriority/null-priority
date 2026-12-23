@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from quorune.attachment_references import (
@@ -554,14 +556,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def pass_stack(session):
@@ -666,20 +661,18 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": ["C"]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         source = engine.state.cards[source.object_id]
         target = engine.state.cards[target.object_id]
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": [target.ref]},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertTrue(source.tapped)
         self.pass_stack(session)
         self.assertTrue(target.tapped)
@@ -717,11 +710,10 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": [target.ref]},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
         self.assertTrue(target.tapped)
         self.assertNotIn("stun", target.counters)
@@ -767,11 +759,10 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": [forest_ref]},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
         self.assertFalse(forest.tapped)
         self.assert_replays(session, "forest-untap-record")
@@ -800,8 +791,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        accepted = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.pass_stack(session)
         self.assertFalse(source.tapped)
         self.assert_replays(session, "source-self-untap-record")
@@ -824,11 +814,10 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
             tapped=True,
         )
         stale_action = self.activation_action(stale, stale_source, "ab3")
-        accepted = stale.act(
+        accepted = scenario.accepted_action(self, stale.act,
             "pilot:A",
             {"action_id": stale_action["id"]},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         pinned_identity = stale_engine.state.stack[-1].context[
             "source_logical_object_id"
         ]
@@ -884,8 +873,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         )
         action = self.activation_action(session, source, "ab2")
         self.assertNotIn("target_schema", action)
-        accepted = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         snapshot = SourceAttachmentSnapshot.from_dict(
             engine.state.stack[-1].context["source_attachment_snapshot"]
         )
@@ -1009,11 +997,10 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": [target_ref]},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_until_choice(session)
         decision = session.state.pending_decision
         assert decision is not None
@@ -1025,18 +1012,16 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         observer = json.dumps(session.packet("pilot:B", full=True))
         self.assertNotIn('"legal_values": ["tap", "untap", "decline"]', observer)
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": "choose", "choice": "invalid"},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
-        selected = session.act(
+        selected = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "choice": "untap"},
         )
-        self.assertTrue(selected.ok, selected.summary)
         if engine.state.stack:
             self.pass_stack(session)
         target = engine.state.cards[target.object_id]
@@ -1059,20 +1044,18 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": decline_action["id"], "targets": [target_ref]},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_until_choice(session)
         tap_events = sum(
             event.code == "permanent.tap" for event in engine.state.events
         )
-        declined = session.act(
+        declined = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "choice": "decline"},
         )
-        self.assertTrue(declined.ok, declined.summary)
         if engine.state.stack:
             self.pass_stack(session)
         target = engine.state.cards[target.object_id]

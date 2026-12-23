@@ -17,6 +17,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b2_04_runtime ===
@@ -367,14 +368,9 @@ def execute_immortal_obligation_intent(sink: Any, intent: ImmortalObligationInte
     from .intents import ZoneMoveIntent
     from .permanent_goad_control import PERMANENT_GOAD_EXPIRES_AT_TURNS_BEGUN
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Immortal Obligation requires its current resolving stack spell")
+    item = _require_current_resolving_item(
+        sink, intent, 'Immortal Obligation requires its current resolving stack spell'
+    )
 
     card = sink._resolve_object(intent.actor, intent.target_ref, zones={"graveyard"})
     if card is None or card.zone != "graveyard" or card.owner == intent.actor:
@@ -524,14 +520,9 @@ def execute_innocuous_researcher_parley_intent(
     from ..fixed_token_production import clue_token_effect
     from ..token_creation import create_tokens
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Innocuous Researcher parley requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Innocuous Researcher parley requires its current resolving stack trigger'
+    )
 
     from .parley import reveal_top_cards, draw_for_players
 
@@ -579,14 +570,9 @@ def execute_innocuous_researcher_end_step_intent(
     from ..rules.temporary_cast_restrictions import apply_temporary_cast_restriction
     from ..temporary_cast_rule_model import TemporaryCastRestrictionSpec
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Innocuous Researcher end-step requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Innocuous Researcher end-step requires its current resolving stack trigger'
+    )
 
     untapped: list[str] = []
     for card in sink.state.cards.values():
@@ -666,14 +652,9 @@ def execute_kaust_combat_damage_draw_intent(
     sink: Any,
     intent: KaustCombatDamageDrawIntent,
 ) -> int:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Kaust combat damage draw requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Kaust combat damage draw requires its current resolving stack trigger'
+    )
     if intent.draw <= 0:
         return 0
     sink.draw(intent.actor, intent.draw, reason=intent.reason)
@@ -723,14 +704,9 @@ def execute_kaust_turn_face_up_intent(sink: Any, intent: KaustTurnFaceUpIntent) 
     from ..rules.morph_actions import dispatch_permanent_turn_face_up
     from ..zone_transitions import ZoneTransitionOwner
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Kaust turn-face-up requires its current resolving stack ability")
+    item = _require_current_resolving_item(
+        sink, intent, 'Kaust turn-face-up requires its current resolving stack ability'
+    )
 
     card = sink._resolve_object(intent.actor, intent.target_ref, zones={"battlefield"})
     if (

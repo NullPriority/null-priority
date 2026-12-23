@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -211,8 +212,7 @@ class KickedEntryActionTests(unittest.TestCase):
                 response = {'action_id': action['id'], 'cost_option': 'normal', 'pay': 'auto'}
                 if kicked:
                     response.update(cost_option='kicked', x=2)
-                accepted = session.act('pilot:A', response)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', response)
                 spell, = session.state.stack
                 self.assertEqual(2 if kicked else None, spell.x_value)
                 self.assertEqual(kicked, spell.context['kicked'])
@@ -243,8 +243,7 @@ class KickedEntryActionTests(unittest.TestCase):
             {'cost_option': 'kicked', 'x': 2, 'declared_cost': {'GENERIC': 1, 'U': 1}},
         ):
             with self.subTest(choices=choices):
-                rejected = session.act('pilot:A', {**base, **choices})
-                self.assertFalse(rejected.ok, rejected.summary)
+                rejected = scenario.rejected_action(self, session.act, 'pilot:A', {**base, **choices})
                 self.assertEqual(expected, authoritative_state_hash(session.state))
                 self.assertFalse(session.commands)
 
@@ -334,10 +333,9 @@ class KickedEntryActionTests(unittest.TestCase):
     def _invoke_kicked_artifact_entry(self, session, source, *, x=1):
         action = self.ready(session, source, {'U': 1, 'C': 5, 'W': 1})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
             'action_id': action['id'], 'cost_option': 'kicked', 'x': x, 'pay': 'auto',
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(x, session.state.stack[-1].x_value)
         self.advance_to(session, lambda game: game.state.cards[source.object_id].zone == 'battlefield')
         self.assertEqual('semantic.target', session.state.pending_decision.kind)
@@ -347,10 +345,9 @@ class KickedEntryActionTests(unittest.TestCase):
         self.advance_to(session, lambda game: game.state.priority_player == seat)
         actions = session.packet(f'pilot:{seat}', full=True)['decision']['ctx']['legal']['actions']
         action = next(row for row in actions if row['id'] == f'cast:{spell.ref}')
-        result = session.act(f'pilot:{seat}', {
+        result = scenario.accepted_action(self, session.act, f'pilot:{seat}', {
             'action_id': action['id'], 'targets': [target.ref], 'pay': 'auto',
         })
-        self.assertTrue(result.ok, result.summary)
 
     def _ready_equipped_artifact(self, engine):
         from quorune.attachments import attach_objects
@@ -552,10 +549,9 @@ class KickedEntryActionTests(unittest.TestCase):
                 copier = self.add(session.engine, 'Lithoform Engine', ref='SPELL-COPIER', zone='battlefield')
                 action = self.ready(session, source, {'G': 2, 'C': 12})
                 self.checkpoint(session)
-                cast = session.act('pilot:A', {
+                cast = scenario.accepted_action(self, session.act, 'pilot:A', {
                     'action_id': action['id'], 'cost_option': 'kicked', 'pay': 'auto',
                 })
-                self.assertTrue(cast.ok, cast.summary)
                 original, = [item for item in session.state.stack if item.card_object_id == source.object_id]
                 self.advance_to(session, lambda game: 'pilot:A' in game.pending_principals())
                 actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
@@ -564,10 +560,9 @@ class KickedEntryActionTests(unittest.TestCase):
                     if row['id'].startswith(f'activate:{copier.ref}:')
                     and original.ref in row.get('target_schema', {}).get('legal_refs', ())
                 ]
-                accepted = session.act('pilot:A', {
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
                     'action_id': copy_action['id'], 'targets': [original.ref], 'pay': 'auto',
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.advance_to(session, lambda game: not game.state.stack)
                 self.assertEqual(end_life, session.state.players['A'].life)
                 self.assertEqual(1, len(session.engine._current_turn_history('spell_cast')))
@@ -680,8 +675,7 @@ class KickedEntryActionTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.advance_to(session, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == 'semantic.target')
         self.assertIn(target.ref, str(session.packet('pilot:A', full=True)['decision']))
-        result = session.act('pilot:A', {'action_id': 'choose', 'targets': []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'targets': []})
         self.advance_to(session, lambda s: not s.state.stack)
         self.assertFalse(session.state.cards[target.object_id].tapped); self.replay(session)
 

@@ -36,6 +36,8 @@ from quorune.rules.p2_sa_51 import (
     resolve_voracious_bibliophile_trigger,
     resolve_welcome_the_dead_effect,
 )
+from p2_wire_compiler_assertions import assert_wire_card_exact
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -86,43 +88,24 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["603.2", "608.2c"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=["603.2", "608.2c"],
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune.compiler.p2_wire_sa_51",
                     "quorune.rules.p2_sa_51",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated sa-51 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical sa-51 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_51_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_51_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_51_preserves_exact_nodes_and_cards"],
-                "multiplayer_tests": ["test_p2_wire_sa_51_ruling_transforming_flourish"],
-                "privacy_tests": ["test_p2_wire_sa_51_ruling_velomachus_attack_look_seven"],
-                "replay_tests": ["test_p2_wire_sa_51_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_51.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated sa-51 lowering for {card_name}.",
+                inputs=["oracle text matching canonical sa-51 clause"],
+                positive_tests=["test_p2_wire_sa_51_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_51_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_sa_51_preserves_exact_nodes_and_cards"],
+                multiplayer_tests=["test_p2_wire_sa_51_ruling_transforming_flourish"],
+                privacy_tests=["test_p2_wire_sa_51_ruling_velomachus_attack_look_seven"],
+                replay_tests=["test_p2_wire_sa_51_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_51.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
@@ -164,30 +147,9 @@ class P2WireSA51CompilerTests(unittest.TestCase):
         for card_name in FAMILY_CARDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                assert_wire_card_exact(
+                    self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertIsInstance(programs, list)
-                for prog in programs:
-                    self.assertTrue(prog.key)
-                    self.assertTrue(prog.oracle_id)
-                for face in ir.faces:
-                    for node in face.nodes:
-                        self.assertTrue(node.exact)
-                        self.assertEqual(
-                            node.capability_dependencies,
-                            tuple(sorted(node.capability_dependencies)),
-                        )
 
     def test_p2_wire_sa_51_preserves_exact_nodes_and_cards(self) -> None:
         default_reg = load_default_capability_registry()

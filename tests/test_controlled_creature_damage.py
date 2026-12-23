@@ -1,4 +1,5 @@
 """CR 107.3, 115, 120.4, 608.2b. One legal target and current untargeted creatures."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -75,9 +76,7 @@ class ControlledCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
             answer = self.add(s.engine, "Fateful Absence", seat="C", zone="hand")
             for i in range(2):
                 self.add(s.engine, "Generic Bound Plains", seat="C", ref=f"response-plains-{i}")
-        self.assert_closed(s, source)
-        self.prepare(s, mana={"B": 1, "R": 1, "G": 1, "C": 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={"B": 1, "R": 1, "G": 1, "C": 1})
         self.priority(s, "A")
         command = {"action_id": self.action(s, "A", source)["id"], "x": x, "targets": [target], "pay": "auto"}
         self.reject(s, "B", command)

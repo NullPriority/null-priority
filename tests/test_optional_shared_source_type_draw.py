@@ -1,4 +1,5 @@
 """The printed self-entry and attack triggers draw for current shared creature types."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -104,8 +105,7 @@ class OptionalSharedSourceTypeDrawTests(InheritedNativeFixture, unittest.TestCas
     def _start(self, game, titan):
         self.assert_closed(game, titan)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 4, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 2})
 
     def _choose(self, game, command):
         before = authoritative_state_hash(game.state)

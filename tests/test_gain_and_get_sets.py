@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 611.2c: resolution determines and locks both halves of the grant."""
@@ -90,8 +91,7 @@ class GainAndGetSetTests(unittest.TestCase):
             self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
         session.state.config.semantic_policy = "trusted_only"
         session.state.players["B"].mana_pool.update({"C": 3, "R": 2})
-        self.prepare(session, mana={"C": 2, "G": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "G": 1, "W": 1})
 
         self.cast(session, "A", spell, payment={"C": 2, "G": 1})
         session = self.replay(session, load=True)

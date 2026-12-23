@@ -1,4 +1,5 @@
 """November CR 702.115–135. Exercise current native owners without changing admission."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -61,8 +62,7 @@ class KeywordTransitions(unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:A", {**command, "cost_cards": [idle.ref]}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            accepted = game.act("pilot:A", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertEqual(vehicle.object_id, game.state.stack[-1].source_object_id)
             self.assertTrue(game.state.cards[payer.object_id].tapped)
             original = payer.logical_object_id, vehicle.logical_object_id
@@ -131,8 +131,7 @@ class KeywordTransitions(unittest.TestCase):
                 result = game.act("pilot:" + actor, {"action_id": "choose", "choice": value})
                 self.assertFalse(result.ok, result.summary)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-            accepted = game.act("pilot:A", {"action_id": "choose", "choice": "token"})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "token"})
             self.assertFalse(game.state.cards[source.object_id].counters.get("+1/+1"))
             servo, = (c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield")
             self.assertEqual("A", servo.controller)
@@ -221,8 +220,7 @@ class KeywordComposition(InheritedNativeFixture, unittest.TestCase):
                 if discount:
                     self.add(engine, "Pearl Medallion")
                 spell = self.add(engine, "Generic Bound Body", zone="hand")
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": 1})
                 offer = build_cast_offer(engine, "A", spell)
                 self.assertEqual("payable", offer.status)
                 option, = offer.cost_options
@@ -237,8 +235,7 @@ class KeywordComposition(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 if not discount:
                     command["improvise_cards"] = [provider.ref]
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual("stack", game.state.cards[spell.object_id].zone)
                 self.assertEqual(not discount, game.state.cards[provider.object_id].tapped)
                 self.assertFalse(game.state.cards[tax.object_id].tapped)
@@ -315,8 +312,7 @@ class KeywordComposition(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:D", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:C", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:C", command)
                 game = self.replay(game, load=True)
                 engine = game.engine
                 by_quantity = {engine.semantics.get(item.semantic_key).effects[0]["quantity"]: item.ref
@@ -324,8 +320,7 @@ class KeywordComposition(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual({1, 2}, set(by_quantity))
                 engine._counter_stack_item(by_quantity[cancel], countered_by="D")
                 self.assertEqual([by_quantity[3 - cancel]], [item.ref for item in game.state.stack])
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.resolve(game)
                 spirits = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
                 self.assertEqual(3 - cancel, len(spirits))
@@ -345,8 +340,7 @@ class KeywordComposition(InheritedNativeFixture, unittest.TestCase):
         game = self.session(268124)
         vehicle = self.add(game.engine, "Crew Threshold Four")
         payers = [self.add(game.engine, "Generic Bound Body", ref=ref) for ref in ("one", "two")]
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (a for a in actions if a["id"].startswith("activate:" + vehicle.ref + ":"))
         before = authoritative_state_hash(game.state)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """Pinned CR122.6/603.2c: committed quantities and counter multiplicity."""
 
 from dataclasses import replace
@@ -97,8 +98,7 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
             principal=session.pending_principals()[0]
             packet=session.packet(principal,full=True)['decision']
             refs=[row['id'] for row in packet['ctx']['triggers']]
-            result=session.act(principal,{'action_id':'order','triggers':refs})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,{'action_id':'order','triggers':refs})
 
     def resolve(self,session):
         for _ in range(96):
@@ -116,8 +116,7 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
             if decision is not None and decision.kind!='priority':
                 return decision
             if not session.state.stack:return None
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Counter trigger sequence did not finish')
 
     def test_counter_subscribers_share_reads_then_refresh_after_ability_change(self):
@@ -306,8 +305,7 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
         entry = self.ready(session, source, {})
         self.checkpoint(session)
         initial = len(session.state.players["A"].zones["hand"])
-        accepted = session.act("pilot:A", {"action_id": entry["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": entry["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(initial + 1, len(session.state.players["A"].zones["hand"]))
         self.assertEqual(2, session.state.cards[source.object_id].counters["+1/+1"])
@@ -318,8 +316,7 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:C", dict(request)).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertNotIn(later.ref, str(session.packet("pilot:C", full=True)))
-        accepted = session.act("pilot:A", request)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", request)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(initial + 2, len(session.state.players["A"].zones["hand"]))
         self.assertEqual(4, session.state.cards[source.object_id].counters["+1/+1"])
@@ -514,8 +511,7 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
         self.add(session.engine, "Forest", seat="B", ref="opponent-payment")
         for card in (ant_man, knight, doubler, opponent_spell):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"G": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"G": 3})
 
         self.cast(session, "B", opponent_spell, [own.ref])
         self.assertIsNone(self.resolve(session))
@@ -545,19 +541,15 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
         foreign = self.add(session.engine, "Generic Bound Body", seat="B", ref="foreign-scar-recipient")
         first = self.add(session.engine, "Scar", zone="hand", ref="scar-foreign")
         second = self.add(session.engine, "Scar", zone="hand", ref="scar-own")
-        self.assert_closed(session, watcher)
-        self.assert_closed(session, first)
-        self.prepare(session, mana={"B": 3, "R": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, watcher, first, mana={"B": 3, "R": 3})
         draws = len(session.state.players["A"].draw_history)
         for spell, target, expected_draws in ((first, foreign, draws), (second, own, draws + 1)):
             actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             offer = next(action for action in actions if action["id"] == f"cast:{spell.ref}")
             black = next(option for option in offer["cost_options"] if option["requirements"]["B"] == 1)
-            result = session.act("pilot:A", {
+            result = scenario.accepted_action(self, session.act, "pilot:A", {
                 "action_id": offer["id"], "cost_option": black["id"], "targets": [target.ref], "pay": "auto",
             })
-            self.assertTrue(result.ok, result.summary)
             self.assertIsNone(self.resolve(session))
             self.assertEqual(1, session.state.cards[target.object_id].counters.get("-1/-1"))
             self.assertEqual(expected_draws, len(session.state.players["A"].draw_history))
@@ -593,8 +585,7 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
         self.add(session.engine, "Forest", seat="B", ref="grouped-opponent-mana")
         for card in (casey, lonis):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"G": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"G": 3})
         life = session.state.players["B"].life
 
         def clues():
@@ -617,8 +608,7 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:A", {"action_id": "choose", "targets": ["A"]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        selected = session.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(4, session.state.cards[lonis.object_id].counters.get("+1/+1"))
         self.assertEqual(4, clues())
@@ -642,8 +632,7 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
             self.assertFalse(rejected["strict"])
             self.assertTrue(any("Counter amounts require a grouped placement event" in reason for reason in rejected["blockers"]))
 
-        self.prepare(session, mana={"C": 3, "R": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "R": 2})
         self.cast(session, "A", blast, [target.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[target.object_id].zone)
@@ -683,8 +672,7 @@ class RecipientCounterDamageNativeTests(InheritedNativeFixture, unittest.TestCas
         for ref in targets:
             self.order_triggers(game)
             self.assertEqual("semantic.target", game.state.pending_decision.kind)
-            result = game.act("pilot:A", {"action_id": "choose", "targets": [ref]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [ref]})
 
     def test_all_will_be_one_exact_compiler_pins_the_recipient_and_target_roles(self):
         from quorune.recipient_counter_occurrences import RECIPIENT_COUNTER_EVENT
@@ -721,8 +709,7 @@ class RecipientCounterDamageNativeTests(InheritedNativeFixture, unittest.TestCas
         removal = self.add(game.engine, "Disenchant", seat="B", zone="hand", ref="awbo-hidden-removal")
         for i in range(2):
             self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"awbo-b-land-{i}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast(game, "A", spell, [body.ref])
         pending = self.resolve(game)
         self.assertEqual("replacement.order", pending.kind)
@@ -762,8 +749,7 @@ class RecipientCounterDamageNativeTests(InheritedNativeFixture, unittest.TestCas
     def test_all_will_be_one_counts_counters_from_the_actual_battlefield_entry(self):
         game, source = self._source(286105)
         card = self.add(game.engine, "Feral Hydra", zone="hand")
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
         action = self.action(game, "A", card)
         result = game.act("pilot:A", {"action_id": action["id"], "x": 2, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
@@ -785,8 +771,7 @@ class RecipientCounterDamageNativeTests(InheritedNativeFixture, unittest.TestCas
         self.add(game.engine, "Solemnity", seat="B")
         body = self.add(game.engine, "Generic Bound Body")
         spell = self.add(game.engine, "Generic Counter Event Two", zone="hand")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast(game, "A", spell, [body.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual({}, game.state.cards[body.object_id].counters)
@@ -798,11 +783,9 @@ class RecipientCounterDamageNativeTests(InheritedNativeFixture, unittest.TestCas
         actions = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = (row for row in actions if row["id"].startswith(f"activate:{bastion.ref}:")
                    and "proliferate" in row["label"].casefold())
-        result = game.act(f"pilot:{seat}", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act(f"pilot:{seat}", {"action_id": "choose", "objects": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "choose", "objects": refs})
 
     def test_all_will_be_one_groups_counter_kinds_per_recipient_and_checks_the_placing_player(self):
         game, source = self._source(286102)
@@ -814,8 +797,7 @@ class RecipientCounterDamageNativeTests(InheritedNativeFixture, unittest.TestCas
         for seat in "AB":
             for i in range(4):
                 self.add(game.engine, "Generic Bound Plains", seat=seat, ref=f"awbo-{seat}-bastion-land-{i}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._proliferate(game, "B", second, [body.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"charge": 2, "+1/+1": 2}, game.state.cards[body.object_id].counters)
@@ -839,8 +821,7 @@ class RecipientCounterDamageNativeTests(InheritedNativeFixture, unittest.TestCas
         for card in attackers:
             card.acquired_control_turn_count = -1
         game.state.players["C"].life = 25
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(card, "B") for card in attackers])
         for _ in range(28):
             decision = game.state.pending_decision
@@ -852,8 +833,7 @@ class RecipientCounterDamageNativeTests(InheritedNativeFixture, unittest.TestCas
                 command = {"action_id": "block", "blocks": {}}
             else:
                 self.fail(f"Expected a combat decision, got {decision.kind}")
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.assertEqual(2, game.state.players["B"].poison)
         self._targets(game, ["C"])
         trigger, = (item for item in game.state.stack if item.source_object_id == source.object_id)

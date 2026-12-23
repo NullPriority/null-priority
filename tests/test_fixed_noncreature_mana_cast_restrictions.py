@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -117,13 +119,11 @@ class FixedNoncreatureManaCastRestrictionTests(InheritedNativeFixture, unittest.
         return {row["id"]: row for row in game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]}
 
     def _accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def _reject_unchanged(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_four_mana_and_printed_x_are_prohibited_for_the_controller_and_opponents(self):
@@ -168,8 +168,7 @@ class FixedNoncreatureManaCastRestrictionTests(InheritedNativeFixture, unittest.
         private = self.add(game.engine, "Inspiration", seat="C", zone="hand", ref="teeg-private-spell")
         for card in (teeg, split, chalice):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1, "G": 1, "C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "G": 1, "C": 7})
         offers = self._actions(game, "A")
         assault = "cast:" + split.ref
         battery = assault + ":face:Battery"
@@ -204,8 +203,7 @@ class FixedNoncreatureManaCastRestrictionTests(InheritedNativeFixture, unittest.
         target = self.add(game.engine, "Grizzly Bears", seat="D")
         for card in (lavinia, teeg, spell):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
         action_id = "cast:" + spell.ref
         self.assertNotIn(action_id, self._actions(game, "A"))
         self._accept(game, "A", {"action_id": "play-land:" + extra.ref})
@@ -260,17 +258,13 @@ class OpponentEvenManaValueRestrictionTests(InheritedNativeFixture, unittest.Tes
     _accept = FixedNoncreatureManaCastRestrictionTests._accept
     _reject_unchanged = FixedNoncreatureManaCastRestrictionTests._reject_unchanged
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "even-mana-value-restrictions.sqlite3"
-        build_fixture_database([FIXTURES / "bound-effect-program-cards.json",
-                                FIXTURES / "fixed-noncreature-mana-cast-restriction-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Even mana value", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='even-mana-value-restrictions.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fixed-noncreature-mana-cast-restriction-cards.json'),
+        deck_name='Even mana value',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def save_replay(self, game, name):
         from hashlib import file_digest
@@ -303,8 +297,7 @@ class OpponentEvenManaValueRestrictionTests(InheritedNativeFixture, unittest.Tes
         hydra = self.add(game.engine, "Mistcutter Hydra", zone="hand")
         for card in (source, even, zero, endless, hydra):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 1})
         offers = self._actions(game, "A")
         for card in (even, zero):
             action_id = "cast:" + card.ref
@@ -342,9 +335,7 @@ class OpponentEvenManaValueRestrictionTests(InheritedNativeFixture, unittest.Tes
         })
         zero = next(card for card in game.state.cards.values() if card.ref == token_ref)
         self.assertEqual(0, engine._effective_card_data(zero)["mana_value"])
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "G": 1})
         self.assertIn("cast:" + own_spell.ref, self._actions(game, "A"))
         self.cast_for(game, "A", own_spell)
         self.assertIsNone(self.resolve(game))

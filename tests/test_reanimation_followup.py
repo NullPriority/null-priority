@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -107,17 +109,13 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
     assert_closed = actions.SelfPublicZoneRuntimeTests.assert_closed
     native_until = turns.RingNativeActionTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "reanimation-followup.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/reanimation-followup-cards.json",
-            ROOT / "tests/fixtures/shared-type-return.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked return witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='reanimation-followup.sqlite3',
+        sources=('bound-effect-program-cards.json', 'reanimation-followup-cards.json', 'shared-type-return.json'),
+        deck_name='Linked return witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -132,8 +130,7 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
             principal = session.pending_principals()[0]
             context = session.packet(principal, full=True)["decision"]["ctx"]
             cards = [row["id"] for row in context["hand"][:context["count"]]]
-            result = session.act(principal, {"a": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"a": "discard", "cards": cards})
         self.fail("The expected end step was not reached")
 
     @staticmethod
@@ -152,8 +149,7 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
             {"target.revalidate_resolution", REANIMATION_FOLLOWUP_CAPABILITY},
             set(program.capability_dependencies),
         )
-        self.prepare(session, mana={"B": 2, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 2, "C": 2})
 
         self.cast(session, "A", first, [target.ref])
         first_ref = next(item.ref for item in session.state.stack if item.card_object_id == first.object_id)
@@ -178,9 +174,7 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
         blink = self.add(engine, "Cloudshift", zone="hand")
         target = self.add(engine, "Generic Bound Commander", zone="graveyard", ref="returned-legend")
         other = self.add(engine, "Generic Bound Body", zone="graveyard")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"B": 1, "C": 1, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"B": 1, "C": 1, "W": 2})
         self.reject(session, "A", action_id=f"cast:{spell.ref}", pay="auto", targets=[other.ref])
         self.cast(session, "A", spell, [target.ref])
         self.assertIsNone(self.resolve(session))
@@ -219,8 +213,7 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("replacement.order", self.resolve(session).kind)
         self.assertEqual("graveyard", session.state.cards[target.object_id].zone)
         self.assertFalse(session.state.delayed_triggers)
@@ -286,9 +279,7 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
         session = self.session(6030704)
         source = self.add(session.engine, "Greasefang, Okiba Boss")
         vehicle = self.add(session.engine, "Sky Skiff", zone="graveyard")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.until(session, lambda game: game.state.pending_decision.kind == "semantic.target")
         result = session.act("pilot:A", {"action_id": "choose", "targets": [vehicle.ref]})
         self.assertTrue(result.ok, result.summary)
@@ -363,9 +354,7 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
                 self.add(engine, "Plains", seat="B", ref="other-plains-one")
                 self.add(engine, "Plains", seat="B", ref="other-plains-two")
                 self.add(engine, "Island", seat="B", ref="other-island")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"B": 1, "W": 1, "C": 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"B": 1, "W": 1, "C": 3})
                 self.cast(session, "A", source)
                 self.assertIsNone(self.resolve(session))
                 self.until(session, lambda game: game.state.pending_decision.kind == "semantic.target")
@@ -378,9 +367,8 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
                 self.reject(session, "A", action_id="choose", cards=[foreign.ref])
                 session = self.replay(session, load=True)
                 cards = session.state.cards
-                accepted = session.act("pilot:A", {"action_id": "choose",
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose",
                     "cards": [cards[cost.object_id].ref] if pay else []})
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual("graveyard" if pay else "battlefield", session.state.cards[cost.object_id].zone)
                 returned = session.state.cards[target.object_id]
@@ -412,15 +400,12 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
         self.add(engine, "Island", seat="B", ref="whip-bounce-mana")
         self.add(engine, "Island", seat="B", ref="whip-extra-bounce-mana")
         self.add(engine, "Island", ref="whip-stifle-mana")
-        self.assert_closed(session, whip)
-        self.prepare(session, mana={"B": 2, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, whip, mana={"B": 2, "C": 2})
         actions = session.packet("pilot:A", full=True)["decision"]["legal_actions"]
         activation, = [action for action in actions if action["id"].startswith(f"activate:{whip.ref}:")]
         command = {"action_id": activation["id"], "pay": "auto"}
         self.reject(session, "A", **command, targets=[foreign.ref])
-        accepted = session.act("pilot:A", {**command, "targets": [target.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": [target.ref]})
         self.assertIsNone(self.resolve(session))
         target = session.state.cards[target.object_id]
         self.assertTrue(self.has_haste(session, target))
@@ -454,9 +439,7 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
         target = self.add(engine, "Generic Bound Body", seat="B", zone="graveyard", ref="encore-foreign-body")
         friendly = self.add(engine, "Generic Bound Body", zone="graveyard", ref="encore-own-body")
         self.add(engine, "Plains", ref="encore-blink-mana")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"B": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"B": 1, "C": 2})
         self.reject(session, "A", action_id=f"cast:{spell.ref}", pay="auto", targets=[friendly.ref])
         self.cast(session, "A", spell, [target.ref])
         self.assertIsNone(self.resolve(session))
@@ -482,9 +465,7 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
         historic = self.add(engine, "Whip of Erebos", zone="hand")
         target = self.add(engine, "Sol Ring", zone="graveyard")
         land = self.add(engine, "Plains", zone="graveyard")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"B": 2, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"B": 2, "C": 2})
         self.cast(session, "A", historic)
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
         self.reject(session, "A", action_id="choose", targets=[land.ref])
@@ -538,13 +519,11 @@ class PortalToPhyrexiaNativeTests(unittest.TestCase):
         ], ["Generic Bound Commander"])
 
     def command(self, game, seat, **command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject_portal(self, game, seat, **command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_portal_opponents_choose_available_three_with_actual_owner_orders(self):
@@ -558,9 +537,7 @@ class PortalToPhyrexiaNativeTests(unittest.TestCase):
         for card, seat in zip(borrowed, "BC", strict=True):
             engine.change_control(card.object_id, seat, reason="borrowed creature fixture")
         private = self.add(engine, "Generic Bound Growth", seat="D", zone="hand", ref="portal-unrelated-private")
-        self.assert_closed(game, portal)
-        self.prepare(game, mana={"C": 9})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, portal, mana={"C": 9})
         self.cast(game, "A", portal)
         self.assertEqual("choice.apnap", self.resolve(game).kind)
         self.assertEqual(1, sum(row.source_object_id == portal.object_id for row in game.state.stack))
@@ -596,9 +573,7 @@ class PortalToPhyrexiaNativeTests(unittest.TestCase):
         self.replay(game, load=True)
 
     def upkeep_target(self, game, portal):
-        self.assert_closed(game, portal)
-        self.prepare(game, actor="D", active="D")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, portal, actor="D", active="D")
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "semantic.target")
         self.assertEqual("A", game.state.active_player)

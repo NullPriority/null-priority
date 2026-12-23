@@ -1,5 +1,6 @@
 """CR 702.22h-i through declared, entering and status-only blocks."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -167,8 +168,7 @@ class BlockedBandTests(InheritedNativeFixture, unittest.TestCase):
         curtain = self.add(game.engine, "Curtain of Light", seat="B", zone="hand")
         for n in range(2):
             self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"curtain-mana-{n}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "combat.attackers")
         command = {"action_id": "attack", "attacks": {card.ref: "B" for card in (hero, partner, separate)},
@@ -176,8 +176,7 @@ class BlockedBandTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.until(game, lambda s: s.state.step == "declare_blockers" and s.state.combat.blockers_declared)
         self.assertEqual({}, game.state.combat.blockers)
         self.cast(game, "B", curtain, [partner.ref])
@@ -212,15 +211,13 @@ class BlockedBandTests(InheritedNativeFixture, unittest.TestCase):
         for n in range(2):
             self.add(game.engine, "Generic Bound Plains", seat="C", ref=f"rampage-mana-{n}")
         hero.acquired_control_turn_count = giant.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "combat.attackers")
-        accepted = game.act("pilot:A", {
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": "attack", "attacks": {hero.ref: "B", giant.ref: "B"},
             "bands": [[hero.ref, giant.ref]],
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.until(game, lambda s: s.state.step == "declare_blockers" and s.state.combat.blockers_declared)
         self.cast(game, "C", curtain, [hero.ref])
         self.resolve_top(game)

@@ -52,6 +52,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
@@ -140,18 +141,12 @@ class ElrondScryChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 )
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="empty_library_scry_skip_to_ring_bearer",
-                        prepend_effects=(next_effect,),
-                    ),
-                    continuation_effect=FrozenMap({}),
+                return automatic_preparation(
+                    reason="empty_library_scry_skip_to_ring_bearer",
+                    prepend_effects=(next_effect,),
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_library_scry"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="empty_library_scry",
             )
 
         request = SemanticChoiceRequest(
@@ -219,14 +214,12 @@ class ElrondScryChoiceHandler:
                 )
                 return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ElrondLordOfRivendellIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    scry_placement=placement,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=ElrondLordOfRivendellIntent(
+                controller=controller,
+                source_ref=source_ref,
+                scry_placement=placement,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -253,10 +246,8 @@ class ElrondRingBearerChoiceHandler:
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
         creatures = legal_battlefield_creatures(host_or_query, controller=controller)
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_controlled_creature_for_ring_bearer"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_controlled_creature_for_ring_bearer",
             )
         request = SemanticChoiceRequest(
             prompt=f"{ELROND_NAME}: The Ring tempts you — choose a creature you control as your Ring-bearer.",
@@ -264,7 +255,6 @@ class ElrondRingBearerChoiceHandler:
                 field_name="ring_bearer_ref",
                 legal_refs=creatures,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(creatures)),
                 controller_relation="self",
             ),
@@ -311,15 +301,13 @@ class ElrondRingBearerChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal Ring-bearer choice for Elrond: {bearer_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                ElrondLordOfRivendellIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    scry_placement=placement,
-                    ring_bearer_ref=bearer_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=ElrondLordOfRivendellIntent(
+                controller=controller,
+                source_ref=source_ref,
+                scry_placement=placement,
+                ring_bearer_ref=bearer_ref,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -353,10 +341,8 @@ class FearFireFoesChoiceHandler:
         turn_seq = _current_turn_sequence(host_or_query)
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target_creature"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_target_creature",
             )
         request = SemanticChoiceRequest(
             prompt=(
@@ -367,9 +353,7 @@ class FearFireFoesChoiceHandler:
                 field_name="target_creature_ref",
                 legal_refs=creatures,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(creatures)),
-                controller_relation="any",
             ),
             public_context=FrozenMap(
                 {
@@ -415,15 +399,13 @@ class FearFireFoesChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target creature for Fear, Fire, Foes!: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                FearFireFoesIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_creature_ref=target_ref,
-                    x_value=x_val,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=FearFireFoesIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_creature_ref=target_ref,
+                x_value=x_val,
+                turn_sequence=turn_seq,
             ),
         )
 

@@ -962,8 +962,7 @@ def _lower_trigger_node(
         ),
     )
     residual_ids = (
-        (append_residual(residuals, kind="dependency_contract", text=line, span=span, reason=reason, blockers=gate.blockers),)
-        if gate.blockers else ()
+        gate.blocked_residuals(residuals, text=line, span=span, reason=reason,)
     )
     closure = gate.closure
     return OracleNode(
@@ -982,10 +981,7 @@ def _lower_trigger_node(
         runtime_coverage=runtime_coverage,
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=closure.fingerprint if closure is not None else None,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -1096,18 +1092,15 @@ def _controlled_goad_node(*, node_id, line, material_line, span, card_name,
     template, event, condition, schema, effect, caps = goad_trigger_parts(attack)
     gate = explicit_capabilities_gate(caps, capability_registry=capability_registry,
                                       capability_profile=capability_profile)
-    ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Goad requires the declaration, duration, grouping and target owners.", blockers=gate.blockers),
-    ) if gate.blockers else ()
+    ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Goad requires the declaration, duration, grouping and target owners.",)
     closure = gate.closure
     coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE,) + (("one_or_more_event_batch",) if attack else ())
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event=event, event_condition=condition, target_schema=schema, lowerable=True, exact=not ids,
         template_id=template, effects=(effect,), mechanics=("cr-603-handling-triggered-abilities",),
-        runtime_coverage=coverage, residual_ids=ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        runtime_coverage=coverage, residual_ids=ids, **gate.node_capabilities(),
     )
 
 

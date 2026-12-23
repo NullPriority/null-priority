@@ -1,5 +1,6 @@
 """Original native affected-payer sacrifice witnesses for functional-01."""
 
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -63,8 +64,7 @@ class AffectedSacrificeAlternativeWitnesses(InheritedNativeFixture, unittest.Tes
         model = self.add(game.engine, "Caravan Apprentice", seat=payer) if eligible else None
         self.add(game.engine, "Mortar Laboratory", seat=payer)
         self.add(game.engine, "Caravan Apprentice", seat="C", ref="CARAVAN-C")
-        self.prepare(game, actor=preceding, active=preceding)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=preceding, active=preceding)
         self.until(game, lambda current: current.state.active_player == payer and current.state.step == "upkeep")
         return game, source, payer, model
 
@@ -98,8 +98,7 @@ class AffectedSacrificeAlternativeWitnesses(InheritedNativeFixture, unittest.Tes
         token_ref, = game.engine.create_token("B", name="Decoy Widget",
             characteristics={"type_line": "Token Artifact", "colors": []}, reason="Ineligible optional payment")
         foreign = self.add(game.engine, "Mortar Laboratory", seat="D", ref="MORTAR-D")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.target(game, "A", ["B"])
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))

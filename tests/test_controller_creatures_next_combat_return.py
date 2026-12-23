@@ -1,5 +1,6 @@
 """The original creature exile set returns at the next combat with temporary haste."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -21,16 +23,11 @@ from test_controller_creature_keyword_absence import register_card
 class ControllerCreaturesNextCombatReturnTests(InheritedNativeFixture, unittest.TestCase):
     playing = untap_fixture.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controller-creatures-next-combat-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controller-creatures-next-combat-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Next actual combat", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controller-creatures-next-combat-return.sqlite3",
+        sources=("controller-creatures-next-combat-return-cards.json",),
+        deck_name="Next actual combat",
+    )
 
     def test_complete_original_keeps_both_anthems_and_the_paid_linked_activation(self):
         admitted, semantics = register_card(self.db, self.registry, "Legion's Initiative")
@@ -120,9 +117,7 @@ class ControllerCreaturesNextCombatReturnTests(InheritedNativeFixture, unittest.
         creature = self.add(game.engine, "Grizzly Bears")
         self.add(game.engine, "Mountain")
         self.add(game.engine, "Plains")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.until(game, lambda current: current.state.phase == "postcombat_main")
         self.activate(game, source)
         self.assertIsNone(self.resolve(game))

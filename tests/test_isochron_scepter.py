@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.adapters import compile_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.carddb import CardDatabase
@@ -25,17 +26,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class IsochronScepterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-instant-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/linked-instant-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Linked copy", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="linked-instant-copy.sqlite3",
+        sources=("linked-instant-copy-cards.json",),
+        deck_name="Linked copy",
+    )
 
     def accept(self, game, body, seat="A"):
         result = game.act("pilot:" + seat, body)

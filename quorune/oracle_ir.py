@@ -183,7 +183,7 @@ from .util import stable_json
 
 
 ORACLE_IR_SCHEMA_VERSION = 1
-ORACLE_COMPILER_VERSION = "oracle-ir-v1272"
+ORACLE_COMPILER_VERSION = "oracle-ir-v1273"
 ORACLE_OPERATIONS = {"parse", "explain", "residuals", "coverage"}
 _TRIGGER_PREFIX = re.compile(
     r"^(when|whenever|at the beginning of|at end of combat)\b",
@@ -898,20 +898,14 @@ def _trigger_node(
     )
     if recognized and template is not None:
         residual_ids = (
-            (
-                _residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=line,
-                    span=span,
-                    reason=(
-                        "lowerable trigger depends on untrusted mechanic contracts"
-                    ),
-                    blockers=gate.blockers,
+            gate.blocked_residuals(
+                residuals,
+                text=line,
+                span=span,
+                reason=(
+                    "lowerable trigger depends on untrusted mechanic contracts"
                 ),
             )
-            if gate.blockers
-            else ()
         )
     else:
         residual_ids = (
@@ -950,12 +944,7 @@ def _trigger_node(
               if template == "source-entry-greater-power-exile-color-protection-v1" else ())),
         mechanics=dependencies,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -1467,24 +1456,7 @@ def _compile_face(
                     target_schema=target_schema,
                     mechanics=mechanics,
                     residual_ids=residual_ids,
-                    capability_dependencies=(
-                        dependency_gate.capabilities
-                    ),
-                    capability_closure=(
-                        dependency_gate.closure.reachable
-                        if dependency_gate.closure is not None
-                        else ()
-                    ),
-                    capability_profile=(
-                        dependency_gate.closure.profile
-                        if dependency_gate.closure is not None
-                        else None
-                    ),
-                    capability_fingerprint=(
-                        dependency_gate.closure.fingerprint
-                        if dependency_gate.closure is not None
-                        else None
-                    ),
+                    **dependency_gate.node_capabilities(closure_is_not_none=True),
                 )
             )
             continue

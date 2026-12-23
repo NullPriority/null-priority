@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -230,14 +231,12 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {ground.ref: attacker.ref}},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:B", {"a": "block", "blk": {}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", {"a": "block", "blk": {}})
         self.assert_replays(session, "keyword-counter-flying-block")
 
     def test_vigilance_counter_feeds_four_player_attack_tap_owner(self):
@@ -256,11 +255,10 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(attacker.tapped)
         self.assertEqual("B", attacker.attacking)
         self.assert_replays(session, "keyword-counter-vigilance-attack")
@@ -313,7 +311,7 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -331,8 +329,6 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 ],
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(23, engine.state.players["A"].life)
         self.assert_replays(session, "keyword-counter-lifelink-damage")
 
@@ -414,7 +410,7 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -432,8 +428,6 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 ],
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("outside", first.zone)
         self.assertEqual("outside", second.zone)
         self.assertEqual("battlefield", attacker.zone)
@@ -585,7 +579,7 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -599,10 +593,9 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -616,7 +609,6 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(37, engine.state.players["B"].life)
         self.assertEqual(
             "outside",
@@ -650,13 +642,12 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {first.ref: attacker.ref}},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -666,7 +657,6 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assert_replays(session, "keyword-counter-menace")
 
     def test_qualified_counter_targeting_and_removal(self):
@@ -716,8 +706,7 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                    "targets": [protected.ref], "pay": "manual", "payment": {"R": 1}}
         self.assertFalse(session.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        cast = session.act("pilot:A", {**command, "targets": [target.ref]})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": [target.ref]})
         self.assert_replays(session, "qualified-counter-removal")
 
     def test_qualified_counter_off_field_projection(self):
@@ -774,7 +763,7 @@ class KeywordCounterCompositionTests(unittest.TestCase):
             )
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -784,9 +773,8 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 "payment": {"R": 1},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -796,7 +784,6 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 "payment": {"R": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         stack_ref = engine.state.stack[-1].ref
 
         self.place_keyword_counter(engine, later_protected, "hexproof")

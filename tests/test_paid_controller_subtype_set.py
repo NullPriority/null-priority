@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
@@ -20,17 +21,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class PaidControllerSubtypeSetTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "paid-controller-subtype-set.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/paid-controller-subtype-set-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Paid controller types and base stats", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="paid-controller-subtype-set.sqlite3",
+        sources=("paid-controller-subtype-set-cards.json",),
+        deck_name="Paid controller types and base stats",
+    )
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")

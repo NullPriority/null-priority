@@ -6,6 +6,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def prepare_repeat_top_hand_life(effect, context, prepare_single):
@@ -20,14 +21,14 @@ def prepare_repeat_top_hand_life(effect, context, prepare_single):
         next_offer = repeat_top_hand_life_effect(player=actor, stage="offer", stack_ref=context.stack_ref)
         return prepare_single(effect, context, repeat_offer=next_offer)
     if not context.query.library_refs(actor, top_first=True):
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue("No additional library card can be revealed"))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Reveal another card?",
-            choice=ScalarChoice("choice", ("repeat", "stop")),
-            public_context=FrozenMap({"operation": effect["op"], "stack": context.stack_ref}),
-        ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No additional library card can be revealed",
+        )
+    return requested_preparation(
+        prompt="Reveal another card?",
+        choice=ScalarChoice("choice", ("repeat", "stop")),
+        public_context=FrozenMap({"operation": effect["op"], "stack": context.stack_ref}),
         continuation_effect=FrozenMap(effect),
     )
 

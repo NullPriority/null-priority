@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -31,21 +32,14 @@ class OrderedTurnLandAllowanceTests(InheritedNativeFixture, unittest.TestCase):
     ready = movement_fixture.FixedOneCounterMovementTests.ready
     lands = movement_fixture.FixedOneCounterMovementTests.lands
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ordered-turn-land-allowance.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "ordered-turn-land-allowance-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Ordered turn land allowance", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="ordered-turn-land-allowance.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "ordered-turn-land-allowance-cards.json",
+        ),
+        deck_name="Ordered turn land allowance",
+    )
 
     def test_scale_the_heights_binds_all_four_ordered_owners_and_rejects_unowned_linkage(self):
         card = self.db.lookup("Scale the Heights", fuzzy=False)

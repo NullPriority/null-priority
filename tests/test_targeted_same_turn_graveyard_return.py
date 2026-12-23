@@ -1,5 +1,6 @@
 """Brought Back uses the same current-arrival predicate for offers, commands and revalidation."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -20,19 +22,14 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class TargetedSameTurnGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "targeted-same-turn-graveyard-return.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/targeted-same-turn-graveyard-return-cards.json",
-            ROOT / "tests/fixtures/continue-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Targeted previous battlefield arrivals", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="targeted-same-turn-graveyard-return.sqlite3",
+        sources=(
+            "targeted-same-turn-graveyard-return-cards.json",
+            "continue-cards.json",
+        ),
+        deck_name="Targeted previous battlefield arrivals",
+    )
 
     def test_complete_original_binds_two_optional_targets_to_the_tapped_return_set(self):
         admitted, semantics = register_card(self.db, self.registry, "Brought Back")
@@ -103,9 +100,7 @@ class TargetedSameTurnGraveyardReturnTests(InheritedNativeFixture, unittest.Test
         game = self.session(60824002)
         spell = self.add(game.engine, "Brought Back", zone="hand")
         old = self.add(game.engine, "Grizzly Bears", zone="graveyard")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"W": 2})
         offer = self.action(game, "A", spell)
         self.assertEqual([], offer["target_schema"]["legal_refs"])
         self.reject(game, {"action_id": offer["id"], "targets": [old.ref], "pay": "auto"})
@@ -125,8 +120,7 @@ class TargetedSameTurnGraveyardReturnTests(InheritedNativeFixture, unittest.Test
         attach_objects(game.state.cards, aura, creature, source_timestamp=aura.zone_timestamp, players=game.state.players)
         for card in (spell, wrath, army, aura):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "W": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 5})
         self.cast_for(game, "A", wrath, reserve={"C": 1, "W": 3})
         self.assertIsNone(self.resolve(game))
         self.cast_for(game, "A", army, reserve={"W": 2})

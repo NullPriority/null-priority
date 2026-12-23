@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,24 +24,17 @@ import test_scheduled_event_pairs as scheduled
 class GraveyardLandManaBranchTests(InheritedNativeFixture, unittest.TestCase):
     step = scheduled.ScheduledPairNativeTests.step
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "graveyard-land-mana-branch.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "actual-card-play-and-fixed-cleanup-limit-cards.json",
-            fixtures / "graveyard-exile-branch-cards.json",
-            fixtures / "mana-value-destruction-cards.json",
-            fixtures / "unpreventable-damage-cards.json",
-            fixtures / "graveyard-land-mana-branch-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Graveyard result with sealed mana colors", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="graveyard-land-mana-branch.sqlite3",
+        sources=(
+            "actual-card-play-and-fixed-cleanup-limit-cards.json",
+            "graveyard-exile-branch-cards.json",
+            "mana-value-destruction-cards.json",
+            "unpreventable-damage-cards.json",
+            "graveyard-land-mana-branch-cards.json",
+        ),
+        deck_name="Graveyard result with sealed mana colors",
+    )
 
     def _land_game_at_mana_choice(self, seed):
         game = self.session(seed)

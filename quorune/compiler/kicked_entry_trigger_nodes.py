@@ -133,8 +133,5 @@ def fixed_kicked_entry_trigger_node(
         event_condition=event_condition,
         lowerable=True, exact=not residual_ids, template_id=template_id,
         effects=effects, target_schema=target_schema, mechanics=mechanics,
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=residual_ids, **gate.node_capabilities(),
     )

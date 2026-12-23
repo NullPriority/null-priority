@@ -1,5 +1,6 @@
 """CR 608.2b and the final self-exile clause on a two-role legendary spell."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -16,21 +18,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TargetedExtraTurnExileTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "turn.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/independent-target-clause-cards.json",
-            ROOT / "tests/fixtures/targeted-extra-turn-exile-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Legendary turn", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="turn.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "independent-target-clause-cards.json",
+            "targeted-extra-turn-exile-cards.json",
+        ),
+        deck_name="Legendary turn",
+        land="Generic Bound Plains",
+    )
 
     def test_exile_must_be_terminal_and_bound_to_the_printed_source(self):
         card = self.db.lookup("Karn's Temporal Sundering")
@@ -55,9 +52,7 @@ class TargetedExtraTurnExileTests(InheritedNativeFixture, unittest.TestCase):
                 body = self.add(game.engine, "Grizzly Bears", seat="C")
                 blink = self.add(game.engine, "Cloudshift", seat="C", zone="hand")
                 land = self.add(game.engine, "Plains", seat="C")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"U": 2, "C": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"U": 2, "C": 4})
                 self.priority(game, "A")
                 targets = [{"group": "clause_0", "ref": "B"}]
                 command = {"action_id": "cast:" + spell.ref, "pay": "auto"}

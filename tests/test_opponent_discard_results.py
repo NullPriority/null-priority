@@ -1,5 +1,6 @@
 """Exercise source-owned results from authoritative opponent-caused discards."""
 
+import scenario_protocol_fixture as scenario_fixture
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -207,8 +208,7 @@ class OpponentDiscardResultTests(InheritedNativeFixture, unittest.TestCase):
         for card in (ward, spell, source):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="B", mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, actor="B", mana={"C": 3, "R": 2})
         self.cast_for(game, "B", spell, [ward.ref])
         cause, = [item for item in game.state.stack if item.source_object_id == ward.object_id]
         pending = self.resolve(game)

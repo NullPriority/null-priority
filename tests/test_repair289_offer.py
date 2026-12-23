@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -14,8 +15,7 @@ class Proposal(_ProposalFixture, TestCase):
         engine = session.engine
         source = self.add(engine, "Bounty of Might", zone="hand")
         body = self.add(engine, "Generic Bound Body", seat="D")
-        self.prepare(session, mana={"C": 4, "G": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "G": 2})
         return engine, source, body
 
     def test_repair289_offer_Proposal_joint(self):

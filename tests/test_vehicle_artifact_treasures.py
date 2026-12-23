@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -13,21 +15,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class VehicleArtifactTreasuresTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "vehicle-artifact-treasures.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/vehicle-artifact-treasures-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Vehicle artifact Treasures", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="vehicle-artifact-treasures.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "vehicle-artifact-treasures-cards.json",
+        ),
+        deck_name="Vehicle artifact Treasures",
+        land="Generic Bound Plains",
+    )
 
     def test_vehicle_requires_combat_damage_to_one_player_and_their_artifact_count(self):
         record = self.db.lookup("Hoard Hauler", fuzzy=False)
@@ -52,9 +49,7 @@ class VehicleArtifactTreasuresTests(InheritedNativeFixture, unittest.TestCase):
                 for seat, size in (("B", count), ("C", 3)):
                     for index in range(size):
                         self.add(game.engine, "Generic Bound Mentor", seat=seat, ref=f"artifact-{seat}-{index}")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 crew = next(row["id"] for row in rows if row["id"].startswith(f"activate:{source.ref}:"))
                 result = game.act("pilot:A", {"action_id": crew, "pay": "auto", "cost_cards": [pilot.ref]})

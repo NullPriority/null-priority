@@ -23,10 +23,9 @@ def chosen_color_activated_mana_node(ability, node_id, line, span, capability_re
     gate = explicit_capabilities_gate((CHOSEN_COLOR_MANA_CAPABILITY, *note, *activated_ability_cost_capabilities(ability),
                                       *(spend.capability_dependencies if spend is not None else ())),
         capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = (append_residual(residuals, kind='dependency_contract', text=line, span=span,
-        reason='Source chosen-color mana lacks trusted output/cost ownership', blockers=gate.blockers),) if gate.blockers else ()
+    residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason='Source chosen-color mana lacks trusted output/cost ownership',)
     return ability, OracleNode(node_id=node_id, kind='mana_ability', text=line, span=span, active_zone='battlefield', event='activate',
         lowerable=True, exact=not gate.blockers, template_id='activated-mana-source-chosen-color-v1', cost=activated_ability_cost(ability),
         handlers=(chosen_color_mana_handler_descriptor(spec),), mechanics=(), residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None, capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        **gate.node_capabilities(),)

@@ -1,5 +1,6 @@
 """CR 708 and 106.6. Face-down casting and turning up are distinct payments."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from activated_oracle_fixture import ActivatedOracleFixture
@@ -52,9 +53,7 @@ class FaceDownSpendingTests(ActivatedOracleFixture, unittest.TestCase):
         source.acquired_control_turn_count = -1
         entrant = self.add(game.engine, "Grizzly Bears", zone="hand")
         self.add(game.engine, "Grizzly Bears", ref="old-bear")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "G": 1})
         self.play(game, "cast:" + entrant.ref, pay="auto")
         self.assertIsNone(self.resolve(game))
         self.priority(game, "A")

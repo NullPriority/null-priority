@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 
 import test_phasing
@@ -200,8 +201,7 @@ class BandGrantTests(unittest.TestCase):
                     self.add(game.engine, "Generic Band Anthem")
                 for attacker in (hero, partner):
                     attacker.acquired_control_turn_count = -1
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.advance(game, lambda current: current.state.pending_decision is not None
                              and current.state.pending_decision.kind == "combat.attackers")
                 context = game.packet("pilot:A", full=True)["decision"]["ctx"]
@@ -230,8 +230,7 @@ class DamageScopeTests(InheritedNativeFixture, unittest.TestCase):
         game, source = self.world(268206)
         target = self.add(game.engine, "Generic Bound Body", seat="B")
         damage = self.add(game.engine, "Soul's Fire", zone="hand")
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.cast_for(game, "A", damage, [source.ref, target.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[target.object_id].zone)

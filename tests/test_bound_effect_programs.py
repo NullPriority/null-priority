@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 115.3/608.2c: one target occurrence, reused reference, printed order.
@@ -467,8 +469,7 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
             profile='commander_review')['strict_capability_ready'])
         offered = self.ready(session, source, {'U': 1, 'C': 2})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         decision = self.resolve(session)
         self.assertEqual('semantic.target', decision.kind)
         before = session.state.to_dict()
@@ -533,26 +534,21 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
                 payload = {'a': 'discard', 'cards': [row['id'] for row in context['hand'][:context['count']]]}
             else:
                 payload = {'action_id': 'pass'}
-            passed = session.act(session.pending_principals()[0], payload)
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, session.pending_principals()[0], payload)
         self.assertEqual('C', engine.state.active_player)
         self.assertTrue(target.tapped)
         self.assertEqual(1, target.counters['stun'])
         self.assertNotIn('does_not_untap_next', target.annotations)
         self.replay(session, load=True)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bound-effects.sqlite3"
-        build_fixture_database([FIXTURE,ROOT/'tests/fixtures/prevention-composition-cards.json',
-            ROOT/'tests/fixtures/damage-result-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Generic Bound Deck", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='bound-effects.sqlite3',
+        sources=('bound-effect-program-cards.json', 'prevention-composition-cards.json', 'damage-result-cards.json'),
+        deck_name='Generic Bound Deck',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=99,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -631,8 +627,7 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
             decision = session.state.pending_decision
             if decision is not None and decision.kind!="priority": return decision
             if not session.state.stack: return None
-            result=session.act(session.pending_principals()[0], {"action_id":"pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], {"action_id":"pass"})
         self.fail("Bound effect program did not resolve")
 
     @_capability_validation_snapshot()
@@ -664,8 +659,7 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
         command = {"action_id": action["id"], "targets": [private.ref], "pay": "auto"}
         self.assertFalse(session.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {**command, "targets": [public.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": [public.ref]})
         self.resolve(session)
         self.assertFalse(engine.state.cards[public.object_id].tapped)
         self.assertEqual("hand", engine.state.cards[private.object_id].zone)
@@ -790,17 +784,13 @@ class BoundTargetControllerRuntimeTests(unittest.TestCase):
     resolve = BoundEffectProgramRuntimeTests.resolve
     replay = BoundEffectProgramRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-controller-damage.sqlite3"
-        build_fixture_database([FIXTURE, ROOT / "tests/fixtures/target-controller-damage-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Target controller witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='target-controller-damage.sqlite3',
+        sources=('bound-effect-program-cards.json', 'target-controller-damage-cards.json'),
+        deck_name='Target controller witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -808,8 +798,7 @@ class BoundTargetControllerRuntimeTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def _act(self, session, seat, command):
-        result = session.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, f"pilot:{seat}", command)
 
     def _reply(self, session, seat, spell, target, payment):
         for _ in range(3):

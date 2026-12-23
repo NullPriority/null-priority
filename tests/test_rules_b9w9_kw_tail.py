@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 import unittest
 
+from common import (
+    reset_rules_fixture_session_with_empty_stack,
+    reset_rules_fixture_session_with_empty_triggers,
+)
 from common import ROOT, keep_all, load_fixture_decks, make_session
 from quorune.ability_fragments import (
     SpellCastKeywordTriggerKind,
@@ -38,27 +43,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class B9W9PlayerShroudTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b9w9-shroud.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/player-target-protection-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "B9W9 player shroud",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='b9w9-shroud.sqlite3',
+        sources=('bound-effect-program-cards.json', 'player-target-protection-cards.json'),
+        deck_name='B9W9 player shroud',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -75,15 +66,7 @@ class B9W9PlayerShroudTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _add(self, engine, name: str, *, seat: str, ref: str, zone: str = "battlefield"):
         from common import register_current_fixture_programs
@@ -198,16 +181,7 @@ class B9W9GrantedProwessTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def _add_card(self, engine, name: str, *, seat: str, ref: str, zone: str = "battlefield"):
         record = self.db.lookup(name)

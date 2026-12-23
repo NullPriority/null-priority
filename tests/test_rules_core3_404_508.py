@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 import json
 import tempfile
@@ -123,11 +124,10 @@ class Core3Rules404And508Tests(unittest.TestCase):
                 session.decisions.clear()
 
                 chosen_cards = [second, first] if reverse else [first, second]
-                res = session.act(
+                res = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {"action_id": "order", "cards": [c.ref for c in chosen_cards]},
                 )
-                self.assertTrue(res.ok, res.summary)
                 self.assertIsNotNone(engine.state.pending_decision)
                 self.assertEqual("priority", engine.state.pending_decision.kind)
                 self.assertEqual(["A"], engine.state.pending_decision.actors)
@@ -292,8 +292,7 @@ class Core3Rules404And508Tests(unittest.TestCase):
             ("pilot:A", {"action_id": "pass"}),
         ):
             with self.subTest(principal=principal, payload=payload):
-                res = session.act(principal, payload)
-                self.assertFalse(res.ok)
+                res = scenario.rejected_action_without_message(self, session.act, principal, payload)
                 self.assertEqual(before_hash, authoritative_state_hash(engine.state))
                 self.assertIsNotNone(engine.state.pending_decision)
                 self.assertEqual("graveyard.order", engine.state.pending_decision.kind)
@@ -507,11 +506,10 @@ class Core3Rules404And508Tests(unittest.TestCase):
                 session.decisions.clear()
 
                 start_life = engine.state.players["A"].life
-                res = session.act(
+                res = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {"action_id": "attack", "attackers": {flyer.ref: "B"}},
                 )
-                self.assertTrue(res.ok, res.summary)
                 matching = [
                     item for item in engine.state.stack if item.semantic_key == program.key
                 ]
@@ -520,8 +518,7 @@ class Core3Rules404And508Tests(unittest.TestCase):
                     self.assertEqual(1, matching[0].context["attacker_count"])
                     self.assertEqual(["B"], matching[0].context["defending_players"])
                     for seat in ("pilot:A", "pilot:B"):
-                        p_res = session.act(seat, {"action_id": "pass"})
-                        self.assertTrue(p_res.ok, p_res.summary)
+                        p_res = scenario.accepted_action(self, session.act, seat, {"action_id": "pass"})
                     self.assertEqual(start_life + 1, engine.state.players["A"].life)
                 else:
                     self.assertEqual(start_life, engine.state.players["A"].life)

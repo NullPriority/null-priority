@@ -53,6 +53,8 @@ def _method(handler, name):
 
 def _automatic_only(handler):
     """Only direct preparations with no request. A forwarded return stays unknown."""
+    from scripts.ui_choice_discovery import bind_preparation, preparation_factory
+
     fn, _ = _method(handler, "prepare")
     source = _source(fn)
     if source is None:
@@ -61,7 +63,18 @@ def _automatic_only(handler):
     if not returns:
         return False
     for expr in returns:
-        if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name):
+        if not isinstance(expr, ast.Call):
+            return False
+        factory = preparation_factory(expr, source[0], fn)
+        if factory is not None:
+            if factory.__name__ != "automatic_preparation":
+                return False
+            try:
+                bind_preparation(expr, factory)
+            except TypeError:
+                return False
+            continue
+        if not isinstance(expr.func, ast.Name):
             return False
         if expr.func.id != "SemanticChoicePreparation":
             return False

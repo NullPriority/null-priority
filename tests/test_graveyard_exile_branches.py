@@ -1,4 +1,5 @@
 """Independent assertions for the pinned exclusive exile grammar and outcomes."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError
@@ -286,8 +287,7 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual(('A',), tuple(session.state.pending_decision.actors))
         command = {'action_id': 'choose', 'choice': answer}
         self.reject(session, 'B', command)
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     @staticmethod
     def hand_objects(session, seat='A'):
@@ -301,8 +301,7 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
         land = self.add(session.engine, 'Forest', seat='D', zone='graveyard')
         for card in (first, second, creature, land):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'B':2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B':2})
 
         hand = self.hand_objects(session)
         self.cast(session, 'A', first, [creature.ref])
@@ -334,8 +333,7 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
         land = self.add(session.engine, 'Forest', seat='D', zone='graveyard')
         for card in (source, fervor, creature, land):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C':2,'G':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':2,'G':1})
         self.cast(session, 'A', source)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         self.assertEqual('semantic.target', self.resolve(session).kind)
@@ -368,8 +366,7 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
         for card in (source, creature, removal):
             self.assert_closed(session, card)
         session.state.players['B'].mana_pool.update({'C':1,'B':1})
-        self.prepare(session, mana={'C':2,'G':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':2,'G':1})
         self.cast(session, 'A', source)
         self.assertEqual('semantic.target', self.resolve(session).kind)
         self.target(session, 'A', [creature.ref])
@@ -395,8 +392,7 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
                 other = self.add(session.engine, 'Grizzly Bears', seat='B', zone='graveyard')
                 for card in (source, other, *payment):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={'C':3,'B':1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C':3,'B':1})
                 self.priority(session, 'A')
                 offered = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                 action = next(row for row in offered if row.get('card') == source.ref)
@@ -408,8 +404,7 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
                 command = {'action_id':action['id'], 'cost_option':'escape', 'targets':[target.ref],
                     'exile_cards':[card.ref for card in payment], 'pay':'auto'}
                 self.reject(session, 'D', command)
-                accepted = session.act('pilot:A', command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
                 self.assertEqual('stack', session.state.cards[source.object_id].zone)
                 self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
                 self.assertTrue(all(session.state.cards[card.object_id].zone == 'exile' for card in payment))
@@ -430,8 +425,7 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
         for card in (source, target, answer):
             self.assert_closed(session, card)
         session.state.players['B'].mana_pool['B'] = 1
-        self.prepare(session, mana={'C': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'G': 1})
         self.cast(session, 'A', source)
         self.assertEqual('semantic.target', self.resolve(session).kind)
         self.target(session, 'A', [target.ref])
@@ -455,8 +449,7 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
         land = self.add(session.engine, 'Forest', seat='D', zone='graveyard')
         for card in (source, land):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 1})
         self.cast(session, 'A', source, [land.ref])
         self.priority(session, 'D')
         hand = self.hand_objects(session)
@@ -485,8 +478,7 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual(1, len(session.state.stack))
 
         session = self.replay(session, load=True)
-        result = session.act('pilot:D', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:D', command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('exile', session.state.cards[land.object_id].zone)
         self.assertEqual(hand | {top_card}, self.hand_objects(session))
@@ -502,8 +494,7 @@ class GraveyardExileBranchNativeTests(InheritedNativeFixture, unittest.TestCase)
             target = self.add(session.engine, 'Forest', seat='B', zone='graveyard')
             for card in (source, target):
                 self.assert_closed(session, card)
-            self.prepare(session, mana={'B': 1})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'B': 1})
             self.cast(session, 'A', source, [target.ref])
             hand = self.hand_objects(session)
             self.assertIsNone(self.resolve(session))

@@ -8,6 +8,7 @@ from typing import Any
 import unittest
 
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -148,7 +149,7 @@ def _make_stack_item(
 
 
 def _record_scaleguard_sentinels() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=SCALEGUARD_SENTINELS_ORACLE_ID,
         name="Scaleguard Sentinels",
         mana_cost="{G}{G}",
@@ -161,22 +162,15 @@ def _record_scaleguard_sentinels() -> CardRecord:
         ),
         power="2",
         toughness="3",
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2015-07-01",
         legalities={},
-        faces=(),
-        raw={},
     )
 
 
 def _record_silumgars_scorn() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=SILUMGARS_SCORN_ORACLE_ID,
         name="Silumgar's Scorn",
         mana_cost="{U}{U}",
@@ -187,19 +181,10 @@ def _record_silumgars_scorn() -> CardRecord:
             "Counter target spell unless its controller pays {1}. If you revealed a Dragon card or "
             "controlled a Dragon as you cast this spell, counter that spell instead."
         ),
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2015-03-27",
         legalities={},
-        faces=(),
-        raw={},
     )
 
 

@@ -1,5 +1,6 @@
 """Temporary combat prevention reads effective source power when damage would occur."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_all_damage_prevention import fixed_all_damage_prevention_specs
 from quorune.damage_modifier_state import DamageModifierError, DamagePreventionScope
@@ -21,18 +23,14 @@ ORIGINALS = ("Vine Snare", "Fog of War")
 
 
 class CombatPreventionSourcePowerCeilingTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "combat-prevention-source-power-ceiling.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "combat-prevention-source-power-ceiling-cards.json",
-                                fixtures / "opponent-life-gain-to-loss-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Combat source power", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="combat-prevention-source-power-ceiling.sqlite3",
+        sources=(
+            "combat-prevention-source-power-ceiling-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Combat source power",
+    )
 
     def programs(self, name):
         binding, semantics = register_card(self.db, self.registry, name)
@@ -92,8 +90,7 @@ class CombatPreventionSourcePowerCeilingTests(InheritedNativeFixture, unittest.T
             card.acquired_control_turn_count = -1
         for card in (source, small, equal, large, pinger, growth, diminish):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         shield, = game.state.damage_prevention_shields
@@ -135,8 +132,7 @@ class CombatPreventionSourcePowerCeilingTests(InheritedNativeFixture, unittest.T
             card.acquired_control_turn_count = -1
         for card in (source, small, above, removed, bounce, doubler, converter):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1, "U": 1})
         self.cast_for(game, "A", source, reserve={"U": 1})
         self.cast_for(game, "A", bounce, [removed.ref])
         self.resolve_top(game)

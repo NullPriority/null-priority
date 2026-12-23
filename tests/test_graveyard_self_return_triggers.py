@@ -1,4 +1,5 @@
 """CR113.6m/113.8/400.7: optional source returns from its graveyard."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from types import SimpleNamespace
@@ -263,16 +264,14 @@ class GraveyardSelfReturnNativeTests(InheritedNativeFixture,unittest.TestCase):
                 self.assertFalse(s.act('pilot:B', command).ok)
                 self.assertFalse(s.act('pilot:A', {**command, 'targets': [lands[0].ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(s.state))
-                accepted = s.act('pilot:A', command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, s.act, 'pilot:A', command)
                 if respond:
                     self.priority(s, 'B')
                     actions = s.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']
                     response = next(row for row in actions if row['id'] == 'cast:' + bounce.ref)
-                    accepted = s.act('pilot:B', {
+                    accepted = scenario.accepted_action(self, s.act, 'pilot:B', {
                         'action_id': response['id'], 'targets': [body.ref], 'pay': 'auto',
                     })
-                    self.assertTrue(accepted.ok, accepted.summary)
                     self.resolve_top(s)
                     self.assertEqual('hand', s.state.cards[body.object_id].zone)
                     self.assertEqual(body_counter + 1, s.state.cards[body.object_id].zone_change_counter)
@@ -299,8 +298,7 @@ class GraveyardSelfReturnNativeTests(InheritedNativeFixture,unittest.TestCase):
         target=self.add(s.engine,'Grizzly Bears',seat='C')
         white=self.add(s.engine,'Chaplain\'s Blessing',seat='A',zone='hand')
         land1=self.add(s.engine,'Swamp',seat='B');land2=self.add(s.engine,'Mountain',seat='B')
-        self.assert_closed(s,source);self.assert_closed(s,declined);self.assert_closed(s,spell)
-        self.prepare(s,mana={'W':1});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, declined, spell, mana={'W':1})
         self.cast(s,'A',white,[]);self.assertIsNone(self.resolve(s))
         self.assertEqual('graveyard',s.state.cards[source.object_id].zone)
         self.priority(s,'B')
@@ -331,8 +329,7 @@ class GraveyardSelfReturnNativeTests(InheritedNativeFixture,unittest.TestCase):
         source=self.add(s.engine,'Ovalchase Daredevil',zone='graveyard')
         artifact=self.add(s.engine,'Memnite',zone='hand')
         exile=self.add(s.engine,"Tormod's Crypt",seat='B')
-        self.assert_closed(s,source);self.assert_closed(s,artifact);self.assert_closed(s,exile)
-        self.prepare(s,mana={});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, artifact, exile, mana={})
         self.cast(s,'A',artifact,[]);self.resolve_top(s)
         self.assertTrue(s.state.stack)
         old=s.state.cards[source.object_id].logical_object_id

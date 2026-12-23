@@ -1,4 +1,6 @@
 """Native witnesses for live outcome restrictions and intervening upkeep wins."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -33,22 +35,13 @@ class TargetPlayerGameLossTests(InheritedNativeFixture, unittest.TestCase):
     card_name = "Door to Nothingness"
     price = dict.fromkeys("WUBRG", 2)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-player-game-loss.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "target-player-game-loss-cards.json"],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Target player game loss",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='target-player-game-loss.sqlite3',
+        sources=('bound-effect-program-cards.json', 'target-player-game-loss-cards.json'),
+        deck_name='Target player game loss',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_target_player_loss_is_closed_and_keeps_the_exact_printed_cost(self):
         from quorune.compiler.event_outcome_templates import fixed_target_player_loss_template
@@ -89,8 +82,7 @@ class TargetPlayerGameLossTests(InheritedNativeFixture, unittest.TestCase):
             refused = game.act("pilot:A", {**command, "targets": ["missing-player"]})
             self.assertFalse(refused.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual([target], game.state.stack[-1].targets)
 
@@ -216,9 +208,7 @@ class MatchOutcomeRulesTests(InheritedNativeFixture, unittest.TestCase):
                 game.state.players[beneficiary].life = 2
                 game.state.players[beneficiary].poison = game.state.config.poison_to_lose
                 bolt = self.add(game.engine, "Lightning Bolt", seat="C", zone="hand")
-                self.assert_closed(game, bolt)
-                self.prepare(game, actor="C", active="C", mana={"R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, bolt, actor="C", active="C", mana={"R": 1})
                 self.cast_for(game, "C", bolt, [beneficiary])
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(-1, game.state.players[beneficiary].life)
@@ -244,8 +234,7 @@ class MatchOutcomeRulesTests(InheritedNativeFixture, unittest.TestCase):
         commander_key = commander.commander_designation_id
         self.assertIsNotNone(commander_key)
         receiver.commander_damage_received[commander_key] = 20
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(commander, "B")])
         self.until(game, lambda current: current.state.phase == "postcombat_main")
         self.assertEqual(22, receiver.commander_damage_received[commander_key])
@@ -262,8 +251,7 @@ class MatchOutcomeRulesTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         for object_id in tuple(game.state.players["A"].zones["library"]):
             game.engine.move_card(object_id, "graveyard", log=False)
-        self.prepare(game, actor="B", active="B", mana={"B": 2, "C": 2, "R": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"B": 2, "C": 2, "R": 1, "U": 1})
         self.cast_for(game, "B", first, ["A"])
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.players["A"].in_game)
@@ -284,9 +272,7 @@ class MatchOutcomeRulesTests(InheritedNativeFixture, unittest.TestCase):
                 if protected:
                     self.assert_closed(game, self.add(game.engine, "Platinum Angel"))
                 fortune = self.add(game.engine, "Final Fortune", zone="hand")
-                self.assert_closed(game, fortune)
-                self.prepare(game, mana={"R": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, fortune, mana={"R": 2})
                 self.cast_for(game, "A", fortune)
                 self.resolve_top(game)
                 extra, = game.state.extra_turns
@@ -312,8 +298,7 @@ class MatchOutcomeRulesTests(InheritedNativeFixture, unittest.TestCase):
         game.state.players["B"].life = 1
         game.state.players["C"].mana_pool.update({"C": 1, "U": 1})
         game.state.players["D"].mana_pool["R"] = 1
-        self.prepare(game, mana={"C": 7, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "U": 1})
         legal_actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in legal_actions
                      if row["id"].startswith("activate:" + equipment.ref + ":")
@@ -489,11 +474,7 @@ class ArtifactControlAndUpkeepWinTests(InheritedNativeFixture, unittest.TestCase
             selected.append(piece)
         path = folder / "artifact-control-and-win.sqlite3"
         build_fixture_database([fixtures / "match-outcome-cards.json", *selected], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Artifact resolution", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Artifact resolution')
 
     def artifact_tokens(self, game, seat, count=1):
         game.engine.create_token(seat, name="Artifact Witness", quantity=count,
@@ -521,8 +502,7 @@ class ArtifactControlAndUpkeepWinTests(InheritedNativeFixture, unittest.TestCase
             self.assert_closed(game, card)
         source.acquired_control_turn_count = attacker.acquired_control_turn_count = -1
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B"), (attacker, "B")])
         self.until(game, lambda current: self.trigger_count(current, source) == 1)
         trigger, = game.state.stack
@@ -645,8 +625,7 @@ class SourceCounterUpkeepWinTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:" + actor, full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
         response = {"action_id": offer["id"], "targets": list(targets), "pay": "auto", **options}
-        result = game.act("pilot:" + actor, response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, response)
         self.resolve_top(game)
 
     def current_win(self, game):
@@ -785,19 +764,13 @@ class OwnedOpponentQuantityTests(InheritedNativeFixture, unittest.TestCase):
     original = "Zedruu the Greathearted"
     begin_upkeep = MatchOutcomeRulesTests.begin_upkeep
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "owned-opponent-quantity.sqlite3"
-        fixture = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixture / "bound-effect-program-cards.json", fixture / "owned-opponent-battlefield-quantity-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Owned opponent quantities", [
-            DeckEntry("Generic Bound Commander",1,"commander"), DeckEntry("Generic Bound Plains",30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='owned-opponent-quantity.sqlite3',
+        sources=('bound-effect-program-cards.json', 'owned-opponent-battlefield-quantity-cards.json'),
+        deck_name='Owned opponent quantities',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def source_trigger(self, game, original):
         item, = (item for item in game.state.stack
@@ -891,8 +864,7 @@ class OwnedOpponentQuantityTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("draw.replacement",game.state.pending_decision.kind)
         self.assertIsNone(game.packet("pilot:B",full=True)["decision"])
         for draw_choice in ("draw",dredge.ref):
-            result=game.act("pilot:A",{"action_id":"choose","choice":draw_choice})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":"choose","choice":draw_choice})
         self.assertEqual(hand+2,len(game.state.players["A"].zones["hand"]))
         self.assertEqual(library-4,len(game.state.players["A"].zones["library"]))
         self.assertEqual("hand",game.state.cards[dredge.object_id].zone)

@@ -1,5 +1,6 @@
 """Original opponent-entry choices and life-loss witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,18 +26,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class OptionalOpponentCreatureEntryLossTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "event-optional-entry-life.sqlite3"
-        fixture = ROOT / "tests/fixtures/event-player-optional-entry-loss-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Optional entry life loss", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="event-optional-entry-life.sqlite3",
+        sources=("event-player-optional-entry-loss-cards.json",),
+        deck_name="Optional entry life loss",
+    )
 
     def position(self, seed, name="Suture Priest"):
         game = self.session(seed)
@@ -45,16 +40,14 @@ class OptionalOpponentCreatureEntryLossTests(InheritedNativeFixture, unittest.Te
         return game, source
 
     def start(self, game, *, active="B", mana):
-        self.prepare(game, actor=active, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=active, active=active, mana=mana)
 
     def choose(self, game, value, *, actor="A"):
         decision = game.state.pending_decision
         self.assertEqual(("semantic.choice", [actor]), (decision.kind, decision.actors))
         schema = decision.payload_by_actor[actor]["legal_actions"][0]["choice_schema"]
         self.assertEqual(["apply", "decline"], schema["legal_values"])
-        accepted = game.act("pilot:" + actor, {"action_id": "choose", "choice": value})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", "choice": value})
 
     def test_priest_preserves_the_original_opponent_after_control_change_and_source_departure(self):
         game, source = self.position(808222501)
@@ -85,8 +78,7 @@ class OptionalOpponentCreatureEntryLossTests(InheritedNativeFixture, unittest.Te
             self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
         self.assertNotIn(private, json.dumps(game.packet("pilot:A", full=True)))
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:B", {"action_id": "choose", "choice": "apply"})
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "apply"})
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         self.choose(game, "apply")

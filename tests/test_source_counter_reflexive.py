@@ -1,4 +1,5 @@
 """A real beginning-combat counter and a separately announced reflexive target."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -62,8 +63,7 @@ class SourceCounterReflexiveTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, spell, *sources):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
         if cast_noncreature:
             self.cast(game, "A", spell)
             self.assertIsNone(self.resolve(game))

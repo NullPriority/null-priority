@@ -1,5 +1,6 @@
 """Choose zero through all actual eligible permanents during resolution."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -98,27 +100,20 @@ class CommittedGraveyardReturnCompilerTests(unittest.TestCase):
 
 
 class AnyNumberSacrificeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "any-number-sacrifice.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/any-number-sacrifice-resolution-cards.json",
-            ROOT / "tests/fixtures/activation-result-views-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Any-number sacrifice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="any-number-sacrifice.sqlite3",
+        sources=(
+            "any-number-sacrifice-resolution-cards.json",
+            "activation-result-views-cards.json",
+        ),
+        deck_name="Any-number sacrifice",
+    )
 
     def start(self, game, *cards, mana):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def choice(self, game, options):
         decision = self.resolve(game)
@@ -134,8 +129,7 @@ class AnyNumberSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def choose(self, game, refs):
-        result = game.act("pilot:A", {"action_id": "choose", "cards": list(refs)})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": list(refs)})
 
 
     def committed_return_choice(self, game, refs, count):
@@ -685,8 +679,7 @@ class AnyNumberSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(all(self.zone(game, land) == "battlefield" for land in lands))
         before = authoritative_state_hash(game.state)
         for principal, answer in (("pilot:A", list(reversed(refs))), ("pilot:B", [refs[0], refs[0]])):
-            rejected = game.act(principal, {"action_id": "order", "cards": answer})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, game.act, principal, {"action_id": "order", "cards": answer})
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         order = game.act("pilot:B", {"action_id": "order", "cards": list(reversed(refs))})
@@ -696,8 +689,7 @@ class AnyNumberSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(["pilot:A"], game.pending_principals())
         spec = game.packet("pilot:A", full=True)["decision"]["ctx"]["search_spec"]
         self.assertEqual({"minimum": 0, "maximum": 2}, spec["count"])
-        searched = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(searched.ok, searched.summary)
+        searched = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertIsNone(self.resolve(game))
         self.replay(game, load=True)
 

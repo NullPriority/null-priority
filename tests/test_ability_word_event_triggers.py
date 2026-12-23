@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase
@@ -285,16 +287,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -382,11 +375,10 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
             value["id"]
             for value in decision.payload_by_actor[seat]["triggers"]
         ]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {"action_id": "order", "triggers": refs},
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_targeted_cast_triggers_heroic_and_magecraft_in_one_batch(self):
         session = self.session(170001, players=4)
@@ -855,14 +847,13 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
                         )
                     )
                 engine._issue_attackers()
-                declared = session.act(
+                declared = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {
                         "a": "attack",
                         "atk": {card.ref: "B" for card in attackers},
                     },
                 )
-                self.assertTrue(declared.ok, declared.summary)
                 matching = [
                     item
                     for item in engine.state.stack
@@ -914,7 +905,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -922,7 +913,6 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         trigger = next(
             item for item in engine.state.stack if item.semantic_key == program.key
         )

@@ -26,6 +26,7 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 def _extract_turn_sequence(effect: Mapping[str, Any]) -> int | None:
@@ -66,17 +67,13 @@ class FirstResponseChoiceHandler:
         turn_seq = _extract_turn_sequence(effect)
         raw_flag = effect.get("lost_life_last_turn")
         lost_flag = bool(raw_flag) if isinstance(raw_flag, bool) else None
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="first_response_upkeep_trigger"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                FirstResponseUpkeepTokenIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                    lost_life_last_turn=lost_flag,
-                ),
+        return automatic_preparation(
+            reason="first_response_upkeep_trigger",
+            intent=FirstResponseUpkeepTokenIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
+                lost_life_last_turn=lost_flag,
             ),
         )
 
@@ -88,8 +85,6 @@ class FirstResponseChoiceHandler:
         response: Mapping[str, Any],
     ) -> SemanticChoiceCompletion:
         return SemanticChoiceCompletion(
-            intents=(),
-            prepend_effects=(),
             repeat_effect=False,
         )
 
@@ -123,16 +118,12 @@ class SanctifiedChargeChoiceHandler:
             raise SemanticChoiceError(f"{SANCTIFIED_CHARGE_NAME}: missing controller")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         turn_seq = _extract_turn_sequence(effect)
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="sanctified_charge_no_choice"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                SanctifiedChargeIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return automatic_preparation(
+            reason="sanctified_charge_no_choice",
+            intent=SanctifiedChargeIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -144,8 +135,6 @@ class SanctifiedChargeChoiceHandler:
         response: Mapping[str, Any],
     ) -> SemanticChoiceCompletion:
         return SemanticChoiceCompletion(
-            intents=(),
-            prepend_effects=(),
             repeat_effect=False,
         )
 

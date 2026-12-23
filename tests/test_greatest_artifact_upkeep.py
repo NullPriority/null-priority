@@ -1,4 +1,5 @@
 """Closed upkeep comparison and independent artifact protection."""
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -38,21 +39,12 @@ TRIGGER = ("At the beginning of your upkeep, if you control the artifact with th
 
 
 class GreatestArtifactUpkeepTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "artifact-upkeep.sqlite3"
-        build_fixture_database([
-            FIXTURES / "scryfall-exact-lists.json",
-            FIXTURES / "bound-effect-program-cards.json",
-            FIXTURES / "activation-result-views-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Greatest artifact upkeep", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='artifact-upkeep.sqlite3',
+        sources=('scryfall-exact-lists.json', 'bound-effect-program-cards.json', 'activation-result-views-cards.json'),
+        deck_name='Greatest artifact upkeep',
+        land='Generic Bound Plains',
+    )
 
     def test_exact_upkeep_predicate_binding_and_owner_withdrawal(self):
         capability = GREATEST_ARTIFACT_MANA_VALUE_CAPABILITY

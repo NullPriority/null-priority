@@ -1,5 +1,6 @@
 """Native evidence for milling the original attacker's controller."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -21,16 +23,11 @@ ORIGINAL = "Riddlekeeper"
 
 
 class DeclaredAttackerControllerMillTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "declared-attacker-controller-mill.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/declared-attacker-controller-mill-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mill the attacker controller", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="declared-attacker-controller-mill.sqlite3",
+        sources=("declared-attacker-controller-mill-cards.json",),
+        deck_name="Mill the attacker controller",
+    )
 
     def program(self):
         original = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -67,8 +64,7 @@ class DeclaredAttackerControllerMillTests(InheritedNativeFixture, unittest.TestC
         creatures = [self.add(game.engine, "Grizzly Bears", ref=f"riddle-attacker-{index}") for index in range(3)]
         for card in (observer, walker, *creatures):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         libraries = {seat: len(game.state.players[seat].zones["library"]) for seat in "ABCD"}
         before = len(game.state.players["A"].zones["graveyard"])
         self.attack(game, list(zip(creatures, ("B", walker.ref, "C"), strict=True)))
@@ -100,8 +96,7 @@ class DeclaredAttackerControllerMillTests(InheritedNativeFixture, unittest.TestC
                 for card in (observer, creature, theft, bounce):
                     if card is not None:
                         self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(creature, "B")])
                 self.assertEqual(1, self.trigger_count(game, observer))
                 self.cast_for(game, "C", theft, [creature.ref])

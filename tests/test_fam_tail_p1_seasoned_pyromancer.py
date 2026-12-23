@@ -1,4 +1,5 @@
 """P1 Seasoned Pyromancer: ETB discard 2, draw 2, 1/1 red Elemental per nonland discarded + graveyard exile."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
@@ -255,9 +256,7 @@ class FamTailP1SeasonedPyromancerTests(InheritedNativeFixture, unittest.TestCase
             game = self.session(71301407)
             game.state.config.semantic_policy = "trusted_only"
             pyro = self.add(game.engine, "Seasoned Pyromancer", seat="A", zone="graveyard", ref="pyro")
-            self.assert_closed(game, pyro)
-            self.prepare(game, actor="A", active="A", mana={"C": 3, "R": 2})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, pyro, actor="A", active="A", mana={"C": 3, "R": 2})
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             offer = next((a for a in actions if str(a.get("id", "")).startswith(f"activate:{pyro.ref}:")), None)
             self.assertIsNotNone(offer, actions)

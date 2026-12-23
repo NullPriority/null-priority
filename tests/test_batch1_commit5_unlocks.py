@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.compiler.scalar_effect_amounts import scalar_amount_shape_context
 from quorune.counter_placement_sets import uses_source_power_combat_counter_set
 from quorune.mana_restrictions import (
@@ -19,7 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 
 
 def _make_record(name: str, type_line: str, oracle_text: str, mana_cost: str = "{1}", power: str | None = None, toughness: str | None = None, keywords: tuple[str, ...] = ()) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"c5-{name.lower().replace(' ', '-')}",
         name=name,
         mana_cost=mana_cost,
@@ -28,17 +29,7 @@ def _make_record(name: str, type_line: str, oracle_text: str, mana_cost: str = "
         oracle_text=oracle_text,
         power=power,
         toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

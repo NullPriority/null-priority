@@ -1,5 +1,6 @@
 """CR 608.2c and 609.3 keep original sacrifice and cast-counter attempts independent."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -100,12 +101,8 @@ class CastTriggerSacrificeCounterTests(InheritedNativeFixture, unittest.TestCase
         source = self.add(game.engine, HESITATION)
         tyrant = self.add(game.engine, "Carnage Tyrant", zone="hand")
         forest = self.add(game.engine, "Forest", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, tyrant)
-        self.prepare(game, mana={"C": 4, "G": 2})
-        self.checkpoint(game)
-        land = game.act("pilot:A", {"action_id": f"play-land:{forest.ref}"})
-        self.assertTrue(land.ok, land.summary)
+        scenario.prepare_checkpoint(self, game, source, tyrant, mana={"C": 4, "G": 2})
+        land = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{forest.ref}"})
         self.assertFalse(game.state.stack)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
         self.cast_for(game, "A", tyrant)
@@ -154,8 +151,7 @@ class CastTriggerSacrificeCounterTests(InheritedNativeFixture, unittest.TestCase
         first = self.add(game.engine, LUNAR, ref="lunar-first")
         second = self.add(game.engine, LUNAR, ref="lunar-second")
         bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
-        self.prepare(game, actor="B", active="B", mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"R": 1})
         self.cast_for(game, "B", bolt, ["D"])
         decision = game.state.pending_decision
         self.assertEqual(("trigger.order", ["A"]), (decision.kind, list(decision.actors)))
@@ -165,8 +161,7 @@ class CastTriggerSacrificeCounterTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:A", command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(3, len(game.state.stack))
         self.resolve_top(game)
         self.assertEqual(1, len(game.state.stack))

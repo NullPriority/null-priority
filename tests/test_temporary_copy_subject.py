@@ -1,4 +1,5 @@
 """The original target recipients inherit one public creature chosen during resolution."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -102,8 +103,7 @@ class TemporaryCopySubjectTests(InheritedNativeFixture, unittest.TestCase):
         for card in originals:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _action(self, game, command, *, actor="A"):
         result = game.act("pilot:" + actor, command)

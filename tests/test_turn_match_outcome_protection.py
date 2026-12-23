@@ -1,5 +1,6 @@
 """Native turn outcome, damage-result, and replay witnesses."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -65,8 +66,7 @@ class TurnMatchOutcomeProtectionTests(InheritedNativeFixture, unittest.TestCase)
         self.assertIsNotNone(commander_key)
         receiver.commander_damage_received[commander_key] = 20
         before_lifelink = game.state.players["A"].life
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
 
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         equip = next(row for row in actions if row["id"].startswith("activate:" + collar.ref + ":"))

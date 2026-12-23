@@ -1,5 +1,6 @@
 """Private any-number creature searches commit one native entry batch."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import json
 import tempfile
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -23,22 +25,15 @@ ELVES = (
 
 
 class AnyNumberCreatureSubtypeLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "typed-creature-search.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "any-number-creature-subtype-library-search-cards.json",
-            fixtures / "literal-name-library-battlefield-search-cards.json",
-            fixtures / "changeling-characteristics-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Typed creature library search", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="typed-creature-search.sqlite3",
+        sources=(
+            "any-number-creature-subtype-library-search-cards.json",
+            "literal-name-library-battlefield-search-cards.json",
+            "changeling-characteristics-cards.json",
+        ),
+        deck_name="Typed creature library search",
+    )
 
     def shuffles(self, game):
         return game.state.players["A"].stats.get("shuffle_count", 0)
@@ -60,8 +55,7 @@ class AnyNumberCreatureSubtypeLibrarySearchTests(InheritedNativeFixture, unittes
                          ("Grumgully, the Generous", "Hardened Scales", "Doubling Season")]
         for card in required:
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         before = self.shuffles(game)
         result = game.act("pilot:A", {"action_id": f"activate:{source.ref}:ab1", "targets": []})
         self.assertTrue(result.ok, result.summary)
@@ -97,10 +91,8 @@ class AnyNumberCreatureSubtypeLibrarySearchTests(InheritedNativeFixture, unittes
         offer, = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if row["id"].startswith(f"activate:{source.ref}:") and
                   sum(row.get("cost_summary", {}).get("m", {}).values()) == 10)
-        rejected = game.act("pilot:B", {"action_id": offer["id"]})
-        self.assertFalse(rejected.ok)
-        activated = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        rejected = scenario.rejected_action_without_message(self, game.act, "pilot:B", {"action_id": offer["id"]})
+        activated = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))
         pending = self.resolve(game)
@@ -155,8 +147,7 @@ class AnyNumberCreatureSubtypeLibrarySearchTests(InheritedNativeFixture, unittes
                 break
             options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
             option = next(row["id"] for row in options if "hardened" in (row["id"] + row["label"]).casefold())
-            result = self.choose(game, "A", replacement=option)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, self.choose, game, "A", replacement=option)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(before + 1, self.shuffles(game))
         self.assertEqual([4, 4], [game.state.cards[card.object_id].counters.get("+1/+1") for card in gods])
@@ -220,8 +211,7 @@ class AnyNumberCreatureSubtypeLibrarySearchTests(InheritedNativeFixture, unittes
         self.assertFalse(self.choose(game, "A", search_cards=[kindred.ref]).ok)
         self.assertFalse(self.choose(game, "B", search_cards=[elves[0].ref]).ok)
         self.assertEqual(snapshot, authoritative_state_hash(game.state))
-        result = self.choose(game, "A", search_cards=[card.ref for card in elves])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, game, "A", search_cards=[card.ref for card in elves])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(before + 1, self.shuffles(game))
         self.assertTrue(all(game.state.cards[card.object_id].zone == "battlefield" for card in elves))
@@ -231,8 +221,7 @@ class AnyNumberCreatureSubtypeLibrarySearchTests(InheritedNativeFixture, unittes
 
     def test_two_creatures_resume_the_private_search_after_entry_replacement(self):
         game, elves, kindred, before = self.begin(176114016, ELVES[:2], replacements=True)
-        result = self.choose(game, "A", search_cards=[card.ref for card in elves])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, game, "A", search_cards=[card.ref for card in elves])
         self.assertEqual("replacement.order", game.state.pending_decision.kind)
         self.assertEqual(before, self.shuffles(game))
         self.assertTrue(all(game.state.cards[card.object_id].zone == "library" for card in elves))
@@ -244,8 +233,7 @@ class AnyNumberCreatureSubtypeLibrarySearchTests(InheritedNativeFixture, unittes
                 break
             options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
             scales = next(row for row in options if "hardened" in (row["id"] + row["label"]).casefold())
-            result = self.choose(game, "A", replacement=scales["id"])
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, self.choose, game, "A", replacement=scales["id"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(before + 1, self.shuffles(game))
         self.assertEqual([4, 4], [game.state.cards[card.object_id].counters.get("+1/+1") for card in elves])

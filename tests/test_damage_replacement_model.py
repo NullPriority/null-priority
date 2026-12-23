@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import random
@@ -436,7 +437,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "cast",
@@ -446,7 +447,6 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
                 "payment": {"W": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_stack(session)
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
         shield = engine.state.damage_prevention_shields[0]
@@ -677,7 +677,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "activate",
@@ -686,7 +686,6 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
                 "targets": [chosen.ref],
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.resolve_stack(session)
         self.assertEqual(2, len(engine.state.damage_prevention_shields))
         application_groups = {
@@ -828,8 +827,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            passed = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         projected = StateProjector(self.db, engine.state)._decision("pilot:B")
         self.assertIsNotNone(projected)
@@ -841,14 +839,13 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
 
         life_before = engine.state.players["A"].life
         target_life_before = engine.state.players["B"].life
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "choices": {"replacement": second.effect_id},
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertEqual(target_life_before, engine.state.players["B"].life)
         prevented = [
             event

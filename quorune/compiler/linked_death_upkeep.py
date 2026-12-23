@@ -50,9 +50,7 @@ def linked_death_upkeep_compiler(fallback, *, material_rows, card_name, permanen
                 template_id="controlled-subtype-linked-death-exile-v1",
                 effects=(cast.instruction("exile"),), runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
                 mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change"),
-                capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-                capability_profile=closure.profile if closure else None,
-                capability_fingerprint=closure.fingerprint if closure else None,
+                **gate.node_capabilities(),
             )
 
         return compile_death
@@ -102,18 +100,14 @@ def linked_death_upkeep_compiler(fallback, *, material_rows, card_name, permanen
                                           capability_profile=values["capability_profile"])
         closure = gate.closure
         line = values["line"]
-        blocked = (append_residual(values["residuals"], kind="dependency_contract", text=line, span=span,
-            reason="The linked death and upkeep trigger requires its original exile source and controlled entry",
-            blockers=gate.blockers),) if gate.blockers else ()
+        blocked = gate.blocked_residuals(values["residuals"], text=line, span=span,
+            reason="The linked death and upkeep trigger requires its original exile source and controlled entry",)
         return OracleNode(node_id=values["node_id"], kind="triggered_ability", text=line, span=span,
             active_zone="battlefield", event=event, event_condition=condition, lowerable=True, exact=not blocked,
             template_id=(f"linked-death-upkeep-{phase}-v18" if version == VERSION
                          else f"linked-graveyard-combat-{phase}-v19"),
             effects=(instruction(pair, phase, version=version),), target_schema=targets,
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), mechanics=("cr-603-handling-triggered-abilities",),
-            residual_ids=blocked, capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None)
+            residual_ids=blocked, **gate.node_capabilities(),)
 
     return compile_trigger

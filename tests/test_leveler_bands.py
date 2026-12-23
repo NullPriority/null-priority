@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -10,6 +11,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.ability_fragments import (
     CURRENT_ABILITY_FRAGMENT_COVERAGE,
     STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
@@ -80,7 +82,7 @@ def leveler_record(
     layout: str = "leveler",
     type_line: str = "Creature — Human Wizard",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oracle_id,
         name=name,
         mana_cost="{1}{U}",
@@ -89,17 +91,11 @@ def leveler_record(
         oracle_text=oracle_text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
         keywords=keywords,
-        produced_mana=(),
         layout=layout,
         released_at="2010-04-23",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -768,8 +764,7 @@ class LevelerBandRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(projector._decision("pilot:A"))
         for seat in ("B", "C", "D"):
             self.assertIsNone(projector._decision(f"pilot:{seat}"))
-        result = session.act("pilot:A", {"action_id": action, "targets": ["D"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action, "targets": ["D"]})
         self.pass_until(session, lambda: not session.state.stack)
         self.assertEqual(38, session.state.players["D"].life)
         self.assertEqual(40, session.state.players["B"].life)
@@ -791,11 +786,10 @@ class LevelerBandRuntimeTests(unittest.TestCase):
         mage.counters["level"] = 3
         self.prepare_priority(session)
         before = authoritative_state_hash(engine.state)
-        rejected = session.act("pilot:A", {
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
             "action_id": f"activate:{mage.ref}:{lower.ability_id}",
             "targets": ["B"],
         })
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
         mage = session.state.cards[mage.object_id]
@@ -807,10 +801,9 @@ class LevelerBandRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         mana = sum(session.state.players["A"].mana_pool.values())
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": f"activate:{mage.ref}:{level_up.ability_id}",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(mana - 4, sum(session.state.players["A"].mana_pool.values()))
         self.assertEqual(1, len(session.state.stack))
         self.assertEqual(3, session.state.cards[mage.object_id].counters["level"])
@@ -881,8 +874,7 @@ class LevelerBandRuntimeTests(unittest.TestCase):
         denied = session.act("pilot:A", {"action_id": actions["Level 3"]})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": actions["Level 2"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": actions["Level 2"]})
         self.pass_until(session, lambda: not session.state.stack)
         source = session.state.cards[source.object_id]
         self.assertEqual(2, source.class_level)
@@ -943,14 +935,13 @@ class LevelerBandRuntimeTests(unittest.TestCase):
             if "deals 1 damage" in ability.effect_text
         )
         self.prepare_priority(session)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{mage.ref}:{lower.ability_id}",
                 "targets": ["B"],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(session, lambda: not engine.state.stack)
         self.assertEqual(39, engine.state.players["B"].life)
         mage.tapped = False
@@ -958,14 +949,13 @@ class LevelerBandRuntimeTests(unittest.TestCase):
         self.assertEqual({3}, self.damage_abilities(engine, mage))
         self.prepare_priority(session)
         before = authoritative_state_hash(engine.state)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{mage.ref}:{lower.ability_id}",
                 "targets": ["B"],
             },
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
         leveler_program = next(
@@ -1327,7 +1317,7 @@ class LevelerBandRuntimeTests(unittest.TestCase):
         engine.state.phase = "combat"
         engine.state.step = "combat_damage"
         engine._begin_combat_damage()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -1337,7 +1327,6 @@ class LevelerBandRuntimeTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(36, engine.state.players["B"].life)
 
     def test_leveler_four_player_replacement_replay_and_privacy(self):
@@ -1368,11 +1357,10 @@ class LevelerBandRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{leveler.ref}:{level_up.ability_id}"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(
             session,
             lambda: session.state.pending_decision is not None

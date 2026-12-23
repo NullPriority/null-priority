@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Typed CR 711 level-symbol ranges and current-ability membership."""
 
@@ -104,14 +105,10 @@ class LevelerBandSpec:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "minimum_level": self.minimum_level,
-            "maximum_level": self.maximum_level,
-            "power": self.power,
-            "toughness": self.toughness,
-            "keywords": list(self.keywords),
-            "semantic_keys": list(self.semantic_keys),
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'keywords': 'list', 'semantic_keys': 'list'},
+        )
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "LevelerBandSpec":

@@ -16,6 +16,7 @@ from ..semantic_runtime.intents import PlaceCountersIntent, RevealLibraryCardsIn
 from ..semantic_runtime.zone_move_intent import MoveObjectsSimultaneouslyIntent, ZoneMoveIntent
 from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def commit_manifest_dread(host, effect):
@@ -118,9 +119,10 @@ def _prepare_top_cards(effect, context):
             or len(entries) != len({entry[0] for entry in entries})):
         raise SemanticChoiceError("Manifest needs the original ordered top library cards")
     moves = tuple(_manifest_intent(ref, identity, context.actor, context.stack_label) for ref, identity in entries)
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap({**payload, "_manifest_top_entries": entries}),
-        preparation_intents=moves, auto_continue=AutoContinue(reason="Manifest the original top library cards in order."),
+    return automatic_preparation(
+        continuation_effect=FrozenMap({**payload, "_manifest_top_entries": entries}),
+        intents=moves,
+        reason="Manifest the original top library cards in order.",
     )
 
 
@@ -129,20 +131,22 @@ def _prepare_hand_manifest(effect, context):
         raise SemanticChoiceError("Manifest from hand requires its resolving controller")
     rows = tuple(sorted(context.query.objects(zones=("hand",), owner=context.actor), key=lambda row: row.ref))
     if not rows:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="An empty hand has no card to manifest."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="An empty hand has no card to manifest.",
         )
     refs = tuple(row.ref for row in rows)
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose a card from your hand to manifest.",
-            choice=ObjectChoice(field_name="card", legal_refs=refs, zones=("hand",),
-                                minimum=1, maximum=1, visibility="actor_private"),
-            public_context=FrozenMap({"stack": context.stack_ref, "objects": [
-                {"id": row.ref, "name": row.printed_name} for row in rows
-            ]}),
+    return requested_preparation(
+        prompt="Choose a card from your hand to manifest.",
+        choice=ObjectChoice(
+            field_name="card",
+            legal_refs=refs,
+            zones=("hand",),
+            visibility="actor_private",
         ),
+        public_context=FrozenMap({"stack": context.stack_ref, "objects": [
+            {"id": row.ref, "name": row.printed_name} for row in rows
+        ]}),
         continuation_effect=FrozenMap({
             **effect, "_choice_actor": context.actor, "_looked_refs": refs,
             "_looked_incarnations": tuple(row.logical_object_id for row in rows),
@@ -172,7 +176,7 @@ def _complete_hand_manifest(continuation, response, query):
                                    continuation.note or "Manifest from hand", origin="hand")
     except ValueError as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoiceCompletion(intents=(entered,))
+    return intent_completion(intent=entered)
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,35 +213,49 @@ class ManifestChoiceHandler:
             rows = tuple(context.query.object(ref, zones=("library",)) for ref in refs)
             if any(row is None for row in rows):
                 raise SemanticChoiceError("Manifest Aura library snapshot is unavailable")
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                preparation_intents=tuple(_manifest_aura_intents(context, rows)),
-                auto_continue=AutoContinue(reason="Manifest the top card and attach the original Aura."))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=tuple(_manifest_aura_intents(context, rows)),
+                reason="Manifest the top card and attach the original Aura.",
+            )
         if not refs:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='empty library manifests no card'))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='empty library manifests no card',
+            )
         if effect['mode'] == 'top':
             row, = rows
             move = _manifest_intent(row.ref, row.logical_object_id, context.actor, context.stack_label)
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                preparation_intents=(move,), auto_continue=AutoContinue(reason='manifest the original top library card',
-                    prepend_effects=_manifest_counter_effects(effect, row, move)))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=move,
+                reason='manifest the original top library card',
+                prepend_effects=_manifest_counter_effects(effect, row, move),
+            )
         look = RevealLibraryCardsIntent(actor=context.actor, player=context.actor,
             viewer=context.actor, refs_top_first=refs, reason=context.stack_label)
         if getattr(context.query, "manifest_dread_entry_prohibited", False):
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                preparation_intents=(look, _unmanifested_cards(context.actor, refs, context.stack_label)),
-                auto_continue=AutoContinue(reason="Put the original unmanifested cards into the graveyard."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=(look, _unmanifested_cards(context.actor, refs, context.stack_label)),
+                reason="Put the original unmanifested cards into the graveyard.",
             )
-        choice = ObjectChoice(field_name='card', legal_refs=refs, zones=('library',), minimum=1, maximum=1,
-            visibility='actor_private')
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt='Choose a card to manifest.', choice=choice,
+        choice = ObjectChoice(
+            field_name='card',
+            legal_refs=refs,
+            zones=('library',),
+            visibility='actor_private',
+        )
+        return requested_preparation(
+            prompt='Choose a card to manifest.',
+            choice=choice,
             public_context=FrozenMap({'stack': context.stack_ref, 'objects': [
-                {'id': row.ref, 'name': row.printed_name} for row in rows]})),
+                {'id': row.ref, 'name': row.printed_name} for row in rows]}),
             continuation_effect=FrozenMap({**dict(effect), '_choice_actor': context.actor,
                 '_looked_refs': refs, '_looked_incarnations': [row.logical_object_id for row in rows],
                 **({'_equipment_incarnation': context.source_logical_object_id} if attaches else {})}),
-            preparation_intents=(look,))
+            preparation_intents=(look,),
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
@@ -274,7 +292,7 @@ class ManifestChoiceHandler:
         counters = MANIFEST_COUNTERS_FIELD in effect
         reason = continuation.note or ("Manifest dread" if attaches or counters else "")
         if getattr(query, "manifest_dread_entry_prohibited", False):
-            return SemanticChoiceCompletion(intents=(_unmanifested_cards(actor, refs, reason),))
+            return intent_completion(intent=_unmanifested_cards(actor, refs, reason))
         entered = _manifest_intent(chosen.ref, chosen.logical_object_id, actor, reason)
         moves = (entered,
             *(ZoneMoveIntent(actor=actor, object_ref=row.ref, expected_zones=('library',), destination='graveyard',
@@ -330,9 +348,10 @@ class ManifestCounterResultHandler:
             PlaceCountersIntent(actor=context.actor, object_refs=(row.ref,), counter_name="+1/+1",
                                 amount=effect["count"], reason=context.stack_label, source_ref=context.source_ref),
         )
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect), preparation_intents=intent,
-            auto_continue=AutoContinue(reason="Apply counters to the committed Manifest result."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intent,
+            reason="Apply counters to the committed Manifest result.",
         )
 
     def complete(self, continuation, response, query):

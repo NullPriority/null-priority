@@ -21,6 +21,7 @@ Covers 3 Doctor Who (WHO) Sagas (``counter.producer``):
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -396,9 +397,7 @@ class RegisteredSagaChapterTests(InheritedNativeFixture, unittest.TestCase):
                 plans = [self.add(game.engine, "Contentious Plan", zone="hand", ref=f"plan-{n}") for n in (2, 3)]
                 if lethal:
                     game.state.players["B"].life = 1
-                self.assert_closed(game, saga)
-                self.prepare(game, mana={"U": 4, "R": 2, "C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, saga, mana={"U": 4, "R": 2, "C": 2})
                 self.cast(game, "A", saga)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(1, len(_clue_tokens(game.engine, "A")))
@@ -430,9 +429,7 @@ class RegisteredSagaChapterTests(InheritedNativeFixture, unittest.TestCase):
         bear = self.add(game.engine, "Grizzly Bears", seat="B")
         bear.tapped = True
         hidden = self.add(game.engine, "Island", seat="C", zone="hand", ref="private-island")
-        self.assert_closed(game, saga)
-        self.prepare(game, mana={"W": 1, "C": 5, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, saga, mana={"W": 1, "C": 5, "U": 2})
         self.cast(game, "A", saga)
         self.target(game, "A", [bear.ref])
         self.assertIsNone(self.resolve(game))

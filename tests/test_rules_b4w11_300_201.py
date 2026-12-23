@@ -1,6 +1,7 @@
 """Focused live tests for B4w11 (CR 301.5f, 303.4, 303.4d, 303.4i, 303.4m, 201.5a, 201.5b)."""
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -269,14 +270,7 @@ class RulesB4W11Tests(unittest.TestCase):
             encoding="utf-8",
         )
         build_fixture_database([fixture_path], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "B4W11 White",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+        native_fixture.finish_native_database(cls, db_path, deck_name='B4W11 White', cleanup_database=True)
 
     def _make_engine(self, seed: int):
         game = make_session(self.db, self.deck, self.deck, players=4, seed=seed, auto_pass_empty=False)

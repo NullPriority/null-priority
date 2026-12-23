@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,6 +6,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -16,20 +18,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class InquisitorsFlailTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "inquisitors-flail.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "inquisitors-flail-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Inquisitor's Flail", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="inquisitors-flail.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "inquisitors-flail-cards.json",
+        ),
+        deck_name="Inquisitor's Flail",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_flail_doubles_both_directions_of_only_combat_damage(self):
         for combat in (False, True):
@@ -42,9 +40,7 @@ class InquisitorsFlailTests(InheritedNativeFixture, unittest.TestCase):
                 attacker.acquired_control_turn_count = -1
                 attach_objects(game.state.cards, flail, attacker, source_timestamp=flail.zone_timestamp,
                                players=game.state.players)
-                self.assert_closed(game, flail)
-                self.prepare(game, mana={"G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, flail, mana={"G": 1})
                 if combat:
                     self.attack(game, [(attacker, "B")])
                     self.until(game, lambda s: s.state.pending_decision is not None

@@ -1,5 +1,7 @@
 """CR 708.2a–b, 708.10 and 708.12 at the copy and reveal boundaries."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -26,21 +28,18 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FaceDownLayerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "face-down-layers.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "morph-rules-cards.json",
-            "persistent-public-copy-cards.json", "face-status-copy-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Face-down layers", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='face-down-layers.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'morph-rules-cards.json',
+            'persistent-public-copy-cards.json',
+            'face-status-copy-cards.json',
+        ),
+        deck_name='Face-down layers',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def _assert_plain(self, engine, card):
         values = engine._copyable_characteristics(card)
@@ -142,8 +141,7 @@ class FaceDownLayerTests(InheritedNativeFixture, unittest.TestCase):
         ZoneTransitionOwner(engine).move_card(card.object_id, "battlefield", controller="B", manifest_entry=True)
         card = game.state.cards[card.object_id]
         identity = card.logical_object_id
-        self.prepare(game, mana={"C": 5, "U": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 2, "R": 1})
         before = self._assert_plain(engine, card)
         action = self.action(game, "A", copy_spell)
         command = {"action_id": action["id"], "pay": "auto", "targets": [card.ref, bear.ref],
@@ -183,8 +181,7 @@ class FaceDownLayerTests(InheritedNativeFixture, unittest.TestCase):
         growth = self.add(engine, "Trial Growth Spark", zone="hand", ref="PUMP")
         card = self.add(engine, "Trial Oak Guard", seat="B", ref="SUBJECT")
         self.assertTrue(ZoneTransitionOwner(engine).turn_face_down(card))
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         self.cast(game, "A", growth, [card.ref])
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)

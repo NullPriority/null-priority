@@ -19,6 +19,7 @@ from ..semantic_runtime.combat_triggers_03_runtime import (
     START_TARDIS_PLANESWALK_HANDLER_ID,
     START_TARDIS_PLANESWALK_OP,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ScalarChoice,
@@ -81,6 +82,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.combat_triggers_ent_gollum_runtime import (
     ENTS_FURY_CAPABILITY,
     ENTS_FURY_HANDLER_ID,
@@ -150,25 +152,20 @@ class MeImmortalCombatCounterChoiceHandler:
             row is None
             or (expected_logical and row.logical_object_id != expected_logical)
         ):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Me, the Immortal is no longer on the battlefield.",
-                ),
+                reason="Me, the Immortal is no longer on the battlefield.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose a +1/+1, first strike, vigilance, or menace counter "
-                    "to put on Me, the Immortal."
-                ),
-                choice=ScalarChoice(
-                    "counter",
-                    legal_values=ME_IMMORTAL_COMBAT_CHOICES,
-                ),
-                public_context=FrozenMap({"source_ref": source_ref}),
+        return requested_preparation(
+            prompt=(
+                "Choose a +1/+1, first strike, vigilance, or menace counter "
+                "to put on Me, the Immortal."
             ),
+            choice=ScalarChoice(
+                "counter",
+                legal_values=ME_IMMORTAL_COMBAT_CHOICES,
+            ),
+            public_context=FrozenMap({"source_ref": source_ref}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -203,7 +200,7 @@ class MeImmortalCombatCounterChoiceHandler:
             counter_name=chosen,
             reason=f"Me, the Immortal — put a {chosen} counter on Me",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,22 +235,17 @@ class OptionalPlaneswalkChoiceHandler:
             raise SemanticChoiceError("Optional planeswalk effect is malformed")
         # Scryfall ruling 15740: outside Planechase, planeswalk does nothing.
         if not effect.get("_has_planar_table", False):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Not a Planechase game; planeswalk does nothing.",
-                ),
+                reason="Not a Planechase game; planeswalk does nothing.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may planeswalk.",
-                choice=ScalarChoice(
-                    "planeswalk",
-                    legal_values=("planeswalk", "decline"),
-                ),
-                public_context=FrozenMap({}),
+        return requested_preparation(
+            prompt="You may planeswalk.",
+            choice=ScalarChoice(
+                "planeswalk",
+                legal_values=("planeswalk", "decline"),
             ),
+            public_context=FrozenMap({}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -279,7 +271,7 @@ class OptionalPlaneswalkChoiceHandler:
             planeswalk=(choice == "planeswalk"),
             reason="Start the TARDIS — optional planeswalk",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B2_27_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -366,44 +358,13 @@ class BerserkersFrenzyChoiceHandler:
                 }
             )
             if not candidate_refs:
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=(
-                            f"{BERSERKERS_FRENZY_NAME}: rolled {result} "
-                            "(no creatures on battlefield)."
-                        ),
-                        choice=AutoContinue(
-                            reason="berserkers_frenzy_no_creatures",
-                            prepend_effects=(),
-                        ),
-                        public_context=FrozenMap(
-                            {
-                                "card_name": BERSERKERS_FRENZY_NAME,
-                                "source_ref": source_ref,
-                                "samples": roll.samples,
-                                "ignored_indices": roll.ignored_indices,
-                                "result": result,
-                                "mode": mode,
-                                "candidate_refs": (),
-                            }
-                        ),
-                    ),
-                    continuation_effect=continuation,
-                )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
+                return requested_preparation(
                     prompt=(
                         f"{BERSERKERS_FRENZY_NAME}: rolled {result} "
-                        "(1-14). Choose any number of creatures to block this turn if able."
+                        "(no creatures on battlefield)."
                     ),
-                    choice=ObjectChoice(
-                        field_name="selected_refs",
-                        legal_refs=candidate_refs,
-                        zones=("battlefield",),
-                        minimum=0,
-                        maximum=len(candidate_refs),
-                        optional=True,
-                        distinct=True,
+                    choice=AutoContinue(
+                        reason="berserkers_frenzy_no_creatures",
                     ),
                     public_context=FrozenMap(
                         {
@@ -413,9 +374,34 @@ class BerserkersFrenzyChoiceHandler:
                             "ignored_indices": roll.ignored_indices,
                             "result": result,
                             "mode": mode,
-                            "candidate_refs": candidate_refs,
+                            "candidate_refs": (),
                         }
                     ),
+                    continuation_effect=continuation,
+                )
+            return requested_preparation(
+                prompt=(
+                    f"{BERSERKERS_FRENZY_NAME}: rolled {result} "
+                    "(1-14). Choose any number of creatures to block this turn if able."
+                ),
+                choice=ObjectChoice(
+                    field_name="selected_refs",
+                    legal_refs=candidate_refs,
+                    zones=("battlefield",),
+                    minimum=0,
+                    maximum=len(candidate_refs),
+                    optional=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": BERSERKERS_FRENZY_NAME,
+                        "source_ref": source_ref,
+                        "samples": roll.samples,
+                        "ignored_indices": roll.ignored_indices,
+                        "result": result,
+                        "mode": mode,
+                        "candidate_refs": candidate_refs,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -434,27 +420,24 @@ class BerserkersFrenzyChoiceHandler:
                 "_candidate_refs": (),
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{BERSERKERS_FRENZY_NAME}: rolled {result} "
-                    "(15-20). You choose which creatures block this turn and how they block."
-                ),
-                choice=AutoContinue(
-                    reason="berserkers_frenzy_controller_chooses_blocks",
-                    prepend_effects=(),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": BERSERKERS_FRENZY_NAME,
-                        "source_ref": source_ref,
-                        "samples": roll.samples,
-                        "ignored_indices": roll.ignored_indices,
-                        "result": result,
-                        "mode": mode,
-                        "candidate_refs": (),
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{BERSERKERS_FRENZY_NAME}: rolled {result} "
+                "(15-20). You choose which creatures block this turn and how they block."
+            ),
+            choice=AutoContinue(
+                reason="berserkers_frenzy_controller_chooses_blocks",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": BERSERKERS_FRENZY_NAME,
+                    "source_ref": source_ref,
+                    "samples": roll.samples,
+                    "ignored_indices": roll.ignored_indices,
+                    "result": result,
+                    "mode": mode,
+                    "candidate_refs": (),
+                }
             ),
             continuation_effect=continuation,
         )
@@ -509,7 +492,7 @@ class BerserkersFrenzyChoiceHandler:
             selected_refs=selected_refs,
             stack_ref=stack_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -581,24 +564,21 @@ class ChaosChannelerAttackChoiceHandler:
                 "_exile_count": exile_count,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{CHAOS_CHANNELER_NAME}: rolled {result} — "
-                    f"exile the top {exile_count} card(s) of your library."
-                ),
-                choice=AutoContinue(
-                    reason="chaos_channeler_d20_roll",
-                    prepend_effects=(),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": CHAOS_CHANNELER_NAME,
-                        "source_ref": source_ref,
-                        "result": result,
-                        "exile_count": exile_count,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{CHAOS_CHANNELER_NAME}: rolled {result} — "
+                f"exile the top {exile_count} card(s) of your library."
+            ),
+            choice=AutoContinue(
+                reason="chaos_channeler_d20_roll",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": CHAOS_CHANNELER_NAME,
+                    "source_ref": source_ref,
+                    "result": result,
+                    "exile_count": exile_count,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -618,7 +598,7 @@ class ChaosChannelerAttackChoiceHandler:
             exile_count=effect.get("_exile_count"),
             stack_ref=str(effect.get("_stack_ref") or ""),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B4_12_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -700,13 +680,9 @@ class EarthRumbleChoiceHandler:
         )
 
         if not legal_lands:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                auto_continue=AutoContinue(
-                    reason="no_legal_land_to_earthbend",
-                    prepend_effects=(),
-                ),
+                reason="no_legal_land_to_earthbend",
             )
 
         request = SemanticChoiceRequest(
@@ -718,8 +694,6 @@ class EarthRumbleChoiceHandler:
                 field_name="target_land_ref",
                 zones=("battlefield",),
                 legal_refs=legal_lands,
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -736,7 +710,6 @@ class EarthRumbleChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -800,7 +773,7 @@ class EarthRumbleChoiceHandler:
             fighter_ref=fighter_ref,
             opponent_creature_ref=opponent_creature_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -869,23 +842,15 @@ class JetRebelLeaderChoiceHandler:
         )
 
         if not looked_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                auto_continue=AutoContinue(
-                    reason="empty_library",
-                    prepend_effects=(),
-                ),
+                reason="empty_library",
             )
 
         if not eligible_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                auto_continue=AutoContinue(
-                    reason="no_eligible_creature_mv_le_3",
-                    prepend_effects=(),
-                ),
+                reason="no_eligible_creature_mv_le_3",
             )
 
         request = SemanticChoiceRequest(
@@ -914,7 +879,6 @@ class JetRebelLeaderChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -967,7 +931,7 @@ class JetRebelLeaderChoiceHandler:
             look_count=look_count,
             max_mana_value=max_mv,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_48_CHOICE_HANDLERS = (
@@ -1032,18 +996,15 @@ class EntsFuryChoiceHandler:
         own_refs = legal_controlled_creatures(host_or_query, controller)
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         if not own_refs or not opp_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{ENTS_FURY_NAME}: Choose target creature you control.",
             choice=ObjectChoice(
                 field_name="target_own_ref",
                 legal_refs=own_refs,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(own_refs)),
             ),
             public_context=FrozenMap(
@@ -1054,10 +1015,6 @@ class EntsFuryChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1117,18 +1074,15 @@ class EntsFuryOpponentChoiceHandler:
         target_own_ref = str(effect.get("target_own_ref") or "")
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         if not opp_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_opponent_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_opponent_targets",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{ENTS_FURY_NAME}: Choose target creature you don't control to fight.",
             choice=ObjectChoice(
                 field_name="target_opp_ref",
                 legal_refs=opp_refs,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(opp_refs)),
             ),
             public_context=FrozenMap(
@@ -1140,10 +1094,6 @@ class EntsFuryOpponentChoiceHandler:
                     "target_own_ref": target_own_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1169,16 +1119,14 @@ class EntsFuryOpponentChoiceHandler:
                 f"Illegal opponent creature target for {ENTS_FURY_NAME}: {target_opp_ref}"
             )
         turn_seq = _current_turn_sequence(host_or_query)
-        return SemanticChoiceCompletion(
-            intents=(
-                EntsFuryIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_own_ref=target_own_ref,
-                    target_opp_ref=target_opp_ref,
-                    turn_sequence=turn_seq,
-                ),
-            )
+        return intent_completion(
+            intent=EntsFuryIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_own_ref=target_own_ref,
+                target_opp_ref=target_opp_ref,
+                turn_sequence=turn_seq,
+            ),
         )
 
 
@@ -1212,7 +1160,7 @@ class GollumSchemingGuideChoiceHandler:
         )
         top_refs = top_two_library_refs(host_or_query, controller)
         legal_orders = ("keep", "swap") if len(top_refs) >= 2 else ("keep",)
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{GOLLUM_NAME}: Put the top two cards of your library back in any order.",
             choice=ScalarChoice(
                 field_name="order",
@@ -1227,10 +1175,6 @@ class GollumSchemingGuideChoiceHandler:
                     "top_count": len(top_refs),
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1260,14 +1204,12 @@ class GollumSchemingGuideChoiceHandler:
         explicit_opp = effect.get("opponent_seat")
         if isinstance(explicit_opp, str) and explicit_opp:
             next_effect_dict["opponent_seat"] = explicit_opp
-        return SemanticChoiceCompletion(
-            intents=(
-                GollumReorderIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    order=order,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=GollumReorderIntent(
+                controller=controller,
+                source_ref=source_ref,
+                order=order,
+                turn_sequence=turn_seq,
             ),
             prepend_effects=(FrozenMap(next_effect_dict),),
         )
@@ -1301,7 +1243,7 @@ class GollumChooseKindChoiceHandler:
             or getattr(item, "ref", "")
             or ""
         )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{GOLLUM_NAME}: Choose land or nonland.",
             choice=ScalarChoice(
                 field_name="chosen_kind",
@@ -1315,10 +1257,6 @@ class GollumChooseKindChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1395,12 +1333,10 @@ class GollumOpponentGuessChoiceHandler:
             explicit_opp if isinstance(explicit_opp, str) else None,
         )
         if not opponent_seat:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_opponent_available"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_opponent_available",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{GOLLUM_NAME}: Does {opponent_seat} guess the top card of "
                 f"{controller}'s library is {chosen_kind}?"
@@ -1419,10 +1355,6 @@ class GollumOpponentGuessChoiceHandler:
                     "chosen_kind": chosen_kind,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1451,17 +1383,15 @@ class GollumOpponentGuessChoiceHandler:
         if guess not in ("yes", "no"):
             raise SemanticChoiceError(f"Illegal guess for {GOLLUM_NAME}: {guess}")
         turn_seq = _current_turn_sequence(host_or_query)
-        return SemanticChoiceCompletion(
-            intents=(
-                GollumGuessResolveIntent(
-                    controller=controller,
-                    opponent_seat=opponent_seat,
-                    source_ref=source_ref,
-                    chosen_kind=chosen_kind,
-                    guess=guess,
-                    turn_sequence=turn_seq,
-                ),
-            )
+        return intent_completion(
+            intent=GollumGuessResolveIntent(
+                controller=controller,
+                opponent_seat=opponent_seat,
+                source_ref=source_ref,
+                chosen_kind=chosen_kind,
+                guess=guess,
+                turn_sequence=turn_seq,
+            ),
         )
 
 

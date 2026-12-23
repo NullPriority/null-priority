@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -130,8 +131,7 @@ class ChronomanticEscapeTests(InheritedNativeFixture, unittest.TestCase):
         if suspend:
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             action = next(x for x in actions if x["id"].startswith("suspend:escape:"))
-            result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
             self.assertFalse(game.state.stack)
         else:
             self.cast(game, "A", card)
@@ -151,8 +151,7 @@ class ChronomanticEscapeTests(InheritedNativeFixture, unittest.TestCase):
             else:
                 self.assertEqual("priority", kind)
                 command = {"action_id": "pass"}
-            result = game.act(actor, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, actor, command)
         self.fail("Expected suspend or combat window")
 
     def test_restrict_player_only_and_allow_attack_on_their_planeswalker(self):
@@ -205,14 +204,12 @@ class ChronomanticEscapeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", {"action_id": "cast"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         declined = self.replay(game, load=True)
-        result = declined.act("pilot:A", {"action_id": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, declined.act, "pilot:A", {"action_id": "decline"})
         self.assertEqual("exile", declined.state.cards[oid].zone)
         self.assertEqual(0, declined.state.cards[oid].counters.get("time", 0))
         self.assertFalse(declined.state.stack)
         self.replay(declined)
-        result = game.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast"})
         self.assertEqual("stack", game.state.cards[oid].zone)
         self.assertIsNone(self.resolve(game))
         live = game.state.cards[oid]

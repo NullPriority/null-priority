@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import unittest
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT, keep_all, load_assets, register_current_fixture_programs
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune import CommanderSession, GameConfig, oracle_ir as oracle_ir_owner, preflight as preflight_owner
 from quorune.card_programs import CardProgram
 from quorune.card_programs.adapters import with_checked_source_residuals
@@ -1244,19 +1246,16 @@ class NormalizedZoneEventTests(unittest.TestCase):
 
 
 class FaceActivationPreflightTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "balamb-transform-preflight.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/balamb-garden-transform-preflight-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Face activation", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="balamb-transform-preflight.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "balamb-garden-transform-preflight-cards.json",
+        ),
+        deck_name="Face activation",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_front_transform_and_back_crew_keep_distinct_current_programs(self):
         card = self.db.lookup("Balamb Garden, SeeD Academy", fuzzy=False)
@@ -1280,9 +1279,7 @@ class FaceActivationPreflightTests(InheritedNativeFixture, unittest.TestCase):
         balamb.active_face = "Balamb Garden, SeeD Academy"
         town = self.add(game.engine, "Treno, Dark City", ref="test-other-town")
         town.tapped = True
-        self.assert_closed(game, balamb)
-        self.prepare(game, mana={"C": 4, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, balamb, mana={"C": 4, "G": 1, "U": 1})
         self.priority(game, "A")
         action = f"activate:{balamb.ref}:ab3"
         outcome = game.act("pilot:A", {"action_id": action, "pay": "auto"})

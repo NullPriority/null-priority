@@ -9,6 +9,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 OWNER_DRAW = "optional_creature_owner_draw_shuffle"
 SHUFFLE = "shuffle_draw_recipient_creature"
@@ -17,8 +18,10 @@ _MODULES = ("tests.test_optional_owner_draw_and_subtype_entry",)
 
 
 def _automatic(effect, reason, *steps):
-    return SemanticChoicePreparation(
-        None, FrozenMap(effect), auto_continue=AutoContinue(reason, prepend_effects=steps),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason=reason,
+        prepend_effects=steps,
     )
 
 
@@ -102,15 +105,13 @@ class OptionalSpacecraftEntry:
                        if _eligible(row, actor)), key=lambda row: row.ref)
         if not rows:
             return _automatic(effect, "No owned Spacecraft card is available")
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest(
-                "Put a Spacecraft card from your hand or graveyard onto the battlefield?",
-                ObjectChoice("card", tuple(row.ref for row in rows), ("hand", "graveyard"),
-                             minimum=0, maximum=1, optional=True, visibility="actor_private", owner_relation="actor"),
-                FrozenMap({"operation": self.operation, "stack": context.stack_ref,
-                           "objects": [{"id": r.ref, "name": r.printed_name, "zone": r.zone} for r in rows]}),
-            ),
-            FrozenMap({**effect, "_legal_logical_ids": {r.ref: r.logical_object_id for r in rows},
+        return requested_preparation(
+            prompt="Put a Spacecraft card from your hand or graveyard onto the battlefield?",
+            choice=ObjectChoice("card", tuple(row.ref for row in rows), ("hand", "graveyard"),
+                         minimum=0, maximum=1, optional=True, visibility="actor_private", owner_relation="actor"),
+            public_context=FrozenMap({"operation": self.operation, "stack": context.stack_ref,
+                       "objects": [{"id": r.ref, "name": r.printed_name, "zone": r.zone} for r in rows]}),
+            continuation_effect=FrozenMap({**effect, "_legal_logical_ids": {r.ref: r.logical_object_id for r in rows},
                        "_stack_label": context.stack_label}),
         )
 
@@ -136,7 +137,7 @@ class OptionalSpacecraftEntry:
         move = ZoneMoveIntent(actor=actor, object_ref=ref, expected_zones=(row.zone,),
                               destination="battlefield", reason=effect["_stack_label"], owned_only=True,
                               new_controller=actor, tapped_policy="untapped", expected_zone_change_counter=int(counter))
-        return SemanticChoiceCompletion(intents=(move,))
+        return intent_completion(intent=move)
 
 
 OPTIONAL_OWNER_DRAW_AND_SUBTYPE_ENTRY_HANDLERS = (

@@ -12,6 +12,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _candidates(query, actor, *, artifact):
@@ -48,17 +49,18 @@ def prepare_silver_exile_return(effect, context):
     candidates = _candidates(context.query, actor, artifact=artifact)
     if not candidates:
         reason = "No eligible owned face-up artifact card." if artifact else "No owned exile card has a silver counter."
-        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(reason=reason))
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason=reason)
     prompt = ("You may choose a face-up artifact card you own in exile." if artifact
               else "Choose a card you own in exile with a silver counter.")
-    return SemanticChoicePreparation(SemanticChoiceRequest(
+    return requested_preparation(
         prompt=prompt,
         choice=ObjectChoice(field_name="objects", legal_refs=tuple(candidates), zones=("exile",),
                             owner_relation="you", minimum=0 if artifact else 1, optional=artifact),
         public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"],
             "objects": [{"id": row.ref, "name": row.printed_name if row.known_to_actor else "Exiled card"}
-                        for row, _ in candidates.values()]})),
-        FrozenMap({**effect, saved_field: tuple(identity.to_dict() for _, identity in candidates.values())}))
+                        for row, _ in candidates.values()]}),
+        continuation_effect=FrozenMap({**effect, saved_field: tuple(identity.to_dict() for _, identity in candidates.values())}),
+    )
 
 
 def complete_silver_exile_return(continuation, response, query):
@@ -82,6 +84,8 @@ def complete_silver_exile_return(continuation, response, query):
         raise SemanticChoiceError("The selected card or its exact exile incarnation is unavailable")
     identity = current[1]
     reason = "Return owned face-up artifact card" if artifact else "Return owned card with a silver counter"
-    return SemanticChoiceCompletion(intents=(ZoneMoveIntent(
-        actor, identity.ref, ("exile",), "hand", reason,
-        owned_only=True, expected_zone_change_counter=discover_zone_counter(identity)),))
+    return intent_completion(
+        intent=ZoneMoveIntent(
+            actor, identity.ref, ("exile",), "hand", reason,
+            owned_only=True, expected_zone_change_counter=discover_zone_counter(identity)),
+    )

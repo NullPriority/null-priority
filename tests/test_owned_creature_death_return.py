@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -49,9 +50,7 @@ class OwnedCreatureDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-owned-creature")
                 removal = self.add(game.engine, "Murder", zone="hand", ref="owner-removal")
                 foreign_removal = self.add(game.engine, "Murder", zone="hand", ref="foreign-removal")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C":2, "B":7})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C":2, "B":7})
                 self.cast(game, "A", foreign_removal, [foreign.ref])
                 self.resolve_top(game)
                 self.assertFalse(game.state.stack)
@@ -87,10 +86,7 @@ class OwnedCreatureDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, SOURCE)
         owned = self.add(game.engine, "Grizzly Bears")
         sweeper = self.add(game.engine, "Wrath of God", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, sweeper)
-        self.prepare(game, mana={"C":2, "W":2, "B":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, sweeper, mana={"C":2, "W":2, "B":1})
         self.cast(game, "A", sweeper)
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"graveyard"}, {game.state.cards[card.object_id].zone for card in (source, owned)})

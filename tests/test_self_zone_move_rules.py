@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks, prepare_fixture_main_phase
+from common import minimal_card_record
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler import activated_mana_nodes as activated_nodes_module
@@ -64,7 +65,7 @@ def fixture_card(
     *,
     type_line: str = "Creature — Skeleton",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000701230",
         name="Self Zone Move Fixture",
         mana_cost="{1}{B}",
@@ -73,17 +74,8 @@ def fixture_card(
         oracle_text=text,
         power="1" if "Creature" in type_line else None,
         toughness="1" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

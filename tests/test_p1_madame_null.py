@@ -1,4 +1,5 @@
 """Madame Null, Power Broker: optional pay life equal to entrant power for +1/+1 counters."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -28,16 +30,11 @@ REGISTRY_PATH = ROOT / "quorune/rules/capability-registry.json"
 class MadameNullP1Tests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "madame-null.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/p1-madame-null-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Madame Null", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="madame-null.sqlite3",
+        sources=("p1-madame-null-cards.json",),
+        deck_name="Madame Null",
+    )
 
     def choose_optional(self, game, seat, choice):
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "semantic.choice")
@@ -98,8 +95,7 @@ class MadameNullP1Tests(InheritedNativeFixture, unittest.TestCase):
         body = self.add(game.engine, "Fixture Three Body", zone="hand")
         for card in (madame, body):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 1, "B": 1})
         self.cast_for(game, "A", body)
         self.choose_optional(game, "A", "apply")
         self.assertIsNone(self.resolve(game))
@@ -113,8 +109,7 @@ class MadameNullP1Tests(InheritedNativeFixture, unittest.TestCase):
         body = self.add(game.engine, "Fixture Three Body", zone="hand")
         for card in (madame, body):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 1, "B": 1})
         self.cast_for(game, "A", body)
         self.choose_optional(game, "A", "decline")
         self.assertIsNone(self.resolve(game))
@@ -144,14 +139,12 @@ class MadameNullP1Tests(InheritedNativeFixture, unittest.TestCase):
         opp_body = self.add(game.engine, "Fixture Three Body", seat="B", zone="hand")
         for card in (madame, opp_body):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"C": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 2, "B": 1})
         self.cast_for(game, "A", madame)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(40, game.state.players["A"].life)
         self.assertEqual(0, game.state.cards[madame.object_id].counters.get("+1/+1", 0))
-        self.prepare(game, actor="B", active="B", mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1, "B": 1})
         self.cast_for(game, "B", opp_body)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(40, game.state.players["A"].life)

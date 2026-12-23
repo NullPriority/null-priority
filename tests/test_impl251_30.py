@@ -1,5 +1,6 @@
 """Crew payments survive priority changes and remain tied to their own activation."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 import json
 import unittest
@@ -38,8 +39,7 @@ class CrewStackTests(unittest.TestCase):
                 pilot = self.add(engine, "Hotshot Mechanic")
                 ox = self.add(engine, "Giant Ox")
                 walker = self.add(engine, "Phyrexian Walker")
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 bottom = (pilot,) if pair_on_top else (pilot, walker)
                 top = (ox, walker) if pair_on_top else (ox,)
                 first = self.activate(session, vehicle, *bottom)
@@ -96,8 +96,7 @@ class CrewStackTests(unittest.TestCase):
         forbidden.annotations["granted_ability_fragments"] = [
             ability_fragment_to_dict(CrewProhibitionSpec())
         ]
-        self.prepare(session, mana={"W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 1})
         self.cast(session, "A", aura, [receiver.ref])
         self.assertIsNone(self.resolve(session))
         before = authoritative_state_hash(session.state)

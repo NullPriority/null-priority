@@ -1,5 +1,6 @@
 """CR 113.2c, 205.1b, 508.1 and 611.2a. Each resolution grants an attack trigger."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
@@ -25,9 +26,7 @@ class RetainingAttackGrantTests(ActivatedOracleFixture, unittest.TestCase):
         game = self.session(611202615)
         land = self.add(game.engine, "Raging Ravine")
         land.acquired_control_turn_count = -1
-        self.assert_closed(game, land)
-        self.prepare(game, mana={"C": 4, "R": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, land, mana={"C": 4, "R": 2, "G": 2})
         ability, = (item for item in game.engine._activated_abilities(land) if item.cost_text == "{2}{R}{G}")
         action = f"activate:{land.ref}:{ability.ability_id}"
         before = authoritative_state_hash(game.state)

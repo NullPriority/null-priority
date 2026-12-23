@@ -1,5 +1,6 @@
 """Saga IV changes the selected opponent creatures before the ordinary Ring choice."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -65,9 +66,7 @@ class InTheDarknessBindThemTests(InheritedNativeFixture, unittest.TestCase):
                 other_b = self.add(game.engine, "Grizzly Bears", seat="B", ref="darkness-opponent-b-second")
                 from_c = self.add(game.engine, "Grizzly Bears", seat="C", ref="darkness-opponent-c")
                 from_b.tapped = from_c.tapped = True
-                self.assert_closed(game, saga)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, saga)
                 self.cast_for(game, "A", lore, [saga.ref])
                 self.resolve_top(game)
                 self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")

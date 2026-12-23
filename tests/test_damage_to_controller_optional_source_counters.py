@@ -1,5 +1,6 @@
 """Native evidence for optional original-source counters after any dealer damages its controller."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -23,17 +25,11 @@ ADJACENT = "Retaliator Griffin"
 
 
 class DamageToControllerOptionalSourceCountersTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "damage-to-controller-optional-source-counters.sqlite3"
-        fixture = ROOT / "tests/fixtures/damage-to-controller-optional-source-counters-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Any-source damage and optional counters", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="damage-to-controller-optional-source-counters.sqlite3",
+        sources=("damage-to-controller-optional-source-counters-cards.json",),
+        deck_name="Any-source damage and optional counters",
+    )
 
     def program(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -117,8 +113,7 @@ class DamageToControllerOptionalSourceCountersTests(InheritedNativeFixture, unit
         loss = self.add(game.engine, "Sign in Blood", zone="hand")
         for card in (hound, griffin, bear, backlash, loss):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "B": 3, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 3, "R": 1})
         life = game.state.players["A"].life
         self.cast_for(game, "A", loss, ["A"])
         self.resolve_top(game)
@@ -143,8 +138,7 @@ class DamageToControllerOptionalSourceCountersTests(InheritedNativeFixture, unit
         fallout = self.add(game.engine, "Volcanic Fallout", zone="hand")
         for card in (hound, fallout):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 2})
         self.cast_for(game, "A", fallout)
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[hound.object_id].zone)
@@ -165,8 +159,7 @@ class DamageToControllerOptionalSourceCountersTests(InheritedNativeFixture, unit
                 shock = self.add(game.engine, "Shock", seat="B", zone="hand")
                 for card in (hound, griffin, lignify, shock):
                     self.assert_closed(game, card)
-                self.prepare(game, actor="B", active="B", mana={"C": 1, "G": 1, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1, "G": 1, "R": 1})
                 muted, remaining = (hound, griffin) if removed == ORIGINAL else (griffin, hound)
                 self.cast_for(game, "B", lignify, [muted.ref], reserve={"R": 1})
                 self.resolve_top(game)

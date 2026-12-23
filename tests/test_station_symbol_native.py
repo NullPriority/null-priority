@@ -1,4 +1,6 @@
 """Original Station cards cross thresholds through real Station activations."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -159,21 +161,16 @@ class StationSymbolNativeTests(station_fixtures.StationSymbolFixture, unittest.T
 class SpacecraftFlightTests(station_fixtures.StationSymbolFixture, unittest.TestCase):
     register_fixture_cards_on_add = True
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "spacecraft.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/spacecraft-flight-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Flight", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99)
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='spacecraft.sqlite3',
+        sources=('spacecraft-flight-cards.json',),
+        deck_name='Flight',
+        land_count=99,
+    )
 
     def _reject(self, game, targets):
         before = authoritative_state_hash(game.state)
-        response = game.act("pilot:A", {"action_id": "choose", "targets": targets})
-        self.assertFalse(response.ok, response.summary)
+        response = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": targets})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _flying(self, game, card):
@@ -223,13 +220,10 @@ class SpacecraftFlightTests(station_fixtures.StationSymbolFixture, unittest.Test
         removal = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="removal")
         self.add(game.engine, "Island", seat="B", ref="island")
         crew = [self.add(game.engine, "Grizzly Bears", ref=f"bear-{i}") for i in range(8)]
-        self.assert_closed(game, ship)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, ship)
         legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         play = next(r for r in legal if r["action"] == "play_land" and land.ref in r["id"])
-        response = game.act("pilot:A", {"action_id": play["id"]})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": play["id"]})
         self.assertIsNone(self.resolve(game))
         tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
         self.assertEqual(1, len(tokens))
@@ -251,9 +245,8 @@ class SpacecraftFlightTests(station_fixtures.StationSymbolFixture, unittest.Test
         mana = next(r for r in legal if r.get("source") == "island" and r.get("mana_ability"))
         paid = partial.act("pilot:B", {"action_id": mana["id"], "mana_output": {"U": 1}})
         self.assertTrue(paid.ok, paid.summary)
-        response = partial.act("pilot:B", {"action_id": "cast:" + removal.ref,
+        response = scenario.accepted_action(self, partial.act, "pilot:B", {"action_id": "cast:" + removal.ref,
                                           "targets": [crew[0].ref], "pay": "auto"})
-        self.assertTrue(response.ok, response.summary)
         self.assertIsNone(self.resolve(partial))
         self.assertEqual("hand", partial.state.cards[crew[0].object_id].zone)
         self.assertTrue(all(self._flying(partial, c) for c in crew[1:7]))

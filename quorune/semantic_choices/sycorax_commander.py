@@ -21,6 +21,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _round_options(stack_ref: str, player: str) -> tuple[str, str]:
@@ -57,10 +58,9 @@ class SycoraxVillainousChoiceHandler:
                 raise SemanticChoiceError("Only the resolving controller starts the villainous choice")
             opponents = tuple(p for p in context.query.apnap_order if p != controller)
             if not opponents:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue(reason="No opponents face a villainous choice."),
+                    reason="No opponents face a villainous choice.",
                 )
             first = FrozenMap({
                 **effect,
@@ -68,10 +68,10 @@ class SycoraxVillainousChoiceHandler:
                 "current_player": opponents[0],
                 "stack_ref": context.stack_ref,
             })
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Order villainous choices", prepend_effects=(first,)),
+                reason="Order villainous choices",
+                prepend_effects=(first,),
             )
 
         order = tuple(effect["order"])
@@ -89,17 +89,15 @@ class SycoraxVillainousChoiceHandler:
                 (FrozenMap({**effect, "order": remaining, "current_player": remaining[0]}),)
                 if remaining else ()
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Skip departed opponent", prepend_effects=next_effects),
+                reason="Skip departed opponent",
+                prepend_effects=next_effects,
             )
         options = _round_options(context.stack_ref, current_player)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Face a villainous choice: discard your hand and draw that many cards minus one, or take damage equal to your hand size.",
-                choice=ScalarChoice("value", options),
-            ),
+        return requested_preparation(
+            prompt="Face a villainous choice: discard your hand and draw that many cards minus one, or take damage equal to your hand size.",
+            choice=ScalarChoice("value", options),
             continuation_effect=FrozenMap(effect),
         )
 

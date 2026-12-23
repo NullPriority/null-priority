@@ -16,6 +16,7 @@ Covers 3 ``casting.lifecycle`` Suspend cards:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -407,7 +408,7 @@ class P2Sb36CharnelSerenadeEngineTests(unittest.TestCase):
             self.assertFalse(proj._card_visible(c_angel, "pilot:C"))
 
             # Surveil 3: put Serra Angel and Grizzly Bears into graveyard, keep Plains on top.
-            res = session.act(
+            res = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
@@ -417,7 +418,6 @@ class P2Sb36CharnelSerenadeEngineTests(unittest.TestCase):
                     },
                 },
             )
-            self.assertTrue(res.ok, res.summary)
             self.assertEqual(c_angel.zone, "graveyard")
             self.assertEqual(c_bear.zone, "graveyard")
             self.assertEqual(c_keep.zone, "library")
@@ -472,13 +472,11 @@ class P2Sb36CharnelSerenadeEngineTests(unittest.TestCase):
         charnel_card, _ = _push_charnel_spell(engine, seat="A", ref="S-charnel-existing")
 
         _resolve_until_choice_or_empty(session)
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "cards": {"top": [p3.ref, p2.ref, p1.ref], "graveyard": []}},
         )
-        self.assertTrue(res.ok, res.summary)
-        res2 = session.act("pilot:A", {"action_id": "choose", "cards": [existing.ref]})
-        self.assertTrue(res2.ok, res2.summary)
+        res2 = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [existing.ref]})
         _resolve_until_choice_or_empty(session)
         self.assertEqual(existing.zone, "battlefield")
         self.assertEqual(existing.counters.get("finality"), 1)
@@ -488,11 +486,10 @@ class P2Sb36CharnelSerenadeEngineTests(unittest.TestCase):
         # Now empty graveyard + no creatures in top 3 -> auto-continues cleanly and still exiles self.
         charnel2, _ = _push_charnel_spell(engine, seat="A", ref="S-charnel-empty")
         _resolve_until_choice_or_empty(session)
-        res3 = session.act(
+        res3 = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "cards": {"top": [p3.ref, p2.ref, p1.ref], "graveyard": []}},
         )
-        self.assertTrue(res3.ok, res3.summary)
         _resolve_until_choice_or_empty(session)
         self.assertEqual(charnel2.zone, "exile")
         self.assertEqual(charnel2.counters.get("time"), 3)
@@ -508,8 +505,7 @@ class P2Sb36CharnelSerenadeEngineTests(unittest.TestCase):
         _resolve_until_choice_or_empty(session)
         res = session.act("pilot:A", {"action_id": "choose", "cards": {"top": [p1.ref], "graveyard": []}})
         self.assertTrue(res.ok, res.summary)
-        res2 = session.act("pilot:A", {"action_id": "choose", "cards": [bear.ref]})
-        self.assertTrue(res2.ok, res2.summary)
+        res2 = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [bear.ref]})
         _resolve_until_choice_or_empty(session)
         self.assertEqual(bear.zone, "battlefield")
         self.assertEqual(bear.counters.get("finality"), 1)
@@ -568,11 +564,10 @@ class P2Sb36WatcherOfHoursEngineTests(unittest.TestCase):
             self.assertFalse(proj._card_visible(top, "pilot:B"))
             self.assertFalse(proj._card_visible(top, "pilot:C"))
 
-            res = session.act(
+            res = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {"action_id": "choose", "cards": {"top": [], "graveyard": [top.ref]}},
             )
-            self.assertTrue(res.ok, res.summary)
             self.assertEqual(top.zone, "graveyard")
             h = authoritative_state_hash(engine.state)
             self.assertEqual(h, authoritative_state_hash(engine.state.to_dict(include_ephemeral=False)))

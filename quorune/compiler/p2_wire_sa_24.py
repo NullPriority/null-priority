@@ -69,18 +69,12 @@ def _wired_node(
     span = span_override or SourceSpan(node.span.start, node.span.end, node.span.line)
     text = face.oracle_text[span.start : span.end]
     blocked = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=reason,
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=text,
+            span=span,
+            reason=reason,
         )
-        if gate.blockers
-        else ()
     )
     effect_payload: dict[str, Any] = {"op": operation, _MARKER_FIELD: 1}
     return OracleNode(
@@ -100,10 +94,7 @@ def _wired_node(
         event_condition=node.event_condition,
         mechanics=mechanics,
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
 
 

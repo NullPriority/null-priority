@@ -1,5 +1,6 @@
 """A real card play draws once, and finite cleanup rules use timestamps."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -33,16 +35,11 @@ LIMIT_TEMPLATE = "fixed-maximum-hand-size-setting-v1"
 
 
 class ActualCardPlayAndFixedCleanupLimitTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "actual-card-play-and-cleanup.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/actual-card-play-and-fixed-cleanup-limit-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Physical cards and current cleanup", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="actual-card-play-and-cleanup.sqlite3",
+        sources=("actual-card-play-and-fixed-cleanup-limit-cards.json",),
+        deck_name="Physical cards and current cleanup",
+    )
 
     def programs(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -155,15 +152,13 @@ class ActualCardPlayAndFixedCleanupLimitTests(InheritedNativeFixture, unittest.T
             self.add(engine, "Island", seat="B", ref=f"physical-play-counterspell-{index}")
         for card in (source, bear, spiral, proxy, counterspell):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "G": 2})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.assertFalse(self.source_triggers(game, source))
 
         self.priority(game, "A")
-        result = game.act("pilot:A", {"action_id": "play-land:" + forest.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + forest.ref})
         self.assertEqual("battlefield", game.state.cards[forest.object_id].zone)
         self.assertEqual(1, len(self.source_triggers(game, source)))
         before = self.hand_size(game)
@@ -185,8 +180,7 @@ class ActualCardPlayAndFixedCleanupLimitTests(InheritedNativeFixture, unittest.T
         self.assertEqual(1, len(self.source_triggers(game, source)))
         self.resolve_top(game)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        placed = game.act("pilot:A", {"action_id": "choose", "card": put_land.ref})
-        self.assertTrue(placed.ok, placed.summary)
+        placed = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": put_land.ref})
         self.settle(game)
         self.assertEqual("battlefield", game.state.cards[put_land.object_id].zone)
         self.assertFalse(self.source_triggers(game, source))
@@ -204,9 +198,8 @@ class ActualCardPlayAndFixedCleanupLimitTests(InheritedNativeFixture, unittest.T
         self.assertEqual(GRAVEYARD_COPY_OFFER, choice["ctx"]["operation"])
         option, = choice["ctx"]["cast_options"]
         before = self.hand_size(game)
-        accepted = game.act("pilot:A", {"action_id": "choose", "choice": "cast",
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "cast",
                                        "cast": {"cost_option": option["id"], "targets": ["C"]}})
-        self.assertTrue(accepted.ok, accepted.summary)
         copied, = [item for item in game.state.cards.values() if item.is_card_copy and item.zone == "stack"]
         self.assertEqual("Shock", copied.printed_name)
         self.assertFalse(self.source_triggers(game, source), "Casting a card copy must not create a physical-card trigger")
@@ -233,8 +226,7 @@ class ActualCardPlayAndFixedCleanupLimitTests(InheritedNativeFixture, unittest.T
         library = self.add(engine, "Spellbook", zone="hand")
         for card in (source, library):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 2})
         for card in ((source, library) if unlimited_last else (library, source)):
             self.cast_for(game, "A", card)
             self.settle(game)
@@ -275,8 +267,7 @@ class ActualCardPlayAndFixedCleanupLimitTests(InheritedNativeFixture, unittest.T
                     before = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertEqual(2, self.hand_size(game))
                 self.replay(game, load=True)
 
@@ -284,20 +275,15 @@ class ActualCardPlayAndFixedCleanupLimitTests(InheritedNativeFixture, unittest.T
 class AttackCounterHandWinTests(InheritedNativeFixture, unittest.TestCase):
     original = "Twenty-Toed Toad"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attack-counter-hand-win.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/actual-card-play-and-fixed-cleanup-limit-cards.json",
-            ROOT / "tests/fixtures/damage-death-exile-cards.json",
-            ROOT / "tests/fixtures/match-outcome-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attack win and cleanup", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="attack-counter-hand-win.sqlite3",
+        sources=(
+            "actual-card-play-and-fixed-cleanup-limit-cards.json",
+            "damage-death-exile-cards.json",
+            "match-outcome-cards.json",
+        ),
+        deck_name="Attack win and cleanup",
+    )
 
     def fill_hand(self, game, count):
         hand = game.state.players["A"].zones["hand"]
@@ -310,8 +296,7 @@ class AttackCounterHandWinTests(InheritedNativeFixture, unittest.TestCase):
 
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         command = {"action_id": "attack", "attackers": {source.ref: "B", other.ref: "C"}}
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("trigger.order", game.state.pending_decision.kind)
         pair = [entry for batch in game.state.pending_trigger_batches for entry in batch.items
                 if entry.payload["source_object_id"] == source.object_id]
@@ -320,8 +305,7 @@ class AttackCounterHandWinTests(InheritedNativeFixture, unittest.TestCase):
                 ATTACK_WIN_FIELD in game.engine.semantics.get(entry.payload["semantic_key"]).effects[0]]
         growth, = [entry.ref for entry in pair if entry.ref != win]
         refs = [win, growth] if grow_first else [growth, win]
-        accepted = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
         return win, growth
 
     def test_actual_attack_win_reads_both_live_thresholds_and_trigger_order(self):
@@ -338,9 +322,7 @@ class AttackCounterHandWinTests(InheritedNativeFixture, unittest.TestCase):
                 other = self.add(game.engine, "Grizzly Bears")
                 source.counters.update(counters)
                 self.fill_hand(game, cards)
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 win, growth = self.attack_with_pair(game, source, other, grow_first=grow_first)
                 self.assertEqual(growth if grow_first else win, game.state.stack[-1].ref)
                 game = self.replay(game, load=True)
@@ -370,8 +352,7 @@ class AttackCounterHandWinTests(InheritedNativeFixture, unittest.TestCase):
                     self.assert_closed(game, blocker)
                 for card in (source, blink):
                     self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(source, "B")])
                 trigger = game.state.stack[-1]
                 original = source.logical_object_id
@@ -396,9 +377,7 @@ class AttackCounterHandWinTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, self.original, zone="hand")
                 book = self.add(game.engine, "Spellbook", zone="hand")
                 self.fill_hand(game, 24)
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 3, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "U": 1})
                 for card in ((source, book) if unlimited_last else (book, source)):
                     self.cast_for(game, "A", card)
                     self.resolve_top(game)
@@ -414,9 +393,8 @@ class AttackCounterHandWinTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual("cleanup.discard", choice["kind"])
                     self.assertEqual(2, choice["ctx"]["count"])
                     self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
-                    result = game.act("pilot:A", {"a": "discard", "cards": [
+                    result = scenario.accepted_action(self, game.act, "pilot:A", {"a": "discard", "cards": [
                         row["id"] for row in choice["ctx"]["hand"][:2]
                     ]})
-                    self.assertTrue(result.ok, result.summary)
                     self.assertEqual(20, len(game.state.players["A"].zones["hand"]))
                 self.replay(game, load=True)

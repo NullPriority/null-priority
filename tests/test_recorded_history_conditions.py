@@ -1,5 +1,6 @@
 """Current-turn conditions use sealed facts and ordinary trigger resolution."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -189,8 +190,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                 if not is_token:
                     food = self.add(session.engine, "Gingerbrute")
                     rites = self.add(session.engine, "Village Rites", zone="hand")
-                self.prepare(session, mana={"G": 1, "C": 5, "B": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"G": 1, "C": 5, "B": 1})
                 if is_token:
                     self.cast_for(session, "A", elanor)
                     self.assertIsNone(self.resolve(session))
@@ -208,8 +208,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                 before = authoritative_state_hash(session.state)
                 self.assertFalse(session.act("pilot:D", command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                accepted = session.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 facts = session.state.turn_history.events
                 qualified, = (event for event in facts if event.kind == "artifact_subtype_sacrificed")
                 self.assertEqual(("A", original, "food"), (qualified.actor, qualified.object_incarnation, qualified.target))
@@ -249,8 +248,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                 caster = self.add(session.engine, "Boomerang", zone="hand")
                 if owner == "A":
                     session.engine.change_control(body.object_id, "B", reason="Native owner/controller control")
-                self.prepare(session, mana={"U": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"U": 2})
                 self.cast_for(session, "A", caster, [body.ref])
                 self.assertIsNone(self.resolve(session))
                 fact, = (event for event in session.state.turn_history.events if event.kind == "permanent_arrived_hand")
@@ -272,8 +270,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                 shock = self.add(session.engine, "Shock", zone="hand")
                 if controller == "A":
                     session.engine.change_control(human.object_id, "A", reason="Native owner/controller control")
-                self.prepare(session, mana={"R": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"R": 1})
                 self.cast_for(session, "A", shock, [human.ref])
                 self.assertIsNone(self.resolve(session))
                 fact, = (event for event in session.state.turn_history.events if event.kind == "permanent_died")
@@ -295,8 +292,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                 destroy = self.add(session.engine, "Naturalize", zone="hand")
                 if enchantment_owner == "A":
                     session.engine.change_control(enchantment.object_id, "B", reason="Native owner/controller control")
-                self.prepare(session, mana={"G": 1, "C": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"G": 1, "C": 1})
                 self.cast_for(session, "A", destroy, [enchantment.ref])
                 self.assertIsNone(self.resolve(session))
                 self.assertIn(enchantment.object_id, session.state.players[enchantment_owner].zones["graveyard"])
@@ -312,8 +308,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                     command = {"action_id": "choose", "choice": "apply"}
                     self.assertFalse(session.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
-                    accepted = session.act("pilot:A", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(session))
                     self.assertIn(kami.object_id, session.state.players["A"].zones["hand"])
                 self.replay(session)
@@ -327,8 +322,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
         card = self.add(session.engine, "Grizzly Bears")
         for index in range(5):
             self.add(session.engine, "Swamp", seat="B", ref=f"late-exile-source-{index}")
-        self.prepare(session, mana={"W": 1, "B": 2, "C": 9})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 1, "B": 2, "C": 9})
         self.cast_for(session, "A", producer)
         self.assertIsNone(self.resolve(session))
         token = next(card for card in session.state.cards.values() if card.zone == "battlefield" and card.is_token)
@@ -370,9 +364,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                 target = self.add(engine, "Generic Bound Body", seat="B" if responder == "A" else "A")
                 response = self.add(engine, "Unsummon", seat=responder, zone="hand")
                 self.add(engine, "Island", seat=responder)
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.end_step(session)
                 self.assertTrue(self._source_on_stack(session, source))
                 self.cast_for(session, responder, response, [target.ref])
@@ -394,10 +386,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                 attacker = self.add(engine, "Generic Bound Body", ref="history-unenchanted-attacker")
                 attacker.acquired_control_turn_count = -1
                 nightpack = self.add(engine, "Nightpack Ambusher")
-                self.assert_closed(session, aura)
-                self.assert_closed(session, nightpack)
-                self.prepare(session, mana={"C": 1, "R": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, aura, nightpack, mana={"C": 1, "R": 1})
                 self.cast(session, "A", aura, [recipient.ref])
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual(recipient.object_id, session.state.cards[aura.object_id].attached_to)
@@ -441,8 +430,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                     command = {"action_id": "choose", "cards": [card.ref for card in chosen]}
                     self.assertFalse(session.act("pilot:C", command).ok)
                     self.assertEqual(unchanged, authoritative_state_hash(session.state))
-                    result = session.act("pilot:B", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:B", command)
                     self.assertIsNone(self.resolve(session))
                 else:
                     self.assertIsNone(pending)
@@ -496,8 +484,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
         creature = self.add(engine, "Memnite", zone="hand")
         for source in (eshki, fae, oath, foreign_oath, walker, creature):
             self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "G": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "G": 2})
         self.cast(session, "A", creature)
         self.assertIsNone(self.resolve(session))
         self.cast(session, "A", walker)
@@ -524,9 +511,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
                 lunar = self.add(engine, "Lunar Convocation")
                 gain = self.add(engine, "Chaplain's Blessing", zone="hand")
                 loss = self.add(engine, "Sign in Blood", zone="hand")
-                self.assert_closed(session, lunar)
-                self.prepare(session, mana={"W": 1, "B": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, lunar, mana={"W": 1, "B": 2})
                 self.cast_for(session, "A", gain, reserve={"B": 2})
                 self.assertIsNone(self.resolve(session))
                 self.cast(session, "A", loss, [target])
@@ -549,8 +534,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
         pinger.acquired_control_turn_count = -1
         for source in (lunar, pinger, collar):
             self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         life = session.state.players["A"].life
         offer = next(row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                      if row["id"].startswith(f"activate:{pinger.ref}:"))
@@ -558,8 +542,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
         unchanged = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(unchanged, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(life, session.state.players["A"].life)
         facts = [(event.kind, event.amount) for event in session.state.turn_history.events

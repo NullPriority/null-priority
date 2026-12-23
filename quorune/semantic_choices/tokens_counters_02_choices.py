@@ -36,6 +36,7 @@ from ..semantic_runtime.tokens_counters_casey_donatello_runtime import (
     validate_casey_raph_modes_and_targets,
     validate_donatello_targets,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -45,6 +46,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from ..semantic_runtime.tokens_counters_05_runtime import (
     LEGAL_LIBRARY_POSITIONS,
     MULTIPLE_CHOICE_BOUNCE_CREATURE_HANDLER_ID,
@@ -78,19 +80,7 @@ from ..semantic_runtime.tokens_counters_05_runtime import (
 
 
 # === p2_b5_38_choices ===
-def _extract_str_tuple(response: Any, *field_names: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x is not None and str(x))
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                return _extract_str_tuple(response[key], *field_names)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
 
 
 def _extract_optional_str(response: Any, *field_names: str) -> str | None:
@@ -227,8 +217,7 @@ class CaseyRaphHotheadsChoiceHandler:
                 modes=modes,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CASEY_RAPH_OP,
@@ -238,11 +227,9 @@ class CaseyRaphHotheadsChoiceHandler:
                         "modes": modes,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_modes",
-                    prepend_effects=followups,
-                ),
+                intent=intent,
+                reason="presupplied_modes",
+                prepend_effects=followups,
             )
 
         legal_modes = (
@@ -258,7 +245,6 @@ class CaseyRaphHotheadsChoiceHandler:
             choice=ScalarChoice(
                 field_name="modes",
                 legal_values=legal_modes,
-                optional=False,
             ),
             public_context=FrozenMap(
                 {
@@ -326,7 +312,7 @@ class CaseyRaphHotheadsChoiceHandler:
             modes=modes,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=followups)
+        return intent_completion(intent=intent, prepend_effects=followups)
 
 
 # ---------------------------------------------------------------------------
@@ -391,8 +377,7 @@ class CaseyRaphExileTopChoiceHandler:
                 target_player=target,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CASEY_RAPH_EXILE_TOP_OP,
@@ -402,11 +387,8 @@ class CaseyRaphExileTopChoiceHandler:
                         "target_player": target,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target_player",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target_player",
             )
 
         request = SemanticChoiceRequest(
@@ -414,7 +396,6 @@ class CaseyRaphExileTopChoiceHandler:
             choice=ScalarChoice(
                 field_name="target_player",
                 legal_values=eligible,
-                optional=False,
             ),
             public_context=FrozenMap(
                 {
@@ -461,7 +442,7 @@ class CaseyRaphExileTopChoiceHandler:
             target_player=target,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -522,8 +503,7 @@ class CaseyRaphTreasuresChoiceHandler:
                 target_player=target,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CASEY_RAPH_TREASURES_OP,
@@ -533,11 +513,8 @@ class CaseyRaphTreasuresChoiceHandler:
                         "target_player": target,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target_player",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target_player",
             )
 
         request = SemanticChoiceRequest(
@@ -545,7 +522,6 @@ class CaseyRaphTreasuresChoiceHandler:
             choice=ScalarChoice(
                 field_name="target_player",
                 legal_values=eligible,
-                optional=False,
             ),
             public_context=FrozenMap(
                 {
@@ -592,7 +568,7 @@ class CaseyRaphTreasuresChoiceHandler:
             target_player=target,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -654,8 +630,7 @@ class DonatelloScienceLessonChoiceHandler:
                 target_players=target_players,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DONATELLO_OP,
@@ -666,11 +641,8 @@ class DonatelloScienceLessonChoiceHandler:
                         "target_players": target_players,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_targets",
             )
 
         creatures = legal_target_creatures(context)
@@ -736,7 +708,7 @@ class DonatelloScienceLessonChoiceHandler:
             target_players=target_players,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_38_CHOICE_HANDLERS = (
@@ -847,7 +819,6 @@ def _bounce_player_completion(
             )
         )
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=tuple(prepend),
         )
 
@@ -898,10 +869,8 @@ class MultipleChoiceChoiceHandler:
         do_scry_draw, do_bounce, do_token = multiple_choice_modes(x_value)
 
         if not (do_scry_draw or do_bounce or do_token):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="multiple_choice_x_zero"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="multiple_choice_x_zero",
             )
 
         if do_scry_draw and player_has_library_cards(host_or_query, controller):
@@ -941,22 +910,16 @@ class MultipleChoiceChoiceHandler:
             )
 
         if do_token:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="multiple_choice_create_token"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MultipleChoiceTokenIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                    ),
+            return automatic_preparation(
+                reason="multiple_choice_create_token",
+                intent=MultipleChoiceTokenIntent(
+                    controller=controller,
+                    source_ref=source_ref,
                 ),
             )
 
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="multiple_choice_empty_library"),
-            continuation_effect=FrozenMap({}),
+        return automatic_preparation(
+            reason="multiple_choice_empty_library",
         )
 
     def complete(
@@ -1001,13 +964,11 @@ class MultipleChoiceChoiceHandler:
                         }
                     )
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    MultipleChoiceScryDrawIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        scry_position=scry_position,
-                    ),
+            return intent_completion(
+                intent=MultipleChoiceScryDrawIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    scry_position=scry_position,
                 ),
                 prepend_effects=tuple(prepend),
             )
@@ -1107,19 +1068,16 @@ class MultipleChoiceBounceCreatureChoiceHandler:
                         source_ref=source_ref,
                     )
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_controlled_creatures_to_bounce"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=tuple(prep_intents),
+            return automatic_preparation(
+                reason="no_controlled_creatures_to_bounce",
+                intents=tuple(prep_intents),
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{MULTIPLE_CHOICE_NAME}: {chosen_player} chooses a creature they control to return to its owner's hand.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1133,10 +1091,6 @@ class MultipleChoiceBounceCreatureChoiceHandler:
                     "step": "choose_creature_to_bounce",
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1192,15 +1146,11 @@ class MultipleChoiceTokenChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="multiple_choice_create_token"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                MultipleChoiceTokenIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                ),
+        return automatic_preparation(
+            reason="multiple_choice_create_token",
+            intent=MultipleChoiceTokenIntent(
+                controller=controller,
+                source_ref=source_ref,
             ),
         )
 
@@ -1212,7 +1162,7 @@ class MultipleChoiceTokenChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=())
+        return SemanticChoiceCompletion()
 
 
 @dataclass(frozen=True)
@@ -1241,18 +1191,15 @@ class NotForgottenChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_graveyard_cards(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_graveyard_cards"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_graveyard_cards",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{NOT_FORGOTTEN_NAME}: Choose target card in a graveyard.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("graveyard",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1264,10 +1211,6 @@ class NotForgottenChoiceHandler:
                     "step": "choose_target_graveyard_card",
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1286,7 +1229,6 @@ class NotForgottenChoiceHandler:
                 f"Illegal graveyard target for {NOT_FORGOTTEN_NAME}: {target_ref!r}"
             )
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 FrozenMap(
                     {
@@ -1323,7 +1265,7 @@ class NotForgottenPositionChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         target_ref = str(effect.get("target_ref") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{NOT_FORGOTTEN_NAME}: Put {target_ref} on the top or bottom of its owner's library?",
             choice=ScalarChoice(
                 field_name="position",
@@ -1339,10 +1281,6 @@ class NotForgottenPositionChoiceHandler:
                     "step": "choose_library_position",
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1361,14 +1299,12 @@ class NotForgottenPositionChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal library position for {NOT_FORGOTTEN_NAME}: {position!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                NotForgottenIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    position=position,
-                ),
+        return intent_completion(
+            intent=NotForgottenIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                position=position,
             ),
         )
 

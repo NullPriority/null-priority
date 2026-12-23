@@ -57,6 +57,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _extract_vote_value(response: Any) -> str:
@@ -191,30 +192,27 @@ class TravelThroughCaradhrasVoteChoiceHandler:
                     prepend_effects=prepend,
                     auto_continue=AutoContinue(reason="No basic lands in library; shuffle only"),
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"Search your library for up to {redhorn_votes} basic land card(s) "
-                        "to put onto the battlefield tapped, then shuffle."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="objects",
-                        legal_refs=legal_refs,
-                        zones=("library",),
-                        minimum=0,
-                        maximum=max_pick,
-                        visibility="actor_private",
-                        owner_relation="actor",
-                        controller_relation="any",
-                    ),
-                    public_context=FrozenMap({
-                        "stack": stack_ref,
-                        "operation": self.operation,
-                        "stage": "search_basic_lands",
-                        "redhorn_votes": redhorn_votes,
-                        "mines_votes": mines_votes,
-                    }),
+            return requested_preparation(
+                prompt=(
+                    f"Search your library for up to {redhorn_votes} basic land card(s) "
+                    "to put onto the battlefield tapped, then shuffle."
                 ),
+                choice=ObjectChoice(
+                    field_name="objects",
+                    legal_refs=legal_refs,
+                    zones=("library",),
+                    minimum=0,
+                    maximum=max_pick,
+                    visibility="actor_private",
+                    owner_relation="actor",
+                ),
+                public_context=FrozenMap({
+                    "stack": stack_ref,
+                    "operation": self.operation,
+                    "stage": "search_basic_lands",
+                    "redhorn_votes": redhorn_votes,
+                    "mines_votes": mines_votes,
+                }),
                 continuation_effect=FrozenMap({**base_cont, "_stage": "search_basic_lands"}),
             )
 
@@ -225,44 +223,37 @@ class TravelThroughCaradhrasVoteChoiceHandler:
             legal_refs = tuple(str(v.ref) for v in gy_views)
             exact_pick = min(mines_votes, len(legal_refs))
             if exact_pick <= 0:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap({**base_cont, "_stage": "return_graveyard"}),
-                    preparation_intents=(
-                        TravelThroughCaradhrasReturnIntent(
-                            actor=controller,
-                            stack_ref=stack_ref,
-                            selected_refs=(),
-                            redhorn_votes=redhorn_votes,
-                            mines_votes=mines_votes,
-                            reason=TRAVEL_THROUGH_CARADHRAS_NAME,
-                        ),
+                    intent=TravelThroughCaradhrasReturnIntent(
+                        actor=controller,
+                        stack_ref=stack_ref,
+                        selected_refs=(),
+                        redhorn_votes=redhorn_votes,
+                        mines_votes=mines_votes,
+                        reason=TRAVEL_THROUGH_CARADHRAS_NAME,
                     ),
-                    auto_continue=AutoContinue(reason="No cards in graveyard to return"),
+                    reason="No cards in graveyard to return",
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"Choose {exact_pick} card(s) in your graveyard to return to your hand."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="objects",
-                        legal_refs=legal_refs,
-                        zones=("graveyard",),
-                        minimum=exact_pick,
-                        maximum=exact_pick,
-                        visibility="public",
-                        owner_relation="actor",
-                        controller_relation="any",
-                    ),
-                    public_context=FrozenMap({
-                        "stack": stack_ref,
-                        "operation": self.operation,
-                        "stage": "return_graveyard",
-                        "redhorn_votes": redhorn_votes,
-                        "mines_votes": mines_votes,
-                    }),
+            return requested_preparation(
+                prompt=(
+                    f"Choose {exact_pick} card(s) in your graveyard to return to your hand."
                 ),
+                choice=ObjectChoice(
+                    field_name="objects",
+                    legal_refs=legal_refs,
+                    zones=("graveyard",),
+                    minimum=exact_pick,
+                    maximum=exact_pick,
+                    owner_relation="actor",
+                ),
+                public_context=FrozenMap({
+                    "stack": stack_ref,
+                    "operation": self.operation,
+                    "stage": "return_graveyard",
+                    "redhorn_votes": redhorn_votes,
+                    "mines_votes": mines_votes,
+                }),
                 continuation_effect=FrozenMap({**base_cont, "_stage": "return_graveyard"}),
             )
 
@@ -271,11 +262,10 @@ class TravelThroughCaradhrasVoteChoiceHandler:
         if not order:
             order = apnap_order(active_seats, controller)
         if not order or controller not in active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**base_cont, "_order": order, "_stage": "vote"}),
-                preparation_intents=(TravelThroughCaradhrasNoopIntent(actor=controller, stack_ref=stack_ref),),
-                auto_continue=AutoContinue(reason="No active voters available"),
+                intent=TravelThroughCaradhrasNoopIntent(actor=controller, stack_ref=stack_ref),
+                reason="No active voters available",
             )
         if len(ballots) >= len(order):
             raise SemanticChoiceError("All players have already voted for Travel Through Caradhras")
@@ -283,21 +273,19 @@ class TravelThroughCaradhrasVoteChoiceHandler:
         if context.actor != next_voter:
             raise SemanticChoiceError(f"Expected voter {next_voter!r}, got {context.actor!r}")
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Council's dilemma — vote for Redhorn Pass or Mines of Moria.",
-                choice=ScalarChoice(
-                    field_name="vote",
-                    legal_values=TRAVEL_THROUGH_CARADHRAS_VOTE_OPTIONS,
-                    nonempty=True,
-                ),
-                public_context=FrozenMap({
-                    "stack": stack_ref,
-                    "operation": self.operation,
-                    "voter": next_voter,
-                    "ballots": ballots,
-                }),
+        return requested_preparation(
+            prompt="Council's dilemma — vote for Redhorn Pass or Mines of Moria.",
+            choice=ScalarChoice(
+                field_name="vote",
+                legal_values=TRAVEL_THROUGH_CARADHRAS_VOTE_OPTIONS,
+                nonempty=True,
             ),
+            public_context=FrozenMap({
+                "stack": stack_ref,
+                "operation": self.operation,
+                "voter": next_voter,
+                "ballots": ballots,
+            }),
             continuation_effect=FrozenMap({**base_cont, "_order": order, "_stage": "vote"}),
         )
 
@@ -331,16 +319,14 @@ class TravelThroughCaradhrasVoteChoiceHandler:
                 if counts["mines_of_moria"] > 0
                 else ()
             )
-            return SemanticChoiceCompletion(
-                intents=(
-                    TravelThroughCaradhrasSearchIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        selected_refs=selected,
-                        redhorn_votes=counts["redhorn_pass"],
-                        mines_votes=counts["mines_of_moria"],
-                        reason=TRAVEL_THROUGH_CARADHRAS_NAME,
-                    ),
+            return intent_completion(
+                intent=TravelThroughCaradhrasSearchIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    selected_refs=selected,
+                    redhorn_votes=counts["redhorn_pass"],
+                    mines_votes=counts["mines_of_moria"],
+                    reason=TRAVEL_THROUGH_CARADHRAS_NAME,
                 ),
                 prepend_effects=prepend,
             )
@@ -348,16 +334,14 @@ class TravelThroughCaradhrasVoteChoiceHandler:
         if stage == "return_graveyard":
             counts = tally_caradhras_votes(ballots)
             selected = _extract_selected_refs(response)
-            return SemanticChoiceCompletion(
-                intents=(
-                    TravelThroughCaradhrasReturnIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        selected_refs=selected,
-                        redhorn_votes=counts["redhorn_pass"],
-                        mines_votes=counts["mines_of_moria"],
-                        reason=TRAVEL_THROUGH_CARADHRAS_NAME,
-                    ),
+            return intent_completion(
+                intent=TravelThroughCaradhrasReturnIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    selected_refs=selected,
+                    redhorn_votes=counts["redhorn_pass"],
+                    mines_votes=counts["mines_of_moria"],
+                    reason=TRAVEL_THROUGH_CARADHRAS_NAME,
                 ),
             )
 
@@ -368,7 +352,6 @@ class TravelThroughCaradhrasVoteChoiceHandler:
 
         if len(updated_ballots) < len(order):
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap({
                         **base_cont,
@@ -384,12 +367,11 @@ class TravelThroughCaradhrasVoteChoiceHandler:
         elif counts["mines_of_moria"] > 0:
             next_stage = "return_graveyard"
         else:
-            return SemanticChoiceCompletion(
-                intents=(TravelThroughCaradhrasNoopIntent(actor=controller, stack_ref=stack_ref),),
+            return intent_completion(
+                intent=TravelThroughCaradhrasNoopIntent(actor=controller, stack_ref=stack_ref),
             )
 
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 FrozenMap({
                     **base_cont,
@@ -478,41 +460,33 @@ class AzorsGatewayChoiceHandler:
             "_stage": "exile_hand",
         })
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(
-                    AzorsGatewayExileResolveIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        source_object_id=source_oid,
-                        source_logical_object_id=source_lid,
-                        exiled_ref=None,
-                        reason=AZORS_GATEWAY_NAME,
-                    ),
+                intent=AzorsGatewayExileResolveIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    source_object_id=source_oid,
+                    source_logical_object_id=source_lid,
+                    exiled_ref=None,
+                    reason=AZORS_GATEWAY_NAME,
                 ),
-                auto_continue=AutoContinue(reason="No cards in hand to exile"),
+                reason="No cards in hand to exile",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Exile a card from your hand with Azor's Gateway.",
-                choice=ObjectChoice(
-                    field_name="objects",
-                    legal_refs=legal_refs,
-                    zones=("hand",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                    controller_relation="any",
-                ),
-                public_context=FrozenMap({
-                    "stack": stack_ref,
-                    "operation": self.operation,
-                    "stage": "exile_hand",
-                }),
+        return requested_preparation(
+            prompt="Exile a card from your hand with Azor's Gateway.",
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=legal_refs,
+                zones=("hand",),
+                visibility="actor_private",
+                owner_relation="actor",
             ),
+            public_context=FrozenMap({
+                "stack": stack_ref,
+                "operation": self.operation,
+                "stage": "exile_hand",
+            }),
             continuation_effect=continuation,
         )
 
@@ -525,16 +499,14 @@ class AzorsGatewayChoiceHandler:
         selected = _extract_selected_refs(response)
         if len(selected) != 1:
             raise SemanticChoiceError("Choose exactly one card from your hand to exile")
-        return SemanticChoiceCompletion(
-            intents=(
-                AzorsGatewayExileResolveIntent(
-                    actor=controller,
-                    stack_ref=stack_ref,
-                    source_object_id=source_oid,
-                    source_logical_object_id=source_lid,
-                    exiled_ref=selected[0],
-                    reason=AZORS_GATEWAY_NAME,
-                ),
+        return intent_completion(
+            intent=AzorsGatewayExileResolveIntent(
+                actor=controller,
+                stack_ref=stack_ref,
+                source_object_id=source_oid,
+                source_logical_object_id=source_lid,
+                exiled_ref=selected[0],
+                reason=AZORS_GATEWAY_NAME,
             ),
         )
 
@@ -580,19 +552,17 @@ class SanctumOfTheSunManaChoiceHandler:
             "source_object_id": source_oid,
             "source_logical_object_id": source_lid,
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose a color of mana to add equal to your life total.",
-                choice=ScalarChoice(
-                    field_name="color",
-                    legal_values=SANCTUM_OF_THE_SUN_COLORS,
-                    nonempty=True,
-                ),
-                public_context=FrozenMap({
-                    "stack": stack_ref,
-                    "operation": self.operation,
-                }),
+        return requested_preparation(
+            prompt="Choose a color of mana to add equal to your life total.",
+            choice=ScalarChoice(
+                field_name="color",
+                legal_values=SANCTUM_OF_THE_SUN_COLORS,
+                nonempty=True,
             ),
+            public_context=FrozenMap({
+                "stack": stack_ref,
+                "operation": self.operation,
+            }),
             continuation_effect=continuation,
         )
 
@@ -602,15 +572,13 @@ class SanctumOfTheSunManaChoiceHandler:
         stack_ref = str(effect["stack_ref"])
         source_oid = str(effect.get("source_object_id") or "")
         color = _extract_color_value(response)
-        return SemanticChoiceCompletion(
-            intents=(
-                SanctumOfTheSunManaIntent(
-                    actor=controller,
-                    stack_ref=stack_ref,
-                    source_object_id=source_oid,
-                    color=color,
-                    reason=SANCTUM_OF_THE_SUN_NAME,
-                ),
+        return intent_completion(
+            intent=SanctumOfTheSunManaIntent(
+                actor=controller,
+                stack_ref=stack_ref,
+                source_object_id=source_oid,
+                color=color,
+                reason=SANCTUM_OF_THE_SUN_NAME,
             ),
         )
 

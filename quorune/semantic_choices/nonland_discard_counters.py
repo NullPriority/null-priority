@@ -8,6 +8,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,9 +32,14 @@ class NonlandDiscardChoice:
             raise SemanticChoiceError("Discard lost its resolving controller")
         rows = sorted(context.query.objects(zones=("hand",), owner=context.actor), key=lambda row: row.ref)
         if not rows:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No cards in hand."))
-        choice = ObjectChoice(field_name="cards", legal_refs=tuple(row.ref for row in rows), zones=("hand",),
-                              minimum=1, maximum=1, optional=False, visibility="actor_private", owner_relation="you")
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No cards in hand.")
+        choice = ObjectChoice(
+            field_name="cards",
+            legal_refs=tuple(row.ref for row in rows),
+            zones=("hand",),
+            visibility="actor_private",
+            owner_relation="you",
+        )
         request = SemanticChoiceRequest("Discard a card.", choice, public_context=FrozenMap({
             "stack": context.stack_ref, "operation": OPERATION,
             "cards": [{"ref": row.ref, "name": row.printed_name} for row in rows],
@@ -53,4 +59,4 @@ class NonlandDiscardChoice:
         if row is None or row.owner != effect["player"] or effect["_hand"].get(refs[0]) != row.logical_object_id:
             raise SemanticChoiceError("The selected hand card changed")
         intent = NonlandDiscardIntent(effect["player"], continuation.stack_ref, row.ref, row.logical_object_id)
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)

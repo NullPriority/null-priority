@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict, record_from_dict as _value_record_from_dict
 
 """Closed typed specifications for printed casting-payment keywords."""
 
@@ -270,26 +271,15 @@ class DelveCandidate:
             )
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "ref": self.ref,
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "DelveCandidate":
-        if not isinstance(value, Mapping) or set(value) != {
-            "ref",
-            "object_id",
-            "logical_object_id",
-        }:
-            raise CastingPaymentKeywordError(
-                "Delve candidates have a closed schema"
-            )
-        return cls(
-            ref=value["ref"],
-            object_id=value["object_id"],
-            logical_object_id=value["logical_object_id"],
+        return _value_record_from_dict(
+            cls, value, __class__,
+            mapping_type=Mapping,
+            shape_error='Delve candidates have a closed schema',
+            error_type=CastingPaymentKeywordError,
         )
 
 

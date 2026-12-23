@@ -21,6 +21,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 from .token_destination_plans import legal_attacking_destinations
 
 
@@ -57,29 +58,25 @@ class RedoubledStormsingerChoiceHandler:
             raise SemanticChoiceError("Redoubled Stormsinger choice batch is malformed")
         total_slots = sum(slot_counts)
         if total_slots <= 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No token copies to create"),
+                reason="No token copies to create",
             )
         destinations = legal_attacking_destinations(context.query, actor)
         if len(destinations) <= 1:
             assigned = (destinations[0],) * total_slots if destinations else ()
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="Single or no defending recipient",
-                    prepend_effects=(FrozenMap({
-                        "op": OPERATION,
-                        MARKER_FIELD: 1,
-                        "stage": "commit",
-                        "batch": batch,
-                        "slot_counts": slot_counts,
-                        "destinations": assigned,
-                        "replacement_selections": replacements,
-                    }),),
-                ),
+                reason="Single or no defending recipient",
+                prepend_effects=(FrozenMap({
+                    "op": OPERATION,
+                    MARKER_FIELD: 1,
+                    "stage": "commit",
+                    "batch": batch,
+                    "slot_counts": slot_counts,
+                    "destinations": assigned,
+                    "replacement_selections": replacements,
+                }),),
             )
         token_ids = tuple(f"stormsinger:{idx}" for idx in range(total_slots))
         continuation = FrozenMap({
@@ -92,22 +89,20 @@ class RedoubledStormsingerChoiceHandler:
             "replacement_selections": replacements,
             "_token_ids": token_ids,
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose what each Redoubled Stormsinger token copy is attacking.",
-                choice=DecisionMapChoice(
-                    field_name="attacking",
-                    legal_refs=token_ids,
-                    required=len(token_ids),
-                    legal_values=destinations,
-                ),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "operation": CHOICE_OPERATION,
-                    "destinations": destinations,
-                    "token_ids": token_ids,
-                }),
+        return requested_preparation(
+            prompt="Choose what each Redoubled Stormsinger token copy is attacking.",
+            choice=DecisionMapChoice(
+                field_name="attacking",
+                legal_refs=token_ids,
+                required=len(token_ids),
+                legal_values=destinations,
             ),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "operation": CHOICE_OPERATION,
+                "destinations": destinations,
+                "token_ids": token_ids,
+            }),
             continuation_effect=continuation,
         )
 

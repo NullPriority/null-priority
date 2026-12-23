@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -16,17 +17,11 @@ from test_committed_mill_adventures import BOOK, MANUAL, STUDY
 class RequiredCreatureMillAdventureTests(InheritedNativeFixture, unittest.TestCase):
     cast_named_face = fixture.CommittedMillAdventuresTests.cast_named_face
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "monster-manual.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/monster-manual-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Monster Manual Adventure", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="monster-manual.sqlite3",
+        sources=("monster-manual-cards.json",),
+        deck_name="Monster Manual Adventure",
+    )
 
     def send(self, game, seat, command, *, valid=True):
         before = authoritative_state_hash(game.state)

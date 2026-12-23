@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -12,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, pass_current
+from common import minimal_card_record
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.continuous_effect_state import commit_continuous_effect
@@ -384,7 +386,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
 
     def compile(self, text: str, *, type_line: str = "Artifact"):
         return compile_oracle_card(
-            CardRecord(
+            minimal_card_record(
                 oracle_id="00000000-0000-4000-8000-000000000001",
                 name="Compiler Fixture",
                 mana_cost="{2}",
@@ -393,17 +395,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                 oracle_text=text,
                 power="2" if "Creature" in type_line else None,
                 toughness="2" if "Creature" in type_line else None,
-                loyalty=None,
-                defense=None,
-                colors=(),
-                color_identity=(),
-                keywords=(),
-                produced_mana=(),
-                layout="normal",
                 released_at="2026-08-30",
-                legalities={"commander": "legal"},
-                faces=(),
-                raw={},
             ),
             capability_registry=self.capabilities,
             capability_profile="commander_review",
@@ -4351,8 +4343,7 @@ class FlavorNamedTriggerRuntimeTests(unittest.TestCase):
         rejected = session.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        cast = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("semantic.target", self.resolve(session).kind)
         self.assertEqual(life, {seat: session.state.players[seat].life for seat in "ABCD"})
         session = self.replay(session, load=True)
@@ -4360,8 +4351,7 @@ class FlavorNamedTriggerRuntimeTests(unittest.TestCase):
         rejected = session.act("pilot:B", {"action_id": "choose", "targets": ["B"]})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        choice = session.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
         self.resolve(session)
         self.assertEqual(life["B"] - 5, session.state.players["B"].life)
         for seat in "ACD":
@@ -4386,8 +4376,7 @@ class FlavorNamedTriggerRuntimeTests(unittest.TestCase):
         source.acquired_control_turn_count = -1
         engine._issue_attackers()
         self.checkpoint(session)
-        attack = session.act("pilot:A", {"a": "attack", "atk": {source.ref: "B"}})
-        self.assertTrue(attack.ok, attack.summary)
+        attack = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {source.ref: "B"}})
         self.resolve(session)
         tokens = [card for card in session.state.cards.values() if card.zone == "battlefield" and card.object_kind == "token"]
         self.assertEqual(1, len(tokens))
@@ -4406,8 +4395,7 @@ class FlavorNamedTriggerRuntimeTests(unittest.TestCase):
         life = {seat: session.state.players[seat].life for seat in "ABCD"}
         action = self.ready(session, spell, {"C": 2})
         self.checkpoint(session)
-        cast = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(life, {seat: session.state.players[seat].life for seat in "ABCD"})
         self.assertEqual("battlefield", session.state.cards[spell.object_id].zone)
@@ -4420,8 +4408,7 @@ class FlavorNamedTriggerRuntimeTests(unittest.TestCase):
         self.assert_whole_admission(session, source.printed_name)
         action = self.ready(session, source, {"C": 1, "G": 3})
         self.checkpoint(session)
-        cast = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.assertEqual("battlefield", session.state.cards[source.object_id].zone)
         tokens = [card for card in session.state.cards.values() if card.zone == "battlefield" and card.object_kind == "token"]

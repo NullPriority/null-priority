@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import DB_PATH, ROOT, make_rules_fixture_session, load_fixture_decks
+from common import minimal_card_record
 from runtime_card_fixture import RuntimeCardFixture
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
@@ -43,26 +45,16 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def cumulative_record(text: str, suffix: int) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-9001-{suffix:012d}",
         name=f"Cumulative Upkeep Fixture {suffix}",
         mana_cost="{1}{U}",
         mana_value=2.0,
         type_line="Enchantment",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
         keywords=("Cumulative Upkeep",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -618,11 +610,10 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         self.assertEqual(age, payload["age_counters"])
         self.assertEqual(cost, payload["life_cost"])
         self.assertTrue(payload["payable"])
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "choose", "pay": True, "plan": "KEEP_PERMANENT",
             "reason": "Pay this instance in full.",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(before - cost, engine.state.players["A"].life)
         self.assertEqual(size - 1, len(engine.state.stack))
         self.assertEqual("battlefield", engine.state.cards[source_id].zone)
@@ -659,17 +650,15 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         self.assertEqual(2, payload["cost"]["GENERIC"])
         self.assertFalse(payload["payable"])
         before = authoritative_state_hash(engine.state)
-        result = session.act("pilot:A", {
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
             "action_id": "choose", "pay": True, "plan": "KEEP_PERMANENT",
             "reason": "Attempt to pay only one unit.",
         })
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "choose", "pay": False, "plan": "DECLINE_UPKEEP",
             "reason": "Decline the entire cost.",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, engine.state.players["A"].mana_pool["C"])
         self.assertEqual("graveyard", engine.state.cards[source.object_id].zone)
 
@@ -689,7 +678,7 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         payload = decision.payload_by_actor["A"]
         self.assertEqual(2, payload["age_counters"])
         self.assertEqual(2, payload["cost"]["GENERIC"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -698,7 +687,6 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
                 "reason": "Pay for both committed age counters.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(4, engine.state.players["A"].mana_pool["C"])
         self.assertEqual("battlefield", source.zone)
 
@@ -732,11 +720,10 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         serialized = json.dumps(projected, sort_keys=True)
         self.assertNotIn(source.object_id, serialized)
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "choices": {"replacement": selected}},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         self.assertEqual(["A"], engine.state.pending_decision.actors)
         payload = engine.state.pending_decision.payload_by_actor["A"]
@@ -760,13 +747,12 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
 
         projected = StateProjector(self.db, engine.state)._decision("pilot:A")
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "choices": {"replacement": selected}},
         )
-        self.assertTrue(result.ok, result.summary)
         actual_age = source.counters["age"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -775,7 +761,6 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
                 "reason": "Decline the upkeep payment.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
         self.assertGreater(actual_age, 1)
         self.assertEqual("graveyard", source.zone)
@@ -812,7 +797,7 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         self.assertEqual(2, payload["age_counters"])
         self.assertEqual(4, payload["life_cost"])
         self.assertTrue(payload["payable"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -821,7 +806,6 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
                 "reason": "Pay life for the committed age counters.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(before_life - 4, engine.state.players["A"].life)
         self.assertEqual("battlefield", source.zone)
 
@@ -855,15 +839,14 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
             self.assertIsNone(projector._decision(f"pilot:{seat}"))
         self.assertNotIn(source.object_id, json.dumps(projected, sort_keys=True))
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "choices": {"replacement": selected}},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         payload = engine.state.pending_decision.payload_by_actor["A"]
         self.assertEqual(source.counters["age"], payload["life_cost"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -872,7 +855,6 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
                 "reason": "Pay the replacement-adjusted life cost.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -900,7 +882,7 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         payload = engine.state.pending_decision.payload_by_actor["A"]
         self.assertEqual(2, payload["life_cost"])
         self.assertFalse(payload["payable"])
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -909,13 +891,12 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
                 "reason": "Attempt an unaffordable payment.",
             },
         )
-        self.assertFalse(result.ok)
         self.assertEqual(1, engine.state.players["A"].life)
         self.assertEqual(
             "battlefield",
             engine.state.cards[source.object_id].zone,
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -924,7 +905,6 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
                 "reason": "Decline the unaffordable payment.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             "graveyard",
             engine.state.cards[source.object_id].zone,
@@ -951,7 +931,7 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         )
         stale.zone = "graveyard"
         stale.zone_change_counter += 1
-        result = stale_session.act(
+        result = scenario.rejected_action_without_message(self, stale_session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -960,7 +940,6 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
                 "reason": "Reject a stale source payment.",
             },
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before_life, stale_engine.state.players["A"].life)
         self.assertEqual("graveyard", stale.zone)
 
@@ -1023,7 +1002,7 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(1, controlled.counters["age"])
         self.assertEqual(["A"], engine.state.pending_decision.actors)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -1032,7 +1011,6 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
                 "reason": "The source is no longer controlled.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", controlled.zone)
         self.assertEqual("B", controlled.controller)
 

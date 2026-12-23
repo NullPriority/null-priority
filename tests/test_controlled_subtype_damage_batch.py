@@ -1,4 +1,5 @@
 """Complete damage occurrences count actual distinct opponents once."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -28,19 +30,16 @@ from scripts.update_capability_evidence import build_index
 
 
 class ControlledSubtypeDamageBatchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-subtype-damage-batch.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/controlled-subtype-damage-batch-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Grouped Pirate damage", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="controlled-subtype-damage-batch.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "controlled-subtype-damage-batch-cards.json",
+        ),
+        deck_name="Grouped Pirate damage",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_complete_source_and_withdrawn_batch_authority(self):
         source = self.db.lookup("Malcolm, Keen-Eyed Navigator")
@@ -106,12 +105,9 @@ class ControlledSubtypeDamageBatchTests(InheritedNativeFixture, unittest.TestCas
             attackers[ref] = seat
         unrelated.acquired_control_turn_count = -1
         attackers[unrelated.ref] = "B"
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
-        accepted = game.act("pilot:A", {"action_id": "attack", "attackers": attackers})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": attackers})
         self.until(game, lambda current: sum(item.context.get("event") == COMBAT_EVENT
                                              for item in current.state.stack) == 2)
         triggers = {item.context["target"]: item for item in game.state.stack if item.context.get("event") == COMBAT_EVENT}
@@ -137,8 +133,7 @@ class ControlledSubtypeDamageBatchTests(InheritedNativeFixture, unittest.TestCas
             self.assertFalse(game.act("pilot:A", {"action_id": "choose", "card": nonpermanent.ref}).ok)
             self.assertEqual(baseline, authoritative_state_hash(game.state))
             game = self.replay(game, load=True)
-            result = game.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("battlefield", game.state.cards[incoming.object_id].zone)
         self.assertEqual("hand", game.state.cards[too_expensive.object_id].zone)
         self.replay(game, load=True)
@@ -214,13 +209,10 @@ class ControlledSubtypeDamageBatchTests(InheritedNativeFixture, unittest.TestCas
         b2 = self.add(game.engine, "Generic Draw Pirate", ref="regular-b-second")
         c = self.add(game.engine, "Generic Ordinary Pirate", ref="regular-c")
         other = self.add(game.engine, "Grizzly Bears", ref="unrelated-d")
-        self.assert_closed(game, b2)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, b2, mana={})
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         declared = {d.ref: "D", b1.ref: "B", b2.ref: "B", c.ref: "C", other.ref: "D"}
-        accepted = game.act("pilot:A", {"action_id": "attack", "attackers": declared})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": declared})
         self.until(game, lambda current: bool(self.grouped_triggers(current)))
         first, = self.grouped_triggers(game)
         self.assertEqual(source.object_id, first.source_object_id)
@@ -251,8 +243,7 @@ class ControlledSubtypeDamageBatchTests(InheritedNativeFixture, unittest.TestCas
         self.checkpoint(game)
         packet = game.packet("pilot:A", full=True)["decision"]["ctx"]
         offer = next(row for row in packet["legal"]["actions"] if row["id"].startswith(f"activate:{dealer.ref}:"))
-        accepted = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         if departed:
             self.cast(game, "B", answer, [dealer.ref])
             self.resolve_top(game)

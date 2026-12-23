@@ -12,6 +12,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -128,17 +129,7 @@ class HaroldAndBobReturnResult:
     controller: str | None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "returned": self.returned,
-            "reason": self.reason,
-            "enchanted_forest_id": self.enchanted_forest_id,
-            "types": list(self.types),
-            "subtypes": list(self.subtypes),
-            "abilities_lost": self.abilities_lost,
-            "granted_enchant_ability": self.granted_enchant_ability,
-            "granted_mana_ability": self.granted_mana_ability,
-            "controller": self.controller,
-        }
+        return _value_record_to_dict(self, __class__, convert={'types': 'list', 'subtypes': 'list'})
 
 
 def resolve_harold_and_bob_dies(
@@ -208,12 +199,7 @@ class HaroldAndBobManaResult:
     rad_counters_after: int
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "color": self.color,
-            "mana_added": self.mana_added,
-            "rad_counters_before": self.rad_counters_before,
-            "rad_counters_after": self.rad_counters_after,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_harold_and_bob_enchanted_forest_mana(
@@ -283,15 +269,7 @@ class HeliosOneDestroyResult:
     target_mana_value: int
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "energy_before": self.energy_before,
-            "energy_paid": self.energy_paid,
-            "energy_after": self.energy_after,
-            "source_sacrificed": self.source_sacrificed,
-            "target_id": self.target_id,
-            "target_destroyed": self.target_destroyed,
-            "target_mana_value": self.target_mana_value,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_helios_one_destroy(
@@ -360,16 +338,7 @@ class IanTheRecklessAttackResult:
     reason: str
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "triggered": self.triggered,
-            "resolved": self.resolved,
-            "used_lki": self.used_lki,
-            "damage_to_controller": self.damage_to_controller,
-            "damage_to_target": self.damage_to_target,
-            "controller_id": self.controller_id,
-            "target_id": self.target_id,
-            "reason": self.reason,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_ian_the_reckless_attack(
@@ -429,11 +398,7 @@ class RadroachCombatDamageResult:
     triggered: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "damaged_player": self.damaged_player,
-            "rad_counters_added": self.rad_counters_added,
-            "triggered": self.triggered,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_radroach_combat_damage(
@@ -480,11 +445,7 @@ class RadroachGraveyardReturnResult:
     destination_zone: str
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "triggered": self.triggered,
-            "returned_to_hand": self.returned_to_hand,
-            "destination_zone": self.destination_zone,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_radroach_graveyard_return(
@@ -536,13 +497,7 @@ class JasonBrightDiesResult:
     reason: str
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "triggered": self.triggered,
-            "cards_drawn": self.cards_drawn,
-            "current_power": self.current_power,
-            "base_power": self.base_power,
-            "reason": self.reason,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_jason_bright_dies(

@@ -1,5 +1,6 @@
 """CR 605.3b. The current public board determines one bounded mana output."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 from unittest.mock import patch
@@ -20,8 +21,7 @@ class PublicBoardManaTests(ActivatedOracleFixture, unittest.TestCase):
         self.assert_closed(game, source)
         source.acquired_control_turn_count = -1
         hidden = self.add(game.engine, "Grizzly Bears", zone="hand", seat="C", ref="foreign-private")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.assertNotIn(hidden.ref, str(game.packet("pilot:A", full=True)))
         ability, = [a for a in game.engine._activated_abilities(source) if a.mana_ability]
         return f"activate:{source.ref}:{ability.ability_id}"
@@ -127,9 +127,7 @@ class ControlledCommanderManaTests(ActivatedOracleFixture, unittest.TestCase):
         self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
         game = self.session(6051700)
         source = self.add(game.engine, "Command Chair", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 6})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[source.object_id].tapped)
@@ -148,8 +146,7 @@ class ControlledCommanderManaTests(ActivatedOracleFixture, unittest.TestCase):
                     other = self.add(game.engine, "Deathleaper, Terror Weapon")
                     other.owner = "B"
                     other.is_commander = True
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 ability, = (a for a in game.engine._activated_abilities(source)
                             if a.mana_ability and (a.dynamic_mana_output is not None) == dynamic)
                 action = f"activate:{source.ref}:{ability.ability_id}"

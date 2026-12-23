@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 import json
 import tempfile
@@ -143,7 +144,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         before_shuffle = session.state.players["B"].stats.get(
             "shuffle_count", 0
         )
-        malformed = session.act(
+        malformed = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -152,7 +153,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": "Exercise strict private-search choice typing.",
             },
         )
-        self.assertFalse(malformed.ok)
         self.assertIn(
             "array of card-ref strings",
             malformed.summary,
@@ -164,7 +164,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
             "B",
             "Bloodghast",
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -173,7 +173,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": "Put Bloodghast into the graveyard for landfall recursion.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", bloodghast.zone)
         self.assertEqual("graveyard", entomb.zone)
         self.assertFalse(session.state.stack)
@@ -280,7 +279,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         session.engine.permissions.invalidate_current()
         session.engine.state.pending_decision = None
         session.engine._prepare_stack_resolution()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -290,7 +289,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": f"Find {land_name} with the Forest search.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", spell.zone)
         return session, land
 
@@ -347,14 +345,12 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         command = f"cast:{spell.ref}"
         actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(command, [action["id"] for action in actions])
-        result = session.act("pilot:B", {"action_id": command, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": command, "pay": "auto"})
         for _ in range(2):
             if session.state.pending_decision.kind != "priority":
                 break
             principal, = session.pending_principals()
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("semantic.search", session.state.pending_decision.kind)
         program = engine.semantics.get(session.state.stack[-1].semantic_key)
         self.assertTrue(engine.semantic_program_is_current_trusted(program))
@@ -375,10 +371,9 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 self.assertIn(bayou.ref, schema["legal_refs"])
                 self.assertEqual("boolean", schema["entry_pay_life"])
 
-                result = session.act("pilot:B", {
+                result = scenario.accepted_action(self, session.act, "pilot:B", {
                     "action_id": "choose", "search_card": pool.ref, "entry_pay_life": pay_life,
                 })
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual("replacement.order", session.state.pending_decision.kind)
                 self.assertEqual(["pilot:B"], list(session.pending_principals()))
                 self.assertEqual("stack", session.state.cards[spell.object_id].zone)
@@ -417,8 +412,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                     session.save(pending)
                     session = CommanderSession.load(self.db, pending)
                     self.assertEqual(pending_hash, authoritative_state_hash(session.state))
-                    result = session.act("pilot:B", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:B", command)
                     landed = session.state.cards[pool.object_id]
                     self.assertEqual("battlefield", landed.zone)
                     self.assertEqual(spelunking_first and not pay_life, landed.tapped)
@@ -449,8 +443,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual("semantic.search", session.state.pending_decision.kind)
 
-        result = session.act("pilot:B", {**choose, "entry_pay_life": False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {**choose, "entry_pay_life": False})
         options = session.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
         replacement, = [option["id"] for option in options if option["source"] == spelunking.ref]
         result = session.act("pilot:B", {"action_id": "choose", "replacement": replacement})
@@ -463,7 +456,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         spell, _ = self._begin_spell(
             session, seat="B", name="Three Visits"
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -472,7 +465,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": "Exercise the rules-permitted hidden-zone failure to find.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", spell.zone)
 
     def test_green_sun_x_search_and_self_shuffle(self):
@@ -490,7 +482,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
             name="Green Sun's Zenith",
             x_value=1,
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -499,7 +491,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": "Find the one-mana green creature.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", shaman.zone)
         self.assertEqual("library", spell.zone)
         self.assertIn(
@@ -532,10 +523,9 @@ class SemanticPrivateSearchTests(unittest.TestCase):
             x_value=10,
             first_decision="semantic.choice",
         )
-        zone = session.act("pilot:B", {"action_id": "choose", "choice": "both"})
-        self.assertTrue(zone.ok, zone.summary)
+        zone = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "choice": "both"})
         self.assertEqual("semantic.search", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -544,7 +534,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": "Return Bloodghast and apply Finale's X-ten bonus.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", bloodghast.zone)
         self.assertEqual("graveyard", spell.zone)
         for creature in (bloodghast, fodder):
@@ -594,7 +583,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                     ]
                 }
                 self.assertIn(target.ref, legal)
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     f"pilot:{seat}",
                     {
                         "action_id": "choose",
@@ -603,7 +592,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                         "reason": f"Resolve {spell_name}'s X-limited search.",
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual("battlefield", target.zone)
                 self.assertEqual("graveyard", spell.zone)
 
@@ -660,7 +648,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         session.initial_checkpoint = checkpoint_envelope(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -669,8 +657,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": "Exercise the aggregate mana-value rejection.",
             },
         )
-        self.assertFalse(rejected.ok)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -679,7 +666,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": "Select creatures totaling no more than six mana value.",
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(
             "battlefield",
             self._card(engine, "B", "Deathrite Shaman").zone,
@@ -726,7 +712,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 option = session.packet("pilot:B", full=True)[
                     "decision"
                 ]["ctx"]["search_cards"][0]
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:B",
                     {
                         "action_id": "choose",
@@ -735,7 +721,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                         "reason": "Choose the artifact for the visibility test.",
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
                 opposing = json.dumps(
                     session.packet("pilot:A", full=True)
                 )
@@ -771,7 +756,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
             for item in packet["decision"]["ctx"]["search_cards"]
         }
         self.assertIn(target.ref, candidates)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -780,7 +765,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": "Find and reveal Ichor Wellspring with Fabricate.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", target.zone)
         self.assertEqual("graveyard", spell.zone)
         opposing = json.dumps(session.packet("pilot:B", full=True))
@@ -819,7 +803,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
             for row in packet["decision"]["ctx"]["search_cards"]
         }
         self.assertIn(target.ref, candidates)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -828,8 +812,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": "Find the one-mana instant.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", target.zone)
         self.assertEqual(set(engine.seats), set(target.known_to))
 
@@ -859,8 +841,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         before=authoritative_state_hash(engine.state)
         self.assertFalse(session.act('pilot:B',{'action_id':'choose','choice':'apply'}).ok)
         self.assertEqual(before,authoritative_state_hash(engine.state))
-        result=session.act('pilot:A',{'action_id':'choose','choice':'apply'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','choice':'apply'})
         packet=session.packet('pilot:A',full=True)
         self.assertIn(
             target.ref,
@@ -873,7 +854,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
             session.packet("pilot:B", full=True)
         )
         self.assertNotIn(target.ref, opposing_before)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -882,8 +863,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": "Put the mana artifact into the graveyard.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", target.zone)
         self.assertEqual(set(engine.seats), set(target.known_to))
 
@@ -919,7 +898,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         )
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -928,8 +907,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "reason": "Exchange the creature in hand for Bloodghast.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", discarded.zone)
         self.assertEqual("hand", target.zone)
         self.assertEqual(0, engine.state.players["B"].mana_pool["G"])
@@ -1005,15 +982,13 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        activated = session.act("pilot:B", {"action_id": command})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": command})
         for _ in range(4):
             if session.state.pending_decision.kind == "search.fetch":
                 break
             self.assertEqual("priority", session.state.pending_decision.kind)
             principal, = session.pending_principals()
-            passed = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("search.fetch", session.state.pending_decision.kind)
         self.assertEqual(starting_life - 1, session.state.players["B"].life)
         self.assertEqual("graveyard", session.state.cards[fetch.object_id].zone)
@@ -1043,10 +1018,9 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                     event_id = session.state.event_sequence
                     old = session.engine.permissions.capability_for("pilot:B")
                     stack_context = copy.deepcopy(session.state.stack[-1].context)
-                    chosen = session.act("pilot:B", {
+                    chosen = scenario.accepted_action(self, session.act, "pilot:B", {
                         "action_id": "choose", "search_card": pool.ref, "entry_pay_life": pay_life,
                     })
-                    self.assertTrue(chosen.ok, chosen.summary)
                     self.assertEqual("replacement.order", session.state.pending_decision.kind)
                     self.assertEqual(["pilot:B"], list(session.pending_principals()))
                     self.assertEqual(39, player.life)
@@ -1079,8 +1053,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                         session.save(pending)
                         session = CommanderSession.load(self.db, pending)
                         self.assertEqual(suspended, authoritative_state_hash(session.state))
-                        resumed = session.act("pilot:B", command)
-                        self.assertTrue(resumed.ok, resumed.summary)
+                        resumed = scenario.accepted_action(self, session.act, "pilot:B", command)
                         landed = session.state.cards[pool.object_id]
                         self.assertEqual("battlefield", landed.zone)
                         self.assertEqual(spelunking_first and not pay_life, landed.tapped)
@@ -1101,19 +1074,17 @@ class SemanticPrivateSearchTests(unittest.TestCase):
     def test_fetch_entry_payment_failure_keeps_the_original_search(self):
         session, fetch, pool, _ = self._activate_fetch_with_spelunking(starting_life=2)
         before = authoritative_state_hash(session.state)
-        chosen = session.act("pilot:B", {
+        chosen = scenario.rejected_action_without_message(self, session.act, "pilot:B", {
             "action_id": "choose", "search_card": pool.ref, "entry_pay_life": True,
         })
-        self.assertFalse(chosen.ok)
         self.assertIn("Cannot pay more life", chosen.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual("search.fetch", session.state.pending_decision.kind)
         self.assertEqual(1, session.state.players["B"].life)
         self.assertEqual("graveyard", session.state.cards[fetch.object_id].zone)
-        skipped = session.act("pilot:B", {
+        skipped = scenario.accepted_action(self, session.act, "pilot:B", {
             "action_id": "choose", "search_card": pool.ref, "entry_pay_life": False,
         })
-        self.assertTrue(skipped.ok, skipped.summary)
         self.assertEqual("replacement.order", session.state.pending_decision.kind)
 
     def test_ordered_plan_spans_fetch_entomb_and_private_search(self):
@@ -1159,7 +1130,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         session.initial_checkpoint = checkpoint_envelope(engine.state)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             PilotResponse.from_mapping({
                 "actions": [
@@ -1185,7 +1156,6 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 "confidence": 0.95,
             }).engine_response(),
         )
-        self.assertTrue(result.ok, result.summary)
         session.next_task()
         self.assertNotIn("pilot:A", session.plans)
         self.assertEqual("battlefield", bayou.zone)

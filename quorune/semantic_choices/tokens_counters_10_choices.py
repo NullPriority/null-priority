@@ -14,6 +14,7 @@ from ..semantic_runtime.tokens_counters_07_runtime import (
     CHARNEL_RUNTIME_DEPS,
     CharnelSerenadeReanimateIntent,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -46,6 +47,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_0afef171 as _extract_selected_refs
 from ..semantic_runtime.tokens_counters_16_runtime import (
     AXGARD_ARTISAN_CAPABILITY,
@@ -145,29 +147,24 @@ class CharnelSerenadeReanimateChoiceHandler:
             raise SemanticChoiceError("Charnel Serenade reanimate effect is malformed")
         candidates = _eligible_charnel_candidates(context.query, player)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No creature card in your graveyard to return.",
-                ),
+                reason="No creature card in your graveyard to return.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Return a creature card from your graveyard to the battlefield "
-                    "with a finality counter on it."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("graveyard",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({}),
+        return requested_preparation(
+            prompt=(
+                "Return a creature card from your graveyard to the battlefield "
+                "with a finality counter on it."
             ),
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("graveyard",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+            ),
+            public_context=FrozenMap({}),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
 
@@ -215,7 +212,7 @@ class CharnelSerenadeReanimateChoiceHandler:
                 else "Charnel Serenade"
             ),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # === p2_b4_27_choices ===
@@ -292,8 +289,7 @@ class CuriousHerdChoiceHandler:
 
         preset = str(effect.get("target_opponent") or "")
         if preset:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CURIOUS_HERD_OP,
@@ -303,22 +299,16 @@ class CuriousHerdChoiceHandler:
                         "target_opponent": preset,
                     }
                 ),
-                preparation_intents=(
-                    CuriousHerdIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_opponent=preset,
-                    ),
+                intent=CuriousHerdIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_opponent=preset,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{CURIOUS_HERD_NAME}: target opponent pre-selected",
-                    prepend_effects=(),
-                ),
+                reason=f"{CURIOUS_HERD_NAME}: target opponent pre-selected",
             )
 
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CURIOUS_HERD_OP,
@@ -328,17 +318,12 @@ class CuriousHerdChoiceHandler:
                         "target_opponent": "",
                     }
                 ),
-                preparation_intents=(
-                    CuriousHerdIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_opponent="",
-                    ),
+                intent=CuriousHerdIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_opponent="",
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{CURIOUS_HERD_NAME}: no legal opponents",
-                    prepend_effects=(),
-                ),
+                reason=f"{CURIOUS_HERD_NAME}: no legal opponents",
             )
 
         choice = ScalarChoice(
@@ -368,7 +353,6 @@ class CuriousHerdChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -386,15 +370,12 @@ class CuriousHerdChoiceHandler:
         selected = _extract_selected_player(response, "target_opponent")
         opponents = set(legal_opponents(context, actor))
         valid_target = selected if selected in opponents else ""
-        return SemanticChoiceCompletion(
-            intents=(
-                CuriousHerdIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_opponent=valid_target,
-                ),
+        return intent_completion(
+            intent=CuriousHerdIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_opponent=valid_target,
             ),
-            prepend_effects=(),
         )
 
 
@@ -457,8 +438,7 @@ class DecoyGambitChoiceHandler:
             preset_refs = tuple(
                 str(r) for r in (effect.get("target_refs") or ()) if r
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DECOY_GAMBIT_OP,
@@ -469,25 +449,19 @@ class DecoyGambitChoiceHandler:
                         "controller_draw_choices": FrozenMap(dict(draw_choices)),
                     }
                 ),
-                preparation_intents=(
-                    DecoyGambitIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_refs=preset_refs,
-                        controller_draw_choices=draw_choices,
-                    ),
+                intent=DecoyGambitIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_refs=preset_refs,
+                    controller_draw_choices=draw_choices,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{DECOY_GAMBIT_NAME}: targets pre-selected",
-                    prepend_effects=(),
-                ),
+                reason=f"{DECOY_GAMBIT_NAME}: targets pre-selected",
             )
 
         candidates = legal_opponent_creatures(context, actor)
         candidate_refs = tuple(str(c.ref) for c in candidates)
         if not candidate_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DECOY_GAMBIT_OP,
@@ -498,18 +472,13 @@ class DecoyGambitChoiceHandler:
                         "controller_draw_choices": FrozenMap(dict(draw_choices)),
                     }
                 ),
-                preparation_intents=(
-                    DecoyGambitIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_refs=(),
-                        controller_draw_choices=draw_choices,
-                    ),
+                intent=DecoyGambitIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_refs=(),
+                    controller_draw_choices=draw_choices,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{DECOY_GAMBIT_NAME}: no legal opponent creatures",
-                    prepend_effects=(),
-                ),
+                reason=f"{DECOY_GAMBIT_NAME}: no legal opponent creatures",
             )
 
         opponents_with_creatures = {_card_controller(c) for c in candidates}
@@ -519,7 +488,6 @@ class DecoyGambitChoiceHandler:
             zones=("battlefield",),
             minimum=0,
             maximum=len(opponents_with_creatures),
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose up to one target creature per opponent for {DECOY_GAMBIT_NAME}",
@@ -544,7 +512,6 @@ class DecoyGambitChoiceHandler:
                     "controller_draw_choices": FrozenMap(dict(draw_choices)),
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -578,16 +545,13 @@ class DecoyGambitChoiceHandler:
             seen_opponents.add(ctrl)
             valid_unique.append(ref)
 
-        return SemanticChoiceCompletion(
-            intents=(
-                DecoyGambitIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_refs=tuple(valid_unique),
-                    controller_draw_choices=draw_choices,
-                ),
+        return intent_completion(
+            intent=DecoyGambitIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_refs=tuple(valid_unique),
+                controller_draw_choices=draw_choices,
             ),
-            prepend_effects=(),
         )
 
 
@@ -611,24 +575,7 @@ def _extract_scalar(response: Any, field_name: str) -> str:
     )
 
 
-def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        if response.lower() in ("", "decline", "none"):
-            return ()
-        return (response,)
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Multi-ref response entries must be strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported multi-ref response: {type(response).__name__}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
 
 
 # ---------------------------------------------------------------------------
@@ -664,22 +611,17 @@ class AxgardArtisanChoiceHandler:
             turn_seq = _current_turn_sequence(host_or_query)
 
         if counter_kind != "+1/+1" or counter_amount < 1:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="not_plus_one_counter"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="not_plus_one_counter",
             )
         if axgard_artisan_already_triggered_this_turn(
             host_or_query, controller, source_object_id, turn_seq
         ):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="already_triggered_this_turn"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="already_triggered_this_turn",
             )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="create_treasure_token"),
+        return automatic_preparation(
+            reason="create_treasure_token",
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
@@ -713,17 +655,15 @@ class AxgardArtisanChoiceHandler:
         if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):
             turn_seq = _current_turn_sequence(host_or_query)
 
-        return SemanticChoiceCompletion(
-            intents=(
-                AxgardArtisanCreateTreasureIntent(
-                    controller=controller,
-                    source_object_id=source_object_id,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                    counter_kind=counter_kind,
-                    counter_amount=counter_amount,
-                ),
-            )
+        return intent_completion(
+            intent=AxgardArtisanCreateTreasureIntent(
+                controller=controller,
+                source_object_id=source_object_id,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
+                counter_kind=counter_kind,
+                counter_amount=counter_amount,
+            ),
         )
 
 
@@ -756,7 +696,7 @@ class OracleOfTragedyChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{ORACLE_OF_TRAGEDY_NAME}: Choose one mode.",
             choice=ScalarChoice(
                 field_name="mode",
@@ -771,10 +711,6 @@ class OracleOfTragedyChoiceHandler:
                     "modes": list(ORACLE_LEGAL_MODES),
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -793,13 +729,11 @@ class OracleOfTragedyChoiceHandler:
                 f"Illegal mode {mode!r} for {ORACLE_OF_TRAGEDY_NAME}; legal={ORACLE_LEGAL_MODES!r}"
             )
         if mode == ORACLE_MODE_LOOT:
-            return SemanticChoiceCompletion(
-                intents=(
-                    OracleOfTragedyDrawIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        amount=1,
-                    ),
+            return intent_completion(
+                intent=OracleOfTragedyDrawIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    amount=1,
                 ),
                 prepend_effects=(
                     FrozenMap(
@@ -843,18 +777,15 @@ class OracleOfTragedyDiscardChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         hand_refs = legal_hand_cards(host_or_query, controller)
         if not hand_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="empty_hand_no_discard"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="empty_hand_no_discard",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{ORACLE_OF_TRAGEDY_NAME}: Discard a card.",
             choice=ObjectChoice(
                 field_name="card_ref",
                 zones=("hand",),
                 legal_refs=hand_refs,
-                minimum=1,
                 maximum=min(1, len(hand_refs)),
             ),
             public_context=FrozenMap(
@@ -865,10 +796,6 @@ class OracleOfTragedyDiscardChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -886,14 +813,12 @@ class OracleOfTragedyDiscardChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal discard target for {ORACLE_OF_TRAGEDY_NAME}: {refs!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                OracleOfTragedyDiscardIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    card_ref=refs[0],
-                ),
-            )
+        return intent_completion(
+            intent=OracleOfTragedyDiscardIntent(
+                controller=controller,
+                source_ref=source_ref,
+                card_ref=refs[0],
+            ),
         )
 
 
@@ -916,12 +841,10 @@ class OracleOfTragedyShuffleChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_graveyard_mv3_cards(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_graveyard_cards_mv_ge_3"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_graveyard_cards_mv_ge_3",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{ORACLE_OF_TRAGEDY_NAME}: Choose up to four target cards with mana value 3 "
                 "or greater from your graveyard to shuffle into your library."
@@ -941,10 +864,6 @@ class OracleOfTragedyShuffleChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -972,14 +891,12 @@ class OracleOfTragedyShuffleChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal graveyard target for {ORACLE_OF_TRAGEDY_NAME}: {ref!r}"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                OracleOfTragedyShuffleIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    card_refs=refs,
-                ),
-            )
+        return intent_completion(
+            intent=OracleOfTragedyShuffleIntent(
+                controller=controller,
+                source_ref=source_ref,
+                card_refs=refs,
+            ),
         )
 
 
@@ -1031,25 +948,18 @@ class BloodForBonesCostChoiceHandler:
         legal_refs = legal_sacrifice_creature_refs(host_or_query, controller)
 
         if prebound and prebound in legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="blood_for_bones_cost_prebound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BloodForBonesSacrificeCostIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        sacrifice_ref=prebound,
-                    ),
+            return automatic_preparation(
+                reason="blood_for_bones_cost_prebound",
+                intent=BloodForBonesSacrificeCostIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    sacrifice_ref=prebound,
                 ),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="blood_for_bones_no_creature_to_sacrifice"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="blood_for_bones_no_creature_to_sacrifice",
             )
 
         continuation = dict(effect)
@@ -1061,7 +971,6 @@ class BloodForBonesCostChoiceHandler:
                 field_name="sacrifice_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1095,13 +1004,11 @@ class BloodForBonesCostChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal sacrifice choice for {BLOOD_FOR_BONES_NAME}: {sac_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                BloodForBonesSacrificeCostIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    sacrifice_ref=sac_ref,
-                ),
+        return intent_completion(
+            intent=BloodForBonesSacrificeCostIntent(
+                controller=controller,
+                source_ref=source_ref,
+                sacrifice_ref=sac_ref,
             ),
         )
 
@@ -1138,11 +1045,8 @@ class BloodForBonesChoiceHandler:
                 excluded_refs=excluded,
             )
             if not other_refs:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="blood_for_bones_no_other_creature_in_graveyard"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(),
+                return automatic_preparation(
+                    reason="blood_for_bones_no_other_creature_in_graveyard",
                 )
             continuation = dict(effect)
             continuation["controller"] = controller
@@ -1158,7 +1062,6 @@ class BloodForBonesChoiceHandler:
                     field_name="raise_ref",
                     zones=("graveyard",),
                     legal_refs=other_refs,
-                    minimum=1,
                     maximum=min(1, len(other_refs)),
                 ),
                 public_context=FrozenMap(
@@ -1179,11 +1082,8 @@ class BloodForBonesChoiceHandler:
 
         gy_refs = legal_graveyard_creature_refs(host_or_query, controller)
         if not gy_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="blood_for_bones_no_creatures_in_graveyard"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="blood_for_bones_no_creatures_in_graveyard",
             )
         continuation = dict(effect)
         continuation["controller"] = controller
@@ -1198,7 +1098,6 @@ class BloodForBonesChoiceHandler:
                 field_name="reanimate_ref",
                 zones=("graveyard",),
                 legal_refs=gy_refs,
-                minimum=1,
                 maximum=min(1, len(gy_refs)),
             ),
             public_context=FrozenMap(
@@ -1237,14 +1136,12 @@ class BloodForBonesChoiceHandler:
                 raise SemanticChoiceError(
                     f"Illegal raise_dead choice for {BLOOD_FOR_BONES_NAME}: {raise_ref!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    BloodForBonesRaiseDeadIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        raise_ref=raise_ref,
-                        excluded_ref=excluded_ref,
-                    ),
+            return intent_completion(
+                intent=BloodForBonesRaiseDeadIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    raise_ref=raise_ref,
+                    excluded_ref=excluded_ref,
                 ),
             )
 
@@ -1270,13 +1167,11 @@ class BloodForBonesChoiceHandler:
                     "excluded_ref": reanimate_ref,
                 },
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                BloodForBonesReanimateIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    reanimate_ref=reanimate_ref,
-                ),
+        return intent_completion(
+            intent=BloodForBonesReanimateIntent(
+                controller=controller,
+                source_ref=source_ref,
+                reanimate_ref=reanimate_ref,
             ),
             prepend_effects=prepend,
         )
@@ -1304,16 +1199,12 @@ class CombineGuildmageEtbCounterChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="combine_guildmage_etb_bonus_applied"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                CombineGuildmageEtbCounterIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    bonus_counters=1,
-                ),
+        return automatic_preparation(
+            reason="combine_guildmage_etb_bonus_applied",
+            intent=CombineGuildmageEtbCounterIntent(
+                controller=controller,
+                source_ref=source_ref,
+                bonus_counters=1,
             ),
         )
 
@@ -1363,23 +1254,17 @@ class CombineGuildmageMoveCounterChoiceHandler:
             and to_card is not None
             and str(from_card.object_id) != str(to_card.object_id)
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason=(
-                    "combine_guildmage_move_plus_one_counter"
-                    if legal
-                    else "combine_guildmage_illegal_or_missing_targets"
-                )
+        return automatic_preparation(
+            reason=(
+                "combine_guildmage_move_plus_one_counter"
+                if legal
+                else "combine_guildmage_illegal_or_missing_targets"
             ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                CombineGuildmageMoveCounterIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    from_ref=from_ref,
-                    to_ref=to_ref,
-                ),
+            intent=CombineGuildmageMoveCounterIntent(
+                controller=controller,
+                source_ref=source_ref,
+                from_ref=from_ref,
+                to_ref=to_ref,
             ),
         )
 

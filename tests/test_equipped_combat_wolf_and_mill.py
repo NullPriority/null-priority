@@ -1,5 +1,6 @@
 """A fixed Wolf result and the sealed damaged player's ordinary mill."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.mill_templates import EQUIPPED_WOLF_MILL_MECHANIC
@@ -21,18 +23,11 @@ ORIGINAL = "Sword of Body and Mind"
 
 
 class EquippedCombatWolfAndMillTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "equipped-combat-wolf-and-mill.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/equipped-combat-wolf-and-mill-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped combat Wolf and Mill", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipped-combat-wolf-and-mill.sqlite3",
+        sources=("equipped-combat-wolf-and-mill-cards.json",),
+        deck_name="Equipped combat Wolf and Mill",
+    )
 
     def test_complete_original_keeps_the_two_fixed_results_and_original_attachment_scope(self):
         outcome, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -76,9 +71,7 @@ class EquippedCombatWolfAndMillTests(InheritedNativeFixture, unittest.TestCase):
                 game.engine.move_card(object_id, "exile", log=False, semantic_events=False)
         if lethal:
             game.state.players["B"].life = 4
-        self.assert_closed(game, sword)
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, sword, mana={"C": 5})
         self.cast(game, "A", sword)
         self.resolve_top(game)
         self.priority(game, "A")

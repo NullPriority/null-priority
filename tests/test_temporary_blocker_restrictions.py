@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 509.1b/611.2c: resolved fixed blocker predicates use current blockers."""
@@ -94,8 +95,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def scene(self, name, seed, mana=None):
         session = self.session(seed)
@@ -124,8 +124,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         for i, (name, payment) in enumerate(zip(NAMES, ({'C': 2}, {'C': 6}, {'R': 1}, {'G': 1, 'C': 2}))):
             session = self.session(755020+i)
             source = self.add(session.engine, name, zone='hand')
-            self.prepare(session, mana=payment)
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana=payment)
             self.cast(session, 'A', source, payment)
             session = self.replay(session, load=True)
             self.assertIsNone(self.resolve(session))
@@ -179,8 +178,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         red = self.add(session.engine, 'Generic Blocker Red', seat='B')
         cost = self.add(session.engine, 'Generic Bound Growth', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='firefright-private-C')
-        self.prepare(session, mana={'R': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 1, 'C': 1})
         self.activate(session, source, target, {'R': 1, 'C': 1}, [cost])
         self.assertEqual('graveyard', session.state.cards[cost.object_id].zone)
         self.assertTrue(session.state.cards[source.object_id].tapped)
@@ -263,8 +261,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         blocker = self.add(session.engine, 'Generic Blocker Ordinary', seat='B')
         blink = self.add(session.engine, 'Ephemerate', zone='hand')
         identity = source.logical_object_id
-        self.prepare(session, mana={'C': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1})
         self.activate(session, source, payment={'C': 1}, label_contains="can't be blocked")
         self.cast(session, 'A', blink, {'W': 1}, [source.ref])
         session = self.replay(session, load=True)
@@ -283,8 +280,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         ordinary = self.add(session.engine, 'Generic Blocker Ordinary', seat='B')
         spirit = self.add(session.engine, 'Spectral Sailor', seat='B')
         payment = {'C': 3, 'U': 1}
-        self.prepare(session, mana=payment)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana=payment)
         action, = [row for row in self.legal(session) if row['id'].startswith('activate:'+source.ref+':')]
         self.assertNotIn(source.ref, action['target_schema']['legal_refs'])
         before = authoritative_state_hash(session.state)
@@ -307,8 +303,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         other = self.add(session.engine, 'Generic Blocker Attacker')
         other.acquired_control_turn_count = -1
         blocker = self.add(session.engine, 'Generic Blocker Ordinary', seat='B')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.activate(session, source, cost_cards=[merfolk], label_contains="can't be blocked")
         self.assertTrue(session.state.cards[merfolk.object_id].tapped)
         self.assertFalse(session.state.cards[source.object_id].tapped)
@@ -327,8 +322,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         other.acquired_control_turn_count = -1
         blocker = self.add(session.engine, 'Generic Blocker Ordinary', seat='B')
         payment = {'C': 1, 'U': 1, 'B': 1}
-        self.prepare(session, mana=payment)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana=payment)
         self.activate(session, source, payment=payment, label_contains='Elemental creature')
         self.assertIsNone(self.resolve(session))
         effective = session.engine._effective_card_data(session.state.cards[source.object_id])
@@ -350,8 +344,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         other.acquired_control_turn_count = -1
         blocker = self.add(session.engine, 'Generic Blocker Ordinary', seat='B')
         discarded = self.add(session.engine, 'Generic Bound Growth', zone='hand')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.activate(session, source, cost_cards=[discarded])
         self.assertEqual('graveyard', session.state.cards[discarded.object_id].zone)
         self.assertIsNone(self.resolve(session))
@@ -371,8 +364,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         other.acquired_control_turn_count = -1
         blocker = self.add(session.engine, 'Generic Blocker Ordinary', seat='B')
         artifact = self.add(session.engine, 'Sol Ring', zone='hand')
-        self.prepare(session, mana={'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1})
         self.cast(session, 'A', artifact, {'C': 1})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(1, session.state.cards[source.object_id].counters.get('+1/+1'))
@@ -412,8 +404,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         self.assertFalse(session.act('pilot:B', response).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act('pilot:A', response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', response)
         self.assertEqual(top_id, session.state.players['A'].zones['library'][0])
         self.assertIsNone(self.resolve(session))
         self.assertFalse(any(event.code == 'combat.declaration_restriction' for event in session.state.events))
@@ -433,8 +424,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         self.cast(session, 'A', haste, {'R': 1}, [ordinary.ref])
         decision = self.resolve(session)
         self.assertEqual('semantic.choice', decision.kind)
-        result = session.act('pilot:A', {'action_id': 'choose', 'pay': True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': True})
         decision = self.resolve(session)
         self.assertEqual('semantic.target', decision.kind)
         before = authoritative_state_hash(session.state)
@@ -457,8 +447,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         blocker = self.add(session.engine, 'Generic Blocker Ordinary', seat='B')
         private = self.add(session.engine, 'Generic Bound Growth', zone='hand', ref='shark-private-discard')
         payment = {'C': 4, 'U': 1}
-        self.prepare(session, mana=payment)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana=payment)
         self.activate(session, source, payment=payment)
         self.assertFalse(any(session.state.players['A'].mana_pool.values()))
         self.assertIsNone(self.resolve(session))
@@ -484,8 +473,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         blocker = self.add(session.engine, 'Generic Blocker Ordinary', seat='B')
         target = self.add(session.engine, 'Generic Blocker Ordinary', seat='C', ref='ant-man-blue-spell-target')
         blue = self.add(session.engine, 'Unsummon', zone='hand')
-        self.prepare(session, mana={'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 1})
         self.cast(session, 'A', blue, {'U': 1}, [target.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(1, session.engine._numeric_stat(source.object_id, 'power'))
@@ -838,8 +826,7 @@ class SkrelvChosenColorTests(InheritedNativeFixture, unittest.TestCase):
     def test_skrelv_white_payment_and_reincarnated_target_skip_the_color_choice(self):
         game, source, ally = self.start(811002)
         cloudshift = self.add(game.engine, "Cloudshift", zone="hand")
-        self.prepare(game, mana={"W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2})
         old = ally.logical_object_id
         self.activate_skrelv(game, source, ally, life_payment=False)
         self.cast_for(game, "A", cloudshift, [ally.ref])
@@ -857,8 +844,7 @@ class SkrelvChosenColorTests(InheritedNativeFixture, unittest.TestCase):
         humble = self.add(game.engine, "Humble", zone="hand")
         blue = self.add(game.engine, "Merfolk of the Pearl Trident", seat="B")
         eligible = self.add(game.engine, "Silvercoat Lion", seat="B")
-        self.prepare(game, mana={"W": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 1})
         self.activate_skrelv(game, source, ally, life_payment=True)
         game = self.blue_choice(game)
         self.cast_for(game, "A", humble, [ally.ref])

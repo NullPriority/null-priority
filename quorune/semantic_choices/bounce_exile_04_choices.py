@@ -25,6 +25,7 @@ from ..semantic_runtime.bounce_exile_ruinous_number_runtime import (
     TheRuinousPowersUpkeepIntent,
     TheirNumberIsLegionResolveIntent,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     SemanticChoiceCompletion,
@@ -93,6 +94,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b3_37_choices ===
@@ -129,13 +131,10 @@ class TheRuinousPowersUpkeepChoiceHandler:
             source_ref=effect.get("_source_ref"),
             reason=THE_RUINOUS_POWERS_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{THE_RUINOUS_POWERS_NAME}: choose an opponent at random and exile top card.",
-            ),
+            intent=intent,
+            reason=f"{THE_RUINOUS_POWERS_NAME}: choose an opponent at random and exile top card.",
         )
 
     def complete(
@@ -191,13 +190,10 @@ class TheRuinousPowersCastTriggerChoiceHandler:
             source_ref=effect.get("_source_ref"),
             reason=THE_RUINOUS_POWERS_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{THE_RUINOUS_POWERS_NAME}: owner loses life equal to mana value {mv}.",
-            ),
+            intent=intent,
+            reason=f"{THE_RUINOUS_POWERS_NAME}: owner loses life equal to mana value {mv}.",
         )
 
     def complete(
@@ -247,13 +243,10 @@ class TheirNumberIsLegionResolveChoiceHandler:
             source_ref=effect.get("_source_ref"),
             reason=THEIR_NUMBER_IS_LEGION_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{THEIR_NUMBER_IS_LEGION_NAME}: create {x_val} tapped Necron Warrior tokens, gain life, exile self.",
-            ),
+            intent=intent,
+            reason=f"{THEIR_NUMBER_IS_LEGION_NAME}: create {x_val} tapped Necron Warrior tokens, gain life, exile self.",
         )
 
     def complete(
@@ -285,13 +278,9 @@ class TheirNumberIsLegionGraveyardPermissionChoiceHandler:
             raise SemanticChoiceError(
                 "Their Number Is Legion permission version is invalid"
             )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(),
-            auto_continue=AutoContinue(
-                reason=f"{THEIR_NUMBER_IS_LEGION_NAME}: static graveyard cast permission marker.",
-            ),
+            reason=f"{THEIR_NUMBER_IS_LEGION_NAME}: static graveyard cast permission marker.",
         )
 
     def complete(
@@ -381,20 +370,17 @@ class LivingLoreEtbExileChoiceHandler:
 
         candidates = living_lore_graveyard_candidates(context, actor)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    LivingLoreEtbExileIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        exiled_card_ref=None,
-                    ),
+                intent=LivingLoreEtbExileIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    exiled_card_ref=None,
                 ),
-                auto_continue=AutoContinue(reason="no_instant_or_sorcery_in_graveyard"),
+                reason="no_instant_or_sorcery_in_graveyard",
             )
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{LIVING_LORE_NAME}: choose an instant or sorcery card "
                 "from your graveyard to exile."
@@ -403,8 +389,6 @@ class LivingLoreEtbExileChoiceHandler:
                 field_name="exiled_card_ref",
                 legal_refs=candidates,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -414,10 +398,6 @@ class LivingLoreEtbExileChoiceHandler:
                     "candidate_refs": candidates,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -440,13 +420,11 @@ class LivingLoreEtbExileChoiceHandler:
                 f"Living Lore requires one legal instant/sorcery from graveyard; "
                 f"got {selected!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                LivingLoreEtbExileIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    exiled_card_ref=selected[0],
-                ),
+        return intent_completion(
+            intent=LivingLoreEtbExileIntent(
+                actor=actor,
+                source_ref=source_ref,
+                exiled_card_ref=selected[0],
             ),
         )
 
@@ -492,16 +470,13 @@ class LivingLoreCdaChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
             raise SemanticChoiceError("Living Lore (CDA) requires an actor")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(
-                LivingLoreCdaIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                ),
+            intent=LivingLoreCdaIntent(
+                actor=actor,
+                source_ref=source_ref,
             ),
-            auto_continue=AutoContinue(reason="living_lore_cda_auto"),
+            reason="living_lore_cda_auto",
         )
 
     def complete(
@@ -565,7 +540,7 @@ class LivingLoreCombatDamageChoiceHandler:
         exiled_ref = link.get("exiled_card_ref") if link is not None else None
         legal_refs = (source_ref,) if source_ref else ()
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{LIVING_LORE_NAME}: you may sacrifice it. If you do, you may cast "
                 "the exiled card without paying its mana cost."
@@ -586,10 +561,6 @@ class LivingLoreCombatDamageChoiceHandler:
                     "exiled_card_ref": exiled_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -615,14 +586,12 @@ class LivingLoreCombatDamageChoiceHandler:
         if not sacrifice:
             cast_exiled = False
 
-        return SemanticChoiceCompletion(
-            intents=(
-                LivingLoreCombatDamageIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    sacrifice=sacrifice,
-                    cast_exiled=cast_exiled,
-                ),
+        return intent_completion(
+            intent=LivingLoreCombatDamageIntent(
+                actor=actor,
+                source_ref=source_ref,
+                sacrifice=sacrifice,
+                cast_exiled=cast_exiled,
             ),
         )
 
@@ -690,36 +659,30 @@ class MuseVortexChoiceHandler:
         top_cards = top_x_library_cards(context, actor, x_value)
         exiled_refs = tuple(card.ref for card in top_cards)
         if not exiled_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    MuseVortexIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        x_value=x_value,
-                        exiled_refs=(),
-                        cast_ref=None,
-                    ),
+                intent=MuseVortexIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    x_value=x_value,
+                    exiled_refs=(),
+                    cast_ref=None,
                 ),
-                auto_continue=AutoContinue(reason="muse_vortex_no_cards_exiled"),
+                reason="muse_vortex_no_cards_exiled",
             )
 
         castable_refs = muse_vortex_castable_refs(context, exiled_refs, x_value)
         if not castable_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    MuseVortexIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        x_value=x_value,
-                        exiled_refs=exiled_refs,
-                        cast_ref=None,
-                    ),
+                intent=MuseVortexIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    x_value=x_value,
+                    exiled_refs=exiled_refs,
+                    cast_ref=None,
                 ),
-                auto_continue=AutoContinue(reason="muse_vortex_no_castable_spell"),
+                reason="muse_vortex_no_castable_spell",
             )
 
         cont = dict(effect)
@@ -738,7 +701,6 @@ class MuseVortexChoiceHandler:
                 legal_refs=castable_refs,
                 zones=("exile",),
                 minimum=0,
-                maximum=1,
                 optional=True,
             ),
             public_context=FrozenMap(
@@ -790,15 +752,13 @@ class MuseVortexChoiceHandler:
                 )
             cast_ref = selected[0]
 
-        return SemanticChoiceCompletion(
-            intents=(
-                MuseVortexIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    x_value=x_value,
-                    exiled_refs=exiled_refs,
-                    cast_ref=cast_ref,
-                ),
+        return intent_completion(
+            intent=MuseVortexIntent(
+                actor=actor,
+                source_ref=source_ref,
+                x_value=x_value,
+                exiled_refs=exiled_refs,
+                cast_ref=cast_ref,
             ),
         )
 
@@ -942,7 +902,6 @@ class GnashingOfTheTeethChoiceHandler:
                         "_source_ref": source_ref,
                     }
                 ),
-                auto_continue=None,
             )
 
         if mode == GNASHING_MODE_MINUS_FIVE:
@@ -959,8 +918,7 @@ class GnashingOfTheTeethChoiceHandler:
                     target_ref=preset,
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(
                         {
                             "op": GNASHING_OP,
@@ -971,11 +929,8 @@ class GnashingOfTheTeethChoiceHandler:
                             "target_ref": preset,
                         }
                     ),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="preset_target_bound",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="preset_target_bound",
                 )
             if not legal_creatures:
                 intent = GnashingOfTheTeethIntent(
@@ -985,8 +940,7 @@ class GnashingOfTheTeethChoiceHandler:
                     target_ref="",
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(
                         {
                             "op": GNASHING_OP,
@@ -997,19 +951,13 @@ class GnashingOfTheTeethChoiceHandler:
                             "target_ref": "",
                         }
                     ),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="no_legal_targets",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="no_legal_targets",
                 )
             choice = ObjectChoice(
                 field_name="target_ref",
                 legal_refs=legal_creatures,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             )
             request = SemanticChoiceRequest(
                 prompt=f"Choose target creature for {GNASHING_NAME} (-5/-5 and exile if dies).",
@@ -1035,7 +983,6 @@ class GnashingOfTheTeethChoiceHandler:
                         "mode": mode,
                     }
                 ),
-                auto_continue=None,
             )
 
         # mode == GNASHING_MODE_MINUS_ONE_PLAYER
@@ -1052,8 +999,7 @@ class GnashingOfTheTeethChoiceHandler:
                 target_player=preset_player,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GNASHING_OP,
@@ -1064,11 +1010,8 @@ class GnashingOfTheTeethChoiceHandler:
                         "target_player": preset_player,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="preset_player_bound",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="preset_player_bound",
             )
         if not legal_players:
             intent = GnashingOfTheTeethIntent(
@@ -1078,8 +1021,7 @@ class GnashingOfTheTeethChoiceHandler:
                 target_player="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GNASHING_OP,
@@ -1090,11 +1032,8 @@ class GnashingOfTheTeethChoiceHandler:
                         "target_player": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_players",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_players",
             )
         choice = ScalarChoice(
             field_name="target_player",
@@ -1125,7 +1064,6 @@ class GnashingOfTheTeethChoiceHandler:
                     "mode": mode,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1170,7 +1108,7 @@ class GnashingOfTheTeethChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         # mode == GNASHING_MODE_MINUS_ONE_PLAYER
         target_player = str(effect.get("target_player") or "")
@@ -1190,7 +1128,7 @@ class GnashingOfTheTeethChoiceHandler:
             target_player=target_player,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1270,8 +1208,7 @@ class ThranduilsDecreeChoiceHandler:
                 target_stack_ref=preset,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": THRANDUIL_OP,
@@ -1282,11 +1219,8 @@ class ThranduilsDecreeChoiceHandler:
                         "target_stack_ref": preset,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="preset_target_bound",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="preset_target_bound",
             )
 
         if not legal_refs:
@@ -1297,8 +1231,7 @@ class ThranduilsDecreeChoiceHandler:
                 target_stack_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": THRANDUIL_OP,
@@ -1309,20 +1242,14 @@ class ThranduilsDecreeChoiceHandler:
                         "target_stack_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         choice = ObjectChoice(
             field_name="target_stack_ref",
             legal_refs=legal_refs,
             zones=("stack",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose target spell on the stack for {THRANDUIL_NAME}.",
@@ -1347,7 +1274,6 @@ class ThranduilsDecreeChoiceHandler:
                     "_source_stack_id": source_stack_id,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1386,7 +1312,7 @@ class ThranduilsDecreeChoiceHandler:
             target_stack_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_12_CHOICE_HANDLERS = (

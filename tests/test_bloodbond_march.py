@@ -1,5 +1,6 @@
 """Native Bloodbond March casts, public identities and exact replay."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -24,24 +25,18 @@ MARCH = "Bloodbond March"
 
 
 class BloodbondMarchTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cast-name-graveyard-return.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/cast-name-graveyard-return-cards.json",
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/ashiok-nightmare-weaver-cards.json",
-            ROOT / "tests/fixtures/paradigm-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Rograkh, Son of Rohgahh"
-        cls.deck = DeckDefinition(
-            "Cast-name graveyard return",
-            [DeckEntry("Rograkh, Son of Rohgahh", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='cast-name-graveyard-return.sqlite3',
+        sources=(
+            'cast-name-graveyard-return-cards.json',
+            'bound-effect-program-cards.json',
+            'ashiok-nightmare-weaver-cards.json',
+            'paradigm-cards.json',
+        ),
+        deck_name='Cast-name graveyard return',
+        commander='Rograkh, Son of Rohgahh',
+        land='Generic Bound Plains',
+    )
 
     def main(self, game, *, mana, counter_mana=False):
         game.state.config.semantic_policy = "trusted_only"

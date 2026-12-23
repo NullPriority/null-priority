@@ -1,4 +1,5 @@
 """CR 509.3g and 802.4. Exercise existing combat owners through native decisions."""
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 
@@ -56,8 +57,7 @@ class DefenderScopeTests(InheritedNativeFixture, unittest.TestCase):
             for i, seat in enumerate("AABCD")
         ]
         left.acquired_control_turn_count = right.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(right, battle.ref), (left, walker.ref)])
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "combat.blockers")

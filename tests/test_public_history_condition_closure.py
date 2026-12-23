@@ -1,4 +1,5 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 603.4/608.2i: sealed look-back facts, not current object counts."""
@@ -257,16 +258,13 @@ class SourceNumericConditionTrustedActionTests(unittest.TestCase):
     start_source_combat = _Combat.start_source_combat
     register_fixture_cards_on_add = True
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'source-numeric.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/public-history-condition-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Numeric condition', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-numeric.sqlite3',
+        sources=('bound-effect-program-cards.json', 'public-history-condition-cards.json'),
+        deck_name='Numeric condition',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

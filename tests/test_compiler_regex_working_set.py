@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from quorune.compiler import regex_working_set as cached
+from common import minimal_card_record
 
 
 class CompilerRegexWorkingSetTests(unittest.TestCase):
@@ -279,7 +280,7 @@ class CompilerRegexWorkingSetTests(unittest.TestCase):
         )
         for name, mana_cost, type_line, power, toughness, keywords, oracle_text in cards:
             with self.subTest(card=name):
-                record = CardRecord(
+                record = minimal_card_record(
                     oracle_id=f"test-{name}",
                     name=name,
                     mana_cost=mana_cost,
@@ -288,17 +289,9 @@ class CompilerRegexWorkingSetTests(unittest.TestCase):
                     oracle_text=oracle_text,
                     power=power,
                     toughness=toughness,
-                    loyalty=None,
-                    defense=None,
-                    colors=(),
-                    color_identity=(),
                     keywords=keywords,
-                    produced_mana=(),
-                    layout="normal",
                     released_at="2020-01-01",
                     legalities={},
-                    faces=(),
-                    raw={},
                 )
                 ir = compile_oracle_card(record)
                 self.assertEqual(name, ir.card_name)

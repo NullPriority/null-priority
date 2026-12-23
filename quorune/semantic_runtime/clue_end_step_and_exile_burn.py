@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_02 import (
     shared_current_turn_sequence_3606e6e2 as _current_turn_sequence,
 )
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -736,13 +737,7 @@ def bind_clue_end_step_and_exile_burn_effect(
     op = raw_effect.get("op")
     if op not in CLUE_CHEATING_AND_EXILE_BURN_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

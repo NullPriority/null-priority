@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,20 +20,13 @@ from inherited_composition_fixture import InheritedNativeFixture
 
 
 class ControlledAttachmentBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attachment-set.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "controlled-attachment-batch-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Controlled attachment set witness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='attachment-set.sqlite3',
+        sources=('bound-effect-program-cards.json', 'controlled-attachment-batch-cards.json'),
+        deck_name='Controlled attachment set witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def attach_fixture(self, session, card, target):
         attach_objects(session.state.cards, card, target, source_timestamp=session.engine._next_zone_timestamp(),
@@ -50,8 +45,7 @@ class ControlledAttachmentBatchNativeTests(InheritedNativeFixture, unittest.Test
         else:
             self.fail("The original beginning-of-combat trigger did not request its target")
         self.assertEqual(["pilot:A"], list(session.pending_principals()))
-        chosen = session.act("pilot:A", {"action_id": "choose", "targets": [target]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [target]})
 
     def choose(self, session, cards, seat="A"):
         return session.act("pilot:" + seat, {"action_id": "choose", "cards": [card.ref for card in cards]})
@@ -79,8 +73,7 @@ class ControlledAttachmentBatchNativeTests(InheritedNativeFixture, unittest.Test
         for cards, seat in (((armor,), "B"), ((foreign,), "A"), ((aura, aura), "A")):
             self.assertFalse(self.choose(resumed, cards, seat).ok)
             self.assertEqual(before, authoritative_state_hash(resumed.state))
-        outcome = self.choose(resumed, (aura, armor))
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, self.choose, resumed, (aura, armor))
         aura_now, armor_now, foreign_now = (resumed.state.cards[card.object_id] for card in (aura, armor, foreign))
         self.assertEqual((target.object_id, target.object_id, other_host.object_id),
                          (aura_now.attached_to, armor_now.attached_to, foreign_now.attached_to))
@@ -103,8 +96,7 @@ class ControlledAttachmentBatchNativeTests(InheritedNativeFixture, unittest.Test
                 before = authoritative_state_hash(session.state)
                 self.assertFalse(self.choose(session, (equipment,)).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                changed = self.choose(session, (curse,) if do_move else ())
-                self.assertTrue(changed.ok, changed.summary)
+                changed = scenario.accepted_action(self, self.choose, session, (curse,) if do_move else ())
                 self.assertEqual("C" if do_move else "B", attached_player_seat(session.state.cards[curse.object_id]))
                 self.assertEqual("A", session.state.cards[curse.object_id].controller)
                 self.replay(session, load=True)
@@ -119,8 +111,7 @@ class ControlledAttachmentBatchNativeTests(InheritedNativeFixture, unittest.Test
         self.attach_fixture(session, growth, former)
         self.enter_combat(session, ardenn, target.ref)
         self.resolve(session)
-        changed = self.choose(session, (growth,))
-        self.assertTrue(changed.ok, changed.summary)
+        changed = scenario.accepted_action(self, self.choose, session, (growth,))
         self.assertEqual(target.object_id, session.state.cards[growth.object_id].attached_to)
         self.replay(session, load=True)
 

@@ -37,6 +37,7 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True)
@@ -75,15 +76,11 @@ class StarnheimUnleashedChoiceHandler:
             x_value=x_value,
             token_count=token_count,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(
-                reason="starnheim_unleashed_create_tokens_foretold"
-                if was_foretold
-                else "starnheim_unleashed_create_token"
-            ),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason="starnheim_unleashed_create_tokens_foretold"
+            if was_foretold
+            else "starnheim_unleashed_create_token",
+            intent=intent,
         )
 
     def complete(
@@ -94,8 +91,6 @@ class StarnheimUnleashedChoiceHandler:
         response: Any,
     ) -> SemanticChoiceCompletion:
         return SemanticChoiceCompletion(
-            intents=(),
-            prepend_effects=(),
         )
 
 
@@ -167,11 +162,9 @@ class StonebindersFamiliarChoiceHandler:
             qualifying=qualifying,
             reason=reason,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason=f"stonebinders_familiar_{reason}"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(intent,),
+        return automatic_preparation(
+            reason=f"stonebinders_familiar_{reason}",
+            intent=intent,
         )
 
     def complete(
@@ -182,8 +175,6 @@ class StonebindersFamiliarChoiceHandler:
         response: Any,
     ) -> SemanticChoiceCompletion:
         return SemanticChoiceCompletion(
-            intents=(),
-            prepend_effects=(),
         )
 
 

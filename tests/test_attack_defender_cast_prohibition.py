@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -122,8 +123,7 @@ class AttackDefenderCastProhibitionTests(InheritedNativeFixture, unittest.TestCa
         self.add(game.engine, "Mountain", seat="C", ref="unlocked-defender-mountain")
         for card in (source, walker, bounce, red, flash, unaffected):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, walker.ref), (other, "C")])
         trigger, = game.state.stack
         self.assertEqual((source.object_id, "B", []),
@@ -175,9 +175,7 @@ class AttackDefenderCastProhibitionTests(InheritedNativeFixture, unittest.TestCa
         source.acquired_control_turn_count = -1
         spell = self.add(game.engine, "Lightning Bolt", seat="D", zone="hand")
         self.add(game.engine, "Mountain", seat="D")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "C")])
         self.priority(game, "C")
         result = game.act("pilot:C", {"action_id": "concede", "choices": {"confirm_concede": True}})

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from dataclasses import replace
@@ -553,10 +554,9 @@ class BattleTypeBoundaries(unittest.TestCase):
                 cap for cap in state.capabilities.values()
                 if cap.decision_id == choice.decision_id and cap.principal == "pilot:A" and not cap.consumed
             ]
-            accepted = engine.try_submit(
+            accepted = scenario.accepted_action(self, engine.try_submit,
                 token=capability.token, principal="pilot:A", action="choose", payload={"protector": "D"},
             )
-            self.assertTrue(accepted.ok, accepted.summary)
             card = engine.state.cards[spell.card_object_id]
             self.assertEqual(("battlefield", "D", 4), (card.zone, card.battle_protector, card.counters["defense"]))
             self.assertGreater(card.zone_timestamp, stack_timestamp)
@@ -590,10 +590,9 @@ class BattleTypeBoundaries(unittest.TestCase):
             cap for cap in engine.state.capabilities.values()
             if cap.decision_id == choice.decision_id and cap.principal == "pilot:A" and not cap.consumed
         ]
-        result = engine.try_submit(
+        result = scenario.accepted_action(self, engine.try_submit,
             token=capability.token, principal="pilot:A", action="choose", payload={"protector": "C"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("C", engine._defending_player_for_attack_target(battle.ref))
         self.assertNotIn(battle.ref, [row["id"] for row in engine._attackable_battles("C")])
         battle.annotations["copy_overrides"] = {
@@ -712,10 +711,9 @@ class BattleTypeBoundaries(unittest.TestCase):
             cap for cap in state.capabilities.values()
             if cap.decision_id == choice.decision_id and cap.principal == "pilot:A" and not cap.consumed
         ]
-        result = engine.try_submit(
+        result = scenario.accepted_action(self, engine.try_submit,
             token=grant.token, principal="pilot:A", action="choose", payload={"choice": "decline"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual([first.ref], [item.ref for item in state.stack])
         engine.permissions.invalidate_current()
         state.pending_decision = None
@@ -840,10 +838,9 @@ class BattleTypeBoundaries(unittest.TestCase):
         game.commands.clear()
         game.decisions.clear()
         mana = dict(state.players["A"].mana_pool)
-        accepted = game.act("pilot:A", {
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": "cast", "reason": "Cast the transformed face.", "plan": "RULES_CHOICE",
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         original, spell = state.stack
         self.assertEqual(lower.ref, original.ref)
         self.assertEqual(("spell", battle.object_id), (spell.kind, spell.card_object_id))

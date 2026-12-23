@@ -13,6 +13,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -331,13 +332,10 @@ class TimotharBatToken:
             raise ValueError("Copied Bat tokens do not inherit Timothar's linked ability")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "token_ref": self.token_ref,
-            "controller": self.controller,
-            "linked_exiled_card_ref": self.linked_exiled_card_ref,
-            "is_copy": self.is_copy,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            order=('schema_version', 'token_ref', 'controller', 'linked_exiled_card_ref', 'is_copy'),
+        )
 
     @classmethod
     def from_dict(cls, value: Any) -> TimotharBatToken:

@@ -27,6 +27,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _legal_zombie_refs(context: Any, controller: str) -> tuple[str, ...]:
@@ -81,8 +82,7 @@ class CruelRevivalZombieChoiceHandler:
         zombie_ref = str(effect.get("target_zombie_ref") or "").strip() or None
 
         if zombie_ref is not None:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": self.operation,
                     "p2_b3_26_version": 1,
@@ -91,22 +91,19 @@ class CruelRevivalZombieChoiceHandler:
                     "target_creature_ref": creature_ref or "",
                     "target_zombie_ref": zombie_ref,
                 }),
-                preparation_intents=(
-                    CruelRevivalIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        target_creature_ref=creature_ref,
-                        target_zombie_ref=zombie_ref,
-                        reason=CRUEL_REVIVAL_NAME,
-                    ),
+                intent=CruelRevivalIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    target_creature_ref=creature_ref,
+                    target_zombie_ref=zombie_ref,
+                    reason=CRUEL_REVIVAL_NAME,
                 ),
-                auto_continue=AutoContinue(reason="Zombie target already selected"),
+                reason="Zombie target already selected",
             )
 
         legal_zombies = _legal_zombie_refs(context, controller)
         if not legal_zombies:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": self.operation,
                     "p2_b3_26_version": 1,
@@ -115,36 +112,29 @@ class CruelRevivalZombieChoiceHandler:
                     "target_creature_ref": creature_ref or "",
                     "target_zombie_ref": "",
                 }),
-                preparation_intents=(
-                    CruelRevivalIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        target_creature_ref=creature_ref,
-                        target_zombie_ref=None,
-                        reason=CRUEL_REVIVAL_NAME,
-                    ),
+                intent=CruelRevivalIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    target_creature_ref=creature_ref,
+                    target_zombie_ref=None,
+                    reason=CRUEL_REVIVAL_NAME,
                 ),
-                auto_continue=AutoContinue(reason="No Zombie cards in controller's graveyard"),
+                reason="No Zombie cards in controller's graveyard",
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose up to one Zombie card in your graveyard to return to your hand.",
-                choice=ObjectChoice(
-                    field_name="objects",
-                    legal_refs=legal_zombies,
-                    zones=("graveyard",),
-                    minimum=0,
-                    maximum=1,
-                    visibility="public",
-                    owner_relation="actor",
-                    controller_relation="any",
-                ),
-                public_context=FrozenMap({
-                    "stack": stack_ref,
-                    "operation": self.operation,
-                }),
+        return requested_preparation(
+            prompt="Choose up to one Zombie card in your graveyard to return to your hand.",
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=legal_zombies,
+                zones=("graveyard",),
+                minimum=0,
+                owner_relation="actor",
             ),
+            public_context=FrozenMap({
+                "stack": stack_ref,
+                "operation": self.operation,
+            }),
             continuation_effect=FrozenMap({
                 "op": self.operation,
                 "p2_b3_26_version": 1,
@@ -181,15 +171,13 @@ class CruelRevivalZombieChoiceHandler:
                 raise SemanticChoiceError(
                     f"{CRUEL_REVIVAL_NAME}: {zombie_ref!r} is not a legal Zombie card in {controller}'s graveyard"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                CruelRevivalIntent(
-                    actor=controller,
-                    stack_ref=stack_ref,
-                    target_creature_ref=creature_ref,
-                    target_zombie_ref=zombie_ref or None,
-                    reason=CRUEL_REVIVAL_NAME,
-                ),
+        return intent_completion(
+            intent=CruelRevivalIntent(
+                actor=controller,
+                stack_ref=stack_ref,
+                target_creature_ref=creature_ref,
+                target_zombie_ref=zombie_ref or None,
+                reason=CRUEL_REVIVAL_NAME,
             ),
         )
 

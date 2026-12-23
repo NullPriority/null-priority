@@ -1,5 +1,6 @@
 """Fixed opponent toughness settings use current control and ordinary layers."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -106,8 +107,7 @@ class FixedOpponentBaseToughnessTests(InheritedNativeFixture, unittest.TestCase)
         bounce = self.add(game.engine, "Boomerang", zone="hand")
         for card in (source, older, newer, switch, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "B": 2, "U": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2, "U": 5})
 
         self.cast_for(game, "A", older, [other.ref], reserve={"C": 3, "B": 2, "U": 4})
         self.assertIsNone(self.resolve(game))

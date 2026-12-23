@@ -1,4 +1,5 @@
 """Pinned CR508/603: qualified declaration counts and recipient grouping."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -773,9 +774,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         bodies = [self.add(session.engine, 'Grizzly Bears', ref=f'menace-{i}') for i in range(5)]
         for card in bodies:
             card.acquired_control_turn_count = -1
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.attack(session, list(zip(bodies, ('B', 'B', walker.ref, 'C', battle.ref))))
         self.assertEqual(2, self.trigger_count(session, source))
         self.assertIsNone(self.resolve(session))
@@ -795,9 +794,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         attackers = [self.add(session.engine, 'Grizzly Bears', ref=f'investigate-attacker-{i}') for i in range(4)]
         for attacker in attackers:
             attacker.acquired_control_turn_count = -1
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.attack(session, list(zip(attackers, recipients, strict=True)))
         triggered = [item for item in session.state.stack if item.source_object_id == source.object_id]
         self.assertEqual(2, len(triggered))
@@ -938,8 +935,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
                 if version == 1:
                     session.state.qualified_attack_facts_version = 1
                 self.assertEqual(version, session.state.qualified_attack_facts_version)
-                self.prepare(session, mana={"G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"G": 1})
                 self.cast(session, "A", pump, [attacker.ref])
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual(5, engine._numeric_stat(attacker.object_id, "power"))
@@ -996,9 +992,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         hunter, bear, goblin = self._ready_attackers(session, "Gnoll Hunter", "Grizzly Bears", "Goblin Piker")
         removal = self.add(session.engine, "Unsummon", seat="B", zone="hand")
         self.add(session.engine, "Island", seat="B")
-        self.assert_closed(session, hunter)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, hunter)
         self.attack(session, [(hunter, "B"), (bear, "C"), (goblin, "D")])
         self.assertEqual(1, self.trigger_count(session, hunter))
         item = next(item for item in session.state.stack if item.source_object_id == hunter.object_id)
@@ -1030,8 +1024,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         )
         self.assert_closed(session, hunter)
         self.assertEqual(-1, session.engine._numeric_stat(rumbler.object_id, "power"))
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.attack(session, [(hunter, "B"), (bear, "C"), (goblin, "D"), (rumbler, "B")])
         return session, hunter
 
@@ -1044,9 +1037,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         session = self.session(50890107)
         hunter, automaton = self._ready_attackers(session, "Gnoll Hunter", "Universal Automaton")
         pump = self.add(session.engine, "Infuriate", zone="hand")
-        self.assert_closed(session, hunter)
-        self.prepare(session, mana={"R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, hunter, mana={"R": 1})
         self.cast(session, "A", pump, [automaton.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(4, session.engine._numeric_stat(automaton.object_id, "power"))
@@ -1068,8 +1059,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         )
         for card in (captain, goblin):
             self.assert_closed(session, card)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.attack(session, [(captain, "B"), (goblin, "C"), (automaton, "D")])
         self.assertEqual((1, 1), (self.trigger_count(session, captain), self.trigger_count(session, goblin)))
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -1088,9 +1078,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         bear.counters["+1/+1"] = 2
         dragon = self.add(session.engine, "Shivan Dragon", zone="hand", ref="pack-tactics-private-dragon")
         other = self.add(session.engine, "Generic Bound Body", zone="hand", ref="pack-tactics-private-nondragon")
-        self.assert_closed(session, minion)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, minion)
         self.attack(session, [(minion, "B"), (bear, "C"), (goblin, "D")])
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         offers = session.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
@@ -1101,11 +1089,9 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:D", command).ok)
         self.assertFalse(session.act("pilot:A", {**command, "card": other.ref}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        selected = session.act("pilot:A", command)
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, session.act, "pilot:A", command)
         session = self.replay(session, load=True)
-        entered = session.act("pilot:A", {"action_id": "choose", "choice": "C"})
-        self.assertTrue(entered.ok, entered.summary)
+        entered = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "C"})
         self.assertTrue(session.state.cards[dragon.object_id].tapped)
         self.assertEqual("C", session.state.combat.attackers[dragon.object_id])
         self.assertEqual(0, self.trigger_count(session, minion))
@@ -1115,9 +1101,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         session = self.session(50890105)
         hunter, bear = self._ready_attackers(session, "Tiger-Tribe Hunter", "Grizzly Bears")
         target = self.add(session.engine, "Goblin Piker", seat="B")
-        self.assert_closed(session, hunter)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, hunter)
         self.attack(session, [(hunter, "B"), (bear, "C")])
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         parent = session.state.stack[-1]
@@ -1125,8 +1109,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:A", {"action_id": "choose", "cards": [hunter.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        paid = session.act("pilot:A", {"action_id": "choose", "cards": [bear.ref]})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [bear.ref]})
         self.assertEqual("graveyard", session.state.cards[bear.object_id].zone)
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
         self.assertEqual(parent.ref, session.state.stack[-1].context["reflexive_parent"])
@@ -1254,9 +1237,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
                     miss = self.session(50890601)
                     miss_trebuchet = self.add(miss.engine, "Mordor Trebuchet")
                     (bear,) = self._ready_attackers(miss, "Grizzly Bears")
-                    self.assert_closed(miss, miss_trebuchet)
-                    self.prepare(miss)
-                    self.checkpoint(miss)
+                    scenario.prepare_checkpoint(self, miss, miss_trebuchet)
                     self.attack(miss, [(bear, "B")])
                     self.assertEqual(0, self.trigger_count(miss, miss_trebuchet))
                     self.assertIsNone(self.resolve(miss))
@@ -1266,9 +1247,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
                     hit = self.session(50890602)
                     trebuchet = self.add(hit.engine, "Mordor Trebuchet")
                     goblin, orc = self._ready_attackers(hit, "Goblin Piker", "Fixture Orc")
-                    self.assert_closed(hit, trebuchet)
-                    self.prepare(hit)
-                    self.checkpoint(hit)
+                    scenario.prepare_checkpoint(self, hit, trebuchet)
                     self.attack(hit, [(goblin, "B"), (orc, "C")])
                     self.assertEqual(1, self.trigger_count(hit, trebuchet))
                     self.assertEqual("semantic.choice", self.resolve(hit).kind)

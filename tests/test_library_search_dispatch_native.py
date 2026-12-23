@@ -1,4 +1,5 @@
 """Original optional numeric searches through their ordinary accepted actions."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import json,tempfile,unittest
 from pathlib import Path
@@ -35,14 +36,11 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
             archelos = self.add(session.engine, "Archelos, Lagoon Mystic", seat="C", ref="conditional-fetch-archelos")
             self.assert_closed(session, orb)
             self.assert_closed(session, archelos)
-        self.assert_closed(session, source)
-        self.prepare(session, mana={})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={})
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = (row for row in rows if row["id"].startswith(f"activate:{source.ref}:"))
         self.reject(session, "B", {"action_id": activation["id"]})
-        action = session.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(action.ok, action.summary)
+        action = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
         self.assertEqual("semantic.search", self.resolve(session).kind)
         self.assertEqual("library", session.state.cards[found.object_id].zone)
@@ -106,8 +104,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
         option = next(row["id"] for row in options if "conditional-fetch-archelos" in row["id"])
         command = {"action_id": "choose", "replacement": option}
         self.reject(session, "B", command)
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[found.object_id]
         self.assertEqual(("A", "battlefield", False), (current.controller, current.zone, current.tapped))
@@ -216,9 +213,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
                 mountain = self.add(session.engine, "Mountain", zone="library", ref="basic-type-mountain")
                 if permanent:
                     fodder = self.add(session.engine, "Generic Bound Body")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 4, "G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 4, "G": 1})
                 if name == "Nervous Gardener":
                     rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                     cast = next(row for row in rows if row["id"] == f"cast-disguise:{source.ref}")
@@ -288,9 +283,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
                 source = self.add(session.engine, name, zone="hand")
                 selected = self.add(session.engine, eligible, zone="library", ref="promoted-tutor-eligible")
                 rejected = self.add(session.engine, ineligible, zone="library", ref="promoted-tutor-ineligible")
-                self.assert_closed(session, source)
-                self.prepare(session, mana=mana)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana=mana)
                 shuffle_count = session.state.players["A"].stats.get("shuffle_count", 0)
                 self.cast_for(session, "A", source)
                 self.assertEqual("semantic.search", self.resolve(session).kind)
@@ -316,16 +309,13 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
         wrong_cost = self.add(session.engine, "Counterspell", zone="hand", ref="survival-ineligible-discard")
         selected = self.add(session.engine, "Generic Bound Body", zone="library", ref="survival-creature-find")
         wrong_find = self.add(session.engine, "Counterspell", zone="library", ref="survival-ineligible-find")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"G": 1})
         shuffle_count = session.state.players["A"].stats.get("shuffle_count", 0)
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
         activation = {"action_id": offer["id"], "cost_cards": [wrong_cost.ref], "pay": "auto"}
         self.reject(session, "A", activation)
-        result = session.act("pilot:A", {**activation, "cost_cards": [fodder.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {**activation, "cost_cards": [fodder.ref]})
         self.assertEqual("graveyard", session.state.cards[fodder.object_id].zone)
         self.assertEqual("semantic.search", self.resolve(session).kind)
         schema = session.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
@@ -349,9 +339,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
                 too_expensive = self.add(session.engine, "Murder", zone="library", ref="spellseeker-expensive")
                 wrong_type = self.add(session.engine, "Generic Bound Body", zone="library", ref="spellseeker-creature")
                 session.engine.shuffle_library("A", reason="Prepare a hidden library")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 2, "U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "U": 1})
                 library = tuple(session.state.players["A"].zones["library"])
                 shuffle_count = session.state.players["A"].stats.get("shuffle_count", 0)
                 self.cast_for(session, "A", source)
@@ -362,8 +350,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
                     self.assertNotIn(card.ref, visible)
                 choice = {"action_id": "choose", "choice": "apply" if apply else "decline"}
                 self.reject(session, "B", choice)
-                decision = session.act("pilot:A", choice)
-                self.assertTrue(decision.ok, decision.summary)
+                decision = scenario.accepted_action(self, session.act, "pilot:A", choice)
                 if apply:
                     self.assertEqual("semantic.search", session.state.pending_decision.kind)
                     schema = session.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
@@ -422,8 +409,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
                 choose = {"action_id": "choose", "choice": "decline" if outcome == "decline" else "apply"}
                 self.reject(session, "A", choose)
                 self.reject(session, "B", choose)
-                accepted = session.act("pilot:C", choose)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:C", choose)
                 if outcome == "decline":
                     self.assertEqual(before_order, tuple(session.state.players["C"].zones["library"]))
                 else:
@@ -441,10 +427,9 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
                     self.reject(session, "A", {"action_id": "choose", "search_cards": [selected.ref]})
                     if outcome == "select":
                         session = self.replay(session, load=True)
-                    found = session.act("pilot:C", {
+                    found = scenario.accepted_action(self, session.act, "pilot:C", {
                         "action_id": "choose", "search_cards": [selected.ref] if outcome == "select" else [],
                     })
-                    self.assertTrue(found.ok, found.summary)
                     if outcome == "select":
                         land = session.state.cards[selected.object_id]
                         self.assertEqual(("battlefield", "C", False), (land.zone, land.controller, land.tapped))
@@ -533,9 +518,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
             "A": self.add(session.engine, "Mountain", zone="library", ref="field-search-A"),
             "C": self.add(session.engine, "Wastes", seat="C", zone="library", ref="field-search-C"),
         }
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2})
         initial = {seat: session.state.players[seat].stats.get("shuffle_count", 0) for seat in "AC"}
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activate = next(
@@ -664,14 +647,12 @@ class OpponentLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
                 card.known_to = []
                 card.revealed_to = []
             chosen[ref] = card
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
         self.cast(game, "A", source)
         return game, chosen
 
     def choose(self, game, seat, **selection):
-        result = game.act("pilot:" + seat, {"action_id": "choose", **selection})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **selection})
 
     def outcome(self, game, seat, kind):
         decision = self.resolve(game)
@@ -688,8 +669,7 @@ class OpponentLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, **selection):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, {"action_id": "choose", **selection})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **selection})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_discovery_committed_searches_and_retained_history(self):
@@ -1021,8 +1001,7 @@ class ArchivistSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
             game = self.saved_replay(game, label=mode + "-order-pending")
             refs = [row["id"] for row in self.context(game, "A")["triggers"]]
             self.assertEqual(2, len(set(refs)))
-            result = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
             triggers = [item for item in game.state.stack if item.context.get("event") == "library.searched"]
             self.assertEqual({"C", "D"}, {item.context["player"] for item in triggers})
             self.assertEqual(2, len(triggers))

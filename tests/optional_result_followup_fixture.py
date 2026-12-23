@@ -1,4 +1,5 @@
 """Shared native optional-composition actions; deliberately not a TestCase."""
+import native_database_fixture as native_fixture
 import json
 from pathlib import Path
 import tempfile
@@ -13,14 +14,12 @@ from scripts.build_test_database import build_fixture_database
 
 class OptionalResultFollowupFixture(fixtures.RecipientResultFixture):
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'optional-followups.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', ROOT / 'tests/fixtures/optional-result-followup-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Optional composition', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='optional-followups.sqlite3',
+        sources=('bound-effect-program-cards.json', 'optional-result-followup-cards.json'),
+        deck_name='Optional composition',
+        land='Generic Bound Plains',
+    )
 
     def ready(self, s, mana):
         self.add(s.engine, 'Divination', zone='hand', ref='private-recipient-hand')

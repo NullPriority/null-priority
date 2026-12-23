@@ -1,4 +1,5 @@
 """CR701.9/121: one private subset discard precedes its same-count draw."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_qualified_zone_event_queries import query_record
 from quorune.carddb import CardDatabase
 from quorune.compiler.discard_result_templates import discard_result_draw_template
@@ -111,8 +113,7 @@ class FixedSubsetDiscardDrawNativeTests(InheritedNativeFixture,unittest.TestCase
             self.assertEqual(before,authoritative_state_hash(session.state))
         for seat in 'ABD':self.assertNotIn(private.ref,json.dumps(session.packet('pilot:'+seat,full=True)))
         session=self.replay(session,load=True)
-        result=session.act('pilot:A',{'action_id':'choose','cards':selected})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':selected})
         self.assertIsNone(self.resolve(session))
         return session
 
@@ -124,8 +125,7 @@ class FixedSubsetDiscardDrawNativeTests(InheritedNativeFixture,unittest.TestCase
         source=self.add(session.engine,'Kinetic Augur',zone='hand')
         selected=[] if empty else [self.add(session.engine,name,zone='hand').ref for name in ('Shock','Ponder')]
         private=self.add(session.engine,'Counterspell',seat='C',zone='hand',ref='subset-private-hand')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':3,'R':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':3,'R':1})
         self.cast(session,'A',source)
         hand=len(session.state.players['A'].zones['hand']);library=len(session.state.players['A'].zones['library'])
         decision=self.resolve(session)
@@ -177,8 +177,7 @@ class FixedSubsetDiscardDrawNativeTests(InheritedNativeFixture,unittest.TestCase
         source=self.add(session.engine,'Cathartic Pyre',zone='hand')
         discard=self.add(session.engine,'Shock',zone='hand')
         private=self.add(session.engine,'Counterspell',seat='C',zone='hand',ref='modal-subset-private')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':1,'R':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':1,'R':1})
         offered=self.action(session,'A',source)
         command={'action_id':offered['id'],'modes':['mode_2'],'pay':'auto'}
         before=authoritative_state_hash(session.state)
@@ -199,22 +198,16 @@ class FixedSubsetDiscardDrawNativeTests(InheritedNativeFixture,unittest.TestCase
 class FableMirrorBreakerNativeTests(InheritedNativeFixture, unittest.TestCase):
     FABLE = "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fable-mirror-breaker.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fable-mirror-breaker-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Sliver Hivelord"
-        cls.deck = DeckDefinition("Fable mirror breaker", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="fable-mirror-breaker.sqlite3",
+        sources=("fable-mirror-breaker-cards.json",),
+        deck_name="Fable mirror breaker",
+        commander="Sliver Hivelord",
+    )
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def select(self, game, cards):
@@ -364,8 +357,7 @@ class FableMirrorBreakerNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn(illegal.ref, activation["target_schema"]["legal_refs"])
             self.reject(game, "A", {**command, "targets": [illegal.ref]})
         self.reject(game, "A", {**command, "payment": {}})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[back.object_id].tapped)
         self.assertEqual(0, game.state.players["A"].mana_pool["C"])
         game = self.replay(game, load=True)

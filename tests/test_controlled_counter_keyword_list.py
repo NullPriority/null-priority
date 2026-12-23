@@ -1,5 +1,6 @@
 """One original controlled target for the ordered counter and temporary keyword list."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -28,21 +29,19 @@ CAPABILITIES = ("counter.producer.fixed_effect", "continuous.resolution.fixed_ch
 
 
 class ControlledCounterKeywordListTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "controlled-counter-keyword-list.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "target-counter-temporary-keywords-cards.json",
-            "cast-target-copy-cards.json", "state-qualified-zone-cards.json", "counter-prohibition-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Counter and keywords", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='controlled-counter-keyword-list.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'target-counter-temporary-keywords-cards.json',
+            'cast-target-copy-cards.json',
+            'state-qualified-zone-cards.json',
+            'counter-prohibition-cards.json',
+        ),
+        deck_name='Counter and keywords',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_compiler_keeps_one_controlled_target_and_four_distinct_temporary_keywords(self):
         record = replace(query_record(ORACLE), type_line="Instant", mana_cost="{1}{G}")

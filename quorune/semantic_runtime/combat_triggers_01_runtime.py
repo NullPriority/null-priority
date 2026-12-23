@@ -20,6 +20,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_w06_runtime ===
@@ -97,14 +98,9 @@ def execute_brimaz_block_token_intent(sink: Any, intent: BrimazBlockTokenIntent)
     from ..combat_relationship_state import BlockDeclarationAssignment, current_attacker
     from ..token_creation import create_tokens
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Brimaz block token requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Brimaz block token requires its current resolving stack trigger'
+    )
 
     created_refs = create_tokens(
         sink,

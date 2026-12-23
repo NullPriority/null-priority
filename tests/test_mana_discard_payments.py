@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -384,8 +385,7 @@ class PursueThePastTests(unittest.TestCase):
             self.assertEqual((2, 1, 1), tuple(requirements[mana] for mana in ("GENERIC", "R", "W")))
             command["cost_option"] = FLASHBACK_CAST_OPTION_ID
         starting_life = player.life
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("stack", spell.zone)
         self.assertEqual(starting_life, player.life)
         for _ in range(16):
@@ -413,8 +413,7 @@ class PursueThePastTests(unittest.TestCase):
         life = player.life
         hand = list(player.zones["hand"])
         library = list(player.zones["library"])
-        result = session.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": []})
         self.assertEqual(life, player.life)
         self.assertEqual(hand, player.zones["hand"])
         self.assertEqual(library, player.zones["library"])
@@ -447,8 +446,7 @@ class PursueThePastTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         for principal, refs in (("pilot:B", [discard.ref]), ("pilot:A", [opponent_card.ref]),
                                 ("pilot:A", [discard.ref, discard.ref])):
-            denied = session.act(principal, {"action_id": "choose", "cards": refs})
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, session.act, principal, {"action_id": "choose", "cards": refs})
             self.assertEqual(before, authoritative_state_hash(session.state))
         self.assert_replays(session)
 

@@ -1,5 +1,7 @@
 """An announced X sets layer 7b for the resolving controller's current creatures."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -19,25 +21,15 @@ import test_gain_and_get_sets as gain_controls
 class BiomassMutationTests(InheritedNativeFixture, unittest.TestCase):
     advance = gain_controls.GainAndGetSetTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        path = Path(cls.temporary.name) / "biomass-mutation.sqlite3"
-        build_fixture_database(
-            [ROOT / "tests/fixtures/bound-effect-program-cards.json",
-             ROOT / "tests/fixtures/attached-protection-cards.json",
-             ROOT / "tests/fixtures/biomass-mutation-cards.json"],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition(
-            "Base stats", [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='biomass-mutation.sqlite3',
+        sources=('bound-effect-program-cards.json', 'attached-protection-cards.json', 'biomass-mutation-cards.json'),
+        deck_name='Base stats',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        cleanup_temporary=True,
+        cleanup_database=True,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -79,9 +71,7 @@ class BiomassMutationTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-biomass")
         later = self.add(game.engine, "Grizzly Bears", zone="hand", ref="later-biomass")
         game.state.cards[body.object_id].counters["+1/+1"] = 1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"G": 1, "U": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"G": 1, "U": 1, "C": 4})
         command = {"action_id": f"cast:{source.ref}", "x": 4, "pay": "auto"}
         before = authoritative_state_hash(game.state)
         for invalid in ({**command, "x": True}, {**command, "x": 5}, {**command, "targets": [foreign.ref]}):
@@ -109,8 +99,7 @@ class BiomassMutationTests(InheritedNativeFixture, unittest.TestCase):
         body = self.add(game.engine, "Grizzly Bears", ref="zero-base")
         survivor = self.add(game.engine, "Grizzly Bears", ref="zero-base-counter")
         game.state.cards[survivor.object_id].counters["+1/+1"] = 1
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
         accepted = game.act("pilot:A", {"action_id": f"cast:{source.ref}", "x": 0, "pay": "auto"})
         self.assertTrue(accepted.ok, accepted.summary)
         self.assertIsNone(self.resolve(game))

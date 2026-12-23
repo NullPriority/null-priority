@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -106,8 +107,7 @@ class KickedEntryDestructionTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, command, seat="A"):
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:" + seat, command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _cast_with_payment(self, game, source, *, kicked, payment):
@@ -117,8 +117,7 @@ class KickedEntryDestructionTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": offered["id"], "cost_option": "kicked" if kicked else "normal",
                    "pay": "manual", "payment": payment}
         self._reject(game, command, "B")
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _entry_triggers(self, game, source=None):
         return [item for item in game.state.stack if item.kind == "triggered_ability"
@@ -138,8 +137,7 @@ class KickedEntryDestructionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, angel)
                 self.assert_closed(game, survivor)
                 mana = {"C": 3, "B": 2, "W": 2}
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 self._cast_with_payment(game, angel, kicked=kicked,
                     payment=mana if kicked else {"C": 3, "B": 2})
                 self.resolve_top(game)
@@ -164,8 +162,7 @@ class KickedEntryDestructionTests(InheritedNativeFixture, unittest.TestCase):
         protected = self.add(game.engine, "Darksteel Myr", seat="C")
         for card in (giant, blink, own, other, protected):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 2, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 2, "W": 3})
         self._cast_with_payment(game, giant, kicked=True, payment={"C": 2, "R": 2, "W": 2})
         self.resolve_top(game)
         original, = self._entry_triggers(game, giant)
@@ -195,8 +192,7 @@ class KickedEntryDestructionTests(InheritedNativeFixture, unittest.TestCase):
         body = self.add(game.engine, "Walking Corpse", seat="B")
         for card in (giant, copier, body):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "R": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "R": 2, "W": 2})
         self._cast_with_payment(game, giant, kicked=True, payment={"C": 2, "R": 2, "W": 2})
         source, = (item for item in game.state.stack if item.card_object_id == giant.object_id)
         self.priority(game, "A")

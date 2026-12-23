@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import os
 from pathlib import Path
@@ -633,9 +634,7 @@ class MemoryCombatTests(InheritedNativeFixture, unittest.TestCase):
             answer = self.add(game.engine, "Cremate", seat="B", zone="hand")
             self.add(game.engine, "Swamp", seat="B")
         responded = False
-        self.assert_closed(game, vampire)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, vampire)
         before = {s: len(game.state.players[s].zones["library"]) for s in "ABCD"}
         self.attack(game, [(vampire, "B")])
         triggers = choices = 0

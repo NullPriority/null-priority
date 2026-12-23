@@ -1,5 +1,6 @@
 """CR 608.2c/h, 700.4 and 701.9a for typed turn-history result amounts."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -99,26 +101,19 @@ class ScalarHistoryQuantityCompilerTests(unittest.TestCase):
 
 
 class ScalarHistoryQuantityActionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "scalar-history-quantities.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/creature-power-multiple-cards.json",
-                ROOT / "tests/fixtures/state-based-destination-cards.json",
-                ROOT / "tests/fixtures/scalar-history-quantity-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Scalar history quantities",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 20)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="scalar-history-quantities.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "creature-power-multiple-cards.json",
+            "state-based-destination-cards.json",
+            "scalar-history-quantity-cards.json",
+        ),
+        deck_name="Scalar history quantities",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+        land_count=20,
+    )
 
     def test_actual_death_counts_include_current_instruction_and_earlier_token_death(self):
         session = self.session(608270040)
@@ -264,8 +259,7 @@ class ScalarHistoryQuantityActionTests(InheritedNativeFixture, unittest.TestCase
         owned_incarnation = second_owned.logical_object_id
         for spell in (caller, kill, raise_bears, bounce, sweep, response):
             self.assert_closed(session, spell)
-        self.prepare(session, mana={"B": 8, "W": 8, "U": 8, "G": 8, "C": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 8, "W": 8, "U": 8, "G": 8, "C": 6})
 
         self.cast(session, "A", kill, [repeat.ref])
         self.assertIsNone(self.resolve(session))

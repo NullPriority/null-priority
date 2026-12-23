@@ -39,6 +39,10 @@ from quorune.rules.p2_b23_combat_util import (
     wrexial_can_be_blocked,
 )
 from common import resolve_pinned_card_db
+from capability_registry_fixture import (
+    promote_fragment_capabilities,
+    without_capabilities_preserving_missing_dependencies,
+)
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_b23_combat_util_capabilities.json")
@@ -50,62 +54,18 @@ def _load_raw_registry() -> dict:
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(c for c in (caps if isinstance(caps, list) else caps.values()) if c.get("status") == "trusted")
-    existing_ids = {entry["id"] for entry in caps} if isinstance(caps, list) else set(caps)
-    for entry in frag["capabilities"]:
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field] = tests
-        if isinstance(caps, list):
-            if promoted["id"] in existing_ids:
-                caps[:] = [promoted if c["id"] == promoted["id"] else c for c in caps]
-            else:
-                caps.append(promoted)
-                existing_ids.add(promoted["id"])
-        else:
-            caps[promoted["id"]] = promoted
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return promote_fragment_capabilities(
+        base, _load_raw_registry(),
+        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
+        registry_type=CapabilityRegistry,
+    )
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
     removed = set(cap_ids)
-    raw = _load_raw_registry()
-    caps = raw["capabilities"]
-    if isinstance(caps, dict):
-        for cap_id in removed:
-            caps.pop(cap_id, None)
-        entries = caps.values()
-    else:
-        raw["capabilities"] = [entry for entry in caps if entry.get("id") not in removed]
-        entries = raw["capabilities"]
-    for entry in entries:
-        deps = entry.get("dependencies")
-        if deps:
-            entry["dependencies"] = [dep for dep in deps if dep not in removed]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
+    return without_capabilities_preserving_missing_dependencies(
+        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
+    )
 
 
 def _all_blockers(ir) -> set[str]:

@@ -1,4 +1,5 @@
 """The exact entry designation and named counters use one replacement choice."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -122,8 +123,7 @@ class ChosenTypeEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
 
     def _start(self, game, mana):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _options(self, game):
         pending = game.state.pending_decision
@@ -132,15 +132,13 @@ class ChosenTypeEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _choose(self, game, replacement, **response):
         command = {"action_id": "choose", "replacement": replacement, **response}
         self._reject(game, "D", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _type_option(self, game, card, subtype):
         option, = (row["id"] for row in self._options(game)

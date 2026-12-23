@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -30,16 +31,11 @@ PROFILE = "commander_review"
 
 
 class GlobalUnboundedCleanupLimitTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "global-cleanup-limit.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/global-unbounded-cleanup-limit-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("All current cleanup seats", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="global-cleanup-limit.sqlite3",
+        sources=("global-unbounded-cleanup-limit-cards.json",),
+        deck_name="All current cleanup seats",
+    )
 
     def original_programs(self):
         record = self.db.lookup(NAME, fuzzy=False)

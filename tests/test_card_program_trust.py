@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import unittest
 
 from common import DB_PATH
+from common import minimal_card_record
 from quorune.card_programs import (
     bind_card_program_runtime,
     bind_semantic_program_runtime,
@@ -24,26 +25,16 @@ from quorune.semantics import SemanticRegistry
 
 
 def _bolt() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-00000000b017",
         name="Lightning Bolt",
         mana_cost="{R}",
         mana_value=1.0,
         type_line="Instant",
         oracle_text="Lightning Bolt deals 3 damage to any target.",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("R",),
         color_identity=("R",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="1993-08-05",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

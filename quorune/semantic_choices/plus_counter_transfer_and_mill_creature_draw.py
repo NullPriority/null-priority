@@ -35,6 +35,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> Any:
@@ -96,34 +97,26 @@ class BioshiftChoiceHandler:
                     raise SemanticChoiceError(
                         f"{BIOSHIFT_NAME}: count {raw_count} out of range 0..{available}"
                     )
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="bioshift_explicit_move"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        BioshiftIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            from_ref=from_ref,
-                            to_ref=to_ref,
-                            count=raw_count,
-                        ),
+                return automatic_preparation(
+                    reason="bioshift_explicit_move",
+                    intent=BioshiftIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        from_ref=from_ref,
+                        to_ref=to_ref,
+                        count=raw_count,
                     ),
                 )
 
             if available == 0:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="bioshift_no_plus_one_counters"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        BioshiftIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            from_ref=from_ref,
-                            to_ref=to_ref,
-                            count=0,
-                        ),
+                return automatic_preparation(
+                    reason="bioshift_no_plus_one_counters",
+                    intent=BioshiftIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        from_ref=from_ref,
+                        to_ref=to_ref,
+                        count=0,
                     ),
                 )
 
@@ -158,24 +151,18 @@ class BioshiftChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         if not legal_pairs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="bioshift_no_legal_target_pairs"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BioshiftIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        from_ref="",
-                        to_ref="",
-                        count=0,
-                    ),
+            return automatic_preparation(
+                reason="bioshift_no_legal_target_pairs",
+                intent=BioshiftIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    from_ref="",
+                    to_ref="",
+                    count=0,
                 ),
             )
 
@@ -206,9 +193,7 @@ class BioshiftChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -232,7 +217,6 @@ class BioshiftChoiceHandler:
                 )
             from_ref, to_ref = token.split("->", 1)
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -244,7 +228,6 @@ class BioshiftChoiceHandler:
                         }
                     ),
                 ),
-                repeat_effect=None,
             )
 
         from_ref = str(continuation_effect.get("from_ref") or "")
@@ -258,18 +241,14 @@ class BioshiftChoiceHandler:
             raise SemanticChoiceError(
                 f"{BIOSHIFT_NAME}: count {raw_count!r} is not in legal choices {request.choice.legal_values!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                BioshiftIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    from_ref=from_ref,
-                    to_ref=to_ref,
-                    count=raw_count,
-                ),
+        return intent_completion(
+            intent=BioshiftIntent(
+                controller=controller,
+                source_ref=source_ref,
+                from_ref=from_ref,
+                to_ref=to_ref,
+                count=raw_count,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 
@@ -310,30 +289,22 @@ class CoercedConfessionChoiceHandler:
                 raise SemanticChoiceError(
                     f"{COERCED_CONFESSION_NAME}: illegal target player {target_player!r}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="coerced_confession_explicit_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    CoercedConfessionIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                    ),
+            return automatic_preparation(
+                reason="coerced_confession_explicit_target",
+                intent=CoercedConfessionIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
                 ),
             )
 
         if not legal_players:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="coerced_confession_no_legal_players"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    CoercedConfessionIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player="",
-                    ),
+            return automatic_preparation(
+                reason="coerced_confession_no_legal_players",
+                intent=CoercedConfessionIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player="",
                 ),
             )
 
@@ -362,9 +333,7 @@ class CoercedConfessionChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -382,16 +351,12 @@ class CoercedConfessionChoiceHandler:
             raise SemanticChoiceError(
                 f"{COERCED_CONFESSION_NAME}: illegal target player {raw_player!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                CoercedConfessionIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_player=target_player,
-                ),
+        return intent_completion(
+            intent=CoercedConfessionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_player=target_player,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 

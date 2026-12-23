@@ -1,5 +1,6 @@
 """A complete fixed keyword list retains both typed color protections."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler import attached_ability_templates
@@ -26,16 +28,11 @@ KEYWORDS = {"flying", "first strike", "vigilance", "trample", "haste"}
 
 
 class FixedKeywordListWithColorProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-keywords-with-protection.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-keyword-list-with-color-protection-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed keyword and color protections", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="fixed-keywords-with-protection.sqlite3",
+        sources=("fixed-keyword-list-with-color-protection-cards.json",),
+        deck_name="Fixed keyword and color protections",
+    )
 
     def program(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -97,8 +94,7 @@ class FixedKeywordListWithColorProtectionTests(InheritedNativeFixture, unittest.
         self.add(engine, "Plains", seat="B", ref="memorial-b-plains")
         for card in (memorial, creature, red, black, white, excluded_blocker):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7})
         self.cast_for(game, "A", memorial)
         self.resolve_top(game)
         self.cast_for(game, "A", creature)

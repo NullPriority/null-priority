@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.native_rules import native
@@ -19,20 +21,15 @@ CARD = "Shadowheart, Dark Justiciar"
 
 
 class ShadowheartPaidPowerDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "shadowheart-paid-power.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/shadowheart-paid-power-draw-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Paid creature power draw", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="shadowheart-paid-power.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "shadowheart-paid-power-draw-cards.json",
+        ),
+        deck_name="Paid creature power draw",
+        land="Generic Bound Plains",
+    )
 
     def test_printed_activation_keeps_the_paid_power_descriptor(self):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -69,9 +66,7 @@ class ShadowheartPaidPowerDrawTests(InheritedNativeFixture, unittest.TestCase):
                 if power:
                     paid.counters["+1/+1"] = 3
                 source.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 1, "B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "B": 1})
 
                 rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action, = (row for row in rows if row["id"].startswith(f"activate:{source.ref}:"))

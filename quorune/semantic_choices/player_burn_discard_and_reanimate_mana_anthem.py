@@ -36,6 +36,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
@@ -81,18 +82,14 @@ class BlightningChoiceHandler:
         if not target_ref:
             targets = legal_blightning_targets(host_or_query, controller)
             if not targets:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="blightning_no_legal_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        BlightningIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref="",
-                            had_target=False,
-                            target_illegal=True,
-                        ),
+                return automatic_preparation(
+                    reason="blightning_no_legal_target",
+                    intent=BlightningIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref="",
+                        had_target=False,
+                        target_illegal=True,
                     ),
                 )
             continuation = {
@@ -123,9 +120,7 @@ class BlightningChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # Target bound: validate legality on resolution (CR 608.2b).
@@ -133,22 +128,18 @@ class BlightningChoiceHandler:
             host_or_query, controller, target_ref
         )
         if target_illegal or not is_legal:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="blightning_target_illegal"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BlightningIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        target_kind=target_kind,
-                        discard_player="",
-                        prevented_damage=prevented_damage,
-                        redirected_to=redirected_to,
-                        had_target=had_target,
-                        target_illegal=True,
-                    ),
+            return automatic_preparation(
+                reason="blightning_target_illegal",
+                intent=BlightningIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    target_kind=target_kind,
+                    discard_player="",
+                    prevented_damage=prevented_damage,
+                    redirected_to=redirected_to,
+                    had_target=had_target,
+                    target_illegal=True,
                 ),
             )
 
@@ -169,45 +160,37 @@ class BlightningChoiceHandler:
                         f"{BLIGHTNING_NAME}: illegal discard ref {ref!r} "
                         f"(not in {discard_player!r}'s hand)"
                     )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="blightning_explicit_discard"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BlightningIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        target_kind=target_kind,
-                        discard_player=discard_player,
-                        chosen_discard_refs=chosen,
-                        prevented_damage=prevented_damage,
-                        redirected_to=redirected_to,
-                        had_target=had_target,
-                        target_illegal=False,
-                    ),
+            return automatic_preparation(
+                reason="blightning_explicit_discard",
+                intent=BlightningIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    target_kind=target_kind,
+                    discard_player=discard_player,
+                    chosen_discard_refs=chosen,
+                    prevented_damage=prevented_damage,
+                    redirected_to=redirected_to,
+                    had_target=had_target,
+                    target_illegal=False,
                 ),
             )
 
         # If hand has <= 2 cards, player must discard all of them (CR 101.3 / 701.8a).
         if len(hand_refs) <= BLIGHTNING_DISCARD_COUNT:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="blightning_forced_full_hand_discard"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BlightningIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        target_kind=target_kind,
-                        discard_player=discard_player,
-                        chosen_discard_refs=hand_refs,
-                        prevented_damage=prevented_damage,
-                        redirected_to=redirected_to,
-                        had_target=had_target,
-                        target_illegal=False,
-                    ),
+            return automatic_preparation(
+                reason="blightning_forced_full_hand_discard",
+                intent=BlightningIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    target_kind=target_kind,
+                    discard_player=discard_player,
+                    chosen_discard_refs=hand_refs,
+                    prevented_damage=prevented_damage,
+                    redirected_to=redirected_to,
+                    had_target=had_target,
+                    target_illegal=False,
                 ),
             )
 
@@ -252,9 +235,7 @@ class BlightningChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -285,36 +266,32 @@ class BlightningChoiceHandler:
                 host_or_query, controller, chosen_target
             )
             if not is_legal:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        BlightningIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref=chosen_target,
-                            target_kind=target_kind,
-                            prevented_damage=prevented_damage,
-                            redirected_to=redirected_to,
-                            had_target=True,
-                            target_illegal=True,
-                        ),
+                return intent_completion(
+                    intent=BlightningIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref=chosen_target,
+                        target_kind=target_kind,
+                        prevented_damage=prevented_damage,
+                        redirected_to=redirected_to,
+                        had_target=True,
+                        target_illegal=True,
                     ),
                 )
             hand_refs = hand_refs_for(host_or_query, discard_player)
             if len(hand_refs) <= BLIGHTNING_DISCARD_COUNT:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        BlightningIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref=chosen_target,
-                            target_kind=target_kind,
-                            discard_player=discard_player,
-                            chosen_discard_refs=hand_refs,
-                            prevented_damage=prevented_damage,
-                            redirected_to=redirected_to,
-                            had_target=True,
-                            target_illegal=False,
-                        ),
+                return intent_completion(
+                    intent=BlightningIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref=chosen_target,
+                        target_kind=target_kind,
+                        discard_player=discard_player,
+                        chosen_discard_refs=hand_refs,
+                        prevented_damage=prevented_damage,
+                        redirected_to=redirected_to,
+                        had_target=True,
+                        target_illegal=False,
                     ),
                 )
             return SemanticChoiceCompletion(
@@ -353,20 +330,18 @@ class BlightningChoiceHandler:
                     f"{BLIGHTNING_NAME}: illegal discard ref {ref!r} "
                     f"(not in {discard_player!r}'s hand)"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                BlightningIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    target_kind=target_kind,
-                    discard_player=discard_player,
-                    chosen_discard_refs=chosen,
-                    prevented_damage=prevented_damage,
-                    redirected_to=redirected_to,
-                    had_target=had_target,
-                    target_illegal=False,
-                ),
+        return intent_completion(
+            intent=BlightningIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                target_kind=target_kind,
+                discard_player=discard_player,
+                chosen_discard_refs=chosen,
+                prevented_damage=prevented_damage,
+                redirected_to=redirected_to,
+                had_target=had_target,
+                target_illegal=False,
             ),
         )
 
@@ -453,8 +428,6 @@ class TorrentOfSoulsChoiceHandler:
                         legal_refs=legal_gy,
                         zones=("graveyard",),
                         minimum=0,
-                        maximum=1,
-                        visibility="public",
                         owner_relation="self",
                     ),
                     public_context=FrozenMap(
@@ -468,9 +441,7 @@ class TorrentOfSoulsChoiceHandler:
                 )
                 return SemanticChoicePreparation(
                     request=request,
-                    auto_continue=None,
                     continuation_effect=FrozenMap(continuation),
-                    preparation_intents=(),
                 )
 
         # Step 2: target player for the creature anthem + haste.
@@ -478,26 +449,20 @@ class TorrentOfSoulsChoiceHandler:
         if not target_player:
             legal_players = legal_target_player_seats(host_or_query, controller)
             if not legal_players:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="torrent_of_souls_no_legal_target_player"
-                    ),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        TorrentOfSoulsIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            reanimate_target_ref=reanimate_target_ref,
-                            target_player="",
-                            spent_black=spent_black,
-                            spent_red=spent_red,
-                            is_copy=is_copy,
-                            mana_spent_counts=normalized_counts,
-                            turn_sequence=turn_seq,
-                            reanimate_had_target=bool(reanimate_target_ref),
-                            target_player_illegal=True,
-                        ),
+                return automatic_preparation(
+                    reason="torrent_of_souls_no_legal_target_player",
+                    intent=TorrentOfSoulsIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        reanimate_target_ref=reanimate_target_ref,
+                        target_player="",
+                        spent_black=spent_black,
+                        spent_red=spent_red,
+                        is_copy=is_copy,
+                        mana_spent_counts=normalized_counts,
+                        turn_sequence=turn_seq,
+                        reanimate_had_target=bool(reanimate_target_ref),
+                        target_player_illegal=True,
                     ),
                 )
             continuation = {
@@ -534,30 +499,24 @@ class TorrentOfSoulsChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # Both targets bound: emit intent.
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="torrent_of_souls_targets_bound"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                TorrentOfSoulsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    reanimate_target_ref=reanimate_target_ref,
-                    target_player=target_player,
-                    spent_black=spent_black,
-                    spent_red=spent_red,
-                    is_copy=is_copy,
-                    mana_spent_counts=normalized_counts,
-                    turn_sequence=turn_seq,
-                    reanimate_had_target=bool(reanimate_target_ref),
-                    target_player_illegal=bool(effect.get("target_player_illegal", False)),
-                ),
+        return automatic_preparation(
+            reason="torrent_of_souls_targets_bound",
+            intent=TorrentOfSoulsIntent(
+                controller=controller,
+                source_ref=source_ref,
+                reanimate_target_ref=reanimate_target_ref,
+                target_player=target_player,
+                spent_black=spent_black,
+                spent_red=spent_red,
+                is_copy=is_copy,
+                mana_spent_counts=normalized_counts,
+                turn_sequence=turn_seq,
+                reanimate_had_target=bool(reanimate_target_ref),
+                target_player_illegal=bool(effect.get("target_player_illegal", False)),
             ),
         )
 
@@ -601,21 +560,19 @@ class TorrentOfSoulsChoiceHandler:
                 )
             existing_player = str(continuation_effect.get("target_player") or "")
             if existing_player:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        TorrentOfSoulsIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            reanimate_target_ref=chosen_ref,
-                            target_player=existing_player,
-                            spent_black=spent_black,
-                            spent_red=spent_red,
-                            is_copy=is_copy,
-                            mana_spent_counts=mana_spent_counts,
-                            turn_sequence=turn_seq,
-                            reanimate_had_target=bool(chosen_ref),
-                            target_player_illegal=False,
-                        ),
+                return intent_completion(
+                    intent=TorrentOfSoulsIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        reanimate_target_ref=chosen_ref,
+                        target_player=existing_player,
+                        spent_black=spent_black,
+                        spent_red=spent_red,
+                        is_copy=is_copy,
+                        mana_spent_counts=mana_spent_counts,
+                        turn_sequence=turn_seq,
+                        reanimate_had_target=bool(chosen_ref),
+                        target_player_illegal=False,
                     ),
                 )
             return SemanticChoiceCompletion(
@@ -646,21 +603,19 @@ class TorrentOfSoulsChoiceHandler:
                 f"{TORRENT_OF_SOULS_NAME}: illegal target player {chosen_player!r}"
             )
         reanimate_target_ref = str(continuation_effect.get("reanimate_target_ref") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                TorrentOfSoulsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    reanimate_target_ref=reanimate_target_ref,
-                    target_player=chosen_player,
-                    spent_black=spent_black,
-                    spent_red=spent_red,
-                    is_copy=is_copy,
-                    mana_spent_counts=mana_spent_counts,
-                    turn_sequence=turn_seq,
-                    reanimate_had_target=bool(reanimate_target_ref),
-                    target_player_illegal=False,
-                ),
+        return intent_completion(
+            intent=TorrentOfSoulsIntent(
+                controller=controller,
+                source_ref=source_ref,
+                reanimate_target_ref=reanimate_target_ref,
+                target_player=chosen_player,
+                spent_black=spent_black,
+                spent_red=spent_red,
+                is_copy=is_copy,
+                mana_spent_counts=mana_spent_counts,
+                turn_sequence=turn_seq,
+                reanimate_had_target=bool(reanimate_target_ref),
+                target_player_illegal=False,
             ),
         )
 

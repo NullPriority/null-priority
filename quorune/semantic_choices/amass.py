@@ -38,6 +38,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _STAGE_FIELD = "_amass_stage"
@@ -318,40 +319,35 @@ class FixedAmassChoiceHandler:
         cast_receipt = _cast_receipt(effect)
         armies = _armies(context.query, context.actor)
         if not staged and not armies:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(
-                    CreateTokenIntent(
-                        actor=context.actor,
-                        controller=context.actor,
-                        name=f"{spec.subtype} Army",
-                        quantity=1,
-                        characteristics=FrozenMap(
-                            {
-                                "type_line": (
-                                    f"Token Creature — {spec.subtype} Army"
-                                ),
-                                "colors": ("B",),
-                                "power": "0",
-                                "toughness": "0",
-                            }
-                        ),
-                        reason=context.stack_label,
+                intent=CreateTokenIntent(
+                    actor=context.actor,
+                    controller=context.actor,
+                    name=f"{spec.subtype} Army",
+                    quantity=1,
+                    characteristics=FrozenMap(
+                        {
+                            "type_line": (
+                                f"Token Creature — {spec.subtype} Army"
+                            ),
+                            "colors": ("B",),
+                            "power": "0",
+                            "toughness": "0",
+                        }
                     ),
+                    reason=context.stack_label,
                 ),
-                auto_continue=AutoContinue(
-                    reason="create an Army before choosing one",
-                    prepend_effects=(
-                        FrozenMap(
-                            {
-                                "op": self.operation,
-                                "subtype": spec.subtype,
-                                "amount": spec.amount,
-                                _STAGE_FIELD: _CHOOSE_STAGE,
-                                **cast_receipt,
-                            }
-                        ),
+                reason="create an Army before choosing one",
+                prepend_effects=(
+                    FrozenMap(
+                        {
+                            "op": self.operation,
+                            "subtype": spec.subtype,
+                            "amount": spec.amount,
+                            _STAGE_FIELD: _CHOOSE_STAGE,
+                            **cast_receipt,
+                        }
                     ),
                 ),
             )
@@ -365,10 +361,9 @@ class FixedAmassChoiceHandler:
             }
         )
         if len(armies) <= 1:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=staged_effect,
-                preparation_intents=_completion_intents(
+                intents=_completion_intents(
                     actor=context.actor,
                     spec=spec,
                     army=armies[0] if armies else None,
@@ -382,12 +377,10 @@ class FixedAmassChoiceHandler:
                     stack_ref=context.stack_ref,
                     stack_label=context.stack_label,
                 ),
-                auto_continue=AutoContinue(
-                    reason=(
-                        "Amass has one legal Army"
-                        if armies
-                        else "Amass has no possible Army choice"
-                    )
+                reason=(
+                    "Amass has one legal Army"
+                    if armies
+                    else "Amass has no possible Army choice"
                 ),
             )
         continuation = FrozenMap(
@@ -409,31 +402,29 @@ class FixedAmassChoiceHandler:
             }
         )
         legal_refs = tuple(row.ref for row in armies)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose an Army to amass "
-                    f"{plural_amass_subtype(spec.subtype)} {spec.amount}."
+        return requested_preparation(
+            prompt=(
+                "Choose an Army to amass "
+                f"{plural_amass_subtype(spec.subtype)} {spec.amount}."
+            ),
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                controller_relation="actor",
+                predicates=FrozenMap(
+                    {"types": ("creature",), "subtypes": ("army",)}
                 ),
-                choice=ObjectChoice(
-                    field_name="objects",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    controller_relation="actor",
-                    predicates=FrozenMap(
-                        {"types": ("creature",), "subtypes": ("army",)}
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "objects": tuple(
+                        {"id": row.ref, "name": row.printed_name}
+                        for row in armies
                     ),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": tuple(
-                            {"id": row.ref, "name": row.printed_name}
-                            for row in armies
-                        ),
-                    }
-                ),
+                }
             ),
             continuation_effect=continuation,
         )

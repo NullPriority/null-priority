@@ -1,5 +1,6 @@
 """Native own-combat modal legality and temporary mana for Glorious Sunrise."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -25,22 +27,14 @@ PROFILE = "commander_review"
 
 
 class GloriousSunriseNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "glorious-sunrise.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "glorious-sunrise-cards.json",
-            fixtures / "public-state-trigger-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Glorious Sunrise fixture",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="glorious-sunrise.sqlite3",
+        sources=(
+            "glorious-sunrise-cards.json",
+            "public-state-trigger-cards.json",
+        ),
+        deck_name="Glorious Sunrise fixture",
+    )
 
     @staticmethod
     def current(game, card):
@@ -50,8 +44,7 @@ class GloriousSunriseNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, *spells):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda current: (
             current.state.step == "beginning_combat"
             and current.state.pending_decision is not None
@@ -63,13 +56,11 @@ class GloriousSunriseNativeTests(InheritedNativeFixture, unittest.TestCase):
         return decision["ctx"]["target_schema"]
 
     def accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     @staticmethod

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR113.6e/601.2e: intrinsic cast conditions precede payment and cast facts."""
@@ -254,8 +255,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
                 before = authoritative_state_hash(session.state)
                 self.assertFalse(session.act("pilot:A", {**command, "targets": [second.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 session = self.replay(session, load=True)
                 choice = self.resolve(session)
                 if not steal and not multiple:
@@ -279,11 +279,10 @@ class SelfCastRestrictionTests(unittest.TestCase):
                     self.assertFalse(session.act("pilot:A", {"action_id": "choose",
                         "cards": [duplicate, duplicate]}).ok)
                     self.assertEqual(frozen, authoritative_state_hash(session.state))
-                    ordered = session.act("pilot:A", {"action_id": "choose", "cards": [
+                    ordered = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [
                         session.state.cards[second.object_id].ref,
                         session.state.cards[target.object_id].ref,
                     ]})
-                    self.assertTrue(ordered.ok, ordered.summary)
                 self.advance(session, lambda s: s.state.step == "end_step" and not s.state.stack
                              and not s.state.pending_trigger_batches)
                 cards = session.state.cards
@@ -369,8 +368,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
         source = self.add(session.engine, name, zone='hand')
         bolt = self.add(session.engine, 'Lightning Bolt', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'R': 2, 'U': 4, 'C': 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 2, 'U': 4, 'C': 8})
         self.assertFalse(self.offered(session, source))
         command = {'action_id': 'cast:' + source.ref, 'pay': 'auto'}
         before = authoritative_state_hash(session.state)
@@ -383,8 +381,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
@@ -425,8 +422,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
                 annex = self.add(session.engine, 'Annex', zone='hand')
                 bounce = self.add(session.engine, 'Boomerang', zone='hand')
                 private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-                self.prepare(session, mana={'G': 2, 'U': 8, 'C': 10})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'G': 2, 'U': 8, 'C': 10})
                 command = {'action_id': 'cast:' + source.ref, 'pay': 'auto'}
                 self.assertFalse(self.offered(session, source))
                 before = authoritative_state_hash(session.state)
@@ -513,15 +509,13 @@ class SelfCastRestrictionTests(unittest.TestCase):
     def test_selected_face_and_face_down_spell_use_their_proposed_characteristics(self):
         session = self.session(740165)
         source = self.add(session.engine, 'Generic Restricted Front // Generic Unrestricted Back', zone='hand')
-        self.prepare(session, mana={'G': 1, 'U': 1, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1, 'U': 1, 'C': 3})
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
         rows = self.actions(session)
         self.assertFalse(any(row['id'] == 'cast:' + source.ref
             or row['id'].endswith(':face:Generic Restricted Front') for row in rows))
         back = next(row for row in rows if row['id'].endswith(':face:Generic Unrestricted Back'))
-        result = session.act('pilot:A', {'action_id': back['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': back['id'], 'pay': 'auto'})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
@@ -529,8 +523,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
 
         session = self.session(740166)
         source = self.add(session.engine, 'Generic Intrinsic Restriction Morph', zone='hand')
-        self.prepare(session, mana={'G': 1, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1, 'C': 3})
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
         self.assertFalse(self.offered(session, source))
         self.assertTrue(any(row['id'] == 'cast-morph:' + source.ref for row in self.actions(session)))
@@ -560,8 +553,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
         flyer.tapped = True
         ground = self.add(session.engine, 'Grizzly Bears', seat='B', ref='blizzard-grounded-bear')
         ground.tapped = True
-        self.prepare(session, mana={'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1})
         self.assertIn('Snow', session.engine._effective_card_data(snow)['type_line'])
         self.assertIn('Land', session.engine._effective_card_data(snow)['type_line'])
         self.assertTrue(self.offered(session, source))

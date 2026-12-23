@@ -1,4 +1,5 @@
 """Pinned any-player upkeep and activating-player draw-step abilities."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -125,8 +126,7 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
 
     def _start(self, game):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def _step(self, game, active, step):
         self.until(game, lambda s: s.state.active_player == active and s.state.phase == "beginning"

@@ -1,5 +1,7 @@
 """Grave Betrayal through normal commands, public entry facts, and exact replay."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -25,14 +27,7 @@ class GraveBetrayalNativeTests(InheritedNativeFixture, unittest.TestCase):
         database = Path(cls.temporary.name) / "grave-betrayal.sqlite3"
         fixture = ROOT / "tests" / "fixtures" / "grave-betrayal-native-cards.json"
         build_fixture_database(fixture, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Grave Betrayal witness",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+        native_fixture.finish_native_database(cls, database, deck_name='Grave Betrayal witness')
 
     def ready(self, game, *cards, mana=None, opponent_mana=None):
         game.state.config.semantic_policy = "trusted_only"
@@ -44,8 +39,7 @@ class GraveBetrayalNativeTests(InheritedNativeFixture, unittest.TestCase):
             for object_id in list(player.zones["hand"])[5:]:
                 if game.state.cards[object_id].printed_name == "Plains":
                     game.engine.move_card(object_id, "library", position="bottom", log=False)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def current(self, game, card):
         return game.state.cards[card.object_id]

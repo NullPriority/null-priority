@@ -13,6 +13,7 @@ positive, negative, interaction, multiplayer, privacy, replay, and mutation chec
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import unittest
@@ -516,9 +517,7 @@ class SliverGravemotherTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(70451014)
         gm = self.add(game.engine, GRAVEMOTHER_NAME, seat="A", zone="battlefield", ref="GM-A")
         muscle = self.add(game.engine, "Muscle Sliver", seat="A", zone="graveyard", ref="MUSCLE")
-        self.assert_closed(game, gm)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, gm, mana={"C": 2})
         self._activate_granted_encore(game, "A", muscle)
         hash_stack = authoritative_state_hash(game.state)
         replayed = self.replay(game, load=True)

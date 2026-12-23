@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,16 +27,11 @@ MICHIKO = "Michiko Konda, Truth Seeker"
 class OpponentDamageSourceSacrificeTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-damage-source-sacrifice.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-damage-source-sacrifice-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Committed damage source", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opponent-damage-source-sacrifice.sqlite3",
+        sources=("opponent-damage-source-sacrifice-cards.json",),
+        deck_name="Committed damage source",
+    )
 
     def zone(self, game, card):
         return game.state.cards[card.object_id].zone
@@ -152,16 +148,12 @@ OBLITERATOR = "Phyrexian Obliterator"
 
 
 class CountedDamageSourceSacrificeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "counted-damage-source-sacrifice.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/phyrexian-obliterator-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Each committed damage dealer", [
-            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_database_setup(
+        filename="counted-damage-source-sacrifice.sqlite3",
+        sources=("phyrexian-obliterator-cards.json",),
+        deck_name="Each committed damage dealer",
+        commander="Sliver Hivelord",
+    )
 
     def send(self, game, seat, command, *, valid=True):
         before = authoritative_state_hash(game.state)

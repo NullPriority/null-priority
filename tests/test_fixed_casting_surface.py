@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -9,6 +10,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, make_rules_fixture_session, load_fixture_decks, prepare_fixture_main_phase
+from common import minimal_card_record
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs import bind_card_program_runtime
@@ -69,7 +71,7 @@ def _record(
     keywords: tuple[str, ...] = (),
     type_line: str = "Artifact",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"Fixed Casting Surface Compiler Fixture {suffix}",
         mana_cost="{3}",
@@ -78,17 +80,7 @@ def _record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -477,7 +469,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                 1, first_options["dash"]["requirements"]["GENERIC"]
             )
             self.assertEqual(1, first_options["dash"]["requirements"]["R"])
-            accepted = session.act(
+            accepted = scenario.accepted_action(self, session.act,
                 "pilot:B",
                 {
                     "action_id": first["id"],
@@ -486,7 +478,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     "payment": {"C": 1, "R": 1},
                 },
             )
-            self.assertTrue(accepted.ok, accepted.summary)
             self.assertEqual("stack", commander.zone)
             self.assertEqual(
                 1,
@@ -523,10 +514,9 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
             self.assertEqual(
                 "state.commander_zone", engine.state.pending_decision.kind
             )
-            returned = session.act(
+            returned = scenario.accepted_action(self, session.act,
                 "pilot:B", {"a": "choose", "choice": "command"}
             )
-            self.assertTrue(returned.ok, returned.summary)
             commander = engine.state.cards[commander.object_id]
             self.assertEqual("command", commander.zone)
             self.assertFalse(engine.state.delayed_triggers)
@@ -540,7 +530,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(3, second_dash["requirements"]["GENERIC"])
             self.assertEqual(1, second_dash["requirements"]["R"])
-            second_result = session.act(
+            second_result = scenario.accepted_action(self, session.act,
                 "pilot:B",
                 {
                     "action_id": second["id"],
@@ -549,7 +539,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     "payment": {"C": 3, "R": 1},
                 },
             )
-            self.assertTrue(second_result.ok, second_result.summary)
             self.assertEqual(
                 2,
                 engine.state.players["B"].commander_casts[
@@ -574,7 +563,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                 commander.oracle_id
             ] = 1
             before = authoritative_state_hash(engine.state)
-            rejected = session.act(
+            rejected = scenario.rejected_action_without_message(self, session.act,
                 "pilot:B",
                 {
                     "action_id": stale["id"],
@@ -582,7 +571,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     "pay": "auto",
                 },
             )
-            self.assertFalse(rejected.ok)
             self.assertIn("stale", rejected.summary.casefold())
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
@@ -600,7 +588,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
             self.prepare_main(session)
             action = self.cast_action(engine, commander)
             before = authoritative_state_hash(engine.state)
-            rejected = session.act(
+            rejected = scenario.rejected_action_without_message(self, session.act,
                 "pilot:B",
                 {
                     "action_id": action["id"],
@@ -609,7 +597,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     "payment": {"C": 1},
                 },
             )
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
             commander = engine.state.cards[commander.object_id]
             self.assertEqual("command", commander.zone)
@@ -633,7 +620,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
             stale = deepcopy(self.cast_action(engine, commander))
             self.remove_all_abilities(engine, commander)
             before = authoritative_state_hash(engine.state)
-            rejected = session.act(
+            rejected = scenario.rejected_action_without_message(self, session.act,
                 "pilot:B",
                 {
                     "action_id": stale["id"],
@@ -641,7 +628,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     "pay": "auto",
                 },
             )
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
             commander = engine.state.cards[commander.object_id]
             self.prepare_main(session)
@@ -749,22 +735,20 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     if bool(option.get("decline"))
                     is (not apply_replacements)
                 )
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     principal,
                     {
                         "action_id": "choose",
                         "replacement": selected["id"],
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
                 continue
             if session.state.stack:
                 principals = session.pending_principals()
                 self.assertTrue(principals)
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     principals[0], {"action_id": "pass"}
                 )
-                self.assertTrue(result.ok, result.summary)
                 continue
             if decision is None or decision.kind == "priority":
                 return
@@ -827,8 +811,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", taxed.zone)
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
             self.assertNotIn(
@@ -871,8 +854,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         self.prepare_main(session)
         self.assertEqual(2, self.option(engine, flying, "normal")["requirements"]["GENERIC"])
         action = self.cast_action(engine, flying)
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", flying.zone)
         self.assertEqual(6, engine.state.players["B"].mana_pool["C"])
 
@@ -1011,10 +993,9 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {
+        result = scenario.accepted_action(self, session.act, "pilot:B", {
             "action_id": action["id"], "cost_option": "buyback", "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(0, engine.state.players["B"].mana_pool.get("C", 0))
         self.assertEqual(0, engine.state.players["B"].mana_pool.get("U", 0))
         self.resolve_stack_with_passes(session)
@@ -1291,7 +1272,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": owner_cast["id"],
@@ -1300,7 +1281,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                 "payment": {"C": 1, "R": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve_stack_with_passes(session)
         self.assertEqual("battlefield", commander.zone)
         self.assertTrue(has_effective_haste(engine, commander))
@@ -1531,11 +1511,10 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         action = self.cast_action(engine, card)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": action["id"], "cost_option": "warp"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_stack_with_passes(session)
         self.assertEqual("battlefield", card.zone)
         self.assertTrue(

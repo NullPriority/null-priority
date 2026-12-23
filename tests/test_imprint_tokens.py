@@ -1,3 +1,4 @@
+import native_database_fixture as native_fixture
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -21,16 +22,11 @@ class ImprintTests(InheritedNativeFixture, unittest.TestCase):
     activate = linked.IsochronScepterTests.activate
     replay_scepter = linked.IsochronScepterTests.replay_scepter
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "tokens.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/linked-instant-copy-cards.json",
-                                ROOT / "tests/fixtures/precons-finish-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Copy", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='tokens.sqlite3',
+        sources=('linked-instant-copy-cards.json', 'precons-finish-cards.json'),
+        deck_name='Copy',
+    )
 
     def closed(self, name, cap, old, new):
         record = self.db.lookup(name, fuzzy=False)

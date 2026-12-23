@@ -1,4 +1,6 @@
 """Resolved attack-if-able requirements apply to each combat of this turn."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import json
 from dataclasses import replace
@@ -58,15 +60,13 @@ class ResolvedAttackRequirementNativeTests(InheritedNativeFixture, unittest.Test
     reject = seat_actions.RecipientControlNativeTests.reject
     finish = seat_actions.RecipientControlNativeTests.finish
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name) / 'attack-native.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/resolved-attack-requirement-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Resolved attack requirements',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='attack-native.sqlite3',
+        sources=('bound-effect-program-cards.json', 'resolved-attack-requirement-cards.json'),
+        deck_name='Resolved attack requirements',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
@@ -313,8 +313,7 @@ class ChosenAttackTurnTests(InheritedNativeFixture, unittest.TestCase):
 
     def assert_rejected(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_chosen_attack_turn_whole_activation_is_closed_and_guarded(self):
@@ -362,15 +361,13 @@ class ChosenAttackTurnTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, name, seat="C", ref=f"choice-mana-{index}")
         for card in (source, spare, ready, wall, blinking, omitted):
             card.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
         command = {"action_id": action["id"], "targets": ["C"], "pay": "auto"}
         self.assert_rejected(game, "B", command)
         self.assert_rejected(game, "A", {**command, "targets": ["A"]})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         choice = self.resolve(game)
         self.assertEqual(("semantic.choice", ["C"]), (choice.kind, choice.actors))
         self.assertTrue(game.state.cards[source.object_id].tapped)
@@ -410,9 +407,8 @@ class ChosenAttackTurnTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(attack.ok, attack.summary)
             if combat == 0:
                 self.priority(game, "C")
-                result = game.act("pilot:C", {"action_id": "cast:" + beating.ref,
+                result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "cast:" + beating.ref,
                                             "modes": ["mode_2"], "pay": "auto"})
-                self.assertTrue(result.ok, result.summary)
                 self.resolve_top(game)
         self.until(game, lambda current: any(DELAYED_FIELD in item.context for item in current.state.stack))
         game = self.replay(game, load=True)
@@ -437,15 +433,13 @@ class ChosenAttackTurnTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, self.source_name)
         creature = self.add(game.engine, "Generic Bound Body", seat="B", ref="empty-selection-creature")
         source.acquired_control_turn_count = creature.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
         result = game.act("pilot:A", {"action_id": action["id"], "targets": ["B"], "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:B", {"action_id": "choose", "cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": []})
         restriction, = [effect for effect in game.state.continuous_effects if isinstance(effect, ResolvedChosenAttackTurn)]
         self.assertEqual((), restriction.turn.selected)
         self.until(game, lambda current: current.state.active_player == "B" and
@@ -519,10 +513,7 @@ class LegionWarbossNativeTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(game.engine, 'Counterspell', seat='D', zone='hand', ref='warboss-fourth-seat-private')
         for index in range(8):
             self.add(game.engine, 'Mountain', ref=f'warboss-attack-mountain-{index}')
-        self.assert_closed(game, boss)
-        self.assert_closed(game, assault)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, boss, assault)
 
         self.cast(game, 'A', boss)
         self.resolve_top(game)
@@ -587,8 +578,7 @@ class LegionWarbossNativeTests(InheritedNativeFixture, unittest.TestCase):
                     blocker = self.add(game.engine, 'Blinding Mage', seat='B')
                     blocker.acquired_control_turn_count = -1
                     self.add(game.engine, 'Plains', seat='B')
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.trigger(game, boss)
                 self.resolve_top(game)
                 token, = self.goblins(game)
@@ -623,8 +613,7 @@ class LegionWarbossNativeTests(InheritedNativeFixture, unittest.TestCase):
                 growth_seat = 'A' if mode == 'departure' else 'C'
                 growth = self.add(game.engine, 'Giant Growth', seat=growth_seat, zone='hand')
                 self.add(game.engine, 'Forest', seat=growth_seat)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.trigger(game, boss)
                 self.resolve_top(game)
                 token, = self.goblins(game)
@@ -655,8 +644,7 @@ class LegionWarbossNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, 'Parallel Lives')
         bounce = self.add(game.engine, 'Unsummon', seat='B', zone='hand')
         self.add(game.engine, 'Island', seat='B')
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.trigger(game, boss)
         self.cast(game, 'B', bounce, [boss.ref])
         self.resolve_top(game)
@@ -723,8 +711,7 @@ class LegionWarbossNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         game = self.session(50899133)
         boss = self.add(game.engine, 'Legion Warboss')
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.trigger(game, boss)
         self.resolve_top(game)
         token, = self.goblins(game)
@@ -734,6 +721,5 @@ class LegionWarbossNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.until(game, lambda current: current.state.pending_decision.kind == 'combat.attackers'
                        or current.state.step == 'declare_attackers' and current.state.combat.attackers_declared)
             if not game.state.combat.attackers_declared:
-                result = game.act('pilot:A', {'action_id': 'attack', 'attackers': {}})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'attack', 'attackers': {}})
             self.assertFalse(game.state.combat.attackers)

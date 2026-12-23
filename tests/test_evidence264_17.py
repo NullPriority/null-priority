@@ -1,5 +1,6 @@
 """Target choices and special actions at the four-seat command boundary."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 
@@ -27,8 +28,7 @@ class CommandBoundaries(unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state), len(game.commands)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
 
     def test_final_pair_swap_keeps_asymmetric_shares(self):
@@ -39,18 +39,16 @@ class CommandBoundaries(unittest.TestCase):
         game.state.players["B"].mana_pool["R"] = 2
         f.prepare(game, mana={"R": 1, "C": 2})
         f.checkpoint(game)
-        cast = game.act("pilot:A", {
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": f.action(game, arc)["id"], "targets": ["B", "D"],
             "damage_allocation": {"B": 1, "D": 2}, "pay": "auto",
         })
-        self.assertTrue(cast.ok, cast.summary)
         f.cast(game, "B", copy, [game.state.stack[-1].ref])
         self.assertEqual("semantic.choice", f.resolve(game).kind)
         for pair in (["D", {"retain": 1}], ["B", "B"], ["D"]):
             self.reject(game, "B", {"action_id": "choose", "targets": pair})
         game = f.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "choose", "targets": ["D", "B"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "targets": ["D", "B"]})
         original, copied = game.state.stack
         self.assertEqual(["B", "D"], original.targets)
         self.assertEqual(["D", "B"], copied.targets)
@@ -74,8 +72,7 @@ class CommandBoundaries(unittest.TestCase):
         self.assertEqual("semantic.choice", f.resolve(game).kind)
         for extra in ({}, {"modes": ["mode_2"]}):
             self.reject(game, "C", {"action_id": "choose", "targets": [bear.ref], **extra})
-        result = game.act("pilot:C", {"action_id": "choose", "targets": [target]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "targets": [target]})
         self.assertEqual(["mode_1"], game.state.stack[-1].modes)
         self.assertIsNone(f.resolve(game))
         self.assertEqual(37, game.state.players["D"].life)
@@ -108,8 +105,7 @@ class CommandBoundaries(unittest.TestCase):
         f.checkpoint(game)
         command = {"action_id": "play-land:" + first.ref}
         self.reject(game, "B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("battlefield", game.state.cards[first.object_id].zone)
         self.assertEqual([], game.state.stack)
         self.assertEqual("A", game.state.priority_player)
@@ -146,8 +142,7 @@ class CommandBoundaries(unittest.TestCase):
         offer, = [a for a in actions if a.get("action") == "stage_cast_lifecycle" and a.get("card") == comet.ref]
         command = {"action_id": offer["id"], "pay": "auto"}
         self.reject(game, "B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         game = f.replay(game, load=True)
         self.assertEqual([parent.ref], [entry.ref for entry in game.state.stack])
         self.assertEqual("A", game.state.priority_player)
@@ -172,8 +167,7 @@ class CommandBoundaries(unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [a for a in actions if a.get("card") == room.ref and a.get("door") == "Rook Loft"]
         command = {"action_id": offer["id"], "pay": "auto"}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         f.resolve_room_abilities(game, "pilot:A")
         f.priority(game, "A")
         self.assertEqual([], game.state.stack)
@@ -206,8 +200,7 @@ class CommandBoundaries(unittest.TestCase):
         self.assertEqual("hand", game.state.cards[baloth.object_id].zone)
         f.resolve_top(game)
         offer = f.offer_for(game, "A", baloth, "suspend")
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual([], game.state.stack)
         self.assertEqual(5, game.state.cards[baloth.object_id].counters["time"])
         f.replay(game, load=True)

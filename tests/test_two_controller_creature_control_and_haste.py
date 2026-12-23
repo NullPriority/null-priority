@@ -1,5 +1,6 @@
 """Exercise Reins of Power through the two public creature sets and cleanup."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,16 +25,11 @@ VERSION_FIELD = "two_controller_creature_transfer_version"
 
 
 class TwoControllerCreatureControlAndHasteTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "two-controller-creatures.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/two-controller-creature-control-and-haste-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Reins of Power witness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="two-controller-creatures.sqlite3",
+        sources=("two-controller-creature-control-and-haste-cards.json",),
+        deck_name="Reins of Power witness",
+    )
 
     def source_program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -90,8 +87,7 @@ class TwoControllerCreatureControlAndHasteTests(InheritedNativeFixture, unittest
         for card in (spell, control, response):
             if card is not None:
                 self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 2})
         return game, spell, own, opposite, bystander, control, response
 
     def live(self, game, card):

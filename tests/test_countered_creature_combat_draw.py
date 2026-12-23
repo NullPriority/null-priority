@@ -1,5 +1,6 @@
 """Seal one public counter-at-combat fact and retain each original draw trigger."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.damage_source import DamageError, DamageSourceSnapshot
@@ -30,22 +32,15 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class CounteredCreatureCombatDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "countered-creature-combat-draw.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "nonartifact-nonblack-mass-destruction-cards.json",
-            fixtures / "countered-creature-combat-draw-cards.json",
-            fixtures / "creature-token-combat-draw-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Countered creature damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="countered-creature-combat-draw.sqlite3",
+        sources=(
+            "nonartifact-nonblack-mass-destruction-cards.json",
+            "countered-creature-combat-draw-cards.json",
+            "creature-token-combat-draw-cards.json",
+        ),
+        deck_name="Countered creature damage",
+    )
 
     def test_countered_creature_draw_requires_the_full_sealed_condition(self):
         record = self.db.lookup("Bred for the Hunt", fuzzy=False)
@@ -239,9 +234,7 @@ class CounteredCreatureCombatDrawTests(InheritedNativeFixture, unittest.TestCase
             self.add(game.engine, "Forest", seat="B", ref="crafter-fog-forest")
         for attacker in (first, second, bear):
             attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         return game, source, first, second, bear, tucked, fog_spell
 
     def test_crafter_draws_for_each_actual_creature_token_and_replays(self):
@@ -251,8 +244,7 @@ class CounteredCreatureCombatDrawTests(InheritedNativeFixture, unittest.TestCase
         self.until(game, lambda s: s.state.pending_decision.kind == "trigger.order" or self.trigger_count(s, source) == 2)
         if game.state.pending_decision.kind == "trigger.order":
             offered = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
-            outcome = game.act("pilot:A", {"action_id": "order", "triggers": offered})
-            self.assertTrue(outcome.ok, outcome.summary)
+            outcome = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": offered})
         items = [item for item in game.state.stack if item.source_object_id == source.object_id]
         self.assertEqual(2, len(items))
         self.assertEqual({(first.ref, "B", True), (second.ref, "C", True)}, {
@@ -296,9 +288,7 @@ class CounteredCreatureCombatDrawTests(InheritedNativeFixture, unittest.TestCase
         for attacker in (first, second, stripped, charged):
             attacker.acquired_control_turn_count = -1
             attacker.counters["charge" if attacker is charged else "+1/+1"] = 1
-        self.assert_closed(game, enchantment)
-        self.prepare(game, mana={"B": 1, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, enchantment, mana={"B": 1, "G": 1, "U": 1})
         self.cast_for(game, "A", enchantment)
         self.resolve_top(game)
         self.attack(game, [(first, "B"), (second, "C"), (stripped, "B"), (charged, "D")])
@@ -307,8 +297,7 @@ class CounteredCreatureCombatDrawTests(InheritedNativeFixture, unittest.TestCase
         self.until(game, lambda s: s.state.pending_decision.kind == "trigger.order" or self.trigger_count(s, enchantment) == 2)
         if game.state.pending_decision.kind == "trigger.order":
             offered = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
-            result = game.act("pilot:A", {"action_id": "order", "triggers": offered})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": offered})
         triggered = [item for item in game.state.stack if item.source_object_id == enchantment.object_id]
         self.assertEqual(2, len(triggered))
         self.assertEqual({(first.ref, "B", True), (second.ref, "C", True)}, {
@@ -327,14 +316,12 @@ class CounteredCreatureCombatDrawTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         hand_count = len(game.state.players["A"].zones["hand"])
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIn(tucked.object_id, game.state.players["A"].zones["hand"])
         for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
             self.assertNotIn(tucked.ref, json.dumps(game.packet(viewer, full=True)))
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual(hand_count + 1, len(game.state.players["A"].zones["hand"]))
         self.replay(game, load=True)

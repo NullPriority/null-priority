@@ -1,5 +1,7 @@
 """Nonlegendary graveyard targets and actual fixed entry-counter placement."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,22 +26,19 @@ REQUIRED = ("zone.reanimate.fixed_target", "zone.reanimate.entry_counters", "cou
 
 
 class NonlegendaryReanimationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "nonlegendary-reanimation.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "nonlegendary-reanimation-cards.json",
-            "attacking-card-entry-cards.json", "counter-prohibition-cards.json",
-            "state-qualified-zone-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Nonlegendary reanimation", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='nonlegendary-reanimation.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'nonlegendary-reanimation-cards.json',
+            'attacking-card-entry-cards.json',
+            'counter-prohibition-cards.json',
+            'state-qualified-zone-cards.json',
+        ),
+        deck_name='Nonlegendary reanimation',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_compiles_the_target_exclusion_and_the_existing_entry_counter_instruction(self):
         record = replace(query_record(ORACLE), type_line="Sorcery", mana_cost="{1}{B}")
@@ -76,8 +75,7 @@ class NonlegendaryReanimationTests(InheritedNativeFixture, unittest.TestCase):
     def start(self, game, *cards):
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 1})
 
     def test_cast_offers_only_eligible_own_cards_and_places_a_real_counter_during_entry(self):
         game = self.session(12264007)

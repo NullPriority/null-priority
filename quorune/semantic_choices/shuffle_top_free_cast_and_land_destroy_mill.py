@@ -38,6 +38,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -117,25 +118,21 @@ class UnexpectedResultsChoiceHandler:
                 revealed_ref = str(getattr(revealed_card, "ref", "") or "")
 
         if revealed_card is None:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="unexpected_results_empty_library"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    UnexpectedResultsIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        revealed_card_ref="",
-                        decision="empty_library",
-                        already_shuffled=already_shuffled,
-                        shuffle_seed=shuffle_seed,
-                        timing_ok=timing_ok,
-                        has_legal_targets=has_legal_targets,
-                        mandatory_additional_costs_paid=mandatory_additional_costs_paid,
-                        additional_costs=additional_costs,
-                        chosen_x=chosen_x,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="unexpected_results_empty_library",
+                intent=UnexpectedResultsIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    revealed_card_ref="",
+                    decision="empty_library",
+                    already_shuffled=already_shuffled,
+                    shuffle_seed=shuffle_seed,
+                    timing_ok=timing_ok,
+                    has_legal_targets=has_legal_targets,
+                    mandatory_additional_costs_paid=mandatory_additional_costs_paid,
+                    additional_costs=additional_costs,
+                    chosen_x=chosen_x,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -168,52 +165,42 @@ class UnexpectedResultsChoiceHandler:
                     f"{UNEXPECTED_RESULTS_NAME}: illegal decision {decision!r} "
                     f"(expected one of {legal_values})"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="unexpected_results_explicit_decision"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    UnexpectedResultsIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        revealed_card_ref=revealed_ref,
-                        decision=decision,
-                        already_shuffled=already_shuffled,
-                        shuffle_seed=shuffle_seed,
-                        timing_ok=timing_ok,
-                        has_legal_targets=has_legal_targets,
-                        mandatory_additional_costs_paid=mandatory_additional_costs_paid,
-                        additional_costs=additional_costs,
-                        chosen_x=0 if has_x else chosen_x,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="unexpected_results_explicit_decision",
+                intent=UnexpectedResultsIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    revealed_card_ref=revealed_ref,
+                    decision=decision,
+                    already_shuffled=already_shuffled,
+                    shuffle_seed=shuffle_seed,
+                    timing_ok=timing_ok,
+                    has_legal_targets=has_legal_targets,
+                    mandatory_additional_costs_paid=mandatory_additional_costs_paid,
+                    additional_costs=additional_costs,
+                    chosen_x=0 if has_x else chosen_x,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         # Nonland that cannot be cast (no legal targets, timing restriction, or
         # unpaid mandatory additional cost) remains on top of library.
         if not revealed_is_land and not castable:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="unexpected_results_cannot_cast_revealed_card"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    UnexpectedResultsIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        revealed_card_ref=revealed_ref,
-                        decision="leave_on_top",
-                        already_shuffled=already_shuffled,
-                        shuffle_seed=shuffle_seed,
-                        timing_ok=timing_ok,
-                        has_legal_targets=has_legal_targets,
-                        mandatory_additional_costs_paid=mandatory_additional_costs_paid,
-                        additional_costs=additional_costs,
-                        chosen_x=0 if has_x else chosen_x,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="unexpected_results_cannot_cast_revealed_card",
+                intent=UnexpectedResultsIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    revealed_card_ref=revealed_ref,
+                    decision="leave_on_top",
+                    already_shuffled=already_shuffled,
+                    shuffle_seed=shuffle_seed,
+                    timing_ok=timing_ok,
+                    has_legal_targets=has_legal_targets,
+                    mandatory_additional_costs_paid=mandatory_additional_costs_paid,
+                    additional_costs=additional_costs,
+                    chosen_x=0 if has_x else chosen_x,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -271,9 +258,7 @@ class UnexpectedResultsChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -296,33 +281,31 @@ class UnexpectedResultsChoiceHandler:
         chosen_x = _parse_optional_int(continuation_effect.get("chosen_x"))
         if has_x:
             chosen_x = 0
-        return SemanticChoiceCompletion(
-            intents=(
-                UnexpectedResultsIntent(
-                    controller=str(continuation_effect.get("controller") or ""),
-                    source_ref=str(continuation_effect.get("source_ref") or ""),
-                    revealed_card_ref=str(
-                        continuation_effect.get("revealed_card_ref") or ""
-                    ),
-                    decision=decision,
-                    already_shuffled=bool(
-                        continuation_effect.get("already_shuffled", False)
-                    ),
-                    shuffle_seed=str(continuation_effect.get("shuffle_seed") or ""),
-                    timing_ok=bool(continuation_effect.get("timing_ok", True)),
-                    has_legal_targets=bool(
-                        continuation_effect.get("has_legal_targets", True)
-                    ),
-                    mandatory_additional_costs_paid=bool(
-                        continuation_effect.get("mandatory_additional_costs_paid", True)
-                    ),
-                    additional_costs=_parse_additional_costs(
-                        continuation_effect.get("additional_costs")
-                    ),
-                    chosen_x=chosen_x,
-                    turn_sequence=_parse_optional_int(
-                        continuation_effect.get("turn_sequence")
-                    ),
+        return intent_completion(
+            intent=UnexpectedResultsIntent(
+                controller=str(continuation_effect.get("controller") or ""),
+                source_ref=str(continuation_effect.get("source_ref") or ""),
+                revealed_card_ref=str(
+                    continuation_effect.get("revealed_card_ref") or ""
+                ),
+                decision=decision,
+                already_shuffled=bool(
+                    continuation_effect.get("already_shuffled", False)
+                ),
+                shuffle_seed=str(continuation_effect.get("shuffle_seed") or ""),
+                timing_ok=bool(continuation_effect.get("timing_ok", True)),
+                has_legal_targets=bool(
+                    continuation_effect.get("has_legal_targets", True)
+                ),
+                mandatory_additional_costs_paid=bool(
+                    continuation_effect.get("mandatory_additional_costs_paid", True)
+                ),
+                additional_costs=_parse_additional_costs(
+                    continuation_effect.get("additional_costs")
+                ),
+                chosen_x=chosen_x,
+                turn_sequence=_parse_optional_int(
+                    continuation_effect.get("turn_sequence")
                 ),
             ),
         )
@@ -364,20 +347,14 @@ class DestroyTheEvidenceChoiceHandler:
         if not target_land_ref:
             legal_lands = legal_target_land_refs(host_or_query, controller)
             if not legal_lands:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(
-                        reason="destroy_the_evidence_no_legal_land"
-                    ),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        DestroyTheEvidenceIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_land_ref="",
-                            had_target=False,
-                            target_illegal=True,
-                        ),
+                return automatic_preparation(
+                    reason="destroy_the_evidence_no_legal_land",
+                    intent=DestroyTheEvidenceIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_land_ref="",
+                        had_target=False,
+                        target_illegal=True,
                     ),
                 )
             continuation = {
@@ -394,9 +371,6 @@ class DestroyTheEvidenceChoiceHandler:
                     field_name="target_land_ref",
                     legal_refs=legal_lands,
                     zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
                 ),
                 public_context=FrozenMap(
                     {
@@ -407,44 +381,32 @@ class DestroyTheEvidenceChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         target_card = _card_by_ref(host_or_query, target_land_ref)
         if target_illegal or not is_legal_target_land(
             host_or_query, controller, target_card
         ):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="destroy_the_evidence_target_illegal"
-                ),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    DestroyTheEvidenceIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_land_ref=target_land_ref,
-                        had_target=had_target,
-                        target_illegal=True,
-                    ),
-                ),
-            )
-
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="destroy_the_evidence_target_bound"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                DestroyTheEvidenceIntent(
+            return automatic_preparation(
+                reason="destroy_the_evidence_target_illegal",
+                intent=DestroyTheEvidenceIntent(
                     controller=controller,
                     source_ref=source_ref,
                     target_land_ref=target_land_ref,
                     had_target=had_target,
-                    target_illegal=False,
+                    target_illegal=True,
                 ),
+            )
+
+        return automatic_preparation(
+            reason="destroy_the_evidence_target_bound",
+            intent=DestroyTheEvidenceIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_land_ref=target_land_ref,
+                had_target=had_target,
+                target_illegal=False,
             ),
         )
 
@@ -465,15 +427,13 @@ class DestroyTheEvidenceChoiceHandler:
             raise SemanticChoiceError(
                 f"{DESTROY_THE_EVIDENCE_NAME}: illegal target land {chosen_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                DestroyTheEvidenceIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_land_ref=chosen_ref,
-                    had_target=True,
-                    target_illegal=False,
-                ),
+        return intent_completion(
+            intent=DestroyTheEvidenceIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_land_ref=chosen_ref,
+                had_target=True,
+                target_illegal=False,
             ),
         )
 

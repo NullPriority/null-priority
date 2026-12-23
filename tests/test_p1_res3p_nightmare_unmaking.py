@@ -1,4 +1,5 @@
 """P1 slice W18: Nightmare Unmaking (hand-size power comparison mass exile modal)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
@@ -34,18 +36,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class NightmareUnmakingTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "p1-res3p.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/p1-res3p-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "P1 W18 Nightmare Unmaking fixture",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="p1-res3p.sqlite3",
+        sources=("p1-res3p-cards.json",),
+        deck_name="P1 W18 Nightmare Unmaking fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -159,8 +154,7 @@ class NightmareUnmakingTests(InheritedNativeFixture, unittest.TestCase):
         huge = self.add(game.engine, "Hill Giant", seat="A")
         for card in (spell, zero, equal, bigger, huge):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2})
 
         self._cast_nightmare(game, spell, "mode_1")
         self.resolve_top(game)
@@ -184,8 +178,7 @@ class NightmareUnmakingTests(InheritedNativeFixture, unittest.TestCase):
         bigger = self.add(game.engine, "Centaur Courser", seat="B")
         for card in (spell, zero, equal, bigger):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2})
 
         self._cast_nightmare(game, spell, "mode_2")
         self.resolve_top(game)
@@ -208,8 +201,7 @@ class NightmareUnmakingTests(InheritedNativeFixture, unittest.TestCase):
         bear = self.add(game.engine, "Grizzly Bears", seat="B")
         for card in (disfigure, spell, ox, zero, bear):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 3})
 
         self.cast_for(game, "A", disfigure, [ox.ref])
         self.resolve_top(game)

@@ -1,4 +1,5 @@
 """Clue sacrifice and the original source's independent optional target."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -57,8 +58,7 @@ class SourceOptionalCreatureUnblockableTests(InheritedNativeFixture, unittest.Te
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool["U"] = 1
-        self.prepare(game, mana={"C": 4, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         clue, = [card for card in game.state.cards.values()

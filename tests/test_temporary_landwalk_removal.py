@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -142,8 +143,7 @@ class TemporaryLandwalkRemovalTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, aura)
             self.add(game.engine, "Mountain", ref="defending-mountain")
             self.add(game.engine, "Mountain", seat="B", ref="aura-payment-mountain")
-        self.prepare(game, active="B", actor="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B")
         if grant_mountainwalk:
             self.cast(game, "B", aura, [attacker.ref])
             self.assertIsNone(self.resolve(game))
@@ -199,8 +199,7 @@ class TemporaryLandwalkRemovalTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(60518213)
         land = self.add(game.engine, HAMMERHEIM)
         ordinary = self.add(game.engine, "Grizzly Bears", seat="C")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         offered = self.tap_offer(game, land, targeted=True)
         before = authoritative_state_hash(game.state)
         foreign = game.act("pilot:C", {"action_id": offered["id"], "targets": [ordinary.ref], "pay": "auto"})
@@ -216,9 +215,7 @@ class TemporaryLandwalkRemovalTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(60518214)
         land = self.add(game.engine, HAMMERHEIM)
         creature = self.add(game.engine, "Grizzly Bears")
-        self.assert_closed(game, land)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, land)
         removal = self.tap_offer(game, land, targeted=True)
         self.assertIn(creature.ref, removal["target_schema"]["legal_refs"])
         mana = self.tap_offer(game, land, targeted=False)

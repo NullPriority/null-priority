@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,27 +22,19 @@ class ConditionalStackCascadeNativeTests(InheritedNativeFixture, unittest.TestCa
     cheaper_spell = "Generic Bound Draw Loss"
     private_tail = "Generic Bound Growth"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "conditional-cascade.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / name for name in (
-                "bound-effect-program-cards.json",
-                "event-spell-copy-cards.json",
-                "fixed-public-zone-move-cards.json",
-                "recipient-control-cards.json",
-                "conditional-stack-cascade-cards.json",
-            )],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Conditional Cascade", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='conditional-cascade.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'event-spell-copy-cards.json',
+            'fixed-public-zone-move-cards.json',
+            'recipient-control-cards.json',
+            'conditional-stack-cascade-cards.json',
+        ),
+        deck_name='Conditional Cascade',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def seed_graveyard(self, game, seat, names, label):
         for index, name in enumerate(names):
@@ -74,8 +68,7 @@ class ConditionalStackCascadeNativeTests(InheritedNativeFixture, unittest.TestCa
         for card in (spell, copier, crypt):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 4, "R": 1, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 1, "G": 1, "U": 1})
         self.assertFalse(self.projected_cascade(game, spell.object_id))
         self.cast(game, "A", spell)
         occurrences = self.cascade_occurrences(game, spell)
@@ -112,8 +105,7 @@ class ConditionalStackCascadeNativeTests(InheritedNativeFixture, unittest.TestCa
                 self.seed_graveyard(game, "A", ["Grizzly Bears", "Murder", "Donate"] if qualifies
                                     else [self.plain_land] * 4, "actual-caster")
                 self.seed_graveyard(game, "B", [self.plain_land, "Grizzly Bears", "Murder", "Donate"], "opponent")
-                self.prepare(game, mana={"C": 2, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
                 self.cast(game, "A", source)
                 self.assertEqual(2 if qualifies else 1, len(self.cascade_occurrences(game, source)))
                 self.replay(game, load=True)

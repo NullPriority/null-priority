@@ -1,4 +1,5 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2b-c/h, 611.2c, 614.15: choose one current-target result."""
@@ -151,16 +152,13 @@ class CurrentTargetReplacementRuntimeTests(unittest.TestCase):
     advance = attachment_controls.AttachmentFollowupRuntimeTests.advance
     until = attachment_controls.AttachmentFollowupRuntimeTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-replacements.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/current-target-replacement-cards.json"], path)
-        cls.db = CardDatabase(path);cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current replacement witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='target-replacements.sqlite3',
+        sources=('bound-effect-program-cards.json', 'current-target-replacement-cards.json'),
+        deck_name='Current replacement witnesses',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

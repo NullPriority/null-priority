@@ -1,4 +1,5 @@
 """Batch 11 Wave 1: Intrusive Packbeast, Dwarven Patrol, Karplusan Wolverine, Flame Sweep."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -6,8 +7,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.damage_templates import fixed_damage_effect_template
 from quorune.compiler.fixed_homogeneous_target_sets import fixed_homogeneous_target_set_effect_template
@@ -20,19 +23,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class Batch11Wave1Tests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b11-w1.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/b11-w1-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Batch 11 Wave 1 fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="b11-w1.sqlite3",
+        sources=("b11-w1-cards.json",),
+        deck_name="Batch 11 Wave 1 fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -41,18 +36,10 @@ class Batch11Wave1Tests(InheritedNativeFixture, unittest.TestCase):
 
     def _assert_b11_w1_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=demoted,
-            capability_profile="commander_review",
+        assert_demoted_capability_blocks_card(
+            self, raw, record, capability_id,
+            lambda: CapabilityRegistry, lambda: compile_oracle_card,
         )
-        self.assertNotEqual("exact", ir.status, f"{record.name} should fail closed without {capability_id}")
-        self.assertTrue(ir.material_residuals)
 
     def test_b11_w1_cards_compile_exact_and_trusted_and_fail_closed(self):
         cases = (
@@ -106,8 +93,7 @@ class Batch11Wave1Tests(InheritedNativeFixture, unittest.TestCase):
         own_bear = self.add(game.engine, "Grizzly Bears", seat="A", ref="own-bear")
         opp_b = self.add(game.engine, "Grizzly Bears", seat="B", ref="opp-b")
         opp_c = self.add(game.engine, "Grizzly Bears", seat="C", ref="opp-c")
-        self.prepare(game, actor="A", active="A", mana={"W": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"W": 1, "C": 4})
 
         self.cast_for(game, "A", packbeast)
         self.resolve(game)
@@ -132,8 +118,7 @@ class Batch11Wave1Tests(InheritedNativeFixture, unittest.TestCase):
         patrol.tapped = True
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand", ref="red-bolt")
         ring = self.add(game.engine, "Sol Ring", zone="hand", ref="nonred-ring")
-        self.prepare(game, actor="A", active="A", mana={"R": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"R": 1, "C": 2})
 
         # Negative: casting a red spell does NOT untap Dwarven Patrol.
         cast_bolt = game.act("pilot:A", {"action_id": f"cast:{bolt.ref}", "pay": "auto", "targets": ["B"]})
@@ -158,8 +143,7 @@ class Batch11Wave1Tests(InheritedNativeFixture, unittest.TestCase):
                 wolverine.entered_battlefield_turn_sequence = -1
                 wolverine.acquired_control_turn_count = -1
                 blocker = self.add(game.engine, "Grizzly Bears", seat="B", ref="b-blocker")
-                self.prepare(game, actor="A", active="A", mana={})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
 
                 self.attack(game, [(wolverine, "B")])
                 self.until(game, lambda g: g.state.pending_decision and g.state.pending_decision.kind == "combat.blockers")
@@ -188,8 +172,7 @@ class Batch11Wave1Tests(InheritedNativeFixture, unittest.TestCase):
         opp_crow = self.add(game.engine, "Storm Crow", seat="B", ref="opp-crow")
         own_bear = self.add(game.engine, "Grizzly Bears", seat="A", ref="own-bear")
         opp_bear = self.add(game.engine, "Grizzly Bears", seat="B", ref="opp-bear")
-        self.prepare(game, actor="A", active="A", mana={"R": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"R": 1, "C": 2})
 
         self.cast_for(game, "A", sweep)
         self.resolve(game)

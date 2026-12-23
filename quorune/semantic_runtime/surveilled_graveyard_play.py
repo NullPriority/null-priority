@@ -14,6 +14,7 @@ Privacy and identity guarantees:
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -118,13 +119,11 @@ class SurveilledGraveyardEntry:
         return (self.object_id, self.logical_object_id, self.owner, self.turn_sequence)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": 1,
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "owner": self.owner,
-            "turn_sequence": self.turn_sequence,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            constants={'schema_version': 1},
+            order=('schema_version', 'object_id', 'logical_object_id', 'owner', 'turn_sequence'),
+        )
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> SurveilledGraveyardEntry:
@@ -156,18 +155,7 @@ class SurveilledGraveyardActionPlan:
     replay_hash: str
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "controller": self.controller,
-            "action_kind": self.action_kind,
-            "alternative_cost_kind": self.alternative_cost_kind,
-            "life_cost": self.life_cost,
-            "x_forced_zero": self.x_forced_zero,
-            "additional_costs": list(self.additional_costs),
-            "turn_sequence": self.turn_sequence,
-            "replay_hash": self.replay_hash,
-        }
+        return _value_record_to_dict(self, __class__, convert={'additional_costs': 'list'})
 
 
 def _read_entries_raw(stats: Mapping[str, Any]) -> list[SurveilledGraveyardEntry]:

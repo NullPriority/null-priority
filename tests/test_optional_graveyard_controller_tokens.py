@@ -1,5 +1,6 @@
 """Actual optional entry destruction credits only committed original graveyard outcomes."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -25,17 +27,12 @@ PROFILE = "commander_review"
 
 
 class OptionalGraveyardControllerTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-destruction.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/optional-graveyard-controller-token-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Optional destruction", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Forest", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="optional-destruction.sqlite3",
+        sources=("optional-graveyard-controller-token-cards.json",),
+        deck_name="Optional destruction",
+        land="Forest",
+    )
 
     def act(self, game, seat, command):
         result = game.act("pilot:" + seat, command)
@@ -50,8 +47,7 @@ class OptionalGraveyardControllerTokenTests(InheritedNativeFixture, unittest.Tes
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "G": 2})
 
     def enter(self, game, source):
         self.cast(game, "A", source)

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import ROOT  # noqa: F401
@@ -18,8 +19,7 @@ class VariableTests(_ProposalFixture, unittest.TestCase):
         source = self.add(host, "Drana, Kalastria Bloodchief")
         spell = self.add(host, "Hatred", zone="hand")
         target = self.add(host, "Generic Bound Body")
-        self.prepare(game, mana={"C": 3, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2})
         ability = next(a for a in host._activated_abilities(source) if a.chooses_activation_x)
         before = authoritative_state_hash(game.state)
         for activation in (True, False):

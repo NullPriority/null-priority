@@ -1,5 +1,6 @@
 """Protection on live sources, bound source facts and actual damage and SBA paths."""
 
+import scenario_protocol_fixture as scenario
 from types import SimpleNamespace
 import unittest
 
@@ -436,8 +437,7 @@ class ProtectionReplayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(borrowed.object_id, game.state.players["C"].zones["graveyard"])
         self.assertNotIn(borrowed.object_id, game.state.players["B"].zones["graveyard"])
         self.assertEqual("battlefield", game.state.cards[own.object_id].zone)
-        self.prepare(game, actor="B", active="B", mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"B": 1})
         offer = self.action(game, "B", other)
         self.assertNotIn("A", offer["target_schema"]["legal_refs"])
         self.assertIn("C", offer["target_schema"]["legal_refs"])

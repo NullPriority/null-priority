@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -139,11 +140,9 @@ class InteractionKernelTests(unittest.TestCase):
             "exile_cards": [pitch.ref],
         }
         before = authoritative_state_hash(session.state)
-        rejected = session.act("pilot:A", {**command, "exile_cards": [force.ref]})
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, session.act, "pilot:A", {**command, "exile_cards": [force.ref]})
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("exile", session.state.cards[pitch.object_id].zone)
         self.assertEqual(pitch_option["id"], session.state.stack[-1].context["cost_option"])
         for _ in range(4):
@@ -437,7 +436,7 @@ class InteractionKernelTests(unittest.TestCase):
         self.assertEqual([delayed.ref], [trigger.ref for trigger in matches])
         engine._start_trigger_batch(matches, after="grant_priority")
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -446,7 +445,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "The delayed Pact payment is not payable.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(engine.state.players["A"].in_game)
         self.assertEqual("B", engine.state.winner)
 
@@ -483,7 +481,7 @@ class InteractionKernelTests(unittest.TestCase):
         engine._start_trigger_batch(matches, after="grant_priority")
         self.resolve_top(engine)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -492,8 +490,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "The delayed Pact cost is payable.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(engine.state.players["A"].in_game)
         self.assertEqual(
             0, sum(engine.state.players["A"].mana_pool.values())
@@ -559,7 +555,7 @@ class InteractionKernelTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -568,8 +564,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "The delayed Pact payment is not payable.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(engine.state.players["A"].in_game)
         self.assertFalse(engine.state.game_over)
         elimination = next(
@@ -612,7 +606,7 @@ class InteractionKernelTests(unittest.TestCase):
         self.set_window(engine, "B")
         engine._cast("B", {"card": needle.ref})
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -621,7 +615,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "Name the visible activated-ability engine.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             "Sensei's Divining Top",
             needle.annotations["chosen_name"],
@@ -680,7 +673,7 @@ class InteractionKernelTests(unittest.TestCase):
         )
         self.assertEqual("graveyard", canker.zone)
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -689,7 +682,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "Increase the existing public charge counter.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, artifact.counters["charge"])
 
     def test_soul_guide_lantern_self_entry_target(self):
@@ -712,7 +704,7 @@ class InteractionKernelTests(unittest.TestCase):
         self.assertEqual(
             "semantic.target", engine.state.pending_decision.kind
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -721,7 +713,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "Exile the only legal graveyard card.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(engine)
         self.assertEqual("exile", grave_card.zone)
 
@@ -768,7 +759,7 @@ class InteractionKernelTests(unittest.TestCase):
         self.assertEqual("builtin:storm", storm_trigger.semantic_key)
         self.assertEqual(2, storm_trigger.context["copy_count"])
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -777,7 +768,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "Assign one storm copy to each exposed spell.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         copies = [
             item
             for item in engine.state.stack

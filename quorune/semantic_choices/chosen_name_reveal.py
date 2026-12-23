@@ -14,6 +14,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _validate_stage(effect, actor):
@@ -63,10 +64,11 @@ def materialize_resolving_library_names(host, item, actor, effect):
 
 
 def _advance(effect, *, intents=(), **following):
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect), preparation_intents=intents,
-        auto_continue=AutoContinue(reason="Continue the ordered named library reveal.",
-                                   prepend_effects=(FrozenMap({**effect, **following}),) if following else ()),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=intents,
+        reason="Continue the ordered named library reveal.",
+        prepend_effects=(FrozenMap({**effect, **following}),) if following else (),
     )
 
 
@@ -120,12 +122,10 @@ def prepare_chosen_name_reveal(effect, context):
     try:
         stage = _validate_stage(effect, context.actor)
         if stage is None:
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="Choose a Magic card name.",
-                    choice=ScalarChoice(field_name="card_name", value_type="card_name", nonempty=True),
-                    public_context=FrozenMap({"stack": context.stack_ref, "operation": REVEAL_UNTIL_OPERATION}),
-                ),
+            return requested_preparation(
+                prompt="Choose a Magic card name.",
+                choice=ScalarChoice(field_name="card_name", value_type="card_name", nonempty=True),
+                public_context=FrozenMap({"stack": context.stack_ref, "operation": REVEAL_UNTIL_OPERATION}),
                 continuation_effect=FrozenMap(effect),
             )
         if stage == "initial_exile":
@@ -148,8 +148,8 @@ def complete_chosen_name(continuation, response, query):
     name = query.canonical_card_name(submitted.strip()) if isinstance(submitted, str) else None
     if name is None:
         raise SemanticChoiceError("Choose an existing Magic card name")
-    return SemanticChoiceCompletion(
-        intents=(RecordChoiceIntent(actor, "card.name.chosen", f"{actor} chose {name}.",
-                                    FrozenMap({"card_name": name})),),
+    return intent_completion(
+        intent=RecordChoiceIntent(actor, "card.name.chosen", f"{actor} chose {name}.",
+                                    FrozenMap({"card_name": name})),
         prepend_effects=(FrozenMap({**effect, "_stage": "initial_exile", "_chosen_name": name}),),
     )

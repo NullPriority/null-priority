@@ -1,4 +1,5 @@
 """Pinned qualified death-cast permissions use departure facts, never current zones."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 import unittest
@@ -269,8 +270,7 @@ class QualifiedGraveyardCastNativeTests(DeathCastPermissionFixture,unittest.Test
         from quorune.record import authoritative_state_hash
         s=self.session(400721100);source=self.add(s.engine,'Ebondeath, Dracolich',zone='graveyard')
         body=self.add(s.engine,'Grizzly Bears',seat='B');removal=self.add(s.engine,'Lightning Bolt',zone='hand')
-        self.assert_closed(s,source)
-        self.prepare(s,actor='A',active='B',mana={'R':1,'C':2,'B':2});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, actor='A', active='B', mana={'R':1,'C':2,'B':2})
         def offered():
             self.priority(s,'A')
             return [r for r in s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if r.get('card')==source.ref]
@@ -393,8 +393,7 @@ class QualifiedDeathRiderNativeTests(DeathCastPermissionFixture,unittest.TestCas
         s=self.session(400721200);source=self.add(s.engine,'Undead Sprinter',zone='graveyard')
         body=self.add(s.engine,'Grizzly Bears',seat='B');bolt=self.add(s.engine,'Lightning Bolt',zone='hand')
         private=self.add(s.engine,'Counterspell',seat='C',zone='hand',ref='qualified-death-private-c')
-        self.assert_closed(s,source)
-        self.prepare(s,mana={'B':1,'R':2});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'B':1,'R':2})
         def offered():
             self.priority(s,'A')
             return next((a for a in s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if a.get('card')==source.ref),None)

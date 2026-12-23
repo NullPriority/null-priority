@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -9,7 +10,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import DB_PATH, keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.entry_state_templates import static_entry_state_handler
@@ -31,26 +34,14 @@ from quorune.targets import TargetGroup
 
 
 def _record(text: str, *, name: str = "Typed Entry Fixture") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000614012",
         name=name,
         mana_cost="",
         mana_value=0,
         type_line="Land",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
         produced_mana=("G",),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -233,15 +224,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def add_card(
         self,
@@ -565,8 +548,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
             for action in self.legal_actions(session)
             if action["id"] == f"play-land:{land.ref}"
         )
-        played = session.act("pilot:A", {"action_id": land_action["id"]})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": land_action["id"]})
         self.assertEqual("battlefield", land.zone)
         self.assertEqual("Age-Graced Chapel", land.active_face)
         self.assertTrue(land.tapped)
@@ -577,7 +559,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
             if action["id"] == f"cast:{aura.ref}"
         )
         self.assertIn(target.ref, cast_action["target_schema"]["legal_refs"])
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": cast_action["id"],
@@ -586,7 +568,6 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
                 "payment": {"W": 5},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
         engine.state.priority_player = None
@@ -727,15 +708,13 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
             if action["id"] == action_id
         )
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": [target.ref]},
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.assertTrue(ruins.tapped)
         for seat in engine.seats:
-            passed = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual(1, target.counters.get("+1/+1", 0))
 
     def test_modal_land_face_entry_still_loses_its_printed_tap_rule_under_blood_moon(self):
@@ -747,8 +726,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         self.assertIsNone(land.active_face)
         session.initial_checkpoint=checkpoint_envelope(engine.state)
         session.commands.clear();session.decisions.clear()
-        result=session.act('pilot:A',{'action_id':'play-land:'+land.ref})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'play-land:'+land.ref})
         current=session.state.cards[land.object_id]
         self.assertEqual('Age-Graced Chapel',current.active_face)
         self.assertFalse(current.tapped)
@@ -786,10 +764,9 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         self.stage_main(engine)
         self.issue_priority(engine)
 
-        played = session.act(
+        played = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": f"play-land:{land.ref}"}
         )
-        self.assertTrue(played.ok, played.summary)
         self.assertEqual("Fell Mire", land.active_face)
         self.assertTrue(land.tapped)
 
@@ -800,7 +777,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         )
         self.assertIn("target_schema", cast_action, cast_action)
         self.assertIn(target.ref, cast_action["target_schema"]["legal_refs"])
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": cast_action["id"],
@@ -809,7 +786,6 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
                 "payment": {"B": 4},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("stack", spell.zone)
         engine.move_card(target.object_id, "hand", log=False)
         engine.permissions.invalidate_current()
@@ -847,15 +823,13 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         )
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A", {"action_id": f"cast:{card.ref}"}
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        played = session.act(
+        played = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": f"play-land:{card.ref}"}
         )
-        self.assertTrue(played.ok, played.summary)
         self.assertEqual("battlefield", card.zone)
         self.assertEqual("Agadeem, the Undercrypt", card.active_face)
         self.assertTrue(card.tapped)
@@ -932,19 +906,16 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         priority = session.engine.permissions.capability_for("pilot:A")
         before = authoritative_state_hash(session.state)
         command = {"action_id": f"play-land:{land.ref}"}
-        refused = session.act("pilot:A", {**command, "pay_life": True})
-        self.assertFalse(refused.ok)
+        refused = scenario.rejected_action_without_message(self, session.act, "pilot:A", {**command, "pay_life": True})
         self.assertIn("Cannot pay more life", refused.summary)
         self.assertEqual("priority", session.state.pending_decision.kind)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual(priority.token, session.engine.permissions.capability_for("pilot:A").token)
 
-        accepted = session.act("pilot:A", {**command, "pay_life": False})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {**command, "pay_life": False})
         self.assertEqual("replacement.order", session.state.pending_decision.kind)
         option = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"][0]["id"]
-        entry = session.act("pilot:A", {"action_id": "choose", "replacement": option})
-        self.assertTrue(entry.ok, entry.summary)
+        entry = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "replacement": option})
         self.assertEqual("battlefield", session.state.cards[land.object_id].zone)
         self.assertEqual(1, session.state.players["A"].life)
         with tempfile.TemporaryDirectory() as directory:
@@ -985,8 +956,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
             recovered = CommanderSession.load(self.db, record)
             choose = {"action_id": "choose", "replacement": SKIP_UNAVAILABLE_LAND_ENTRY_PAYMENT}
             self.assertFalse(recovered.act("pilot:B", choose).ok)
-            accepted = recovered.act("pilot:A", choose)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, recovered.act, "pilot:A", choose)
             self.assertEqual("replacement.order", recovered.state.pending_decision.kind)
             choices = recovered.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
             self.assertNotIn(SKIP_UNAVAILABLE_LAND_ENTRY_PAYMENT, [choice["id"] for choice in choices])
@@ -1027,8 +997,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         land = engine.state.cards[land.object_id]
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertEqual(["A"], engine.state.pending_decision.actors)
@@ -1040,11 +1009,10 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         self.assertNotIn("priority_response", json.dumps(projected_a))
         self.assertEqual("hand", land.zone)
         selected = projected_a["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "replacement": selected},
         )
-        self.assertTrue(result.ok, result.summary)
         land = engine.state.cards[land.object_id]
         self.assertEqual("battlefield", land.zone)
         with tempfile.TemporaryDirectory() as temporary:
@@ -1254,8 +1222,7 @@ class ChosenBasicLandEntryTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        played = session.act(f"pilot:{seat}", {"action_id": f"play-land:{land.ref}"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": f"play-land:{land.ref}"})
         return land.object_id
 
     def options(self, session, seat="A"):
@@ -1308,8 +1275,7 @@ class ChosenBasicLandEntryTests(unittest.TestCase):
         self.assertNotIn("basic", supertypes)
         mana = [row for row in self.legal_actions(session) if row.get("source") == land.ref]
         self.assertEqual(1, len(mana), mana)
-        spent = session.act("pilot:A", {"action_id": mana[0]["id"]})
-        self.assertTrue(spent.ok, spent.summary)
+        spent = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": mana[0]["id"]})
         self.assertEqual(1, engine.state.players["A"].mana_pool["U"])
         self.assertTrue(engine.state.cards[object_id].tapped)
         self.replay_entry(session)

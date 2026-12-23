@@ -1,4 +1,6 @@
 """Original Scarab God commands with explicit public graveyard copy facts."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -26,17 +28,12 @@ FIXTURE = ROOT / "tests/fixtures/graveyard-exile-copy-zombie-cards.json"
 
 
 class GraveyardExileCopyZombieTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "graveyard-exile-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Graveyard exile copy", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='graveyard-exile-copy.sqlite3',
+        sources=('bound-effect-program-cards.json', 'graveyard-exile-copy-zombie-cards.json'),
+        deck_name='Graveyard exile copy',
+        land='Generic Bound Plains',
+    )
 
     def world(self, seed):
         game = self.session(seed)
@@ -105,8 +102,7 @@ class GraveyardExileCopyZombieTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, land, ref=f"scarab-upkeep-mana-{index}")
         for card in (target, foreign_zombie, invalid):
             self.assert_closed(game, card)
-        self.prepare(game, actor="D", active="D", mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="D", active="D", mana={})
         self.until_own_upkeep_trigger(game)
         upkeep, = game.state.stack
         self.assertEqual(source.object_id, upkeep.source_object_id)

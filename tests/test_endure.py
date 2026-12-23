@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -78,22 +80,19 @@ class SourceEndureRuntimeTests(unittest.TestCase):
     replay = Witnesses.replay
     assert_normal_admission = Witnesses.assert_normal_admission
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "endure.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/counter-prohibition-cards.json",
-            ROOT / "tests/fixtures/counter-replacement-cards.json",
-            ROOT / "tests/fixtures/endure-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Endure", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 16),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='endure.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'counter-prohibition-cards.json',
+            'counter-replacement-cards.json',
+            'endure-cards.json',
+        ),
+        deck_name='Endure',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=16,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -108,8 +107,7 @@ class SourceEndureRuntimeTests(unittest.TestCase):
         }
         if payment is not None:
             command.update(pay="manual", payment=payment)
-        result = session.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, f"pilot:{seat}", command)
 
     def _advance(self, session, predicate):
         for _ in range(24):
@@ -181,8 +179,7 @@ class SourceEndureRuntimeTests(unittest.TestCase):
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 if not branching:
                     session = self.replay(session, load=True)
-                paid = session.act("pilot:B", command)
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, session.act, "pilot:B", command)
                 if branching:
                     self.assertEqual("replacement.order", session.state.pending_decision.kind)
                     self.assertIs(session.state.pending_decision.continuation["counter_intent"]["effect_generated"], False)
@@ -224,8 +221,7 @@ class SourceEndureRuntimeTests(unittest.TestCase):
         self.assertNotEqual(old_incarnation, current.logical_object_id)
         self.assertEqual("A", current.controller)
         self.assertEqual(["pilot:A"], session.pending_principals())
-        paid = session.act("pilot:A", {"action_id": "choose", "choice": "counters"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "counters"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(1, session.state.cards[source.object_id].counters["+1/+1"])
         spirit, = self._tokens(session)
@@ -280,8 +276,7 @@ class SourceEndureRuntimeTests(unittest.TestCase):
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertEqual(39, session.state.players["A"].life)
         self.assertEqual([], self._tokens(session))
-        declined = session.act("pilot:A", {"action_id": "choose", "choice": "spirit"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "spirit"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(0, session.state.cards[source.object_id].counters.get("+1/+1", 0))
         spirit, = self._tokens(session)

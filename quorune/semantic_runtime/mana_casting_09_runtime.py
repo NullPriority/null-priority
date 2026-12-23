@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_03 import shared_is_legal_battlefield_creature_d5
 from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 as _move_card_to_graveyard
 from .semantic_runtime_helpers_02 import shared_ensure_stats_dict_ccdd921b as _ensure_stats_dict
 from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 
 # === p2_b5_57_runtime ===
@@ -682,13 +683,7 @@ def bind_p2_b5_57_effect(
     op = raw_effect.get("op")
     if op not in P2_B5_57_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     return bound
 
 
@@ -1347,13 +1342,7 @@ def bind_p2_b6_12_effect(
     op = raw_effect.get("op")
     if op not in P2_B6_12_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     if op in (BLACK_SUNS_TWILIGHT_OP, BLACK_SUNS_TWILIGHT_REANIMATE_OP):
         bound["x_value"] = resolve_x_value(item, raw_effect)
     return bound

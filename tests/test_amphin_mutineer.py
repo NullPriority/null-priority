@@ -1,5 +1,6 @@
 """Amphin binds the legal non-Salamander target and its controller."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from dataclasses import replace
@@ -42,11 +43,7 @@ class AmphinMutineerTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "amphin-mutineer.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(AMPHIN, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Amphin Mutineer', land='Generic Bound Plains')
 
     def test_amphin_mutineer_ignores_salamanders_and_compensates_the_legal_targets_controller(self):
         for leaves in (False, True):

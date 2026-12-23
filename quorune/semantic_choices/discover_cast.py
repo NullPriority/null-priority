@@ -13,6 +13,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .model import (AutoContinue,CastOrDeclineChoice,SemanticChoiceCompletion,SemanticChoiceError,
     SemanticChoicePreparation,SemanticChoiceRequest)
+from .model import automatic_preparation, requested_preparation
 
 
 def _finish_effect(actor,progress):
@@ -93,10 +94,12 @@ class DiscoverCastChoiceHandler:
         progress = _progress(effect, context.actor, context.query, finishing=finishing,
                              stack_ref=context.stack_ref, stack_controller=context.stack_controller)
         if finishing:
-            return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
-                preparation_intents=(DiscoverCleanupIntent(context.actor,context.stack_ref,progress),),
-                auto_continue=AutoContinue(reason='The Discover procedure completed; resume the enclosing instruction.',
-                    committed_effects_from_result=0 if progress.recorded_card is not None else None))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=DiscoverCleanupIntent(context.actor,context.stack_ref,progress),
+                reason='The Discover procedure completed; resume the enclosing instruction.',
+                committed_effects_from_result=0 if progress.recorded_card is not None else None,
+            )
         if self.operation not in EXILE_CAST_CHOICE_OPERATIONS:
             raise SemanticChoiceError('Unknown resolving exile-cast choice operation')
         options=tuple(context.query.authorized_cast_options())
@@ -110,8 +113,12 @@ class DiscoverCastChoiceHandler:
                 reason = "The exiled cards go to the bottom of your library in a random order."
             elif progress.nonland_cast_limit is not None:
                 reason = "The exiled card goes to hand."
-            return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
-                preparation_intents=intents, auto_continue=AutoContinue(reason=reason, prepend_effects=finish))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=intents,
+                reason=reason,
+                prepend_effects=finish,
+            )
         if progress.private_search_parent is not None:
             prompt = 'Cast the searched card without paying its mana cost, or put it into your hand?'
         elif progress.supplier is not None or progress.name_scan is not None:
@@ -126,12 +133,14 @@ class DiscoverCastChoiceHandler:
             prompt = "Cast the exiled card for energy equal to the spell's mana value, or leave it exiled?"
         else:
             prompt = 'Cast the exiled card without paying its mana cost, or leave it exiled?'
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(
+        return requested_preparation(
             prompt=prompt,
-            choice=CastOrDeclineChoice(options),public_context=FrozenMap({'stack':context.stack_ref,
-                'operation':self.operation,'card':progress.candidate_ref,'cast_options':list(options)})),
+            choice=CastOrDeclineChoice(options),
+            public_context=FrozenMap({'stack':context.stack_ref,
+                'operation':self.operation,'card':progress.candidate_ref,'cast_options':list(options)}),
             continuation_effect=FrozenMap({**effect,'_choice_actor':context.actor,'_stack_ref':context.stack_ref,
-                '_options_fingerprint':discover_options_fingerprint(options)}))
+                '_options_fingerprint':discover_options_fingerprint(options)}),
+        )
 
     def complete(self,continuation,response,query):
         effect=continuation.effect

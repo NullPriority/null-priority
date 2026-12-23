@@ -1,6 +1,7 @@
 """B3-w11 tests: CR 613.7h planar clock wiring, CR 702.24b, CR 702.103d, and CR 702.195c."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -483,9 +484,7 @@ class B3w11Cr702195cEnduringStoryOrderingTests(InheritedNativeFixture, unittest.
         self.add(engine, "B3w11 Relic Two", ref="relic-2")
         body = self.add(engine, "Generic Bound Body", ref="ally-body")
         fili = self.add(engine, "Fíli the Pathfinder", zone="hand")
-        self.assert_closed(game, fili)
-        self.prepare(game, mana={"C": 3, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, fili, mana={"C": 3, "W": 1})
         self.assertFalse(has_story(game.state.players["A"]))
         base_power = engine._numeric_stat(body.object_id, "power")
 
@@ -520,9 +519,7 @@ class B3w11Cr702195cEnduringStoryOrderingTests(InheritedNativeFixture, unittest.
         self.add(engine, "B3w11 Relic One", ref="relic-1")
         body = self.add(engine, "Generic Bound Body", ref="ally-body")
         fili = self.add(engine, "Fíli the Pathfinder", zone="hand")
-        self.assert_closed(game, fili)
-        self.prepare(game, mana={"C": 3, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, fili, mana={"C": 3, "W": 1})
         base_power = engine._numeric_stat(body.object_id, "power")
 
         observed = []

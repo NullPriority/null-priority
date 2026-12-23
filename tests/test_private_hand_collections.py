@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 400.7/603.6a/608.2c-d: one private choice, one entry batch."""
@@ -221,13 +222,11 @@ class PrivateHandCollectionRuntimeTests(unittest.TestCase):
     def cast(self, session, source, mana):
         action = self.ready(session, source, mana)
         self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         return self.resolve(session)
 
     def choose(self, session, refs):
-        result = session.act("pilot:A", {"action_id": "choose", "cards": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": refs})
         return self.resolve(session)
 
     def settle(self, session):
@@ -238,8 +237,7 @@ class PrivateHandCollectionRuntimeTests(unittest.TestCase):
             self.assertEqual("trigger.order", decision.kind)
             refs = [item.ref for batch in session.state.pending_trigger_batches for item in batch.items]
             principal, = session.pending_principals()
-            result = session.act(principal, {"action_id": "order", "triggers": refs})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "order", "triggers": refs})
         self.fail("Collection consequences did not settle")
 
     def ghalta_batch(self, seed):
@@ -358,8 +356,7 @@ class PrivateHandCollectionRuntimeTests(unittest.TestCase):
         self.assertEqual(1, session.state.cards[source.object_id].counters.get("divinity", 0))
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(0, session.state.cards[source.object_id].counters.get("divinity", 0))
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.choose(session, [entrant.ref])
@@ -374,8 +371,7 @@ class PrivateHandCollectionRuntimeTests(unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row["id"] == "activate:" + source.ref + ":ab3")
         self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("hand", session.state.cards[entrant.object_id].zone)
         self.assertTrue(session.state.stack)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -511,8 +507,7 @@ class PrivateHandCollectionRuntimeTests(unittest.TestCase):
         hand_count = len(session.state.players["A"].zones["hand"])
         library = tuple(session.state.players["A"].zones["library"])
         self.checkpoint(session)
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual("battlefield", session.state.cards[opponent.object_id].zone)
         self.assertEqual("hand", session.state.cards[card_to_enter.object_id].zone)
@@ -540,8 +535,7 @@ class PrivateHandCollectionRuntimeTests(unittest.TestCase):
                                 [first.ref, lost.ref, foreign.ref]):
             self.assertFalse(session.act("pilot:A", {**command, "targets": invalid_targets}).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
 
         for _ in range(4):
             if session.state.priority_player == "B":
@@ -549,10 +543,9 @@ class PrivateHandCollectionRuntimeTests(unittest.TestCase):
             passed = session.act(session.pending_principals()[0], {"action_id": "pass"})
             self.assertTrue(passed.ok, passed.summary)
         self.assertEqual("B", session.state.priority_player)
-        accepted = session.act("pilot:B", {
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", {
             "action_id": f"cast:{response.ref}", "targets": [lost.ref], "pay": "auto",
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual("hand", session.state.cards[first.object_id].zone)

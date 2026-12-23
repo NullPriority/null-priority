@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -25,17 +26,12 @@ WANDERER = "The Eternal Wanderer"
 
 
 class EternalWandererTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "eternal-wanderer.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/owner-timed-loyalty-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Wanderer loyalty", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 35),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="eternal-wanderer.sqlite3",
+        sources=("owner-timed-loyalty-cards.json",),
+        deck_name="Wanderer loyalty",
+        land_count=35,
+    )
 
     def card(self, game, original):
         return game.state.cards[original.object_id]

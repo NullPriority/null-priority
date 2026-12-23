@@ -1,4 +1,5 @@
 """Temporary creature copy sets bind one public snapshot and the current recipient set."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -105,8 +106,7 @@ class TemporaryCreatureCopySetTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _reject(self, game, command, actor="A"):
         before = authoritative_state_hash(game.state)

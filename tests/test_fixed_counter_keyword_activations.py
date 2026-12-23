@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -809,12 +810,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": [target.ref]},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", source.zone)
         self.assertEqual(
             mana_before - 2,
@@ -850,11 +849,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         action_id = f"activate:{source.ref}:{ability.ability_id}"
         self.assertNotIn(action_id, self.action_ids(insufficient))
         before = authoritative_state_hash(insufficient.state)
-        result = insufficient.act(
+        result = scenario.rejected_action_without_message(self, insufficient.act,
             "pilot:A",
             {"action_id": action_id, "targets": [target.ref]},
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(insufficient.state))
         self.assertEqual("hand", source.zone)
 
@@ -871,11 +869,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         self.assertIn(stale_action, self.action_ids(stale))
         stale.engine.move_card(stale_source.object_id, "graveyard", log=False)
         stale_before = authoritative_state_hash(stale.state)
-        result = stale.act(
+        result = scenario.rejected_action_without_message(self, stale.act,
             "pilot:A",
             {"action_id": stale_action, "targets": [stale_target.ref]},
         )
-        self.assertFalse(result.ok)
         self.assertEqual(stale_before, authoritative_state_hash(stale.state))
 
         malformed_spec = compile_fixed_counter_keyword_ability(
@@ -953,8 +950,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
                 }
                 if ability.target_schema is not None:
                     response["targets"] = [target.ref]
-                result = session.act("pilot:A", response)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", response)
                 if ability.tap_source:
                     self.assertTrue(source.tapped)
                 if ability.discard_source:
@@ -972,11 +968,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         )
         engine = session.engine
         before = sum(engine.state.players["A"].mana_pool.values())
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": f"activate:{source.ref}:{ability.ability_id}",
             "targets": [target.ref],
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("exile", source.zone)
         self.assertEqual(before - 6, sum(engine.state.players["A"].mana_pool.values()))
         self.assertEqual(0, target.counters.get("+1/+1", 0))
@@ -1017,11 +1012,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         )
         state = session.engine.state
         before = authoritative_state_hash(state)
-        result = session.act("pilot:A", {
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
             "action_id": f"activate:{source.ref}:{ability.ability_id}",
             "targets": ["B"],
         })
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(session.engine.state))
         self.assertEqual("graveyard", session.engine.state.cards[source.object_id].zone)
 
@@ -1077,14 +1071,13 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{source.ref}:{ability.ability_id}",
                 "targets": [target.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(session, lambda: not engine.state.stack)
         self.assertEqual("exile", source.zone)
         self.assertEqual(5, target.counters.get("+1/+1", 0))
@@ -1105,11 +1098,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             source_zone="battlefield",
             ref="A-level-departure",
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{source.ref}:{ability.ability_id}"},
         )
-        self.assertTrue(result.ok, result.summary)
         engine.move_card(source.object_id, "hand", log=False)
         engine.move_card(
             source.object_id,
@@ -1130,14 +1122,13 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             ref="A-reinforce-rejected",
         )
         before = authoritative_state_hash(engine.state)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{source.ref}:{ability.ability_id}",
                 "targets": ["B"],
             },
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", source.zone)
 
@@ -1198,14 +1189,13 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         before_mana = sum(engine.state.players["A"].mana_pool.values())
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{source.ref}:{ability.ability_id}",
                 "targets": [target.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", session.state.pending_decision.kind)
         self.assertEqual("hand", source.zone)
         self.assertFalse(engine.state.stack)
@@ -1259,11 +1249,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{source.ref}:{ability.ability_id}"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(
             session,
             lambda: session.state.pending_decision is not None
@@ -1309,14 +1298,13 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
                 reason="activation zone-cost mutation witness",
             )
             self.prepare_priority(session)
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": f"activate:{source.ref}:{ability.ability_id}",
                     "targets": [target.ref],
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual(
                 "replacement.order",
                 session.state.pending_decision.kind,

@@ -1,5 +1,6 @@
 """Actual attached planeswalker, loyalty, combat, and replay witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,23 +25,17 @@ NAME = "The Aetherspark"
 
 
 class EquippedPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-planeswalker.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/equipped-color-upkeep-counter-cards.json",
-            ROOT / "tests/fixtures/equipped-planeswalker-cards.json",
-            ROOT / "tests/fixtures/resolution-mana-choice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Equipped planeswalker",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="equipped-planeswalker.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "equipped-color-upkeep-counter-cards.json",
+            "equipped-planeswalker-cards.json",
+            "resolution-mana-choice-cards.json",
+        ),
+        deck_name="Equipped planeswalker",
+        land="Generic Bound Plains",
+    )
 
     def activate(self, game, source, delta, targets=()):
         self.priority(game, "A")
@@ -87,8 +83,7 @@ class EquippedPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, "Plains", seat="B")
                 self.add(game.engine, "Island", seat="B")
                 self.add(game.engine, "Wastes", seat="B")
-                self.prepare(game, mana={"C": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 4})
                 self.cast_for(game, "A", source)
                 self.resolve_top(game)
                 self.assertEqual(4, game.state.cards[source.object_id].counters["loyalty"])
@@ -116,8 +111,7 @@ class EquippedPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase):
         body.acquired_control_turn_count = -1
         blocker.acquired_control_turn_count = -1
         source.counters["loyalty"] = 4
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.activate(game, source, 1, (body.ref,))
         self.resolve_top(game)
         self.attack(game, [(body, "C")])
@@ -144,8 +138,7 @@ class EquippedPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Mountain")
         attacker.acquired_control_turn_count = -1
         source.counters["loyalty"] = 4
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, source.ref)])
         self.cast_for(game, "A", spell, [source.ref, recipient.ref])
         self.resolve_top(game)
@@ -161,8 +154,7 @@ class EquippedPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase):
         source.counters["loyalty"] = 4
         attach_objects(game.state.cards, source, attacker,
                        source_timestamp=source.zone_timestamp, players=game.state.players)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda session: (
             session.state.active_player == "B" and session.state.pending_decision.kind == "combat.attackers"
         ))
@@ -178,8 +170,7 @@ class EquippedPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(2511740)
         source = self.add(game.engine, NAME)
         source.counters["loyalty"] = 10
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.activate(game, source, -10)
         self.assertTrue(game.state.stack)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))

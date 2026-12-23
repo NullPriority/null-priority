@@ -1,4 +1,5 @@
 """P1 slice W18 Wave 4: Hero of Bretagard (exiling_controller + hand/battlefield exile batch trigger)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -138,8 +139,7 @@ class HeroOfBretagardTests(InheritedNativeFixture, unittest.TestCase):
         begin_pending_trigger_batch(game.engine)
         self.assertEqual(1, len(game.state.stack))
         self.assertEqual(2, game.state.stack[-1].context["count"])
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.resolve_top(game)
         self.assertEqual(2, game.state.cards[hero.object_id].counters.get("+1/+1", 0))
         expected_hash = authoritative_state_hash(game.state)

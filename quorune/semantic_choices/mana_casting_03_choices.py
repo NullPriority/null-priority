@@ -24,6 +24,7 @@ from ..semantic_runtime.mana_casting_04_runtime import (
     TheFiveDoctorsMoveIntent,
     is_doctor_card_row,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -63,6 +64,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
 from ..semantic_runtime.mana_casting_09_runtime import (
     ALANIA_CAPABILITY,
@@ -244,12 +246,9 @@ class PrisonersDilemmaSecretChoiceHandler:
         active = set(context.query.active_seats)
         active_opponents = tuple(seat for seat in order if seat in active)
         if not active_opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No active opponents remain to choose for Prisoner's Dilemma.",
-                ),
+                reason="No active opponents remain to choose for Prisoner's Dilemma.",
             )
         if next_opponent is None:
             outcome, per_seat, prepend = _prisoners_dilemma_damage_plan(
@@ -271,14 +270,11 @@ class PrisonersDilemmaSecretChoiceHandler:
                     }
                 ),
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(reveal,),
-                auto_continue=AutoContinue(
-                    reason="All secret choices for Prisoner's Dilemma have been revealed.",
-                    prepend_effects=prepend,
-                ),
+                intent=reveal,
+                reason="All secret choices for Prisoner's Dilemma have been revealed.",
+                prepend_effects=prepend,
             )
 
         continuation = FrozenMap(
@@ -294,24 +290,22 @@ class PrisonersDilemmaSecretChoiceHandler:
                 "_choices": choices,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{PRISONERS_DILEMMA_NAME} — Secretly choose silence or snitch "
-                    "(choices remain hidden until every opponent has chosen)."
-                ),
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=PRISONERS_DILEMMA_CHOICES,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "chooser": next_opponent,
-                        "opponent_count": len(active_opponents),
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{PRISONERS_DILEMMA_NAME} — Secretly choose silence or snitch "
+                "(choices remain hidden until every opponent has chosen)."
+            ),
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=PRISONERS_DILEMMA_CHOICES,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "chooser": next_opponent,
+                    "opponent_count": len(active_opponents),
+                }
             ),
             continuation_effect=continuation,
         )
@@ -382,8 +376,8 @@ class PrisonersDilemmaSecretChoiceHandler:
                 }
             ),
         )
-        return SemanticChoiceCompletion(
-            intents=(reveal,),
+        return intent_completion(
+            intent=reveal,
             prepend_effects=prepend,
         )
 
@@ -471,33 +465,28 @@ class TheFiveDoctorsSearchChoiceHandler:
                 searched_library=has_library,
                 reason="The Five Doctors — no Doctor cards found; shuffle if library was searched",
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(shuffle_intent,),
-                auto_continue=AutoContinue(
-                    reason="No Doctor cards in library or graveyard for The Five Doctors.",
-                ),
+                intent=shuffle_intent,
+                reason="No Doctor cards in library or graveyard for The Five Doctors.",
             )
 
         legal_refs = tuple(sorted(candidates))
         dest_text = "onto the battlefield" if kicked else "into your hand"
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{THE_FIVE_DOCTORS_NAME} — Search your library and/or graveyard for "
-                    f"up to {max_cards} Doctor cards, reveal them, and put them {dest_text}."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("library", "graveyard"),
-                    minimum=0,
-                    maximum=min(max_cards, len(legal_refs)),
-                    optional=True,
-                ),
-                public_context=FrozenMap({"kicked": kicked}),
+        return requested_preparation(
+            prompt=(
+                f"{THE_FIVE_DOCTORS_NAME} — Search your library and/or graveyard for "
+                f"up to {max_cards} Doctor cards, reveal them, and put them {dest_text}."
             ),
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("library", "graveyard"),
+                minimum=0,
+                maximum=min(max_cards, len(legal_refs)),
+                optional=True,
+            ),
+            public_context=FrozenMap({"kicked": kicked}),
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
@@ -564,7 +553,7 @@ class TheFiveDoctorsSearchChoiceHandler:
                 else "The Five Doctors"
             ),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B2_45_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -634,22 +623,19 @@ class ZaffaiMagecraftChoiceHandler:
         top_cards = top_n_library_cards(context, actor, 1)
         candidate_refs = tuple(card.ref for card in top_cards)
         if not candidate_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    ZaffaiMagecraftIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        spell_mana_value=spell_mv,
-                        top_refs=(),
-                        bottom_refs=(),
-                        spell_ref=spell_ref,
-                        spell_is_copy=spell_is_copy,
-                        ordinal=ordinal,
-                    ),
+                intent=ZaffaiMagecraftIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    spell_mana_value=spell_mv,
+                    top_refs=(),
+                    bottom_refs=(),
+                    spell_ref=spell_ref,
+                    spell_is_copy=spell_is_copy,
+                    ordinal=ordinal,
                 ),
-                auto_continue=AutoContinue(reason="empty_library_scry"),
+                reason="empty_library_scry",
             )
 
         cont = dict(effect)
@@ -725,18 +711,16 @@ class ZaffaiMagecraftChoiceHandler:
             seen.add(ref)
 
         top_refs = tuple(ref for ref in candidate_refs if ref not in seen)
-        return SemanticChoiceCompletion(
-            intents=(
-                ZaffaiMagecraftIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    spell_mana_value=spell_mv,
-                    top_refs=top_refs,
-                    bottom_refs=bottom_selected,
-                    spell_ref=spell_ref,
-                    spell_is_copy=spell_is_copy,
-                    ordinal=ordinal,
-                ),
+        return intent_completion(
+            intent=ZaffaiMagecraftIntent(
+                actor=actor,
+                source_ref=source_ref,
+                spell_mana_value=spell_mv,
+                top_refs=top_refs,
+                bottom_refs=bottom_selected,
+                spell_ref=spell_ref,
+                spell_is_copy=spell_is_copy,
+                ordinal=ordinal,
             ),
         )
 
@@ -778,13 +762,10 @@ class NikoChapter1ChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
             raise SemanticChoiceError("Niko Defies Destiny (Chapter I) requires an actor")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(
-                NikoChapter1Intent(actor=actor, source_ref=source_ref),
-            ),
-            auto_continue=AutoContinue(reason="niko_chapter_1_auto_life_gain"),
+            intent=NikoChapter1Intent(actor=actor, source_ref=source_ref),
+            reason="niko_chapter_1_auto_life_gain",
         )
 
     def complete(
@@ -835,13 +816,10 @@ class NikoChapter2ChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
             raise SemanticChoiceError("Niko Defies Destiny (Chapter II) requires an actor")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(
-                NikoChapter2Intent(actor=actor, source_ref=source_ref),
-            ),
-            auto_continue=AutoContinue(reason="niko_chapter_2_auto_add_mana"),
+            intent=NikoChapter2Intent(actor=actor, source_ref=source_ref),
+            reason="niko_chapter_2_auto_add_mana",
         )
 
     def complete(
@@ -900,13 +878,12 @@ class NikoChapter3ChoiceHandler:
 
         candidates = legal_graveyard_foretell_cards(context, actor)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="no_legal_foretell_targets"),
+                reason="no_legal_foretell_targets",
             )
 
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{NIKO_DEFIES_DESTINY_NAME} III: choose target card with foretell "
                 "in your graveyard to return to your hand."
@@ -915,8 +892,6 @@ class NikoChapter3ChoiceHandler:
                 field_name="target_ref",
                 legal_refs=candidates,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -926,10 +901,6 @@ class NikoChapter3ChoiceHandler:
                     "candidate_refs": candidates,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -951,13 +922,11 @@ class NikoChapter3ChoiceHandler:
             raise SemanticChoiceError(
                 f"Niko Defies Destiny III requires one legal foretell target; got {selected!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                NikoChapter3Intent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=selected[0],
-                ),
+        return intent_completion(
+            intent=NikoChapter3Intent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=selected[0],
             ),
         )
 
@@ -1052,13 +1021,12 @@ class AlaniaDivergentStormChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         opponents = legal_opponents(host_or_query, controller)
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_opponent"),
+            return automatic_preparation(
+                reason="no_legal_opponent",
                 continuation_effect=None,
             )
         legal_values = (ALANIA_OPTION_DECLINE, *opponents)
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{ALANIA_NAME}: You may have target opponent draw a card. "
                 "If you do, copy that spell."
@@ -1081,10 +1049,6 @@ class AlaniaDivergentStormChoiceHandler:
                     ),
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1112,15 +1076,13 @@ class AlaniaDivergentStormChoiceHandler:
             raise SemanticChoiceError(f"Illegal opponent selection for Alania: {chosen!r}")
 
         if chosen == ALANIA_OPTION_DECLINE:
-            return SemanticChoiceCompletion(
-                intents=(
-                    AlaniaDivergentStormIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        opponent_seat=ALANIA_OPTION_DECLINE,
-                        original_spell_ref=original_spell_ref,
-                        original_spell_label=original_spell_label,
-                    ),
+            return intent_completion(
+                intent=AlaniaDivergentStormIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    opponent_seat=ALANIA_OPTION_DECLINE,
+                    original_spell_ref=original_spell_ref,
+                    original_spell_label=original_spell_label,
                 ),
             )
 
@@ -1139,15 +1101,13 @@ class AlaniaDivergentStormChoiceHandler:
             )
             return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
-        return SemanticChoiceCompletion(
-            intents=(
-                AlaniaDivergentStormIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    opponent_seat=chosen,
-                    original_spell_ref=original_spell_ref,
-                    original_spell_label=original_spell_label,
-                ),
+        return intent_completion(
+            intent=AlaniaDivergentStormIntent(
+                controller=controller,
+                source_ref=source_ref,
+                opponent_seat=chosen,
+                original_spell_ref=original_spell_ref,
+                original_spell_label=original_spell_label,
             ),
         )
 
@@ -1174,12 +1134,11 @@ class AlaniaNewTargetsChoiceHandler:
         raw_targets = effect.get("legal_new_targets") or ()
         legal_targets = tuple(str(t) for t in raw_targets if isinstance(t, str) and t)
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_new_targets"),
+            return automatic_preparation(
+                reason="no_new_targets",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{ALANIA_NAME}: You may choose a new target for the copy.",
             choice=ScalarChoice(
                 field_name="new_target_ref",
@@ -1195,10 +1154,6 @@ class AlaniaNewTargetsChoiceHandler:
                     "original_spell_ref": str(effect.get("original_spell_ref") or ""),
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1222,16 +1177,14 @@ class AlaniaNewTargetsChoiceHandler:
         if chosen != ALANIA_OPTION_KEEP and chosen not in legal_targets:
             raise SemanticChoiceError(f"Illegal new target for Alania copy: {chosen!r}")
         new_target_ref = "" if chosen == ALANIA_OPTION_KEEP else chosen
-        return SemanticChoiceCompletion(
-            intents=(
-                AlaniaDivergentStormIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    opponent_seat=opponent_seat,
-                    original_spell_ref=original_spell_ref,
-                    original_spell_label=original_spell_label,
-                    new_target_ref=new_target_ref,
-                ),
+        return intent_completion(
+            intent=AlaniaDivergentStormIntent(
+                controller=controller,
+                source_ref=source_ref,
+                opponent_seat=opponent_seat,
+                original_spell_ref=original_spell_ref,
+                original_spell_label=original_spell_label,
+                new_target_ref=new_target_ref,
             ),
         )
 
@@ -1263,9 +1216,8 @@ class BlackSunsTwilightChoiceHandler:
         x_val = resolve_x_value(item, effect)
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target_creature"),
+            return automatic_preparation(
+                reason="no_legal_target_creature",
                 continuation_effect=None,
             )
         request = SemanticChoiceRequest(
@@ -1279,7 +1231,6 @@ class BlackSunsTwilightChoiceHandler:
                 zones=("battlefield",),
                 minimum=0,
                 maximum=min(1, len(creatures)),
-                controller_relation="any",
             ),
             public_context=FrozenMap(
                 {
@@ -1333,15 +1284,13 @@ class BlackSunsTwilightChoiceHandler:
                 )
                 return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
-        return SemanticChoiceCompletion(
-            intents=(
-                BlackSunsTwilightIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    x_value=x_val,
-                    target_creature_ref=target_ref,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
+        return intent_completion(
+            intent=BlackSunsTwilightIntent(
+                controller=controller,
+                source_ref=source_ref,
+                x_value=x_val,
+                target_creature_ref=target_ref,
+                turn_sequence=_current_turn_sequence(host_or_query),
             ),
         )
 
@@ -1370,9 +1319,8 @@ class BlackSunsTwilightReanimateChoiceHandler:
             host_or_query, controller, x_val
         )
         if not gy_candidates or x_val < BLACK_SUNS_TWILIGHT_REANIMATE_MIN_X:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_reanimate_candidate"),
+            return automatic_preparation(
+                reason="no_reanimate_candidate",
                 continuation_effect=None,
             )
         request = SemanticChoiceRequest(
@@ -1384,8 +1332,6 @@ class BlackSunsTwilightReanimateChoiceHandler:
                 field_name="reanimate_card_ref",
                 legal_refs=gy_candidates,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
                 controller_relation="self",
             ),
             public_context=FrozenMap(
@@ -1428,16 +1374,14 @@ class BlackSunsTwilightReanimateChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal graveyard creature card for Black Sun's Twilight: {reanimate_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                BlackSunsTwilightIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    x_value=x_val,
-                    target_creature_ref=target_ref,
-                    reanimate_card_ref=reanimate_ref,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
+        return intent_completion(
+            intent=BlackSunsTwilightIntent(
+                controller=controller,
+                source_ref=source_ref,
+                x_value=x_val,
+                target_creature_ref=target_ref,
+                reanimate_card_ref=reanimate_ref,
+                turn_sequence=_current_turn_sequence(host_or_query),
             ),
         )
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 400.7d/614.1c: actual paid-color counts govern self-entry counters."""
 
 from pathlib import Path
@@ -89,8 +90,7 @@ class PaidColorEntryTests(unittest.TestCase):
                         target.counters["+1/+1"] = 2
                     self.assertTrue(self.binding(game, source)["strict_capability_ready"])
                     payment = {base: 1, color if paid else "C": generic}
-                    self.prepare(game, mana=payment)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana=payment)
                     self.cast_paid(game, source, payment)
                     decision = self.resolve(game)
                     if paid and result != "haste":
@@ -132,8 +132,7 @@ class PaidColorEntryTests(unittest.TestCase):
                     body = self.add(game.engine, "Grizzly Bears")
                     self.assertTrue(self.binding(game, source)["strict_capability_ready"])
                     payment = {base: 1, color if paid else "C": generic}
-                    self.prepare(game, mana=payment)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana=payment)
                     self.cast_paid(game, source, payment)
                     decision = self.resolve(game)
                     self.assertEqual("trigger.order", decision.kind)

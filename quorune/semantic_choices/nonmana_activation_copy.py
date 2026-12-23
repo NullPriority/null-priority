@@ -5,6 +5,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.nonmana_activation_copy import PAYMENT, validate_nonmana_activation_payment
 from .fixed_effect_payment import complete_fixed_payment_cost, prepare_fixed_payment_cost
 from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 def _copy_after_payment(effect, actor, *, complete=False):
@@ -28,8 +29,10 @@ def prepare_nonmana_activation_copy_payment(effect, context):
     _copy_after_payment(effect, context.actor)
     prepared = prepare_fixed_payment_cost(PAYMENT, effect, context)
     if not prepared.request.public_context["payable"]:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("The activation-copy cost cannot be paid"))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The activation-copy cost cannot be paid",
+        )
     return prepared
 
 

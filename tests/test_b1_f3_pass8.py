@@ -1,6 +1,7 @@
 """Focused F3 Pass #8 tests for Excava, the Risen Past."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -53,8 +54,7 @@ class F3Pass8CardsTests(InheritedNativeFixture, unittest.TestCase):
             if decision is None or decision.kind != "priority":
                 return
             seat = decision.actors[0]
-            result = game.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
         raise AssertionError("Stack did not empty within 40 passes")
 
     def advance_to(self, game, *, target_player: str, target_step: str) -> None:
@@ -121,13 +121,7 @@ class F3Pass8CardsTests(InheritedNativeFixture, unittest.TestCase):
         bolt = self.add(game.engine, "Lightning Bolt", seat="A", zone="hand", ref="bolt-a")
         self.add(game.engine, "Mountain", seat="A", ref="mtn-a")
 
-        self.assert_closed(game, excava)
-        self.assert_closed(game, ring)
-        self.assert_closed(game, aura)
-        self.assert_closed(game, big)
-        self.assert_closed(game, bolt)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, excava, ring, aura, big, bolt, mana={}, active="A")
         self.advance_to(game, target_player="A", target_step="declare_attackers")
 
         atk = game.act("pilot:A", {"action_id": "attack", "attacks": {excava.ref: "B"}})
@@ -139,8 +133,7 @@ class F3Pass8CardsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn(aura.ref, legal_refs)
         self.assertNotIn(big.ref, legal_refs)
 
-        pick = game.act("pilot:A", {"action_id": "choose", "targets": [ring.ref]})
-        self.assertTrue(pick.ok, pick.summary)
+        pick = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [ring.ref]})
         self.pass_stack(game)
 
         returned = game.state.cards[ring.object_id]
@@ -159,11 +152,10 @@ class F3Pass8CardsTests(InheritedNativeFixture, unittest.TestCase):
         # Verify finality counter replaces dying with exile!
         self.priority(game, "A")
         bolt_offer = self.action(game, "A", bolt)
-        cast_bolt = game.act(
+        cast_bolt = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": bolt_offer["id"], "targets": [returned.ref], "pay": "auto"},
         )
-        self.assertTrue(cast_bolt.ok, cast_bolt.summary)
         self.pass_stack(game)
         self.assertEqual("exile", game.state.cards[ring.object_id].zone)
         self.replay(game, load=True)
@@ -172,16 +164,13 @@ class F3Pass8CardsTests(InheritedNativeFixture, unittest.TestCase):
         game = self.playing(61610002)
         excava = self.add(game.engine, EXCAVA, seat="A", ref="excava-a-2")
         excava.entered_battlefield_turn_sequence = 0
-        self.assert_closed(game, excava)
-        self.prepare(game, mana={}, active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, excava, mana={}, active="A")
         self.advance_to(game, target_player="A", target_step="declare_attackers")
 
         atk = game.act("pilot:A", {"action_id": "attack", "attacks": {excava.ref: "B"}})
         self.assertTrue(atk.ok, atk.summary)
         if game.state.pending_decision and game.state.pending_decision.kind == "semantic.target":
-            pick = game.act("pilot:A", {"action_id": "choose", "targets": []})
-            self.assertTrue(pick.ok, pick.summary)
+            pick = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": []})
         self.pass_stack(game)
         self.assertEqual("battlefield", game.state.cards[excava.object_id].zone)
         self.replay(game, load=True)

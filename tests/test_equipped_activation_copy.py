@@ -1,5 +1,6 @@
 """Native Illusionist's Bracers timing, copy choices, and replay."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -20,20 +21,12 @@ from scripts.build_test_database import build_fixture_database
 
 
 class EquippedActivationCopyTests(AttachmentDamageFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'equipped-activation-copy.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/equipped-activation-copy-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Equipped activation copy witnesses', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='equipped-activation-copy.sqlite3',
+        sources=('bound-effect-program-cards.json', 'equipped-activation-copy-cards.json'),
+        deck_name='Equipped activation copy witnesses',
+        land='Generic Bound Plains',
+    )
 
     def attach_fixture(self, game, attachment, target):
         attach_objects(game.state.cards, attachment, target, source_timestamp=attachment.zone_timestamp)

@@ -26,6 +26,7 @@ Covers:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -153,8 +154,7 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "choices": {"replacement": "forged"}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         entered = game.state.cards[card.object_id]
         self.assertEqual("battlefield", entered.zone)
@@ -184,8 +184,7 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
                 game.engine.advance_step()
                 continue
             if pending.kind == "priority":
-                res = game.act(f"pilot:{pending.actors[0]}", {"action_id": "pass"})
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, game.act, f"pilot:{pending.actors[0]}", {"action_id": "pass"})
                 continue
             if pending.kind == "combat.attackers":
                 res = game.act(f"pilot:{pending.actors[0]}", {"action_id": "attack", "attackers": {}})
@@ -198,11 +197,10 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
             if pending.kind == "cleanup.discard":
                 actor = pending.actors[0]
                 ctx = game.packet(f"pilot:{actor}", full=True)["decision"]["ctx"]
-                res = game.act(
+                res = scenario.accepted_action(self, game.act,
                     f"pilot:{actor}",
                     {"action_id": "discard", "cards": [r["id"] for r in ctx["hand"][:ctx["count"]]]},
                 )
-                self.assertTrue(res.ok, res.summary)
                 continue
             raise AssertionError(f"Unexpected pending decision: {pending.kind} ({pending.actors})")
         raise AssertionError(
@@ -328,8 +326,7 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (siege, flyer, opp_bear, mirror, remove_siege):
             self.assert_closed(game, card)
 
-        self.prepare(game, mana={"C": 3, "G": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1, "W": 1})
         self.cast_for(game, "A", siege)
         pending = self.resolve(game)
         entered = self._commit_siege_faction(game, siege, "Khans", pending)
@@ -347,8 +344,7 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn("chosen_faction", game.state.cards[mirror.object_id].annotations)
 
         # Casting a flying creature under A must NOT trigger Dragons when Khans was chosen.
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         self.cast_for(game, "A", flyer)
         self.resolve_top(game)
         self.assertEqual(0, self.trigger_count(game, siege))
@@ -398,15 +394,13 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (siege, ground_ally, flyer_a, opp_flyer, opp_c_creature, own_blocker):
             self.assert_closed(game, card)
 
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
         self.cast_for(game, "A", siege)
         pending = self.resolve(game)
         self._commit_siege_faction(game, siege, "Dragons", pending)
 
         # Non-flying creature entering under A does NOT trigger Dragons.
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
         self.cast_for(game, "A", ground_ally)
         self.resolve_top(game)
         self.assertIsNone(self._trigger(game, siege, "permanent.enter"))
@@ -416,8 +410,7 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self._trigger(game, siege, "permanent.enter"))
 
         # Flying creature entering under A triggers Dragons!
-        self.prepare(game, mana={"C": 3, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 2})
         self.cast_for(game, "A", flyer_a)
         self.resolve_top(game)
         trigger = self._trigger(game, siege, "permanent.enter")
@@ -467,15 +460,13 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (siege, flyer_1, flyer_2, flyer_3, opp_bear, remove_bear, remove_flyer):
             self.assert_closed(game, card)
 
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
         self.cast_for(game, "A", siege)
         pending = self.resolve(game)
         self._commit_siege_faction(game, siege, "Dragons", pending)
 
         # Case 1: Controller declines optional fight -> NO damage dealt.
-        self.prepare(game, mana={"C": 3, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 2})
         self.cast_for(game, "A", flyer_1)
         self.resolve_top(game)
         self.target(game, "A", [opp_bear.ref])
@@ -488,8 +479,7 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
 
         # Case 2: Target creature removed before resolution -> fizzles, NO damage to entrant.
-        self.prepare(game, mana={"C": 3, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 2})
         self.cast_for(game, "A", flyer_2)
         self.resolve_top(game)
         self.target(game, "A", [opp_bear.ref])
@@ -503,8 +493,7 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
 
         # Case 3: Entering creature leaves battlefield before resolution -> NO damage to target.
         opp_bear_2 = self.add(game.engine, "Grizzly Bears", seat="B", ref="fs-r-opp-bear-2")
-        self.prepare(game, mana={"C": 3, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 2})
         self.cast_for(game, "A", flyer_3)
         self.resolve_top(game)
         self.target(game, "A", [opp_bear_2.ref])

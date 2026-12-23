@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """Pinned CR701.21a and 608.2c: the resolving controller sacrifices its permanent."""
 
 from pathlib import Path
@@ -113,8 +114,7 @@ class ControllerSacrificeActionTests(unittest.TestCase):
         self.ready(session,field,{'U':1,'C':1});self.checkpoint(session)
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         action=next(row for row in actions if row.get('card')==field.ref)
-        result=session.act('pilot:A',{'action_id':action['id']})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id']})
         self.assertEqual('choice.apnap',self.resolve(session).kind)
         self.assertTrue(session.act('pilot:A',{'action_id':'choose','cards':[field.ref]}).ok)
         self.resolve(session)
@@ -175,8 +175,7 @@ class ControllerSacrificeActionTests(unittest.TestCase):
         self.checkpoint(session);before=len(session.state.players['A'].zones['hand'])
         for _ in range(8):
             if session.state.step=='upkeep':break
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.assertEqual('upkeep',session.state.step)
         resumed=self.complete_sacrifice(session,body.ref)
         self.assertEqual('graveyard',resumed.state.cards[body.object_id].zone)
@@ -224,8 +223,7 @@ class ControllerSacrificeActionTests(unittest.TestCase):
         action=self.ready(session,spell,{'U':1,'C':1});self.checkpoint(session)
         self.assertTrue(session.act('pilot:A',{'action_id':action['id'],'pay':'auto'}).ok)
         self.assertEqual('choice.apnap',self.resolve(session).kind)
-        accepted=session.act('pilot:A',{'action_id':'choose','cards':[body.ref]})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[body.ref]})
         self.assertEqual('replacement.order',session.state.pending_decision.kind)
         self.assertEqual('battlefield',session.state.cards[body.object_id].zone)
         resumed=self.replay(session,load=True)
@@ -297,8 +295,7 @@ class SacrificeLesserOptionalReturnTests(InheritedNativeFixture, unittest.TestCa
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith(f"activate:{payer.ref}:")]
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("graveyard", game.state.cards[payer.object_id].zone)
 
     def _use_one_return(self):
@@ -315,8 +312,7 @@ class SacrificeLesserOptionalReturnTests(InheritedNativeFixture, unittest.TestCa
         foreign = self.add(game.engine, "Small Quarry Rover", seat="B", zone="graveyard", ref="foreign-graveyard")
         for card in (enchantment, *payers):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         for payer, chosen in zip(payers[:2], (first, second)):
             self._sacrifice(game, payer)
             self.assertEqual("semantic.target", game.state.pending_decision.kind)
@@ -332,12 +328,10 @@ class SacrificeLesserOptionalReturnTests(InheritedNativeFixture, unittest.TestCa
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(prior, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        declined = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual("graveyard", game.state.cards[second.object_id].zone)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        chosen = game.act("pilot:A", command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(("battlefield", True), (game.state.cards[first.object_id].zone, game.state.cards[first.object_id].tapped))
         self._sacrifice(game, payers[2])
         self.assertEqual(0, self.trigger_count(game, enchantment))
@@ -420,12 +414,10 @@ class OriginalSacrificeSourcePowerTests(InheritedNativeFixture, unittest.TestCas
         bounce = self.add(game.engine, "Return Below", seat="B", zone="hand")
         for card in (source, gauge, grow, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, active=active, actor="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, actor="A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = [row for row in actions if row["id"].startswith(f"activate:{gauge.ref}:")]
-        paid = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         if active != "A":
             self.assertEqual(0, self.trigger_count(game, source))
             self.assertIsNone(self.resolve(game))

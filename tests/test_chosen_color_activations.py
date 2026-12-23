@@ -1,4 +1,5 @@
 """Native chosen-color spell spending and draw payment."""
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -28,11 +29,7 @@ class ChosenColorActivationsTests(InheritedNativeFixture, unittest.TestCase):
         cls.temp = TemporaryDirectory()
         path = Path(cls.temp.name) / "chosen-color-activations.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/chosen-color-activations-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Chosen color test", [DeckEntry(commander, 1, "commander"),
-                                                      DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Chosen color test')
 
     @classmethod
     def tearDownClass(cls):

@@ -1,5 +1,6 @@
 """CR 503.1, 603.3a, 608.2c, and 701.9b govern the sealed upkeep discard."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,19 +24,14 @@ ORIGINAL = "Bottomless Pit"
 
 
 class UpkeepRandomDiscardTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "upkeep-random-discard.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/scheduled-player-creature-return-cards.json",
-            ROOT / "tests/fixtures/upkeep-random-discard-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Scheduled random discard", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="upkeep-random-discard.sqlite3",
+        sources=(
+            "scheduled-player-creature-return-cards.json",
+            "upkeep-random-discard-cards.json",
+        ),
+        deck_name="Scheduled random discard",
+    )
 
     def test_pinned_original_and_existing_upkeep_sibling_close_with_distinct_results(self):
         for name, operation in ((ORIGINAL, "discard_random_cards"), ("Sunken Hope", "choose_cards_apnap")):
@@ -80,9 +77,7 @@ class UpkeepRandomDiscardTests(InheritedNativeFixture, unittest.TestCase):
         removal = self.add(game.engine, "Disenchant", zone="hand", seat="B")
         self.add(game.engine, "Plains", seat="B", ref="upkeep-first-plains")
         self.add(game.engine, "Plains", seat="B", ref="upkeep-second-plains")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "B": 2})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.until(game, lambda current: current.state.active_player == "B"
@@ -115,8 +110,7 @@ class UpkeepRandomDiscardTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         for card in tuple(game.state.players["B"].zones["hand"]):
             game.engine.move_card(card, "outside", log=False)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda current: current.state.active_player == "B"
                    and current.state.step == "upkeep" and self.trigger_count(current, source) == 1)
         self.assertIsNone(self.resolve(game))

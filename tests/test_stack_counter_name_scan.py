@@ -1,4 +1,5 @@
 """Pinned command and replay proof for countering into a different-name cast."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -25,27 +27,19 @@ ORACLE_ID = "6623cb85-fb1e-4561-8b21-0977c25096c2"
 
 
 class StackCounterNameScanTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "counter-name-scan.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/inherited-rule-composition-cards.json",
-                ROOT / "tests/fixtures/nonmodal-face-mana-value-cards.json",
-                ROOT / "tests/fixtures/graveyard-cast-stack-copies-cards.json",
-                ROOT / "tests/fixtures/stack-counter-name-scan-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Stack counter name scan",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 12)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="counter-name-scan.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "inherited-rule-composition-cards.json",
+            "nonmodal-face-mana-value-cards.json",
+            "graveyard-cast-stack-copies-cards.json",
+            "stack-counter-name-scan-cards.json",
+        ),
+        deck_name="Stack counter name scan",
+        land="Generic Bound Plains",
+        land_count=12,
+    )
 
     def test_original_compiler_and_withdrawal_keep_a_closed_target_and_result(self):
         from quorune.rules.evidence import validate_capability_evidence_index
@@ -118,10 +112,7 @@ class StackCounterNameScanTests(InheritedNativeFixture, unittest.TestCase):
             for index, name in enumerate(library_names)
         ]
         library[:] = [card.object_id for card in reversed(tracked)]
-        self.assert_closed(session, source)
-        self.assert_closed(session, target)
-        self.prepare(session, mana={"C": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, target, mana={"C": 1, "R": 1})
         self.cast(session, "B", target, ["D" if target_name == "Lightning Bolt" else body.ref])
         target_ref = state.stack[-1].ref
         self.cast(session, "A", source, [target_ref])

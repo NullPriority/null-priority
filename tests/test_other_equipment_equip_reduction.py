@@ -1,4 +1,5 @@
 """Native evidence for the distinct Equipment relation on a fixed equip reduction."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -175,8 +176,7 @@ class OtherEquipmentEquipReductionTests(InheritedNativeFixture, unittest.TestCas
         second = self.add(game.engine, WHIP, ref="distinct-whip-two")
         blades = self.add(game.engine, "Lizard Blades")
         ally = self.add(game.engine, BEAR)
-        self.prepare(game, mana={"C": 4, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 1, "W": 1})
         self.assertEqual(first.oracle_id, second.oracle_id)
         self.assertIsNone(game.state.cards[second.object_id].attached_to)
         quote = self._activation_offer(game, first)
@@ -199,8 +199,7 @@ class OtherEquipmentEquipReductionTests(InheritedNativeFixture, unittest.TestCas
         self.add(game.engine, WHIP)
         axe = self.add(game.engine, AXE, seat="B")
         ally = self.add(game.engine, BEAR, seat="B")
-        self.prepare(game, actor="B", active="B", mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1})
         offer = self._activation_offer(game, axe, "B")
         self._reject(game, "B", self._payment(offer, ally))
         self._submit(game, "B", self._payment(offer, ally, C=1))

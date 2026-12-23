@@ -31,6 +31,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
     shared_extract_str_01e289f5 as _extract_str,
@@ -66,8 +67,7 @@ class BlessedAllianceModesChoiceHandler:
         raw_modes = payload.get("modes")
         if raw_modes:
             selected = validate_blessed_alliance_modes(raw_modes)
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -76,28 +76,24 @@ class BlessedAllianceModesChoiceHandler:
                         "modes": list(selected),
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="modes_already_selected",
-                    prepend_effects=({"modes": list(selected)},),
-                ),
+                reason="modes_already_selected",
+                prepend_effects=({"modes": list(selected)},),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{BLESSED_ALLIANCE_NAME}: choose one or more modes (Escalate {{2}} per extra mode).",
-                choice=ScalarChoice(
-                    field_name="modes",
-                    legal_values=tuple(BLESSED_ALLIANCE_MODES),
-                    nonempty=True,
-                ),
-                public_context={
-                    "handler_id": self.handler_id,
-                    "actor": controller,
-                    "operation": self.operation,
-                    "source_ref": str(payload.get("source_ref") or ""),
-                    "max_untap_targets": BLESSED_ALLIANCE_MAX_UNTAP_TARGETS,
-                    "modes": list(BLESSED_ALLIANCE_MODES),
-                },
+        return requested_preparation(
+            prompt=f"{BLESSED_ALLIANCE_NAME}: choose one or more modes (Escalate {{2}} per extra mode).",
+            choice=ScalarChoice(
+                field_name="modes",
+                legal_values=tuple(BLESSED_ALLIANCE_MODES),
+                nonempty=True,
             ),
+            public_context={
+                "handler_id": self.handler_id,
+                "actor": controller,
+                "operation": self.operation,
+                "source_ref": str(payload.get("source_ref") or ""),
+                "max_untap_targets": BLESSED_ALLIANCE_MAX_UNTAP_TARGETS,
+                "modes": list(BLESSED_ALLIANCE_MODES),
+            },
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -163,8 +159,7 @@ class BlessedAllianceSacrificeChoiceHandler:
             )
         legal_refs = attacking_creatures_controlled_by(context, target_opponent)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -173,14 +168,11 @@ class BlessedAllianceSacrificeChoiceHandler:
                         "legal_refs": (),
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="no_attacking_creatures",
-                    prepend_effects=({"sacrifice_ref": ""},),
-                ),
+                reason="no_attacking_creatures",
+                prepend_effects=({"sacrifice_ref": ""},),
             )
         if len(legal_refs) == 1:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": self.operation,
@@ -189,29 +181,23 @@ class BlessedAllianceSacrificeChoiceHandler:
                         "legal_refs": tuple(legal_refs),
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="single_attacking_creature",
-                    prepend_effects=({"sacrifice_ref": legal_refs[0]},),
-                ),
+                reason="single_attacking_creature",
+                prepend_effects=({"sacrifice_ref": legal_refs[0]},),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{BLESSED_ALLIANCE_NAME}: choose an attacking creature you control to sacrifice.",
-                choice=ObjectChoice(
-                    field_name="sacrifice_ref",
-                    legal_refs=tuple(legal_refs),
-                    zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context={
-                    "handler_id": self.handler_id,
-                    "actor": target_opponent,
-                    "operation": self.operation,
-                    "source_ref": str(payload.get("source_ref") or ""),
-                    "target_opponent": target_opponent,
-                },
+        return requested_preparation(
+            prompt=f"{BLESSED_ALLIANCE_NAME}: choose an attacking creature you control to sacrifice.",
+            choice=ObjectChoice(
+                field_name="sacrifice_ref",
+                legal_refs=tuple(legal_refs),
+                zones=("battlefield",),
             ),
+            public_context={
+                "handler_id": self.handler_id,
+                "actor": target_opponent,
+                "operation": self.operation,
+                "source_ref": str(payload.get("source_ref") or ""),
+                "target_opponent": target_opponent,
+            },
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,

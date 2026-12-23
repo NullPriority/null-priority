@@ -1,5 +1,7 @@
 """River Kelpie watches all graveyards through the normalized entry event."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -40,11 +42,7 @@ class RiverKelpieTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "river-kelpie.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(KELPIE, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='River Kelpie', land='Generic Bound Plains')
 
     def test_river_kelpie_draws_for_its_own_return_and_an_opponents_graveyard_but_not_hand_entry(self):
         game = self.session(6040602)
@@ -58,8 +56,7 @@ class RiverKelpieTests(InheritedNativeFixture, unittest.TestCase):
         spells = (*reanimates, refurbish)
         for card in (source, from_hand, *spells):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"B": 2, "C": 4, "G": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 2, "C": 4, "G": 1, "W": 1})
         for spell, entrant in zip(spells, (source, from_graveyard, artifact), strict=True):
             self.cast_for(game, "A", spell, [game.state.cards[entrant.object_id].ref])
             self.resolve_top(game)

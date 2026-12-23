@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.142a: Boast retains its source-attack and once-per-turn limits."""
@@ -59,8 +60,7 @@ class BoastRestrictionTests(unittest.TestCase):
                 else:
                     source.tapped = True
                     payment = self.add(session.engine, "Grizzly Bears")
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 if index:
                     self.assertIsNone(self.ability(session, source))
                     self._broadside_attack(session, source)
@@ -70,8 +70,7 @@ class BoastRestrictionTests(unittest.TestCase):
                     action = self.ability(session, source)
                     command = {"action_id": action["id"], "cost_objects": [payment.ref], "pay": "auto"}
                     self._reject_broadside(session, "A", {**command, "cost_objects": [source.ref]})
-                accepted = session.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 if not index:
                     self.assertEqual("graveyard", session.state.cards[payment.object_id].zone)
                 self.assertTrue(session.state.cards[source.object_id].tapped)
@@ -166,8 +165,7 @@ class BoastRestrictionTests(unittest.TestCase):
     def _reject_broadside(self, session, actor, response):
         before = authoritative_state_hash(session.state)
         commands = len(session.commands)
-        result = session.act("pilot:" + actor, response)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, "pilot:" + actor, response)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual(commands, len(session.commands))
 
@@ -203,8 +201,7 @@ class BoastRestrictionTests(unittest.TestCase):
         ):
             self._reject_broadside(session, "A", alternate)
         logical_id = session.state.cards[payment.object_id].logical_object_id
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("graveyard", session.state.cards[payment.object_id].zone)
         fact = session.state.stack[-1].context[PAID_DAMAGE_MANA_VALUE_CONTEXT]
         self.assertEqual((logical_id, 1), (fact["snapshot"]["logical_object_id"], fact["snapshot"]["mana_value"]))
@@ -231,14 +228,12 @@ class BoastRestrictionTests(unittest.TestCase):
         self.add(session.engine, "Island", seat="B", ref="broadside-bounce-mana")
         self.assert_closed(session, replacement)
         self.assertEqual(1, session.engine._effective_card_data(copied)["mana_value"])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self._broadside_attack(session, source)
         offer = self._broadside_offer(session, source)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": offer["id"], "targets": ["D"], "cost_objects": [copied.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         effect = session.state.stack[-1]
         fact = effect.context[PAID_DAMAGE_MANA_VALUE_CONTEXT]
         self.assertEqual((copied.object_id, 1), (fact["paid_object_id"], fact["snapshot"]["mana_value"]))
@@ -263,9 +258,7 @@ class BoastRestrictionTests(unittest.TestCase):
         foreign = self.add(session.engine, "Sol Ring", ref="broadside-a-only")
         for index in range(5):
             self.add(session.engine, "Mountain", seat="B", ref=f"broadside-control-mana-{index}")
-        self.assert_closed(session, theft)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, theft)
         self._broadside_attack(session, source)
         self.cast(session, "B", theft, [source.ref])
         self.assertIsNone(self.resolve(session))
@@ -274,8 +267,7 @@ class BoastRestrictionTests(unittest.TestCase):
         self.assertIsNotNone(offer)
         command = {"action_id": offer["id"], "targets": [victim.ref], "pay": "auto"}
         self._reject_broadside(session, "B", {**command, "cost_objects": [foreign.ref]})
-        result = session.act("pilot:B", {**command, "cost_objects": [payment.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {**command, "cost_objects": [payment.ref]})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[victim.object_id].zone)
@@ -285,8 +277,7 @@ class BoastRestrictionTests(unittest.TestCase):
 
     def test_actual_duskwielder_rejects_boast_before_attacking_without_any_cost_or_effect(self):
         session=self.session(751100);source=self.add(session.engine,'Duskwielder');source.acquired_control_turn_count=-1
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'B':2});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'B':2})
         ability=session.engine._activated_abilities(source)[0]
         before=authoritative_state_hash(session.state)
         result=session.act('pilot:A',{'action_id':'activate:'+source.ref+':'+ability.ability_id,'targets':['C'],'pay':'auto'})

@@ -1,4 +1,5 @@
 """A performed self-entry sacrifice queues an independently interactable search."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -33,24 +35,19 @@ PINNED_TRIPLES = {
 
 
 class SourceSacrificeReflexiveSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-sacrifice-reflexive-search.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "activation-paid-result-slot-cards.json",
-            fixtures / "activation-target-view-cards.json",
-            fixtures / "committed-apnap-sacrifice-token-count-cards.json",
-            fixtures / "source-sacrifice-reflexive-search-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source sacrifice search", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="source-sacrifice-reflexive-search.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "activation-paid-result-slot-cards.json",
+            "activation-target-view-cards.json",
+            "committed-apnap-sacrifice-token-count-cards.json",
+            "source-sacrifice-reflexive-search-cards.json",
+        ),
+        deck_name="Source sacrifice search",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def enter(self, game, source, *, mana=None):
         self.assert_closed(game, source)
@@ -302,8 +299,7 @@ class MillLandReturnReflexiveNativeTests(InheritedNativeFixture, unittest.TestCa
                 private = self.add(game.engine, "Boomerang", seat="D", zone="hand", ref="protected-hand-ref")
                 self.assert_closed(game, source)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, mana={"C": 10, "B": 3, "G": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 10, "B": 3, "G": 3})
                 self.cast(game, "A", source)
                 self.resolve_top(game)
                 original, = game.state.stack

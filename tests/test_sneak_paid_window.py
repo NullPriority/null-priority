@@ -1,5 +1,6 @@
 """CR 702.188a and 702.190a–b. Return payments and casting permission."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -127,8 +128,7 @@ class PaidReturnRuntimeTests(unittest.TestCase):
 
     def deny(self, session, command):
         before = authoritative_state_hash(session.state)
-        result = session.act("pilot:A", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, "pilot:A", command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def blockers(self, seed, *, active="A", target="C", step="declare_blockers"):
@@ -182,10 +182,9 @@ class PaidReturnRuntimeTests(unittest.TestCase):
         self.deny(session, {
             **command, "cost_option": "sneak", "return_cards": [attacker.ref, attacker.ref],
         })
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             **command, "cost_option": "sneak", "return_cards": [attacker.ref],
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", session.state.cards[attacker.object_id].zone)
         self.assertEqual("battlefield", session.state.cards[idle.object_id].zone)
         self.resolve(session)
@@ -223,10 +222,9 @@ class PaidReturnRuntimeTests(unittest.TestCase):
         self.prepare_main(session)
         action = self.cast_action(session.engine, spell)
         self.assertEqual(["normal"], [row["id"] for row in action["cost_options"]])
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": action["id"], "cost_option": "normal", "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.resolve(session)
         entered = session.state.cards[spell.object_id]
         self.assertEqual("battlefield", entered.zone)
@@ -252,8 +250,7 @@ class PaidReturnRuntimeTests(unittest.TestCase):
         command = {"action_id": action["id"], "cost_option": "web-slinging", "pay": "auto"}
         for refs in ([ready.ref], [foreign.ref], [paid.ref, ready.ref]):
             self.deny(session, {**command, "return_cards": refs})
-        result = session.act("pilot:A", {**command, "return_cards": [paid.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "return_cards": [paid.ref]})
         self.assertEqual(["battlefield", "battlefield", "hand"], [
             session.state.cards[card.object_id].zone for card in cards
         ])

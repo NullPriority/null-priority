@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -141,8 +142,7 @@ class AnnouncedXConditionalCounterTests(InheritedNativeFixture, unittest.TestCas
                 target = self.add(game.engine, "Sol Ring" if matched else "Revitalize", seat="B", zone="hand")
                 for card in (source, payment, target):
                     self.assert_closed(game, card)
-                self.prepare(game, active="B", actor="B", mana={"C": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C": 1, "W": 1})
                 self.cast(game, "B", target)
                 ref = self._spell(game, target).ref
                 self._pitch(game, source, payment, ref, 1)
@@ -161,8 +161,7 @@ class AnnouncedXConditionalCounterTests(InheritedNativeFixture, unittest.TestCas
         hidden = self.add(game.engine, "Scornful Egotist", seat="B", zone="hand")
         for card in (source, payment, hidden):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B", mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C": 3})
         cast = game.act("pilot:B", {"action_id": "cast-morph:" + hidden.ref, "pay": "auto"})
         self.assertTrue(cast.ok, cast.summary)
         self.assertNotIn("Scornful Egotist", json.dumps(game.packet("pilot:A", full=True)))

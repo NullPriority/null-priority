@@ -1,4 +1,6 @@
 """Exact one-per-player combat damage totals for the original Trample token."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -26,17 +28,12 @@ FIXTURE = ROOT / "tests/fixtures/grouped-trample-damage-cards.json"
 
 
 class TrampleDamageBatchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "trample-damage-batch.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Grouped Trample damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='trample-damage-batch.sqlite3',
+        sources=('bound-effect-program-cards.json', 'grouped-trample-damage-cards.json'),
+        deck_name='Grouped Trample damage',
+        land='Generic Bound Plains',
+    )
 
     def world(self, seed):
         game = self.session(seed)
@@ -120,9 +117,7 @@ class TrampleDamageBatchTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_double_strike_creates_one_token_in_each_damage_step(self):
         game, source = self.world(51020081)
         strobe = self.add(game.engine, "Assault Strobe", zone="hand")
-        self.assert_closed(game, strobe)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, strobe, mana={"R": 1})
         self.cast_for(game, "A", strobe, [source.ref])
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(source, "B")])

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import canonical_ability_fragments
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -52,8 +54,7 @@ class RetainedLegendPartnerCopyTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         return game
 
@@ -78,8 +79,7 @@ class RetainedLegendPartnerCopyTests(InheritedNativeFixture, unittest.TestCase):
         remove = self.add(game.engine, "Murder", zone="hand")
         for card in (source, model, clone, humble, remove):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 8, "U": 2, "W": 1, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "U": 2, "W": 1, "B": 2})
         self.cast(game, "A", source)
         game = self.copy_choice(game, model, excluded=(foreign,))
         self.assert_retained(game, source)
@@ -103,8 +103,7 @@ class RetainedLegendPartnerCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("state.legend", ["A"]), (decision.kind, decision.actors))
         self.assertEqual({model.ref, source.ref}, set(decision.payload_by_actor["A"]["keep_one"]))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "card": source.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": source.ref})
         self.assertEqual("graveyard", game.state.cards[model.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
         self.assertEqual(designation, game.state.cards[source.object_id].commander_designation_id)
@@ -140,20 +139,15 @@ class RetainedLegendPartnerCopyTests(InheritedNativeFixture, unittest.TestCase):
 class NamedLegendaryReturnCopyTests(InheritedNativeFixture, unittest.TestCase):
     source_name = "Sakashima the Impostor"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "named-legendary-entry-copy.sqlite3"
-        fixture_dir = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixture_dir / "bound-effect-program-cards.json",
-            fixture_dir / "named-legendary-entry-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Named legendary copy", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="named-legendary-entry-copy.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "named-legendary-entry-copy-cards.json",
+        ),
+        deck_name="Named legendary copy",
+        land="Generic Bound Plains",
+    )
 
     def copy_choice(self, game, seat, target=None, *, excluded=()):
         decision = self.resolve(game)
@@ -169,8 +163,7 @@ class NamedLegendaryReturnCopyTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         return game
 
     def activate_return(self, game, source, seat):
@@ -182,8 +175,7 @@ class NamedLegendaryReturnCopyTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         item = game.state.stack[-1]
         self.assertEqual(("activated_ability", seat, source.object_id), (item.kind, item.controller, item.source_object_id))
 
@@ -208,8 +200,7 @@ class NamedLegendaryReturnCopyTests(InheritedNativeFixture, unittest.TestCase):
         model.tapped = True
         hidden = self.add(game.engine, "Grizzly Bears", seat="C", zone="hand", ref="named-copy-hidden-card")
         noncreature = self.add(game.engine, "Island", seat="B", ref="named-copy-noncreature")
-        self.prepare(game, mana={"C": 7, "U": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "U": 5})
         for card in (source, clone, model):
             self.assert_closed(game, card)
         self.cast(game, "A", source)
@@ -227,8 +218,7 @@ class NamedLegendaryReturnCopyTests(InheritedNativeFixture, unittest.TestCase):
         decision = self.resolve(game)
         self.assertEqual("state.legend", decision.kind)
         self.assertEqual({source.ref, clone.ref}, set(decision.payload_by_actor["A"]["keep_one"]))
-        kept = game.act("pilot:A", {"action_id": "choose", "card": clone.ref})
-        self.assertTrue(kept.ok, kept.summary)
+        kept = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": clone.ref})
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual(self.source_name, game.engine.display_name(clone.object_id))
         self.activate_return(game, clone, "A")
@@ -246,8 +236,7 @@ class NamedLegendaryReturnCopyTests(InheritedNativeFixture, unittest.TestCase):
         model = self.add(game.engine, "Grizzly Bears", seat="B")
         flicker = self.add(game.engine, "Flicker of Fate", zone="hand")
         theft = self.add(game.engine, "Act of Treason", zone="hand")
-        self.prepare(game, mana={"C": 5, "W": 1, "R": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "W": 1, "R": 1, "U": 2})
         for card in (source, flicker, theft):
             self.assert_closed(game, card)
         self.cast(game, "A", flicker, [source.ref])
@@ -271,8 +260,7 @@ class NamedLegendaryReturnCopyTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, self.source_name, zone="hand")
         model = self.add(game.engine, "Grizzly Bears", seat="B")
         flicker = self.add(game.engine, "Flicker of Fate", zone="hand")
-        self.prepare(game, mana={"C": 5, "W": 1, "U": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "W": 1, "U": 4})
         self.cast(game, "A", source)
         game = self.copy_choice(game, "A", model)
         self.assertIsNone(self.resolve(game))
@@ -299,8 +287,7 @@ class NamedLegendaryReturnCopyTests(InheritedNativeFixture, unittest.TestCase):
         source = next(card for card in game.state.cards.values()
                       if card.owner == "A" and card.is_commander and card.printed_name == self.source_name)
         model = self.add(game.engine, "Grizzly Bears", seat="B")
-        self.prepare(game, mana={"C": 4, "U": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 4})
         self.assert_closed(game, source)
         self.cast(game, "A", source)
         game = self.copy_choice(game, "A", model)
@@ -316,8 +303,7 @@ class NamedLegendaryReturnCopyTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         move, = (row["id"] for row in options if not row["decline"] and "commander-zone" in row["id"])
-        result = game.act("pilot:A", {"action_id": "choose", "replacement": move})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": move})
         current = game.state.cards[source.object_id]
         self.assertEqual(("command", "A", True), (current.zone, current.owner, current.is_commander))
         self.assertFalse(game.state.stack)

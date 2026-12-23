@@ -1,4 +1,5 @@
 """Original self-label clauses compose with Crew, Station and live queries."""
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,16 +13,12 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SourceLabelNativeTests(fixtures.StationSymbolFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'source-labels.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-                               ROOT / 'tests/fixtures/source-label-characteristic-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Source labels', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-                                 DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-labels.sqlite3',
+        sources=('bound-effect-program-cards.json', 'source-label-characteristic-cards.json'),
+        deck_name='Source labels',
+        land='Generic Bound Plains',
+    )
 
     def activate_id(self, s, source, suffix, **fields):
         self.priority(s, 'A')

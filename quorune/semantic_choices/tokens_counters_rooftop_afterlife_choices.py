@@ -32,6 +32,7 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation, intent_completion
 
 
 @dataclass(frozen=True)
@@ -70,9 +71,8 @@ class RooftopBypassChoiceHandler:
                 "dealer_refs": dealer_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="rooftop_bypass_mandatory_token"),
+        return automatic_preparation(
+            reason="rooftop_bypass_mandatory_token",
             continuation_effect=continuation,
         )
 
@@ -98,7 +98,7 @@ class RooftopBypassChoiceHandler:
             damaged_player=damaged_player,
             dealer_refs=dealer_refs,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -136,9 +136,8 @@ class AfterlifeInsuranceChoiceHandler:
                 "turn_sequence": turn_seq,
             }
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="afterlife_insurance_mandatory_resolve"),
+        return automatic_preparation(
+            reason="afterlife_insurance_mandatory_resolve",
             continuation_effect=continuation,
         )
 
@@ -163,7 +162,7 @@ class AfterlifeInsuranceChoiceHandler:
             stack_ref=stack_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B6_24_CHOICE_HANDLERS = (

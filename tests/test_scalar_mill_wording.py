@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -141,8 +142,7 @@ class ScalarMillWordingRuntimeTests(unittest.TestCase):
         attacker.acquired_control_turn_count = -1
         milled_creature = self.add(session.engine, 'Generic Bound Body', seat='B', zone='library', ref='opponent-mill-top-creature')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='scalar-mill-private')
-        self.prepare(session, mana={'U':4, 'C':8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':4, 'C':8})
         return session, source, attacker, milled_creature, private
 
     def test_actual_paired_attack_locks_one_mill_count_before_any_opponents_graveyard_changes(self):
@@ -152,8 +152,7 @@ class ScalarMillWordingRuntimeTests(unittest.TestCase):
         self.assertEqual(1, session.engine._numeric_stat(attacker.object_id, 'toughness'))
         self.cast(session, 'A', source)
         self.assertEqual('semantic.choice', self.resolve(session).kind)
-        result = session.act('pilot:A', {'action_id':'choose', 'cards':[attacker.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':'choose', 'cards':[attacker.ref]})
         self.assertIsNone(self.resolve(session))
         session = self.replay(session, load=True)
         self.until(session, lambda s:s.state.pending_decision is not None and s.state.pending_decision.kind == 'combat.attackers')
@@ -162,8 +161,7 @@ class ScalarMillWordingRuntimeTests(unittest.TestCase):
         response = {'action_id':'attack', 'attackers':{attacker.ref:'B'}}
         self.assertFalse(session.act('pilot:D', response).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', response)
         self.until(session, lambda s:bool(s.state.stack))
         self.assertEqual('A', session.state.stack[-1].controller)
         self.assertEqual(attacker.object_id, session.state.stack[-1].source_object_id)
@@ -201,8 +199,7 @@ class ScalarMillWordingRuntimeTests(unittest.TestCase):
         for index in range(3):
             self.add(session.engine, 'Generic Bound Plains', seat='B', ref='mill-count-foreign-land-' + str(index))
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='public-mill-private')
-        self.prepare(session, mana={'U':2, 'C':4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':2, 'C':4})
         for card in (source, orb):
             self.assertTrue(self.binding(session, card)['strict_capability_ready'])
         libraries = {seat:len(player.zones['library']) for seat, player in session.state.players.items()}
@@ -215,8 +212,7 @@ class ScalarMillWordingRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:B', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual('graveyard', session.state.cards[island.object_id].zone)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -234,8 +230,7 @@ class ScalarMillWordingRuntimeTests(unittest.TestCase):
             self.add(session.engine, 'Generic Bound Body', seat='C', zone='graveyard', ref='mill-C-grave-' + str(index))
         control = self.add(session.engine, 'Generic Event Subject Control', seat='C', zone='hand')
         self.add(session.engine, 'Generic Bound Plains', seat='C', ref='mill-control-response-mana')
-        self.prepare(session, mana={'U':4, 'C':8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':4, 'C':8})
         self.assertEqual(3, session.engine._numeric_stat(attacker.object_id, 'toughness'))
         libraries = self.pending_paired_attack(session, source, attacker)
         self.cast(session, 'C', control, [attacker.ref])
@@ -260,8 +255,7 @@ class ScalarMillWordingRuntimeTests(unittest.TestCase):
         bounce = self.add(session.engine, 'Unsummon', zone='hand')
         self.add(session.engine, 'Forest', ref='mill-growth-response-mana')
         self.add(session.engine, 'Island', ref='mill-bounce-response-mana')
-        self.prepare(session, mana={'U':4, 'C':8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':4, 'C':8})
         self.assertEqual(3, session.engine._numeric_stat(attacker.object_id, 'toughness'))
         libraries = self.pending_paired_attack(session, source, attacker)
         self.cast(session, 'A', growth, [attacker.ref])

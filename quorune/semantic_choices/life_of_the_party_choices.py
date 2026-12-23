@@ -20,6 +20,7 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation, intent_completion
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,15 +70,12 @@ class LifeOfThePartyEtbChoiceHandler:
         if effect.get("version") != 1:
             raise SemanticChoiceError("Life of the Party ETB effect version is invalid")
         intent = self._build_intent(effect, actor_fallback=getattr(context, "actor", None))
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=(
-                    f"{LIFE_OF_THE_PARTY_NAME}: if not a token, each opponent creates "
-                    "a token copy goaded for the rest of the game."
-                ),
+            intent=intent,
+            reason=(
+                f"{LIFE_OF_THE_PARTY_NAME}: if not a token, each opponent creates "
+                "a token copy goaded for the rest of the game."
             ),
         )
 
@@ -87,9 +85,8 @@ class LifeOfThePartyEtbChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(
-            intents=(self._build_intent(continuation),),
-            prepend_effects=(),
+        return intent_completion(
+            intent=self._build_intent(continuation),
         )
 
 

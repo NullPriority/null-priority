@@ -134,9 +134,8 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
             dependencies, condition, template = result.DEPENDENCIES, result.condition(), result.TEMPLATE
         gate = explicit_capabilities_gate(dependencies,
             capability_registry=capability_registry, capability_profile=capability_profile)
-        blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-            reason="The draw requires its exact declaring attacker and a qualifying coattacker",
-            blockers=gate.blockers),) if gate.blockers else ()
+        blocked = gate.blocked_residuals(residuals, text=line, span=span,
+            reason="The draw requires its exact declaring attacker and a qualifying coattacker",)
         closure = gate.closure
         return OracleNode(
             node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -176,11 +175,10 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
     gate = explicit_capabilities_gate(
         required, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="A source-or-commander declaration needs its sealed attack and opponent token authority",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",

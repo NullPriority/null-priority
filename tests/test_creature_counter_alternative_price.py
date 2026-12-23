@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -235,8 +236,7 @@ class CreatureCounterAlternativePriceTests(InheritedNativeFixture, unittest.Test
         for card in (ward, caster, trap, private):
             self.assert_closed(game, card)
         game.engine.change_control(ward.object_id, "B", reason="Initial opponent Ward controller")
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
         self._reject_zero_price(game, "A", trap)
         offered = self.action(game, "A", caster)
         mutate, = [row for row in offered["cost_options"] if row["id"].startswith("mutate")]

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -1802,11 +1803,7 @@ class AttackerDefendingPlayerBinding:
     defending_player: str
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "attacker_id": self.attacker_id,
-            "target": self.target,
-            "defending_player": self.defending_player,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_attacker_defending_players(

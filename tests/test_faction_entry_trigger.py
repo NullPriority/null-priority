@@ -1,4 +1,5 @@
 """Native faction choices and exact Brotherhood and Enclave outcomes."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -34,19 +36,16 @@ PROFILE = "commander_review"
 
 
 class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "faction-entry.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "faction-entry-trigger-cards.json"], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Faction choice",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="faction-entry.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "faction-entry-trigger-cards.json",
+        ),
+        deck_name="Faction choice",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def choose_faction(self, game, card, faction, *, siege=False, entering_from="stack"):
         pending = self.resolve(game)
@@ -66,8 +65,7 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "choices": {"replacement": "forged"}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         entered = game.state.cards[card.object_id]
         self.assertEqual("battlefield", entered.zone)
@@ -88,8 +86,7 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
             decision = game.packet(principal, full=True)["decision"]
             count = decision["ctx"]["count"]
             cards = [row["id"] for row in decision["ctx"]["hand"][:count]]
-            result = game.act(principal, {"action_id": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
 
     def _draw_counts(self, game):
         return {seat: len(game.state.players[seat].draw_history) for seat in "ABCD"}
@@ -179,8 +176,7 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual("exile", top.zone)
                     self.advance_through_cleanup(game, lambda current: current.state.phase == "precombat_main")
                     self.priority(game, "A")
-                    result = game.act("pilot:A", {"action_id": f"play-land:{top.ref}"})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{top.ref}"})
                     self.assertEqual("battlefield", game.state.cards[top_id].zone)
                 else:
                     self.assertIsNone(upkeep)
@@ -195,8 +191,7 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
                        for seat in "CD"]
         for card in (source, *reflections):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1})
         self.cast_for(game, "A", source)
         self.choose_faction(game, source, "Brotherhood")
 
@@ -209,8 +204,7 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
         ))
         if not upkeep_trigger(game):
             self.assertEqual(["B"], game.state.pending_decision.actors)
-            ordinary = game.act("pilot:B", {"action_id": "choose", "choice": "draw"})
-            self.assertTrue(ordinary.ok, ordinary.summary)
+            ordinary = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "draw"})
             for seat in "CD":
                 self.advance_through_cleanup(game, lambda current: current.state.active_player == seat)
             self.advance_through_cleanup(game, upkeep_trigger)
@@ -222,8 +216,7 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("draw.replacement", ["B"]), (pending.kind, pending.actors))
         self.assertIsNone(game.packet("pilot:C", full=True)["decision"])
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "choose", "choice": dredger.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": dredger.ref})
         self.settle(game)
 
         self.assertEqual({"A": 4, "B": 0, "C": 2, "D": 2},
@@ -250,8 +243,7 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
             self.add(engine, "Plains", seat="C", ref=f"faction-response-plains-{index}")
         for card in (source, mirror, remove_attacker, remove_source, *attackers):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1})
         self.cast_for(game, "A", source)
         self.choose_faction(game, source, "Enclave")
 
@@ -270,9 +262,8 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda current: current.state.active_player == "B"
                    and current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "combat.attackers")
-        result = game.act("pilot:B", {"action_id": "attack",
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "attack",
             "attackers": {attackers[0].ref: "A", attackers[1].ref: "A", attackers[2].ref: "C"}})
-        self.assertTrue(result.ok, result.summary)
         item = self._trigger(game, source, "combat.player_attacked")
         self.assertIsNotNone(item)
         self.assertEqual(1, self.trigger_count(game, source))
@@ -303,9 +294,7 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(engine, "Plains", seat="B", zone="library", ref="enclave-milled-land")
         for number in range(2):
             self.add(engine, "Plains", seat="B", zone="library", ref=f"enclave-turn-draw-{number}")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "U": 1})
         self.cast_for(game, "A", source)
         self.choose_faction(game, source, "Enclave")
 
@@ -427,18 +416,16 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
         before_life = {seat: game.state.players[seat].life for seat in "BCD"}
         before_draws = self._draw_counts(game)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
-        result = game.act("pilot:A", {"action_id": "attack", "attackers": {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": {
             attackers[0].ref: "B", attackers[1].ref: "B", attackers[2].ref: "C",
         }})
-        self.assertTrue(result.ok, result.summary)
         self.until(game, lambda current: current.state.pending_decision.kind == "trigger.order")
         self._replay_receipt(game, "frostcliff-jeskai-pending-game-record")
         self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
         packet = game.packet("pilot:A", full=True)["decision"]
         self.assertEqual(2, len(packet["ctx"]["triggers"]))
-        result = game.act("pilot:A", {"action_id": "order",
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order",
                                       "triggers": [row["id"] for row in packet["ctx"]["triggers"]]})
-        self.assertTrue(result.ok, result.summary)
         items = [item for item in game.state.stack if item.source_object_id == source.object_id]
         self.assertEqual(2, len(items))
         self.assertEqual({"B", "C"}, {item.context["player"] for item in items})

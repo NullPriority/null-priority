@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,17 +24,11 @@ CARD = FRONT + " // " + BACK
 
 
 class JillShivaSagaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "jill-shiva.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/jill-shiva-saga-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Jill and Shiva", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="jill-shiva.sqlite3",
+        sources=("jill-shiva-saga-cards.json",),
+        deck_name="Jill and Shiva",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]

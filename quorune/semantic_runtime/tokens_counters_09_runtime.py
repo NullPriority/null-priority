@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_17_runtime ===
@@ -343,14 +344,9 @@ class NukaNukeArmRadWatchHandler:
 def execute_nuka_nuke_arm_intent(sink: Any, intent: NukaNukeArmRadWatchIntent) -> str | None:
     from ..trigger_processing import schedule_delayed_trigger
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Nuka-Nuke Launcher requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Nuka-Nuke Launcher requires its current resolving stack trigger'
+    )
     if intent.defending_player not in sink.state.players:
         return None
     source_obj = intent.source_object_id
@@ -435,14 +431,9 @@ class NukaNukeGrantRadHandler:
 
 
 def execute_nuka_nuke_grant_intent(sink: Any, intent: NukaNukeGrantRadIntent) -> dict[str, Any] | None:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Nuka-Nuke delayed rad trigger requires its current resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'Nuka-Nuke delayed rad trigger requires its current resolving stack item'
+    )
     player = sink.state.players.get(intent.watched_player)
     if player is None or not getattr(player, "in_game", True):
         return None
@@ -531,14 +522,9 @@ def execute_pre_war_etb_intent(sink: Any, intent: PreWarFormalwearEtbIntent) -> 
     )
     from ..aura.runtime import _protection_allows_attachment
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Pre-War Formalwear requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Pre-War Formalwear requires its current resolving stack trigger'
+    )
 
     if not intent.target_ref or not intent.target_object_id or not intent.target_logical_object_id:
         return None
@@ -663,14 +649,9 @@ def execute_t45_upkeep_intent(sink: Any, intent: T45UpkeepPayAndCounterIntent) -
     from ..tap_state import set_permanent_tapped
     from .energy_payment import PayEnergyIntent
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("T-45 Power Armor requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'T-45 Power Armor requires its current resolving stack trigger'
+    )
 
     player = sink.state.players.get(intent.actor)
     if player is None or player.energy < 1:

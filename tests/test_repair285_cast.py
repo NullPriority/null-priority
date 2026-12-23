@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -17,8 +18,7 @@ class CastPaymentTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Harbor Crosswind", zone="hand", ref="crosswind")
         self.add(game.engine, "Brass Receipt", seat="B", ref="foreign-receipt")
         self.add(game.engine, "Canal Otter", seat="C", ref="foreign-otter")
-        self.prepare(game, mana={"C": 3, "R": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 1, "U": 1})
         action = self.action(game, "A", source)
         command = {"action_id": action["id"], "cost_option": "paired-kicker:3", "pay": "auto"}
         before = authoritative_state_hash(game.state)

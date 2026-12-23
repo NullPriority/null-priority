@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import tempfile
 import unittest
@@ -623,8 +624,7 @@ class DrawResultCoordinatorTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertIn(object_id, engine.state.players["A"].zones["graveyard"])
         with tempfile.TemporaryDirectory() as temporary:
@@ -662,12 +662,9 @@ class DrawResultCoordinatorTests(unittest.TestCase):
             ),
         )
 
-        first = session.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         before = authoritative_state_hash(engine.state)
-        second = session.act("pilot:B", {"action_id": "pass"})
-
-        self.assertFalse(second.ok)
+        second = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"action_id": "pass"})
         self.assertIn("requires land", second.summary)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("library", engine.state.cards[top].zone)
@@ -698,8 +695,7 @@ class DrawResultCoordinatorTests(unittest.TestCase):
         hand_before = len(engine.state.players["A"].zones["hand"])
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertEqual(
             hand_before + 2,

@@ -8,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.zone_result_runtime_requirements import stack_spell_target_counter_runtime_dependencies
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -18,17 +19,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ModalStackSubjectCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "modal-stack-subject-counter.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/modal-stack-subject-counter-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Modal stack subject counter", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="modal-stack-subject-counter.sqlite3",
+        sources=("modal-stack-subject-counter-cards.json",),
+        deck_name="Modal stack subject counter",
+    )
 
     def scene(self, seed):
         game = self.session(seed)

@@ -1,5 +1,6 @@
 """Fixed Phyrexian mana pairs compose with one already-owned selected cost."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -25,21 +27,15 @@ SELECTION_CAPABILITY = "activation.selected_zone_change.fixed"
 
 
 class PhyrexianSelectedZoneChangeCostTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "phyrexian-selected-zone-change-cost.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "phyrexian-selected-zone-change-cost-cards.json",
-            fixtures / "combat-prevention-source-power-ceiling-cards.json",
-            fixtures / "opponent-life-gain-to-loss-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Phyrexian selected payments", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="phyrexian-selected-zone-change-cost.sqlite3",
+        sources=(
+            "phyrexian-selected-zone-change-cost-cards.json",
+            "combat-prevention-source-power-ceiling-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Phyrexian selected payments",
+    )
 
     def test_three_exact_originals_keep_each_price_component_and_all_printed_abilities(self):
         for name, color, generic, operation, count, other in (
@@ -107,9 +103,7 @@ class PhyrexianSelectedZoneChangeCostTests(InheritedNativeFixture, unittest.Test
         foreign = self.add(game.engine, "Runeclaw Bear", seat="B", ref="opponent-cannot-sacrifice")
         attacker = self.add(game.engine, "Runeclaw Bear", ref="combat-doubling-bear")
         attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"G": 1})
 
         offer = self.offer(game, source)
         selection, = offer["cost_summary"]["choose_cost"]
@@ -140,8 +134,7 @@ class PhyrexianSelectedZoneChangeCostTests(InheritedNativeFixture, unittest.Test
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
         for card in (source, bolt):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 3})
 
         self.cast_for(game, "A", bolt, ["B"])
         self.assertIsNone(self.resolve(game))
@@ -176,8 +169,7 @@ class PhyrexianSelectedZoneChangeCostTests(InheritedNativeFixture, unittest.Test
         dying = self.add(game.engine, "Doomed Dissenter")
         for card in (source, feeder, dying):
             self.assert_closed(game, card)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
 
         offer = self.offer(game, source)
         selection, = offer["cost_summary"]["choose_cost"]
@@ -208,9 +200,7 @@ class PhyrexianSelectedZoneChangeCostTests(InheritedNativeFixture, unittest.Test
         cards = [self.add(game.engine, "Runeclaw Bear", zone="graveyard", ref=f"short-life-{index}")
                  for index in range(3)]
         game.state.players["A"].life = 3
-        self.assert_closed(game, source)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={})
         ability, = game.engine._activated_abilities(source)
         action_id = f"activate:{source.ref}:{ability.ability_id}"
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

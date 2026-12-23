@@ -6,6 +6,7 @@ from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -13,20 +14,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class LandmarkCounterTransformTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "landmark-counter-transform.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "landmark-counter-transform-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Landmark transform", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="landmark-counter-transform.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "landmark-counter-transform-cards.json",
+        ),
+        deck_name="Landmark transform",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_treasure_map_finishes_scry_then_uses_current_or_departed_landmark_count(self):
         for index, (initial, leaves, treasure_count) in enumerate(((2, False, 3), (3, True, 3), (2, True, 0))):

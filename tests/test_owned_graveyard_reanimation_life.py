@@ -1,4 +1,5 @@
 """Native proof for the mandatory own-graveyard return and mana-value life loss."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -71,9 +72,7 @@ class OwnedGraveyardReanimationLifeTests(InheritedNativeFixture, unittest.TestCa
             [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
 
     def cast_delver(self, game, delver):
-        self.assert_closed(game, delver)
-        self.prepare(game, mana={"B": 2, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, delver, mana={"B": 2, "C": 3})
         self.cast(game, "A", delver)
         self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
         self.assertEqual("battlefield", game.state.cards[delver.object_id].zone)

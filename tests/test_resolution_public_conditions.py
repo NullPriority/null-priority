@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -21,6 +23,7 @@ from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 
 
 class ResolutionPublicConditionCompilerTests(unittest.TestCase):
@@ -549,14 +552,13 @@ class IndependentDualSourceEventRuntimeTests(unittest.TestCase):
     resolve=_Actions.resolve
     replay=_Actions.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'dual-source.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-                                ROOT/'tests/fixtures/independent-dual-source-events.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Generic Dual Source Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='dual-source.sqlite3',
+        sources=('bound-effect-program-cards.json', 'independent-dual-source-events.json'),
+        deck_name='Generic Dual Source Deck',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
@@ -602,8 +604,7 @@ class IndependentDualSourceEventRuntimeTests(unittest.TestCase):
                 batch=engine.state.pending_trigger_batches[0]
                 response={'action_id':'order','triggers':[item.ref for item in batch.items]}
             else:self.fail('Unexpected dual-source combat decision '+decision.kind)
-            result=session.act(session.pending_principals()[0],response)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],response)
         self.fail('Dual-source combat did not finish')
 
     def test_trusted_dual_event_draws_only_for_each_actual_source_in_real_combat(self):
@@ -727,20 +728,14 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
     resolve = _ActionHarness.resolve
     replay = _ActionHarness.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "resolution-conditions.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/resolution-public-condition-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Generic Condition Deck", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='resolution-conditions.sqlite3',
+        sources=('bound-effect-program-cards.json', 'resolution-public-condition-cards.json'),
+        deck_name='Generic Condition Deck',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=99,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -805,16 +800,14 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
         action = self.ready(session, source, {'G': 1})
         self.checkpoint(session)
         before = len(session.state.players['A'].zones['hand'])
-        accepted = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.resolve(session)
         self.assertEqual(before, len(session.state.players['A'].zones['hand']))
         self.replay(session, load=True)
         source = self.add(engine, 'Generic Numeric Resolution Draw', zone='hand', ref='mutated-numeric-condition')
         action = self.ready(session, source, {'G': 1})
         before = len(session.state.players['A'].zones['hand'])
-        accepted = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         with patch.object(engine, '_fixed_public_state_condition_holds', return_value=False):
             self.resolve(session)
         with self.assertRaises(AssertionError):
@@ -835,8 +828,7 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
         session.state.players['B'].mana_pool.update({'U': 2, 'C': 3})
         self.checkpoint(session)
         before = len(session.state.players['A'].zones['hand'])
-        accepted = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.resolve(session)
         self.assertEqual(before, len(session.state.players['A'].zones['hand']))
         for card, expected_draw in ((small, 0), (large, 1)):
@@ -852,8 +844,7 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
             self.assertTrue(session.act(session.pending_principals()[0], {'action_id': 'pass'}).ok)
         action = next(a for a in session.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions'] if a.get('card') == foreign.ref)
         before = len(session.state.players['A'].zones['hand'])
-        accepted = session.act('pilot:B', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': action['id'], 'pay': 'auto'})
         self.resolve(session)
         self.assertEqual(before, len(session.state.players['A'].zones['hand']))
         projected = json.dumps(session.packet('pilot:D', full=True)['state'])
@@ -870,15 +861,13 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
         removal = self.add(engine, 'Murder', zone='hand')
         action = self.ready(session, source, {'G': 1, 'R': 1, 'B': 2, 'C': 4})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.resolve(session)
         while session.pending_principals()[0] != 'pilot:A':
             self.assertTrue(session.act(session.pending_principals()[0], {'action_id': 'pass'}).ok)
         action = next(a for a in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions'] if a.get('card') == own.ref)
         before = len(session.state.players['A'].zones['hand'])
-        accepted = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.resolve(session)
         self.assertEqual(before, len(session.state.players['A'].zones['hand']))
         while session.pending_principals()[0] != 'pilot:A':
@@ -907,8 +896,7 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
         self.checkpoint(session)
         draws = sum(event.code == "card.draw" for event in session.state.events)
         hand_before = set(engine.state.players["A"].zones["hand"])
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         tokens = [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
         self.assertEqual(1, len(tokens))
@@ -923,8 +911,7 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
         # A condition cached before the prefix would miss the draw.
         source = self.add(engine, "Generic Condition Treasure Draw", zone="hand", ref="mutant-condition")
         action = self.ready(session, source, {"G": 1})
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         draws = sum(event.code == "card.draw" for event in session.state.events)
         with patch.object(engine, "_fixed_public_state_condition_holds", return_value=False):
             self.resolve(session)
@@ -955,8 +942,7 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
         action = self.ready(session, source, {"U": 1})
         self.checkpoint(session)
         draws = sum(event.code == "card.draw" for event in session.state.events)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         decision = self.resolve(session)
         self.assertEqual("semantic.choice", decision.kind)
         self.assertEqual(1, sum(event.code == "card.draw" for event in engine.state.events) - draws)
@@ -982,8 +968,7 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
         self.checkpoint(session)
         life_before = engine.state.players["A"].life
         draws = sum(event.code == "card.draw" for event in session.state.events)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         self.assertTrue(engine.state.cards[source.object_id].tapped)
         self.assertEqual(life_before, engine.state.players["A"].life)
@@ -1000,8 +985,7 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
         self.checkpoint(session)
         life_before = engine.state.players["A"].life
         draws = sum(event.code == "card.draw" for event in session.state.events)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         departed = engine.state.cards[source.object_id]
         self.assertEqual("graveyard", departed.zone)
         self.assertEqual("B", departed.controller)
@@ -1050,23 +1034,20 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
 
 
 class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "public-alternatives.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/resolution-public-condition-cards.json",
-            ROOT / "tests/fixtures/public-condition-surface-cards.json",
-            ROOT / "tests/fixtures/public-condition-self-replacement-cards.json",
-            ROOT / "tests/fixtures/controlled-artifact-tap-exile-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public Alternatives", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 32),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="public-alternatives.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "resolution-public-condition-cards.json",
+            "public-condition-surface-cards.json",
+            "public-condition-self-replacement-cards.json",
+            "controlled-artifact-tap-exile-cards.json",
+        ),
+        deck_name="Public Alternatives",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+        land_count=32,
+    )
 
     def test_actual_dispatch_checks_the_current_controller_count_and_taps_before_exile(self):
         # CR 109.5, 608.2b/c/h and the original ruling distinguish the locked
@@ -1134,9 +1115,7 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
                     session.state.players[seat].life = 37
                 session.state.players["A"].life = initial_life
                 source = self.add(session.engine, "Cosmos Elixir")
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.until(session, lambda game: any(
                     item.source_object_id == source.object_id for item in game.state.stack
                 ))
@@ -1211,8 +1190,7 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
         for object_id in tuple(session.state.players["B"].zones["library"][-17:]):
             session.engine.move_card(object_id, "graveyard", log=False)
         self.assertEqual(17, len(session.state.players["B"].zones["graveyard"]))
-        self.prepare(session, mana={"U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 1})
         hand = len(session.state.players["A"].zones["hand"])
         self.cast(session, "A", source, ["B"])
         self.assertIsNone(self.resolve(session))
@@ -1244,8 +1222,7 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.target(session, "A", [target.ref])
         reduced = self.replay(session, load=True)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
-        accepted = session.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertEqual("hand", session.state.cards[target.object_id].zone)
         self.replay(session, load=True)
 
@@ -1297,9 +1274,7 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(session.engine, "Cremate" if fourth else "Frost Lynx", zone="graveyard")
                 creatures = [self.add(session.engine, "Generic Bound Body", seat=seat, ref=f"descend-creature-{seat}")
                              for seat in "ABC"]
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 4, "W": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 4, "W": 2})
                 self.cast(session, "A", source)
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual(["exile"] * 3, [session.state.cards[card.object_id].zone for card in creatures])
@@ -1358,13 +1333,10 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
         for object_id in tuple(session.state.players["A"].zones["hand"]):
             if object_id != last.object_id:
                 session.engine.move_card(object_id, "library", log=False)
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2})
         action, = [row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                    if row["id"].startswith(f"activate:{source.ref}:")]
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         empty_at_resolution = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual([last.object_id], session.state.players["A"].zones["hand"])
@@ -1372,8 +1344,7 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(empty_at_resolution, "A")
         mana, = [row for row in empty_at_resolution.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                  if row["id"].startswith(f"activate:{island.ref}:")]
-        paid = empty_at_resolution.act("pilot:A", {"action_id": mana["id"]})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, empty_at_resolution.act, "pilot:A", {"action_id": mana["id"]})
         self.cast(empty_at_resolution, "A", last, [recipient.ref])
         self.resolve_top(empty_at_resolution)
         self.assertFalse(empty_at_resolution.state.players["A"].zones["hand"])
@@ -1424,9 +1395,7 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Fated Infatuation", zone="hand")
         model = self.add(game.engine, "Grizzly Bears", ref="fated-own-model")
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"U": 3})
         library = game.state.players["A"].zones["library"]
         looked = tuple(game.state.cards[oid].ref for oid in reversed(library[-2:]))
         self.cast(game, "A", spell, [model.ref])
@@ -1448,8 +1417,7 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
         for seat, response in (("B", choose), ("A", {"action_id": "choose", "cards": {"top": [looked[0]], "bottom": []}})):
             self.assertFalse(game.act(f"pilot:{seat}", response).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", choose)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", choose)
         self.assertIsNone(self.resolve(game))
         library = game.state.players["A"].zones["library"]
         self.assertEqual((looked[0], looked[1]), (game.state.cards[library[0]].ref, game.state.cards[library[-1]].ref))
@@ -1463,9 +1431,7 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Fated Infatuation", zone="hand")
         model = self.add(game.engine, "Grizzly Bears", ref="fated-off-turn-model")
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, actor="A", active="B", mana={"U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, actor="A", active="B", mana={"U": 3})
         library = tuple(game.state.players["A"].zones["library"])
         self.cast(game, "A", spell, [model.ref])
         self.assertIsNone(self.resolve(game))
@@ -1489,8 +1455,7 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
                     bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
                     self.assert_closed(game, bounce)
                     game.state.players["B"].mana_pool.update({"U": 1})
-                self.prepare(game, mana={"U": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"U": 3})
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 offers = [row for row in actions if row["id"] == f"cast:{spell.ref}"]
                 if not own_model:
@@ -1602,8 +1567,7 @@ class TurnLifeGainDrawTests(InheritedNativeFixture, unittest.TestCase):
         initial_draw = self.add(game.engine, "Generic Bound Plains", zone="library", ref="healing-private-draw")
         for card in (source, heal, removal, damage):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         life = game.state.players["A"].life
         self.begin_end_step(game, source)
         trigger, = game.state.stack
@@ -1639,8 +1603,7 @@ class TurnLifeGainDrawTests(InheritedNativeFixture, unittest.TestCase):
                 for seat in "AB"}
         for card in (source, prohibition, *heals.values()):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.begin_end_step(game, source)
         trigger, = game.state.stack
         life = {seat: game.state.players[seat].life for seat in "AB"}
@@ -1664,8 +1627,7 @@ class TurnLifeGainDrawTests(InheritedNativeFixture, unittest.TestCase):
         entrant = self.add(game.engine, "Memnite", zone="hand", ref="artifact-creature-entry")
         for card in (source, amplifier, entrant):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         life = game.state.players["A"].life
         action = self.action(game, "A", source)
         result = game.act("pilot:A", {"action_id": action["id"], "cost_option": "warp", "pay": "auto"})
@@ -1699,16 +1661,11 @@ class TurnLifeGainDrawTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class EntryUntapSubtypeCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "entry-untap.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entry-untap-subtype-counter-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Entry untap", [DeckEntry(commander, 1, "commander"),
-                                               DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="entry-untap.sqlite3",
+        sources=("entry-untap-subtype-counter-cards.json",),
+        deck_name="Entry untap",
+    )
 
     def start(self, seed, *, target_name="Grizzly Bears", tapped=True, stun=False, response=None):
         game = self.session(seed)

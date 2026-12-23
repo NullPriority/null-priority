@@ -1,5 +1,6 @@
 """Final Act resolves ordinary stack modes and all opposing player counter kinds."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.counter_removal import ALL_OPPONENT_COUNTERS_CAPABILITY
 from quorune.counter_state import player_counter_snapshot
@@ -18,16 +20,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class FinalActPlayerCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "final-act-player-counters.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/final-act-player-counters-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Final Act modes", [DeckEntry(commander, 1, "commander"),
-                                                      DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="final-act-player-counters.sqlite3",
+        sources=("final-act-player-counters-cards.json",),
+        deck_name="Final Act modes",
+    )
 
     def test_five_modes_require_the_native_counter_leaf_under_each_supported_profile(self):
         from _quorune_rules_native import DestructionCompiler
@@ -61,9 +58,7 @@ class FinalActPlayerCounterTests(InheritedNativeFixture, unittest.TestCase):
         game.state.players["B"].counters["experience"] = 2
         game.state.players["C"].energy = 4
         game.state.players["D"].counters["rad"] = 1
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 4, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "B": 2})
 
         action = self.action(game, "A", spell)
         command = {"action_id": action["id"], "pay": "auto", "targets": []}

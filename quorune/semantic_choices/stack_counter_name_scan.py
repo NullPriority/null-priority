@@ -14,6 +14,7 @@ from ..stack_spell_name_scan_model import (
 from .discover import DiscoverScanHandler
 from .discover_cast import DiscoverCastChoiceHandler
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 _RULES = ("201.2b", "400.7j", "608.2b", "608.2c", "608.2d", "608.2g", "609.3", "701.6a", "701.13a", "701.17a")
@@ -51,12 +52,10 @@ class CounterNameScanHandler:
             effects = counter_name_scan_instructions(effect, active_seats=context.query.active_seats)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoicePreparation(
-            None, FrozenMap(effect),
-            auto_continue=AutoContinue(
-                reason="Counter the spell before its controller mills and exiles cards.",
-                prepend_effects=tuple(FrozenMap(child) for child in effects),
-            ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Counter the spell before its controller mills and exiles cards.",
+            prepend_effects=tuple(FrozenMap(child) for child in effects),
         )
 
     def complete(self, continuation, response, query):

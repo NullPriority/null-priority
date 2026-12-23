@@ -1,4 +1,5 @@
 """Fixed damage keeps the ability source and the sealed occurrence recipient."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -177,9 +178,7 @@ class EventPlayerFixedDamageNativeTests(unittest.TestCase):
         looting = self.add(game.engine, 'Faithless Looting', zone='hand')
         cards = [self.add(game.engine, 'Generic Bound Body', zone='hand', ref=f'brallin-discard-{i}')
                  for i in range(2)]
-        self.assert_closed(game, source)
-        self.prepare(game, mana={'R': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={'R': 1})
         self.cast_for(game, 'A', looting)
         decision = self.resolve(game)
         self.assertEqual(['A'], decision.actors)
@@ -187,8 +186,7 @@ class EventPlayerFixedDamageNativeTests(unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act('pilot:B', command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', command)
         self.assertEqual('trigger.order', game.state.pending_decision.kind)
         rows = game.packet('pilot:A', full=True)['decision']['ctx']['triggers']
         self.assertEqual(2, len(rows))
@@ -249,8 +247,7 @@ class EventPlayerFixedDamageNativeTests(unittest.TestCase):
         before = authoritative_state_hash(s.state)
         self.assertFalse(s.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertEqual(1, len(s.state.stack))
         original = s.state.stack[-1]
         self.assertEqual(source.object_id, original.source_object_id)
@@ -301,9 +298,7 @@ class EventPlayerFixedDamageNativeTests(unittest.TestCase):
         land = self.add(s.engine, 'Generic Bound Plains', seat='D')
         annex = self.add(s.engine, 'Annex', zone='hand')
         rain = self.add(s.engine, 'Stone Rain', zone='hand')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 5, 'R': 3, 'U': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 5, 'R': 3, 'U': 2})
         life = {seat: player.life for seat, player in s.state.players.items()}
         self.cast_for(s, 'A', annex, [land.ref])
         self.resolve_top(s)
@@ -323,9 +318,7 @@ class EventPlayerFixedDamageNativeTests(unittest.TestCase):
         key = self.add(s.engine, 'Voltaic Key', seat='D')
         theft = self.add(s.engine, 'Steal Artifact', zone='hand')
         storm = self.add(s.engine, 'Shatterstorm', zone='hand')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 6, 'R': 4, 'U': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 6, 'R': 4, 'U': 3})
         life = {seat: player.life for seat, player in s.state.players.items()}
         self.cast_for(s, 'A', theft, [key.ref])
         self.resolve_top(s)

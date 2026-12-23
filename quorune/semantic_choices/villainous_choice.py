@@ -10,6 +10,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _INITIAL = {"op", "branches", "counts"}
@@ -106,8 +107,10 @@ class VillainousChoice:
                 "order": active, "player": active[0], "iteration": 1,
                 "_source_bound": bound, "_stack": context.stack_ref, "_controller": context.stack_controller,
             }, context),) if active else ()
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), auto_continue=AutoContinue("Order villainous choices", start),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Order villainous choices",
+                prepend_effects=start,
             )
         _validate_round(effect, active, context.stack_ref, context.stack_controller, context)
         if effect["_source_bound"] != bound:
@@ -115,17 +118,17 @@ class VillainousChoice:
         if context.actor != effect["player"]:
             raise SemanticChoiceError("Wrong villainous choice actor")
         if context.actor not in active:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect),
-                auto_continue=AutoContinue("Skip departed player", _advance(effect, active, context)),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Skip departed player",
+                prepend_effects=_advance(effect, active, context),
             )
         # CR 701.55b deliberately does not preflight either option's feasibility.
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest(
-                "Face a villainous choice.", ScalarChoice("choice", _options(effect, program)),
-                FrozenMap({"player": context.actor, "stack": context.stack_ref}),
-            ),
-            FrozenMap(effect),
+        return requested_preparation(
+            prompt="Face a villainous choice.",
+            choice=ScalarChoice("choice", _options(effect, program)),
+            public_context=FrozenMap({"player": context.actor, "stack": context.stack_ref}),
+            continuation_effect=FrozenMap(effect),
         )
 
     def complete(self, continuation, response, query):

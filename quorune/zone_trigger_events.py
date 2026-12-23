@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from .discard_effect_origin import DiscardEffectOrigin
 
@@ -561,11 +562,7 @@ class NormalizedZoneTriggerEvent:
             object.__setattr__(self, "context", FrozenMap(self.context))
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "kind": self.kind,
-            "source_timing": self.source_timing,
-            "context": thaw_value(self.context),
-        }
+        return _value_record_to_dict(self, __class__, convert={'context': 'thaw'})
 
 
 def _paid_alternative_entry_context(occurrence: ZoneChangeOccurrence) -> dict[str, Any]:

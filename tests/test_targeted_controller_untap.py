@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -190,9 +191,7 @@ class TargetedControllerUntapTests(InheritedNativeFixture, unittest.TestCase):
         ajani = self.add(game.engine, "Ajani Vengeant")
         ajani.counters["loyalty"] = 3
         target = self.add(game.engine, "Island", seat="B")
-        self.assert_closed(game, ajani)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, ajani)
         positive, = [a for a in game.engine._activated_abilities(ajani) if a.loyalty_delta == 1]
         self.activate(game, ajani, target, ability_id=positive.ability_id)
         self.assertEqual(4, game.state.cards[ajani.object_id].counters.get("loyalty"))
@@ -207,9 +206,7 @@ class TargetedControllerUntapTests(InheritedNativeFixture, unittest.TestCase):
         victim = self.add(game.engine, "Grizzly Bears", seat="B")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
-        self.assert_closed(game, dart)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, dart)
         self.activate(game, dart, victim)
         self.cast(game, "B", bounce, [victim.ref])
         self.resolve_top(game)

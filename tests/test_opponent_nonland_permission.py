@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.impulse_access import FREE_CAST_EXILE_INCARNATION, temporary_play_permission_is_current
@@ -17,22 +19,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class OpponentNonlandPermissionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests" / "fixtures"
-        path = Path(cls.temporary.name) / "targeted-nonland-exile.sqlite3"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "nicol-bolas-god-pharaoh-cards.json"],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Targeted nonland exile",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="targeted-nonland-exile.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "nicol-bolas-god-pharaoh-cards.json",
+        ),
+        deck_name="Targeted nonland exile",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_original_scan_grammar_and_mutation(self):
         source = self.db.lookup("Nicol Bolas, God-Pharaoh", fuzzy=False)
@@ -62,9 +58,7 @@ class OpponentNonlandPermissionTests(InheritedNativeFixture, unittest.TestCase):
                 for card in (below, qualifying, land, other):
                     card.known_to.clear()
                     card.revealed_to.clear()
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 for seat in "ABCD":
                     projection = json.dumps(game.packet("pilot:" + seat, full=True))
                     self.assertNotIn(below.ref, projection)

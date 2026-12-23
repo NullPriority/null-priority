@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError,replace
@@ -273,8 +275,7 @@ class LifeGainProhibitionRuntimeTests(unittest.TestCase):
                 gain = self.add(session.engine, 'Revitalize', zone='hand')
                 private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
                 self.assertTrue(self.binding(session, heron)['strict_capability_ready'])
-                self.prepare(session, mana={'C': 4, 'W': 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 4, 'W': 2})
                 self.cast(session, heron, payment={'C': 3, 'W': 1})
                 self.assertIsNone(self.settle(session))
                 self.cast(session, gain, payment={'C': 1, 'W': 1})
@@ -289,8 +290,7 @@ class LifeGainProhibitionRuntimeTests(unittest.TestCase):
                 self.reject(session, command, seat='B')
                 self.assertNotIn(option['id'], json.dumps(session.packet('pilot:B', full=True)))
                 session = self.replay(session, load=True)
-                result = session.act('pilot:A', command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                 self.assertIsNone(self.settle(session))
                 self.assertEqual([40 + expected, 40, 40, 40], [session.state.players[seat].life for seat in 'ABCD'])
                 self.private_replay(session, private)
@@ -551,16 +551,13 @@ class FirstLifeGainCompilerTests(unittest.TestCase):
 class FirstLifeGainNativeTests(InheritedNativeFixture, unittest.TestCase):
     finish_turn = OptionalResultFollowupFixture.finish_turn
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'first-life-gain.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/life-gain-prohibition-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('First life gain', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='first-life-gain.sqlite3',
+        sources=('bound-effect-program-cards.json', 'life-gain-prohibition-cards.json'),
+        deck_name='First life gain',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def first_gainers(self, session):
         return [event.target for event in session.state.turn_history.events if event.kind == 'first_life_gain']
@@ -594,9 +591,7 @@ class FirstLifeGainNativeTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(session.engine, 'Cat Collector')
                 gain = self.add(session.engine, "Heroes' Reunion", seat='B', zone='hand')
                 session.state.players['B'].mana_pool.update({'W': 1, 'G': 1})
-                self.assert_closed(session, source)
-                self.prepare(session, active=turn)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, active=turn)
                 self.cast(session, 'B', gain, ['A'])
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual((47, 40), tuple(session.state.players[seat].life for seat in 'AB'))
@@ -656,8 +651,7 @@ class FirstLifeGainNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act('pilot:B', response).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act('pilot:A', response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', response)
         self.assertIsNone(self.resolve(session))
         self.replay(session)
 
@@ -668,10 +662,7 @@ class FirstLifeGainNativeTests(InheritedNativeFixture, unittest.TestCase):
         hawks = [self.add(session.engine, "Healer's Hawk", ref=f'first-gain-hawk-{i}') for i in range(2)]
         for hawk in hawks:
             hawk.acquired_control_turn_count = -1
-        self.assert_closed(session, collector)
-        self.assert_closed(session, listener)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, collector, listener)
         self.attack(session, [(hawk, 'B') for hawk in hawks])
         self.until(session, lambda game: game.state.phase == 'postcombat_main')
         self.assertEqual((42, 38), tuple(session.state.players[seat].life for seat in 'AB'))
@@ -692,8 +683,7 @@ class FirstLifeGainNativeTests(InheritedNativeFixture, unittest.TestCase):
         allowed = self.add(session.engine, "Heroes' Reunion", zone='hand', ref='actual-first-life')
         for source in (healer, cleric, blocker):
             self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 8, 'G': 4, 'W': 6, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 8, 'G': 4, 'W': 6, 'R': 1})
         self.cast(session, 'A', denied, ['A'])
         self.settle(session)
         self.assertEqual(40, session.state.players['A'].life)
@@ -721,9 +711,7 @@ class FirstLifeGainNativeTests(InheritedNativeFixture, unittest.TestCase):
         next_turn = self.add(session.engine, "Heroes' Reunion", seat='B', zone='hand', ref='next-turn-knight-gain')
         self.add(session.engine, 'Forest', seat='B')
         self.add(session.engine, 'Plains', seat='B')
-        self.assert_closed(session, knight)
-        self.prepare(session, mana={'G': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, knight, mana={'G': 1, 'W': 1})
         self.ping(session, pinger, knight.ref)
         self.settle(session)
         self.assertEqual('graveyard', session.state.cards[knight.object_id].zone)

@@ -1,5 +1,7 @@
 """Printed Hauntwoods entry and attack results through the named land owner."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -43,17 +45,13 @@ class FixedBasicLandTokenCompilerTests(unittest.TestCase):
 
 
 class FixedBasicLandTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "fixed-land-token.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Fixed land token", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='fixed-land-token.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fixed-basic-land-token-cards.json'),
+        deck_name='Fixed land token',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def assert_land_tokens(self, game, count):
         tokens = [card for card in game.state.cards.values()
@@ -75,9 +73,7 @@ class FixedBasicLandTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(702176200)
         source = self.add(game.engine, "Overlord of the Hauntwoods", zone="hand")
         private = self.add(game.engine, "Generic Bound Plains", seat="D", zone="hand", ref="land-maker-private")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "G": 2})
         self.priority(game, "A")
         offer = self.action(game, "A", source)
         command = {"action_id": offer["id"], "cost_option": "impending", "pay": "auto"}
@@ -98,10 +94,7 @@ class FixedBasicLandTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(702176201)
         source = self.add(game.engine, "Overlord of the Hauntwoods")
         multiplier = self.add(game.engine, "Parallel Lives")
-        self.assert_closed(game, source)
-        self.assert_closed(game, multiplier)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, multiplier)
         self.assert_land_tokens(game, 0)
         self.attack(game, [(source, "B")])
         self.assertIsNone(self.resolve(game))

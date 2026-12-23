@@ -1,5 +1,6 @@
 """Two optional target phrases feed one simultaneous destruction."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,18 +24,11 @@ ORIGINAL = "Sword of Sinew and Steel"
 
 
 class TwoOptionalDestructiveTargetRolesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "two-optional-destruction.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/two-optional-destructive-target-roles-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Separate optional destruction roles", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="two-optional-destruction.sqlite3",
+        sources=("two-optional-destructive-target-roles-cards.json",),
+        deck_name="Separate optional destruction roles",
+    )
 
     def test_complete_original_preserves_one_trigger_and_two_exact_optional_roles(self):
         binding, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -87,9 +82,7 @@ class TwoOptionalDestructiveTargetRolesTests(InheritedNativeFixture, unittest.Te
             for index in range(2):
                 self.add(game.engine, "Island", seat="B", ref=f"optional-response-island-{index}")
             self.assert_closed(game, bounce)
-        self.assert_closed(game, sword)
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, sword, mana={"C": 5})
         self.cast(game, "A", sword)
         self.resolve_top(game)
         self.activate(game, sword, carrier.ref)

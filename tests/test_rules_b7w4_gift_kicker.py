@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
@@ -39,11 +40,12 @@ from quorune.rules.paired_kicker_entry_life import (
 )
 from quorune.stack_resolution import complete_stack_resolution, prepare_resolving_stack_effects
 from common import resolve_pinned_card_db
+from common import minimal_card_record
 
 
 def _permanent_record(name: str, oracle_text: str, type_line: str = "Enchantment") -> CardRecord:
     is_creature = "Creature" in type_line
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"b7w4-{name.casefold().replace(' ', '-')}",
         name=name,
         mana_cost="{2}",
@@ -52,17 +54,8 @@ def _permanent_record(name: str, oracle_text: str, type_line: str = "Enchantment
         oracle_text=oracle_text,
         power="2" if is_creature else None,
         toughness="2" if is_creature else None,
-        loyalty=None,
-        defense=None,
         colors=("W",),
         color_identity=("W",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -456,9 +449,7 @@ class PromisedEntryDestructionTests(InheritedNativeFixture, unittest.TestCase):
                 target = None if mode == "no-target" else self.add(
                     game.engine, "Propaganda" if mode == "enchantment" else "Mind Stone", seat="C",
                 )
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 1, "G": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "G": 2})
                 offer = self.action(game, "A", spell)
                 before = authoritative_state_hash(game.state)
                 invalid = game.act("pilot:A", {"action_id": offer["id"], "cost_option": "normal+gift:A", "pay": "auto"})

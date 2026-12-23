@@ -1,4 +1,5 @@
 """Routed CR 701.7b and 702.116b regressions using existing programs."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -76,8 +77,7 @@ class TokenWindowsTests(InheritedNativeFixture, unittest.TestCase):
                 attacker = self.add(game.engine, "Generic Myriad Adept")
                 attacker.acquired_control_turn_count = -1
                 self.add(game.engine, "Legion Loyalty")
-                self.prepare(game, mana={})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={})
                 self.attack(game, [(attacker, "B")])
                 triggers = [item.ref for item in game.state.stack if item.source_object_id == attacker.object_id]
                 self.assertEqual(2, len(set(triggers)))

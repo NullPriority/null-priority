@@ -1,4 +1,5 @@
 """Damage, locked incarnations, and ordinary graveyard replacement authority."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
@@ -82,21 +84,18 @@ class DamageDeathExileTests(unittest.TestCase):
 
 class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
     finish_turn = OptionalResultFollowupFixture.finish_turn
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'damage-death-exile.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/damage-death-exile-cards.json',
-            ROOT / 'tests/fixtures/spikefield-hazard-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Damage death exile', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 25),
-        ], ['Generic Bound Commander'])
+    setUpClass = native_database_setup(
+        filename="damage-death-exile.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "damage-death-exile-cards.json",
+            "spikefield-hazard-cards.json",
+        ),
+        deck_name="Damage death exile",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+        land_count=25,
+    )
 
     def prevent(self, session, seat, salve, creature):
         self.priority(session, seat)
@@ -128,8 +127,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assert_closed(game, salve)
                     self.assert_closed(game, kill)
                     target = bear.ref
-                self.prepare(game, mana={"R": 1, "C": 1, "B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"R": 1, "C": 1, "B": 1})
                 if scene == "land":
                     played = game.act("pilot:A", {"action_id": f"play-land:{source.ref}"})
                     self.assertTrue(played.ok, played.summary)
@@ -176,8 +174,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
     def _cast_hell_to_pay(self, game, spell, target, amount):
         action = self.action(game, "A", spell)
         command = {"action_id": action["id"], "x": amount, "targets": [target.ref], "pay": "auto"}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _hell_to_pay_tokens(self, game, count):
         treasures = [card for card in game.state.cards.values()
@@ -240,9 +237,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         second = self.add(game.engine, "Healing Salve", seat="B", zone="hand", ref="second-salve")
         for index in range(2):
             self.add(game.engine, "Plains", seat="B", ref=f"white-for-salve-{index}")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 8, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 8, "R": 1})
         self._cast_hell_to_pay(game, spell, target, 8)
         self.prevent(game, "B", first, target)
         self.prevent(game, "B", second, target)
@@ -256,8 +251,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", response).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", response)
         self.assertIsNone(self.resolve(game))
         event = next(event for event in reversed(game.state.events) if event.code == "effect.damage")
         self.assertEqual(2, event.details["amount"])
@@ -271,8 +265,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(12010607 + index)
                 spell = self.add(game.engine, "Hell to Pay", zone="hand")
                 target = self.add(game.engine, "Grizzly Bears", seat="B")
-                self.prepare(game, mana={"C": cast_x, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": cast_x, "R": 1})
                 self._cast_hell_to_pay(game, spell, target, cast_x)
                 if grant_deathtouch:
                     game.state.cards[spell.object_id].temporary_keywords.append("Deathtouch")
@@ -288,8 +281,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         blink = self.add(game.engine, "Flicker of Fate", zone="hand", seat="B")
         self.add(game.engine, "Plains", seat="B")
         self.add(game.engine, "Wastes", seat="B")
-        self.prepare(game, mana={"C": 5, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "R": 1})
         identity = target.logical_object_id
         self._cast_hell_to_pay(game, spell, target, 5)
         self.cast_for(game, "B", blink, [target.ref])
@@ -342,10 +334,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
                     blink = self.add(session.engine, 'Flicker of Fate', seat='B', zone='hand')
                     self.add(session.engine, 'Plains', seat='B', ref='flicker-white')
                     self.add(session.engine, 'Wastes', seat='B', ref='flicker-generic')
-                self.assert_closed(session, damage)
-                self.assert_closed(session, salve)
-                self.prepare(session, mana={'R': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, damage, salve, mana={'R': 1})
                 identity = creature.logical_object_id
                 self.cast_for(session, 'A', damage, [creature.ref])
                 self.prevent(session, 'B', salve, creature)
@@ -381,9 +370,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         kill_survivor = self.add(session.engine, 'Doom Blade', zone='hand')
         self.add(session.engine, 'Plains', seat='C')
         private = session.state.cards[session.state.players['D'].zones['hand'][0]].ref
-        self.assert_closed(session, anger)
-        self.prepare(session, mana={'C': 3, 'R': 2, 'B': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, anger, mana={'C': 3, 'R': 2, 'B': 3})
         self.cast_for(session, 'A', anger)
         self.prevent(session, 'C', salve, saved)
         self.assertIsNone(self.resolve(session))
@@ -431,9 +418,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
                 spell = self.add(session.engine, "Betrayer's Bargain", zone='hand')
                 payer = self.add(session.engine, 'Grizzly Bears')
                 target = self.add(session.engine, 'Grizzly Bears', seat='B', ref='bargain-target')
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={'C': 3, 'R': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={'C': 3, 'R': 1})
                 action = self.action(session, 'A', spell)
                 options = action['cost_options']
                 self.assertEqual(2, len(options))
@@ -446,8 +431,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertFalse(session.act('pilot:A', command).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
                     command['sacrifice_cards'] = [payer.ref]
-                result = session.act('pilot:A', command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                 self.assertEqual('graveyard' if sacrifice else 'battlefield', session.state.cards[payer.object_id].zone)
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.resolve(session))
@@ -463,8 +447,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         disenchant = self.add(session.engine, "Disenchant", zone="hand")
         for card in (source, authority, destroy, disenchant):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 2, "B": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "B": 1, "W": 1})
         self.cast_for(session, "A", destroy, [source.ref], reserve={"W": 1, "C": 1})
         self.resolve_top(session)
         item, = session.state.stack
@@ -494,9 +477,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         opposing = self.add(session.engine, "Grizzly Bears", seat="B", ref="enduring-opponent")
         blink = self.add(session.engine, "Cloudshift", seat="B", zone="hand")
         self.add(session.engine, "Plains", seat="B", ref="enduring-opponent-mana")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 1, "G": 1})
         self.cast(session, "A", entrant)
         self.resolve_top(session)
         item, = session.state.stack
@@ -520,9 +501,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         for seat in "BD":
             orb = self.add(session.engine, "Orb of Dreams", seat=seat, ref=f"enduring-entry-orb-{seat}")
             self.assert_closed(session, orb)
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 1, "B": 1})
         self.cast(session, "A", destroy, [source.ref])
         pending = self.resolve(session)
         self.assertEqual("replacement.order", pending.kind)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import keep_all, load_assets, make_session
@@ -193,7 +194,7 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
         self.assertEqual(
             "semantic.target", engine.state.pending_decision.kind
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -202,7 +203,6 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
                 "reason": "Destroy the opposing mana artifact.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(engine)
         self.assertEqual("graveyard", target.zone)
 
@@ -395,7 +395,7 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
                     for option in packet["decision"]["ctx"]["options"]
                 },
             )
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:B",
                 {
                     "action_id": "choose",
@@ -404,7 +404,6 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
                     "reason": f"Choose the {choice} token.",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
 
         tokens = [
             card
@@ -466,8 +465,7 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
                 land_action = f"play-land:{land.ref}"
                 offered = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
                 self.assertIn(land_action, {row["id"] for row in offered})
-                result = session.act("pilot:B", {"action_id": land_action})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": land_action})
                 self.assertEqual(key, session.state.stack[-1].semantic_key)
                 for _ in range(len(engine.seats)):
                     result = session.act(session.pending_principals()[0], {"action_id": "pass"})
@@ -486,8 +484,7 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
                 before = authoritative_state_hash(resumed.state)
                 self.assertFalse(resumed.act("pilot:A", command).ok)
                 self.assertEqual(before, authoritative_state_hash(resumed.state))
-                result = resumed.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, resumed.act, "pilot:B", command)
                 token, = [card for card in resumed.state.cards.values() if card.is_token and card.zone == "battlefield"]
                 expected_name = choice.title() if legacy else f"{choice.title()} Token"
                 self.assertEqual(expected_name, token.printed_name)
@@ -522,7 +519,7 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
         )
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -531,7 +528,6 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
                 "reason": "Return Bloodghast as reusable sacrifice fodder.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", bloodghast.zone)
         self.assertFalse(engine._can_block(attacker, bloodghast)[0])
         self.assertNotIn(

@@ -4,6 +4,7 @@ from dataclasses import replace
 import unittest
 
 from common import DB_PATH
+from common import minimal_card_record
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.zone_templates import (
@@ -19,26 +20,15 @@ ORACLE_TEXT = (
 
 
 def _replacement_fixture(text: str = ORACLE_TEXT) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000400600",
         name="Generic Destination Replacement Fixture",
         mana_cost="{1}{B}",
         mana_value=2.0,
         type_line="Enchantment",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

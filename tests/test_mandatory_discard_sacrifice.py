@@ -1,4 +1,5 @@
 """Native witnesses for one mandatory discard and one mandatory sacrifice."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -71,8 +72,7 @@ class MandatoryDiscardSacrificeTests(unittest.TestCase):
         if second:
             self.add(session.engine, BRIDGE, seat="B", ref="second-replacement-source")
         target = self.add(session.engine, BODY, seat="C", ref="public-target-creature")
-        self.prepare(session, mana={"C": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 1})
         return session, spell, discard, sacrifice, target
 
     def options(self, session, spell):

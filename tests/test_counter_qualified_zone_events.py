@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent CR122.2/603.6/603.10/700.4 named-counter occurrence contract.
@@ -216,8 +217,7 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
         wipe = self.add(engine, 'Day of Judgment', zone='hand')
         action = self.ready(session, wipe, {'W': 2, 'C': 2})
         self.checkpoint(session)
-        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard', session.state.cards[observer.object_id].zone)
         self.assertEqual({}, session.state.cards[opponent_creature.object_id].counters)
@@ -282,8 +282,7 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
                     self.assertFalse(session.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
                     session = self.replay(session, load=True)
-                    result = session.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(session))
                     self.assertEqual({"-1/-1": 1}, session.state.cards[target.object_id].counters)
                 else:
@@ -336,8 +335,7 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
         action = self.ready(session, wipe, {'W':2,'C':2})
         hand = {seat:len(engine.state.players[seat].zones['hand']) for seat in 'AC'}
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':action['id'],'pay':'auto'})
         for _ in range(12):
             if not any(item.kind == 'spell' for item in engine.state.stack):
                 break
@@ -374,8 +372,7 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
         action = self.ready(session, body, {'W':1})
         hand = len(engine.state.players['A'].zones['hand'])
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':action['id'],'pay':'auto'})
         self.resolve(session)
         self.assertEqual('battlefield', body.zone)
         self.assertEqual({'+1/+1':2}, body.counters)

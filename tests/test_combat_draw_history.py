@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.drawing.restrictions import drawn_this_turn
@@ -22,20 +23,15 @@ MEMORY = "Proft's Eidetic Memory"
 
 
 class CombatDrawHistoryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "combat-draw-history.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/combat-draw-history-cards.json",
-            ROOT / "tests/fixtures/additional-end-step-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat draw history", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 35),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="combat-draw-history.sqlite3",
+        sources=(
+            "combat-draw-history-cards.json",
+            "additional-end-step-cards.json",
+        ),
+        deck_name="Combat draw history",
+        land_count=35,
+    )
 
     def hand(self, game, seat):
         return {game.state.cards[object_id].ref for object_id in game.state.players[seat].zones["hand"]}

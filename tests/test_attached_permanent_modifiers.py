@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
 """CR 208.3a/613.4b-c: noncreature modifiers survive until creature status."""
 
 import json
@@ -136,22 +137,20 @@ from inherited_composition_fixture import InheritedNativeFixture
 class ControlledCreatureAurasNativeTests(InheritedNativeFixture, unittest.TestCase):
     source_name = "Sage's Reverie"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-creature-auras.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "sages-reverie-cards.json",
-            "fixed-three-controlled-permanent-spell-copies-cards.json",
-            "granted-static-characteristic-cards.json", "event-player-sacrifice-cards.json",
-            "self-cast-restriction-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controlled creature Auras", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='controlled-creature-auras.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'sages-reverie-cards.json',
+            'fixed-three-controlled-permanent-spell-copies-cards.json',
+            'granted-static-characteristic-cards.json',
+            'event-player-sacrifice-cards.json',
+            'self-cast-restriction-cards.json',
+        ),
+        deck_name='Controlled creature Auras',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def scene(self, seed):
         from quorune.attachments import attach_objects

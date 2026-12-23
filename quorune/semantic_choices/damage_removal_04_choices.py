@@ -73,6 +73,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_55_choices ===
@@ -143,23 +144,20 @@ class ImpulsiveManeuversAttackChoiceHandler:
                 "_attacking_creature_ref": attacker_ref,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{IMPULSIVE_MANEUVERS_NAME}: Flip a coin for attacking "
-                    f"creature {attacker_ref}."
-                ),
-                choice=AutoContinue(
-                    reason="coin_flip_trigger",
-                    prepend_effects=(),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": IMPULSIVE_MANEUVERS_NAME,
-                        "source_ref": source_ref,
-                        "attacking_creature_ref": attacker_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{IMPULSIVE_MANEUVERS_NAME}: Flip a coin for attacking "
+                f"creature {attacker_ref}."
+            ),
+            choice=AutoContinue(
+                reason="coin_flip_trigger",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": IMPULSIVE_MANEUVERS_NAME,
+                    "source_ref": source_ref,
+                    "attacking_creature_ref": attacker_ref,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -197,17 +195,14 @@ class ImpulsiveManeuversAttackChoiceHandler:
                 raise SemanticChoiceError("forced_won must be a bool")
             forced_won = effect["forced_won"]
 
-        return SemanticChoiceCompletion(
-            intents=(
-                ImpulsiveManeuversAttackIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    attacking_creature_ref=attacker_ref,
-                    reason=IMPULSIVE_MANEUVERS_NAME,
-                    forced_won=forced_won,
-                ),
+        return intent_completion(
+            intent=ImpulsiveManeuversAttackIntent(
+                actor=actor,
+                source_ref=source_ref,
+                attacking_creature_ref=attacker_ref,
+                reason=IMPULSIVE_MANEUVERS_NAME,
+                forced_won=forced_won,
             ),
-            prepend_effects=(),
         )
 
 
@@ -260,25 +255,23 @@ class KarplusanMinotaurUpkeepChoiceHandler:
                 "_source_ref": source_ref,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{KARPLUSAN_MINOTAUR_NAME}: Pay cumulative upkeep "
-                    "(flip a coin for each age counter) or sacrifice?"
-                ),
-                choice=ScalarChoice(
-                    field_name="pay_upkeep",
-                    legal_values=("pay", "sacrifice"),
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": KARPLUSAN_MINOTAUR_NAME,
-                        "source_ref": source_ref,
-                        "options": ("pay", "sacrifice"),
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{KARPLUSAN_MINOTAUR_NAME}: Pay cumulative upkeep "
+                "(flip a coin for each age counter) or sacrifice?"
+            ),
+            choice=ScalarChoice(
+                field_name="pay_upkeep",
+                legal_values=("pay", "sacrifice"),
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": KARPLUSAN_MINOTAUR_NAME,
+                    "source_ref": source_ref,
+                    "options": ("pay", "sacrifice"),
+                }
             ),
             continuation_effect=continuation,
         )
@@ -323,17 +316,14 @@ class KarplusanMinotaurUpkeepChoiceHandler:
                 raise SemanticChoiceError("forced_outcomes must be a sequence of bools")
             forced_outcomes = tuple(raw_forced)
 
-        return SemanticChoiceCompletion(
-            intents=(
-                KarplusanMinotaurUpkeepIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    pay_upkeep=pay,
-                    reason=KARPLUSAN_MINOTAUR_NAME,
-                    forced_outcomes=forced_outcomes,
-                ),
+        return intent_completion(
+            intent=KarplusanMinotaurUpkeepIntent(
+                actor=actor,
+                source_ref=source_ref,
+                pay_upkeep=pay,
+                reason=KARPLUSAN_MINOTAUR_NAME,
+                forced_outcomes=forced_outcomes,
             ),
-            prepend_effects=(),
         )
 
 
@@ -403,25 +393,23 @@ class KarplusanMinotaurWinDamageChoiceHandler:
                 "_legal_targets": legal,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{KARPLUSAN_MINOTAUR_NAME}: You won a coin flip. "
-                    "Choose any target to be dealt 1 damage."
-                ),
-                choice=ScalarChoice(
-                    field_name="target_ref",
-                    legal_values=legal,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": KARPLUSAN_MINOTAUR_NAME,
-                        "source_ref": source_ref,
-                        "legal_targets": legal,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{KARPLUSAN_MINOTAUR_NAME}: You won a coin flip. "
+                "Choose any target to be dealt 1 damage."
+            ),
+            choice=ScalarChoice(
+                field_name="target_ref",
+                legal_values=legal,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": KARPLUSAN_MINOTAUR_NAME,
+                    "source_ref": source_ref,
+                    "legal_targets": legal,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -454,16 +442,13 @@ class KarplusanMinotaurWinDamageChoiceHandler:
             raise SemanticChoiceError(
                 f"Invalid target_ref {target_ref!r}; must be one of {legal}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                KarplusanMinotaurWinDamageIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    reason=KARPLUSAN_MINOTAUR_NAME,
-                ),
+        return intent_completion(
+            intent=KarplusanMinotaurWinDamageIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                reason=KARPLUSAN_MINOTAUR_NAME,
             ),
-            prepend_effects=(),
         )
 
 
@@ -545,26 +530,24 @@ class KarplusanMinotaurLoseDamageChoiceHandler:
                 "_legal_targets": legal,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{KARPLUSAN_MINOTAUR_NAME}: {actor} lost a coin flip. "
-                    f"{opponent}, choose any target to be dealt 1 damage."
-                ),
-                choice=ScalarChoice(
-                    field_name="target_ref",
-                    legal_values=legal,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": KARPLUSAN_MINOTAUR_NAME,
-                        "source_ref": source_ref,
-                        "opponent_chooser": opponent,
-                        "legal_targets": legal,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{KARPLUSAN_MINOTAUR_NAME}: {actor} lost a coin flip. "
+                f"{opponent}, choose any target to be dealt 1 damage."
+            ),
+            choice=ScalarChoice(
+                field_name="target_ref",
+                legal_values=legal,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": KARPLUSAN_MINOTAUR_NAME,
+                    "source_ref": source_ref,
+                    "opponent_chooser": opponent,
+                    "legal_targets": legal,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -601,17 +584,14 @@ class KarplusanMinotaurLoseDamageChoiceHandler:
             raise SemanticChoiceError(
                 f"Invalid target_ref {target_ref!r}; must be one of {legal}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                KarplusanMinotaurLoseDamageIntent(
-                    actor=actor,
-                    opponent_chooser=opponent,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    reason=KARPLUSAN_MINOTAUR_NAME,
-                ),
+        return intent_completion(
+            intent=KarplusanMinotaurLoseDamageIntent(
+                actor=actor,
+                opponent_chooser=opponent,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                reason=KARPLUSAN_MINOTAUR_NAME,
             ),
-            prepend_effects=(),
         )
 
 
@@ -748,8 +728,7 @@ class ChainLightningChoiceHandler:
                             original_target_ref=target_ref,
                         ),
                     )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CHAIN_LIGHTNING_OP,
@@ -759,11 +738,9 @@ class ChainLightningChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=prepend,
-                ),
+                intent=intent,
+                reason="presupplied_target",
+                prepend_effects=prepend,
             )
 
         if not legal:
@@ -773,8 +750,7 @@ class ChainLightningChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CHAIN_LIGHTNING_OP,
@@ -784,11 +760,8 @@ class ChainLightningChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -797,9 +770,6 @@ class ChainLightningChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield", "player"),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -820,7 +790,6 @@ class ChainLightningChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -860,8 +829,8 @@ class ChainLightningChoiceHandler:
             if deciding
             else ()
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=prepend,
         )
 
@@ -937,8 +906,7 @@ class ChainLightningCopyChoiceHandler:
                 new_target_ref=new_target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CHAIN_LIGHTNING_COPY_OP,
@@ -951,11 +919,8 @@ class ChainLightningCopyChoiceHandler:
                         "new_target_ref": new_target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_copy_decision",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_copy_decision",
             )
 
         request = SemanticChoiceRequest(
@@ -988,7 +953,6 @@ class ChainLightningCopyChoiceHandler:
                     "original_target_ref": original_target_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1035,9 +999,8 @@ class ChainLightningCopyChoiceHandler:
             new_target_ref=new_target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1101,8 +1064,7 @@ class EdgeOfAutumnChoiceHandler:
                 should_search=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": EDGE_OF_AUTUMN_OP,
@@ -1112,11 +1074,8 @@ class EdgeOfAutumnChoiceHandler:
                         "card_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="controls_more_than_four_lands",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="controls_more_than_four_lands",
             )
 
         legal = legal_basic_lands_in_library(context, actor)
@@ -1134,8 +1093,7 @@ class EdgeOfAutumnChoiceHandler:
                 should_search=True,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": EDGE_OF_AUTUMN_OP,
@@ -1145,11 +1103,8 @@ class EdgeOfAutumnChoiceHandler:
                         "card_ref": card_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_library_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_library_choice",
             )
 
         if not legal:
@@ -1160,8 +1115,7 @@ class EdgeOfAutumnChoiceHandler:
                 should_search=True,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": EDGE_OF_AUTUMN_OP,
@@ -1171,11 +1125,8 @@ class EdgeOfAutumnChoiceHandler:
                         "card_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_basic_lands_in_library",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_basic_lands_in_library",
             )
 
         request = SemanticChoiceRequest(
@@ -1188,9 +1139,7 @@ class EdgeOfAutumnChoiceHandler:
                 legal_refs=legal,
                 zones=("library",),
                 minimum=0,
-                maximum=1,
                 optional=True,
-                distinct=True,
                 visibility="actor_private",
             ),
             public_context=FrozenMap(
@@ -1213,7 +1162,6 @@ class EdgeOfAutumnChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1231,17 +1179,14 @@ class EdgeOfAutumnChoiceHandler:
         turn_seq = _current_turn_sequence(context)
         land_count = controlled_land_count(context, actor)
         if land_count > EDGE_OF_AUTUMN_MAX_LANDS:
-            return SemanticChoiceCompletion(
-                intents=(
-                    EdgeOfAutumnIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        card_ref=None,
-                        should_search=False,
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=EdgeOfAutumnIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    card_ref=None,
+                    should_search=False,
+                    turn_sequence=turn_seq,
                 ),
-                prepend_effects=(),
             )
         legal = legal_basic_lands_in_library(context, actor)
         card_ref = _extract_optional_ref(response, "card_ref")
@@ -1256,9 +1201,8 @@ class EdgeOfAutumnChoiceHandler:
             should_search=True,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1328,8 +1272,7 @@ class EdgeOfAutumnCyclingChoiceHandler:
                 sacrifice_land_ref=land_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": EDGE_OF_AUTUMN_CYCLING_OP,
@@ -1339,11 +1282,8 @@ class EdgeOfAutumnCyclingChoiceHandler:
                         "sacrifice_land_ref": land_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_land_sacrifice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_land_sacrifice",
             )
 
         if not legal:
@@ -1353,8 +1293,7 @@ class EdgeOfAutumnCyclingChoiceHandler:
                 sacrifice_land_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": EDGE_OF_AUTUMN_CYCLING_OP,
@@ -1364,11 +1303,8 @@ class EdgeOfAutumnCyclingChoiceHandler:
                         "sacrifice_land_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_land_to_sacrifice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_land_to_sacrifice",
             )
 
         request = SemanticChoiceRequest(
@@ -1377,9 +1313,6 @@ class EdgeOfAutumnCyclingChoiceHandler:
                 field_name="sacrifice_land_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1400,7 +1333,6 @@ class EdgeOfAutumnCyclingChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1428,9 +1360,8 @@ class EdgeOfAutumnCyclingChoiceHandler:
             sacrifice_land_ref=land_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

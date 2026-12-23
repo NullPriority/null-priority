@@ -1,5 +1,7 @@
 """Spider-Punk grants separate Riot entries to its controller's other Spiders."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -45,11 +47,7 @@ class SpiderPunkTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "spider-punk.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(PUNK, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Spider-Punk', land='Generic Bound Plains')
 
     def _grants(self, game, card):
         effective = game.engine._effective_card_data(game.state.cards[card.object_id])
@@ -79,9 +77,7 @@ class SpiderPunkTests(InheritedNativeFixture, unittest.TestCase):
         bear = self.add(game.engine, "Grizzly Bears", zone="hand", ref="punk-own-bear")
         rival = self.add(game.engine, "Giant Spider", seat="C", ref="punk-opposing-spider")
         copy = self.add(game.engine, "Cackling Counterpart", zone="hand", ref="punk-spider-copy")
-        self.assert_closed(game, punk)
-        self.prepare(game, mana={"C": 5, "G": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, punk, mana={"C": 5, "G": 2, "U": 2})
         self.assertFalse(self._grants(game, punk))
         self.assertFalse(self._grants(game, rival))
 

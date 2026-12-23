@@ -12,6 +12,7 @@ from unittest.mock import patch
 from quorune.abilities import parse_activated_abilities
 from quorune.card_programs import CardProgram, compile_card_program
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.compiler import activated_mana_nodes
 from quorune.fixed_mana_abilities import FixedManaMode
 from quorune.intrinsic_basic_land_mana import (
@@ -45,26 +46,14 @@ def _record(
     *,
     name: str = "Typed Land",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000003056",
         name=name,
         mana_cost="",
         mana_value=0.0,
         type_line=type_line,
         oracle_text=oracle_text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2026-08-14",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

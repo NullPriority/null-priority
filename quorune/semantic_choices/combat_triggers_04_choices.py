@@ -57,6 +57,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.combat_triggers_08_runtime import (
     BISON_WHISTLE_CAPABILITY,
     BISON_WHISTLE_DEST_DECLINE,
@@ -194,11 +195,10 @@ class BronzebeakForagersEtbChoiceHandler:
                     continue
                 seen_opp.add(row.controller)
                 selected.append((row.ref, str(row.logical_object_id), str(row.controller)))
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                auto_continue=AutoContinue(reason="Resolved Bronzebeak Foragers pre-bound targets."),
-                preparation_intents=(_build_etb_intent({**dict(effect), "controller": controller}, selected),),
+                reason="Resolved Bronzebeak Foragers pre-bound targets.",
+                intent=_build_etb_intent({**dict(effect), "controller": controller}, selected),
             )
 
         selected = _parse_selected_triples(effect.get("selected_targets"))
@@ -231,29 +231,26 @@ class BronzebeakForagersEtbChoiceHandler:
                 "selected_targets": tuple(selected),
                 "_candidate_pairs": candidate_pairs,
             })
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{BRONZEBEAK_NAME}: Choose up to one target nonland permanent controlled by {opp} to exile until {BRONZEBEAK_NAME} leaves the battlefield.",
-                    choice=ObjectChoice(
-                        "cards",
-                        tuple(ref for ref, _ in candidate_pairs),
-                        ("battlefield",),
-                        minimum=0,
-                        maximum=1,
-                        optional=True,
-                        visibility="public",
-                        owner_relation="opponent",
-                    ),
+            return requested_preparation(
+                prompt=f"{BRONZEBEAK_NAME}: Choose up to one target nonland permanent controlled by {opp} to exile until {BRONZEBEAK_NAME} leaves the battlefield.",
+                choice=ObjectChoice(
+                    "cards",
+                    tuple(ref for ref, _ in candidate_pairs),
+                    ("battlefield",),
+                    minimum=0,
+                    maximum=1,
+                    optional=True,
+                    visibility="public",
+                    owner_relation="opponent",
                 ),
                 continuation_effect=cont,
             )
 
         intent = _build_etb_intent({**dict(effect), "controller": controller}, selected)
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap({**dict(effect), "controller": controller, "selected_targets": tuple(selected)}),
-            auto_continue=AutoContinue(reason="All opponents resolved for Bronzebeak Foragers."),
-            preparation_intents=(intent,),
+            reason="All opponents resolved for Bronzebeak Foragers.",
+            intent=intent,
         )
 
     def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
@@ -280,7 +277,7 @@ class BronzebeakForagersEtbChoiceHandler:
 
         remaining = tuple(str(p) for p in (effect.get("remaining_opponents") or ()))
         if not remaining:
-            return SemanticChoiceCompletion(intents=(_build_etb_intent(effect, selected),))
+            return intent_completion(intent=_build_etb_intent(effect, selected))
 
         return SemanticChoiceCompletion(
             prepend_effects=(
@@ -361,41 +358,36 @@ class BronzebeakForagersActivateChoiceHandler:
             ref_s = str(prebound[0])
             if ref_s in cand_map:
                 lid, owner = cand_map[ref_s]
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                    auto_continue=AutoContinue(reason="Resolved Bronzebeak Foragers pre-bound exiled target."),
-                    preparation_intents=(_build_activate_intent(effect, card_ref=ref_s, logical_id=lid, owner=owner),),
+                    reason="Resolved Bronzebeak Foragers pre-bound exiled target.",
+                    intent=_build_activate_intent(effect, card_ref=ref_s, logical_id=lid, owner=owner),
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                auto_continue=AutoContinue(reason="Bronzebeak Foragers pre-bound target is not legal."),
-                preparation_intents=(_build_activate_intent(effect, card_ref="", logical_id="", owner=""),),
+                reason="Bronzebeak Foragers pre-bound target is not legal.",
+                intent=_build_activate_intent(effect, card_ref="", logical_id="", owner=""),
             )
 
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                auto_continue=AutoContinue(reason="No exiled card matches mana value X."),
-                preparation_intents=(_build_activate_intent(effect, card_ref="", logical_id="", owner=""),),
+                reason="No exiled card matches mana value X.",
+                intent=_build_activate_intent(effect, card_ref="", logical_id="", owner=""),
             )
 
         x_val = int(effect.get("x_value", 0))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{BRONZEBEAK_NAME}: Choose an exiled card with mana value {x_val} to put into its owner's graveyard (gain {x_val} life).",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(ref for ref, _, _ in candidates),
-                    ("exile",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    visibility="public",
-                    owner_relation="any",
-                ),
+        return requested_preparation(
+            prompt=f"{BRONZEBEAK_NAME}: Choose an exiled card with mana value {x_val} to put into its owner's graveyard (gain {x_val} life).",
+            choice=ObjectChoice(
+                "cards",
+                tuple(ref for ref, _, _ in candidates),
+                ("exile",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="public",
+                owner_relation="any",
             ),
             continuation_effect=FrozenMap({
                 "op": self.operation,
@@ -424,8 +416,8 @@ class BronzebeakForagersActivateChoiceHandler:
         if ref_s not in cand_map:
             raise SemanticChoiceError(f"Illegal Bronzebeak Foragers exiled card target: {ref_s}")
         lid, owner = cand_map[ref_s]
-        return SemanticChoiceCompletion(
-            intents=(_build_activate_intent(effect, card_ref=ref_s, logical_id=lid, owner=owner),)
+        return intent_completion(
+            intent=_build_activate_intent(effect, card_ref=ref_s, logical_id=lid, owner=owner),
         )
 
 
@@ -495,40 +487,35 @@ class StraxGrenadesChoiceHandler:
         if prebound:
             ref_s = str(prebound[0])
             if ref_s in cand_map:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                    auto_continue=AutoContinue(reason="Resolved Strax Grenades! pre-bound target."),
-                    preparation_intents=(_build_strax_intent(effect, target_ref=ref_s, target_logical_id=cand_map[ref_s]),),
+                    reason="Resolved Strax Grenades! pre-bound target.",
+                    intent=_build_strax_intent(effect, target_ref=ref_s, target_logical_id=cand_map[ref_s]),
                 )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                auto_continue=AutoContinue(reason="Strax Grenades! pre-bound target is illegal."),
-                preparation_intents=(_build_strax_intent(effect, target_ref="", target_logical_id=""),),
+                reason="Strax Grenades! pre-bound target is illegal.",
+                intent=_build_strax_intent(effect, target_ref="", target_logical_id=""),
             )
 
         if not candidate_pairs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**dict(effect), "controller": controller}),
-                auto_continue=AutoContinue(reason=f"Player {chosen_player} controls no other legal creature for Strax to fight."),
-                preparation_intents=(_build_strax_intent(effect, target_ref="", target_logical_id=""),),
+                reason=f"Player {chosen_player} controls no other legal creature for Strax to fight.",
+                intent=_build_strax_intent(effect, target_ref="", target_logical_id=""),
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{STRAX_NAME} (Grenades!): Player {chosen_player} was chosen at random. Choose another target creature they control for Strax to fight.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(ref for ref, _ in candidate_pairs),
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    visibility="public",
-                    owner_relation="any",
-                ),
+        return requested_preparation(
+            prompt=f"{STRAX_NAME} (Grenades!): Player {chosen_player} was chosen at random. Choose another target creature they control for Strax to fight.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(ref for ref, _ in candidate_pairs),
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="public",
+                owner_relation="any",
             ),
             continuation_effect=FrozenMap({
                 "op": self.operation,
@@ -555,8 +542,8 @@ class StraxGrenadesChoiceHandler:
         ref_s = str(chosen_raw[0])
         if ref_s not in candidate_map:
             raise SemanticChoiceError(f"Illegal Strax Grenades! target: {ref_s}")
-        return SemanticChoiceCompletion(
-            intents=(_build_strax_intent(effect, target_ref=ref_s, target_logical_id=candidate_map[ref_s]),)
+        return intent_completion(
+            intent=_build_strax_intent(effect, target_ref=ref_s, target_logical_id=candidate_map[ref_s]),
         )
 
 
@@ -637,14 +624,12 @@ class ProtectionRacketChoiceHandler:
         if not opponents:
             return AutoContinue(
                 reason=f"{PROTECTION_RACKET_NAME}: no opponents",
-                prepend_effects=(),
             )
 
         top_card = top_library_card(context, actor)
         if top_card is None:
             return AutoContinue(
                 reason=f"{PROTECTION_RACKET_NAME}: controller library is empty",
-                prepend_effects=(),
             )
 
         current_opponent = opponents[0]
@@ -666,35 +651,33 @@ class ProtectionRacketChoiceHandler:
                 "_remaining_opponents": tuple(remaining),
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{PROTECTION_RACKET_NAME}: {current_opponent}, pay {mv} life to exile "
-                    f"{top_card.printed_name}? Otherwise put it into {actor}'s hand."
-                    if can_pay
-                    else (
-                        f"{PROTECTION_RACKET_NAME}: {current_opponent} cannot pay {mv} life "
-                        f"(life {opp_life}); {top_card.printed_name} must go into {actor}'s hand."
-                    )
-                ),
-                choice=ScalarChoice(
-                    field_name="pay_life",
-                    legal_values=legal_values,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": PROTECTION_RACKET_NAME,
-                        "source_ref": source_ref,
-                        "opponent": current_opponent,
-                        "controller": actor,
-                        "revealed_card_ref": top_card.ref,
-                        "revealed_card_name": top_card.printed_name,
-                        "mana_value": mv,
-                        "remaining_opponents": remaining,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{PROTECTION_RACKET_NAME}: {current_opponent}, pay {mv} life to exile "
+                f"{top_card.printed_name}? Otherwise put it into {actor}'s hand."
+                if can_pay
+                else (
+                    f"{PROTECTION_RACKET_NAME}: {current_opponent} cannot pay {mv} life "
+                    f"(life {opp_life}); {top_card.printed_name} must go into {actor}'s hand."
+                )
+            ),
+            choice=ScalarChoice(
+                field_name="pay_life",
+                legal_values=legal_values,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": PROTECTION_RACKET_NAME,
+                    "source_ref": source_ref,
+                    "opponent": current_opponent,
+                    "controller": actor,
+                    "revealed_card_ref": top_card.ref,
+                    "revealed_card_name": top_card.printed_name,
+                    "mana_value": mv,
+                    "remaining_opponents": remaining,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -746,8 +729,8 @@ class ProtectionRacketChoiceHandler:
                     "_remaining_opponents": list(remaining),
                 },
             )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=prepend,
         )
 
@@ -791,7 +774,6 @@ class SizzlingSoloistChoiceHandler:
         if not legal_refs:
             return AutoContinue(
                 reason=f"{SIZZLING_SOLOIST_NAME}: no legal opponent creature",
-                prepend_effects=(),
             )
 
         continuation = FrozenMap(
@@ -802,27 +784,22 @@ class SizzlingSoloistChoiceHandler:
                 "_legal_refs": legal_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{SIZZLING_SOLOIST_NAME}: Choose target creature an opponent controls "
-                    "(can't block this turn; must attack next combat if second resolution this turn)."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_creature",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    visibility="public",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": SIZZLING_SOLOIST_NAME,
-                        "source_ref": source_ref,
-                        "legal_refs": legal_refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{SIZZLING_SOLOIST_NAME}: Choose target creature an opponent controls "
+                "(can't block this turn; must attack next combat if second resolution this turn)."
+            ),
+            choice=ObjectChoice(
+                field_name="target_creature",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": SIZZLING_SOLOIST_NAME,
+                    "source_ref": source_ref,
+                    "legal_refs": legal_refs,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -851,14 +828,12 @@ class SizzlingSoloistChoiceHandler:
                 f"Sizzling Soloist target {chosen!r} is not in legal refs {legal_refs!r}"
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                SizzlingSoloistIntent(
-                    actor=continuation["_actor"],
-                    source_ref=continuation["_source_ref"],
-                    target_ref=chosen,
-                ),
-            )
+        return intent_completion(
+            intent=SizzlingSoloistIntent(
+                actor=continuation["_actor"],
+                source_ref=continuation["_source_ref"],
+                target_ref=chosen,
+            ),
         )
 
 
@@ -941,8 +916,7 @@ class BisonWhistleChoiceHandler:
                 destination=BISON_WHISTLE_DEST_DECLINE,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BISON_WHISTLE_OP,
@@ -952,11 +926,8 @@ class BisonWhistleChoiceHandler:
                         "destination": BISON_WHISTLE_DEST_DECLINE,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="empty_library",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="empty_library",
             )
 
         legal = bison_whistle_legal_destinations(context, top_card)
@@ -976,8 +947,7 @@ class BisonWhistleChoiceHandler:
                 destination=dest,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BISON_WHISTLE_OP,
@@ -987,11 +957,8 @@ class BisonWhistleChoiceHandler:
                         "destination": dest,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_destination",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_destination",
             )
 
         request = SemanticChoiceRequest(
@@ -1001,7 +968,6 @@ class BisonWhistleChoiceHandler:
             choice=ScalarChoice(
                 field_name="destination",
                 legal_values=legal,
-                optional=False,
             ),
             public_context=FrozenMap(
                 {
@@ -1022,7 +988,6 @@ class BisonWhistleChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1047,7 +1012,7 @@ class BisonWhistleChoiceHandler:
                 destination=BISON_WHISTLE_DEST_DECLINE,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         legal = bison_whistle_legal_destinations(context, top_card)
         dest = _extract_str(response, "destination", "value", "choice").strip().lower()
@@ -1063,7 +1028,7 @@ class BisonWhistleChoiceHandler:
             destination=dest,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1125,8 +1090,7 @@ class ChongAndLilyNomadsChoiceHandler:
                     source_ref=source_ref,
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(
                         {
                             "op": CHONG_AND_LILY_OP,
@@ -1136,11 +1100,8 @@ class ChongAndLilyNomadsChoiceHandler:
                             "mode": mode,
                         }
                     ),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="presupplied_mode_pump",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="presupplied_mode_pump",
                 )
 
             saga_refs_opt = (
@@ -1161,8 +1122,7 @@ class ChongAndLilyNomadsChoiceHandler:
                     saga_refs=tuple(dict.fromkeys(saga_refs_opt)),
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(
                         {
                             "op": CHONG_AND_LILY_OP,
@@ -1173,16 +1133,12 @@ class ChongAndLilyNomadsChoiceHandler:
                             "saga_refs": list(dict.fromkeys(saga_refs_opt)),
                         }
                     ),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="presupplied_mode_lore",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="presupplied_mode_lore",
                 )
 
             followup = _saga_targets_followup(actor=actor, source_ref=source_ref)
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CHONG_AND_LILY_OP,
@@ -1192,10 +1148,8 @@ class ChongAndLilyNomadsChoiceHandler:
                         "mode": mode,
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="presupplied_mode_lore_select_sagas",
-                    prepend_effects=(followup,),
-                ),
+                reason="presupplied_mode_lore_select_sagas",
+                prepend_effects=(followup,),
             )
 
         request = SemanticChoiceRequest(
@@ -1207,7 +1161,6 @@ class ChongAndLilyNomadsChoiceHandler:
             choice=ScalarChoice(
                 field_name="mode",
                 legal_values=CHONG_AND_LILY_MODES,
-                optional=False,
             ),
             public_context=FrozenMap(
                 {
@@ -1228,7 +1181,6 @@ class ChongAndLilyNomadsChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1257,7 +1209,7 @@ class ChongAndLilyNomadsChoiceHandler:
                 source_ref=source_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         if isinstance(response, Mapping) and ("saga_refs" in response or "target_refs" in response):
             saga_refs = _extract_str_tuple(response, "saga_refs", "target_refs")
@@ -1273,10 +1225,10 @@ class ChongAndLilyNomadsChoiceHandler:
                 saga_refs=tuple(dict.fromkeys(saga_refs)),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         followup = _saga_targets_followup(actor=actor, source_ref=source_ref)
-        return SemanticChoiceCompletion(intents=(), prepend_effects=(followup,))
+        return SemanticChoiceCompletion(prepend_effects=(followup,))
 
 
 # ---------------------------------------------------------------------------
@@ -1335,8 +1287,7 @@ class ChongAndLilyNomadsSagaTargetsChoiceHandler:
                 saga_refs=tuple(dict.fromkeys(saga_refs)),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CHONG_AND_LILY_SAGA_TARGETS_OP,
@@ -1346,11 +1297,8 @@ class ChongAndLilyNomadsSagaTargetsChoiceHandler:
                         "saga_refs": list(dict.fromkeys(saga_refs)),
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_saga_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_saga_targets",
             )
 
         if not legal_sagas:
@@ -1360,8 +1308,7 @@ class ChongAndLilyNomadsSagaTargetsChoiceHandler:
                 saga_refs=(),
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CHONG_AND_LILY_SAGA_TARGETS_OP,
@@ -1371,11 +1318,8 @@ class ChongAndLilyNomadsSagaTargetsChoiceHandler:
                         "saga_refs": [],
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_sagas",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_sagas",
             )
 
         request = SemanticChoiceRequest(
@@ -1390,7 +1334,6 @@ class ChongAndLilyNomadsSagaTargetsChoiceHandler:
                 minimum=0,
                 maximum=len(legal_sagas),
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1411,7 +1354,6 @@ class ChongAndLilyNomadsSagaTargetsChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1443,7 +1385,7 @@ class ChongAndLilyNomadsSagaTargetsChoiceHandler:
             saga_refs=tuple(dict.fromkeys(saga_refs)),
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_53_CHOICE_HANDLERS = (

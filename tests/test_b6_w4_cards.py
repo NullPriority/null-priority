@@ -6,8 +6,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
 from quorune.compiler.fixed_public_event_trigger_bindings import fixed_public_event_binding_spec
@@ -20,19 +22,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class Batch6Wave4Tests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b6-w4.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/b6-w4-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Batch 6 Wave 4 fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="b6-w4.sqlite3",
+        sources=("b6-w4-cards.json",),
+        deck_name="Batch 6 Wave 4 fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -41,18 +35,10 @@ class Batch6Wave4Tests(InheritedNativeFixture, unittest.TestCase):
 
     def _assert_b6_w4_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=demoted,
-            capability_profile="commander_review",
+        assert_demoted_capability_blocks_card(
+            self, raw, record, capability_id,
+            lambda: CapabilityRegistry, lambda: compile_oracle_card,
         )
-        self.assertNotEqual("exact", ir.status, f"{record.name} should fail closed without {capability_id}")
-        self.assertTrue(ir.material_residuals)
 
     def test_b6_w4_cards_compile_exact_and_trusted_and_fail_closed(self):
         cases = (

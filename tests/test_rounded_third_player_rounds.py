@@ -1,5 +1,6 @@
 """Native ordered current-thirds life loss and three scoped APNAP rounds."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,16 +26,11 @@ PROFILE = "commander_review"
 
 
 class RoundedThirdPlayerRoundsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "rounded-thirds.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/rounded-third-player-rounds-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Rounded thirds", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-                                  [commander])
+    setUpClass = native_database_setup(
+        filename="rounded-thirds.sqlite3",
+        sources=("rounded-third-player-rounds-cards.json",),
+        deck_name="Rounded thirds",
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -44,9 +41,7 @@ class RoundedThirdPlayerRoundsTests(InheritedNativeFixture, unittest.TestCase):
 
     def ready(self, game, pox):
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, pox)
-        self.prepare(game, mana={"B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, pox, mana={"B": 3})
         self.cast(game, "A", pox)
         self.assertEqual(0, game.state.players["A"].mana_pool["B"])
 

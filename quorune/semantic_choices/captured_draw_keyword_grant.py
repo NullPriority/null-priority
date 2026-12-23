@@ -18,6 +18,7 @@ from ..rules.captured_draw_keyword_grant import (
     decode_captured_draw_keyword_instruction, retained_keyword_grant_effect,
 )
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 def _captured_rows(context, query):
@@ -58,8 +59,11 @@ class CapturedDrawKeywordGrantHandler:
                 FrozenMap({"op": "draw", "player": actor, "count": len(identities), "private": True}),
                 FrozenMap(retained_keyword_grant_effect(player=actor, identities=identities)),
             )
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("Use the sampled creature set for both instructions", prepend_effects=effects))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Use the sampled creature set for both instructions",
+            prepend_effects=effects,
+        )
 
     def complete(self, continuation, response, query):
         raise SemanticChoiceError("Capturing draw and grant subjects issues no player choice")
@@ -108,19 +112,21 @@ class CapturedCounterKeywordGrantHandler:
                 counter_name="+1/+1", amount=counter_amount, reason=context.stack_label, source_ref=context.source_ref,
             ),)
             if version == CAPTURED_COUNTER_UNTAP_VERSION:
-                return SemanticChoicePreparation(
-                    request=None, continuation_effect=FrozenMap(effect),
-                    preparation_intents=(*intents, SetPermanentsTappedIntent(
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intents=(*intents, SetPermanentsTappedIntent(
                         object_refs=references, actor=actor, tapped=False, reason=context.stack_label,
                     )),
-                    auto_continue=AutoContinue(announcement),
+                    reason=announcement,
                 )
             effects = (FrozenMap(retained_keyword_grant_effect(
                 player=actor, identities=identities, field=CAPTURED_COUNTER_KEYWORD_GRANT_FIELD, version=version,
             )),)
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect), preparation_intents=intents,
-            auto_continue=AutoContinue(announcement, prepend_effects=effects),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason=announcement,
+            prepend_effects=effects,
         )
 
     def complete(self, continuation, response, query):

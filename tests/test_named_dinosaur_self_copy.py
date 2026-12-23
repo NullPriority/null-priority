@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -18,20 +20,15 @@ CARD = "Sunfrill Imitator"
 
 
 class NamedDinosaurSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "named-dinosaur-self-copy.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/named-dinosaur-self-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Retained named Dinosaur copy", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="named-dinosaur-self-copy.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "named-dinosaur-self-copy-cards.json",
+        ),
+        deck_name="Retained named Dinosaur copy",
+        land="Generic Bound Plains",
+    )
 
     def test_native_named_copy_clause_pins_target_and_fails_closed_without_owner(self):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -59,10 +56,7 @@ class NamedDinosaurSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
         for index, name in enumerate(("Mountain", "Mountain", "Forest", "Forest")):
             self.add(game.engine, name, ref=f"sunfrill-land-{index}")
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.assert_closed(game, assault)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, assault)
         identity = source.logical_object_id
 
         self.attack(game, [(source, "B")])
@@ -70,8 +64,7 @@ class NamedDinosaurSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [enemy.ref]}).ok)
         self.target(game, "A", [first.ref])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         current = game.state.cards[source.object_id]
         self.assertEqual(CARD, game.engine.display_name(current.object_id))
         self.assertEqual(identity, current.logical_object_id)
@@ -85,8 +78,7 @@ class NamedDinosaurSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.target(game, "A", [second.ref])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         current = game.state.cards[source.object_id]
         self.assertEqual((CARD, identity), (game.engine.display_name(current.object_id), current.logical_object_id))
         self.assertEqual(4, game.engine._numeric_stat(current.object_id, "power"))

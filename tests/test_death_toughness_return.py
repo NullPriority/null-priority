@@ -1,4 +1,5 @@
 """Original death-occurrence toughness, target isolation and replay witnesses."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -66,10 +67,7 @@ class DeathToughnessReturnTests(InheritedNativeFixture, unittest.TestCase):
         equal = self.add(game.engine, 'Equal Four', zone='graveyard', ref='equal-toughness-reject')
         foreign = self.add(game.engine, 'Return Three', seat='B', zone='graveyard', ref='foreign-choice')
         removal = self.add(game.engine, 'Death Test Removal', zone='hand')
-        self.assert_closed(game, source)
-        self.assert_closed(game, removal)
-        self.prepare(game, mana={'B':1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, removal, mana={'B':1})
         self.cast(game, 'A', removal, [dead.ref])
         self.assertEqual('semantic.target', self.resolve(game).kind)
         schema = game.packet('pilot:A', full=True)['decision']['ctx']['target_schema']
@@ -92,9 +90,7 @@ class DeathToughnessReturnTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, 'Colfenor, the Last Yew')
         other = self.add(game.engine, 'Death Four', ref='simultaneous-other-death')
         sweep = self.add(game.engine, 'Death Test Sweep', zone='hand')
-        self.assert_closed(game, source)
-        self.prepare(game, mana={'C':2,'W':2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={'C':2,'W':2})
         self.cast(game, 'A', sweep)
         order = self.resolve(game)
         self.assertEqual(("trigger.order", ["A"]), (order.kind, order.actors))

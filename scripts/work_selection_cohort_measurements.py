@@ -685,6 +685,41 @@ def _additional_blocker_counts(cards: Mapping[str, int]) -> tuple[int, int]:
     )
 
 
+def _pinned_cohort_record(cards_by_oracle_id, oracle_id):
+    """Require the exact pinned record before measuring a frontier card."""
+    record = cards_by_oracle_id.get(oracle_id)
+    if record is None:
+        raise WorkSelectionCohortMeasurementError(
+            f"Cohort measurement lacks pinned card {oracle_id}"
+        )
+    return record
+
+
+def _cohort_reaches_floor(coverage, complete_gain, ability_gain, residual_reduction):
+    """Apply the three ordered alternatives in the cohort admission policy."""
+    return (
+        complete_gain >= int(coverage["minimum_complete_card_gain"])
+        or ability_gain >= int(coverage["minimum_exact_ability_gain"])
+        or residual_reduction
+        >= int(coverage["minimum_material_residual_reduction"])
+    )
+
+
+def _compile_cohort_nodes(record, registry):
+    """Compile one pinned card and index all its nodes without filtering."""
+    compiled = compile_oracle_card(
+        record,
+        capability_registry=registry,
+        capability_profile="commander_review",
+    )
+    nodes = {
+        node.node_id: node
+        for face in compiled.faces
+        for node in face.nodes
+    }
+    return compiled, nodes
+
+
 def _cohort_measurement_row(
     bundle_id: str,
     probe_id: str,
@@ -2024,11 +2059,7 @@ def _public_static_action_legality_measurement(
     residual_reduction = 0
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability
             for ability in card.get("abilities", ())
@@ -2042,16 +2073,7 @@ def _public_static_action_legality_measurement(
         ]
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         represented = [
             ability
             for ability in candidates
@@ -2079,12 +2101,7 @@ def _public_static_action_legality_measurement(
         )
         matched_cards[oracle_id] = remaining
         complete_cards += compiled.status == "exact"
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, matched_abilities, residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -2182,11 +2199,7 @@ def _fixed_all_damage_prevention_measurement(
     cards_by_id: dict[str, Mapping[str, Any]] = {}
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         cards_by_id[oracle_id] = card
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -2283,12 +2296,7 @@ def _fixed_all_damage_prevention_measurement(
     unsupported_grammar_cards.update(
         set(prevention_carriers_by_card) - set(matched_by_card)
     )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or affected_carriers >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, affected_carriers, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_by_card),
@@ -2331,11 +2339,7 @@ def _attached_quoted_ability_grant_measurement(
     parsed_by_card: dict[str, list[Mapping[str, Any]]] = {}
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         cards_by_id[oracle_id] = card
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -2473,12 +2477,7 @@ def _attached_quoted_ability_grant_measurement(
             for ability in carriers
         )
     )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_node_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_node_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_by_card),
@@ -2536,11 +2535,7 @@ def _source_combat_growth_trigger_measurement(
     )
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         cards_by_id[oracle_id] = card
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -2646,12 +2641,7 @@ def _source_combat_growth_trigger_measurement(
             for ability in carriers
         )
     )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or affected_carriers >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, affected_carriers, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(represented_by_card),
@@ -2706,11 +2696,7 @@ def _fixed_entry_return_requirement_measurement(
     )
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         cards_by_id[oracle_id] = card
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -2802,12 +2788,7 @@ def _fixed_entry_return_requirement_measurement(
                 "integrated node"
             )
 
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or affected_carriers >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, affected_carriers, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(represented_by_card),
@@ -2851,11 +2832,7 @@ def _self_spell_cost_reduction_measurement(
     complete_cards = 0
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         unresolved = [
             ability
             for ability in card.get("abilities", [])
@@ -2900,12 +2877,7 @@ def _self_spell_cost_reduction_measurement(
         exact_nodes += len(matched_lines)
         if compiled.status == "exact":
             complete_cards += 1
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_nodes >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_nodes, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -2936,11 +2908,7 @@ def _public_cast_cost_modifier_closure_measurement(
     residual_siblings = 0
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         unresolved = [
             ability
             for ability in card.get("abilities", [])
@@ -2999,12 +2967,7 @@ def _public_cast_cost_modifier_closure_measurement(
         )
         if compiled.status == "exact":
             complete_cards += 1
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -3063,11 +3026,7 @@ def _public_event_binding_closure_measurement(
     }.get(probe_id, _matches_public_event_binding_closure_probe)
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         potential = [
             ability
             for ability in card.get("abilities", ())
@@ -3149,12 +3108,7 @@ def _public_event_binding_closure_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -3204,11 +3158,7 @@ def _trigger_ability_word_carrier_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability
             for ability in card.get("abilities", [])
@@ -3222,16 +3172,7 @@ def _trigger_ability_word_carrier_measurement(
         ]
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = sum(
             node is not None
             and node.exact
@@ -3247,12 +3188,7 @@ def _trigger_ability_word_carrier_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -3283,11 +3219,7 @@ def _fixed_activation_zone_change_predicate_measurement(
     compiled_exact_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -3314,16 +3246,7 @@ def _fixed_activation_zone_change_predicate_measurement(
             candidates.append(ability)
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         matched_node_ids: set[str] = set()
         for ability in candidates:
             node = nodes.get(str(ability.get("ability_id") or ""))
@@ -3350,12 +3273,7 @@ def _fixed_activation_zone_change_predicate_measurement(
         and oracle_id in compiled_exact_cards
         for oracle_id, count in matched_cards.items()
     )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -3386,11 +3304,7 @@ def _ordinary_saga_chapter_program_measurement(
     compiled_exact_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -3417,16 +3331,7 @@ def _ordinary_saga_chapter_program_measurement(
             candidates.append(ability)
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = 0
         for ability in candidates:
             node = nodes.get(str(ability.get("ability_id") or ""))
@@ -3453,12 +3358,7 @@ def _ordinary_saga_chapter_program_measurement(
         and oracle_id in compiled_exact_cards
         for oracle_id, count in matched_cards.items()
     )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -3495,11 +3395,7 @@ def _fixed_suspend_lifecycle_measurement(
     fanout_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         nonexact_lines = [
             _source_line(record, ability)
             for ability in card.get("abilities", ())
@@ -3579,12 +3475,7 @@ def _fixed_suspend_lifecycle_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, expected_residual_reduction)
     return {
         "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
         "bundle_id": bundle_id,
@@ -3650,11 +3541,7 @@ def _fixed_zone_cast_lifecycle_measurement(
     unsupported_grammar_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         lifecycle_abilities = []
         for ability in card.get("abilities", ()):
             if ability.get("status") == "exact":
@@ -3664,16 +3551,7 @@ def _fixed_zone_cast_lifecycle_measurement(
                 lifecycle_abilities.append(ability)
         if not lifecycle_abilities:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         represented = [
             ability
             for ability in lifecycle_abilities
@@ -3717,12 +3595,7 @@ def _fixed_zone_cast_lifecycle_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -3797,11 +3670,7 @@ def _characteristic_target_measurement(
     remaining_residual_siblings = 0
     for card in (() if member_ids is not None else frontier.get("cards", [])):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         broad = any(
             "until end of turn" in line.casefold()
             and "target " in line.casefold()
@@ -3872,12 +3741,7 @@ def _characteristic_target_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, residual_reduction)
     qualified_measurement = {
         "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
         "bundle_id": bundle_id,
@@ -3936,11 +3800,7 @@ def _characteristic_target_measurement(
 
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidate_abilities = [
             ability
             for ability in card.get("abilities", ())
@@ -3958,16 +3818,7 @@ def _characteristic_target_measurement(
         ]
         if not candidate_abilities:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         represented = [
             ability
             for ability in candidate_abilities
@@ -4011,12 +3862,7 @@ def _characteristic_target_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -4094,11 +3940,7 @@ def _fixed_single_object_reanimation_measurement(
         if card.get("oracle_ir_status") == "exact":
             continue
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         oracle_text = str(record.oracle_text).casefold()
         if "graveyard" not in oracle_text or "battlefield" not in oracle_text:
             continue
@@ -4149,12 +3991,7 @@ def _fixed_single_object_reanimation_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -4204,11 +4041,7 @@ def _fixed_creature_power_damage_measurement(
         if card.get("oracle_ir_status") == "exact":
             continue
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         oracle_text = str(record.oracle_text).casefold()
         if "fight" not in oracle_text and "damage equal to its power" not in oracle_text:
             continue
@@ -4256,12 +4089,7 @@ def _fixed_creature_power_damage_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -4316,11 +4144,7 @@ def _fixed_public_damage_predicate_measurement(
         if not blocker_set or not blocker_set.issubset(member_ids):
             continue
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         broad_cards.add(oracle_id)
         compiled = compile_oracle_card(
             record,
@@ -4364,12 +4188,7 @@ def _fixed_public_damage_predicate_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -4423,11 +4242,7 @@ def _fixed_public_alternative_cost_measurement(
         if card.get("oracle_ir_status") == "exact":
             continue
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         oracle_text = str(record.oracle_text).casefold()
         if (
             "rather than pay this spell's mana cost" not in oracle_text
@@ -4482,12 +4297,7 @@ def _fixed_public_alternative_cost_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -4541,11 +4351,7 @@ def _fixed_restrictive_library_search_measurement(
         if card.get("oracle_ir_status") == "exact":
             continue
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         if "search your library" not in str(record.oracle_text).casefold():
             continue
         compiled = compile_oracle_card(
@@ -4591,12 +4397,7 @@ def _fixed_restrictive_library_search_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -4655,11 +4456,7 @@ def _fixed_constrained_mana_measurement(
         if card.get("oracle_ir_status") == "exact":
             continue
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         if any(
             member_ids.intersection(
                 str(value)
@@ -4718,12 +4515,7 @@ def _fixed_constrained_mana_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -4780,11 +4572,7 @@ def _dynamic_self_entry_counter_measurement(
         if card.get("oracle_ir_status") == "exact":
             continue
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability
             for ability in card.get("abilities", ())
@@ -4844,12 +4632,7 @@ def _dynamic_self_entry_counter_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -4921,21 +4704,8 @@ def _fixed_public_declaration_condition_measurement(
         if not candidates:
             continue
         broad_cards.add(oracle_id)
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         represented = [
             nodes[str(ability.get("ability_id") or "")]
             for ability in candidates
@@ -4973,12 +4743,7 @@ def _fixed_public_declaration_condition_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -5032,11 +4797,7 @@ def _typed_ward_closure_measurement(
     existing_exact_siblings = 0
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = tuple(
             ability
             for ability in card.get("abilities", [])
@@ -5160,11 +4921,7 @@ def _typed_token_ability_program_measurement(
     existing_exact_siblings = 0
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = tuple(
             ability
             for ability in card.get("abilities", ())
@@ -5893,11 +5650,7 @@ def _measurement(
     cards_with_unmatched_member_ability: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         for ability in card.get("abilities", []):
             family_ids = {
                 str(value)
@@ -5931,12 +5684,7 @@ def _measurement(
         if probe_id == _PROBE_STANDALONE_REMINDER_LINES
         else matched_abilities
     )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -5972,11 +5720,7 @@ def _fixed_casting_surface_measurement(
     unsupported_grammar_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         potential = []
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -6043,12 +5787,7 @@ def _fixed_casting_surface_measurement(
             0,
             base_residuals - len(compiled.material_residuals),
         )
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, matched_abilities, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -6151,11 +5890,7 @@ def _fixed_public_numeric_damage_target_measurement(
     unsupported_grammar_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         potential = [
             ability
             for ability in card.get("abilities", [])
@@ -6210,12 +5945,7 @@ def _fixed_public_numeric_damage_target_measurement(
             complete_cards += 1
         else:
             unsupported_sibling_cards += 1
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -6277,11 +6007,7 @@ def _typed_leveler_band_measurement(
     )
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         if record.layout != "leveler" or not record.is_creature:
             continue
         potential = [
@@ -6338,12 +6064,7 @@ def _typed_leveler_band_measurement(
             complete_cards += 1
         else:
             unsupported_sibling_cards += 1
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -6411,11 +6132,7 @@ def _ordinary_class_lifecycle_measurement(
     }
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         if record.layout != "class" or "class" not in record.type_line.casefold():
             continue
         potential = [
@@ -6471,12 +6188,7 @@ def _ordinary_class_lifecycle_measurement(
             complete_cards += 1
         else:
             unsupported_sibling_cards += 1
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -6538,11 +6250,7 @@ def _spell_history_transformation_measurement(
     unsupported_grammar_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         potential = [
             ability
             for ability in card.get("abilities", [])
@@ -6586,12 +6294,7 @@ def _spell_history_transformation_measurement(
             complete_cards += 1
         else:
             unsupported_sibling_cards += 1
-    reaches_floor = (
-        complete_cards >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, complete_cards, exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -6649,11 +6352,7 @@ def _fixed_token_production_measurement(
     unsupported_grammar_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         blockers = {
             str(value) for value in card.get("minimum_known_blocker_set", ())
         }
@@ -6701,12 +6400,7 @@ def _fixed_token_production_measurement(
             complete_cards.add(oracle_id)
         else:
             unsupported_sibling_cards += 1
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -6769,11 +6463,7 @@ def _typed_quoted_ability_grant_measurement(
     }
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability
             for ability in card.get("abilities", ())
@@ -6852,12 +6542,7 @@ def _typed_quoted_ability_grant_measurement(
             complete_cards.add(oracle_id)
         else:
             unsupported_sibling_cards += 1
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -6920,11 +6605,7 @@ def _partner_with_measurement(
     }
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability
             for ability in card.get("abilities", ())
@@ -7003,12 +6684,7 @@ def _partner_with_measurement(
             complete_cards.add(oracle_id)
         else:
             unsupported_sibling_cards += 1
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -7071,11 +6747,7 @@ def _fixed_mana_madness_measurement(
     }
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         residual_abilities = [
             ability
             for ability in card.get("abilities", ())
@@ -7164,12 +6836,7 @@ def _fixed_mana_madness_measurement(
             complete_cards.add(oracle_id)
         else:
             unsupported_sibling_cards += 1
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -7224,11 +6891,7 @@ def _fixed_battlefield_query_characteristic_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             family_ids = {
@@ -7253,16 +6916,7 @@ def _fixed_battlefield_query_characteristic_measurement(
             candidates.append(ability)
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = sum(
             node is not None
             and node.exact
@@ -7281,12 +6935,7 @@ def _fixed_battlefield_query_characteristic_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -7316,11 +6965,7 @@ def _attached_characteristic_closure_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             family_ids = {
@@ -7345,16 +6990,7 @@ def _attached_characteristic_closure_measurement(
             candidates.append(ability)
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = sum(
             node is not None
             and node.exact
@@ -7374,12 +7010,7 @@ def _attached_characteristic_closure_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -7409,11 +7040,7 @@ def _fixed_face_down_lifecycle_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             family_ids = {
@@ -7438,16 +7065,7 @@ def _fixed_face_down_lifecycle_measurement(
             candidates.append(ability)
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = sum(
             node is not None
             and node.exact
@@ -7476,12 +7094,7 @@ def _fixed_face_down_lifecycle_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -7529,11 +7142,7 @@ def _fixed_source_pronoun_damage_trigger_measurement(
             candidates.append(ability)
         if not candidates:
             continue
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability for ability in candidates
             if _matches_probe(
@@ -7543,16 +7152,7 @@ def _fixed_source_pronoun_damage_trigger_measurement(
         ]
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = 0
         for ability in candidates:
             source = _source_line(record, ability)
@@ -7579,12 +7179,7 @@ def _fixed_source_pronoun_damage_trigger_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -7614,11 +7209,7 @@ def _fixed_optional_mana_payment_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             family_ids = {
@@ -7643,16 +7234,7 @@ def _fixed_optional_mana_payment_measurement(
             candidates.append(ability)
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = sum(
             node is not None
             and node.exact
@@ -7668,12 +7250,7 @@ def _fixed_optional_mana_payment_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -7729,11 +7306,7 @@ def _fixed_library_selection_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability
             for ability in card.get("abilities", [])
@@ -7747,16 +7320,7 @@ def _fixed_library_selection_measurement(
         ]
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = sum(
             node is not None
             and node.exact
@@ -7772,12 +7336,7 @@ def _fixed_library_selection_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -7822,11 +7381,7 @@ def _fixed_hand_inspection_measurement(
     residual_reduction = 0
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability
             for ability in card.get("abilities", [])
@@ -7880,12 +7435,7 @@ def _fixed_hand_inspection_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -8068,11 +7618,7 @@ def _temporary_target_interaction_measurement(
         )
         if compiled.status == "exact":
             complete.add(oracle_id)
-    reaches_floor = (
-        len(complete) >= int(coverage["minimum_complete_card_gain"])
-        or abilities >= int(coverage["minimum_exact_ability_gain"])
-        or residuals >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete), abilities, residuals)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(remaining_by_card),
@@ -8120,11 +7666,7 @@ def _fixed_homogeneous_target_set_measurement(
             candidates.append(ability)
         if not candidates:
             continue
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         # Every admitted production contains this plural-target phrase after
         # whitespace normalization, including activated and triggered bodies.
         if not re.search(
@@ -8134,16 +7676,7 @@ def _fixed_homogeneous_target_set_measurement(
             re.IGNORECASE,
         ):
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = 0
         for ability in candidates:
             node = nodes.get(str(ability.get("ability_id") or ""))
@@ -8165,12 +7698,7 @@ def _fixed_homogeneous_target_set_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -8235,11 +7763,7 @@ def _fixed_controlled_characteristic_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability
             for ability in card.get("abilities", [])
@@ -8250,16 +7774,7 @@ def _fixed_controlled_characteristic_measurement(
         ]
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = sum(
             node is not None
             and node.exact
@@ -8277,12 +7792,7 @@ def _fixed_controlled_characteristic_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -8344,11 +7854,7 @@ def _fixed_public_characteristic_set_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability
             for ability in card.get("abilities", [])
@@ -8359,16 +7865,7 @@ def _fixed_public_characteristic_set_measurement(
         ]
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = sum(
             node is not None
             and node.exact
@@ -8384,12 +7881,7 @@ def _fixed_public_characteristic_set_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -8450,11 +7942,7 @@ def _public_query_effect_amount_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability
             for ability in card.get("abilities", [])
@@ -8519,12 +8007,7 @@ def _public_query_effect_amount_measurement(
         matched_cards[oracle_id] = remaining
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_residuals
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_residuals)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -8572,11 +8055,7 @@ def _public_query_characteristic_modifier_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         if not _PUBLIC_QUERY_CHARACTERISTIC_LINE.search(
             str(record.oracle_text or "")
         ):
@@ -8645,12 +8124,7 @@ def _public_query_characteristic_modifier_measurement(
         matched_cards[oracle_id] = remaining
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_residuals
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_residuals)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -8689,11 +8163,7 @@ def _public_activation_condition_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -8766,12 +8236,7 @@ def _public_activation_condition_measurement(
         matched_cards[oracle_id] = remaining
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_residuals
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_residuals)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -8803,11 +8268,7 @@ def _complex_activation_mana_measurement(
     broad_complex_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -8881,12 +8342,7 @@ def _complex_activation_mana_measurement(
         matched_cards[oracle_id] = remaining
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_residuals
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_residuals)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -8973,11 +8429,7 @@ def _fixed_public_state_characteristic_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -8998,16 +8450,7 @@ def _fixed_public_state_characteristic_measurement(
                 candidates.append(ability)
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = sum(
             node is not None
             and node.exact
@@ -9024,12 +8467,7 @@ def _fixed_public_state_characteristic_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -9062,11 +8500,7 @@ def _public_static_condition_closure_measurement(
     existing_exact_siblings = 0
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", ()):
             if ability.get("status") == "exact":
@@ -9212,11 +8646,7 @@ def _public_intervening_if_trigger_closure_measurement(
     existing_exact_siblings = 0
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = tuple(
             ability
             for ability in card.get("abilities", ())
@@ -9342,11 +8772,7 @@ def _fixed_static_declaration_composition_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -9372,16 +8798,7 @@ def _fixed_static_declaration_composition_measurement(
                 candidates.append(ability)
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         matched = tuple(
             ability
             for ability in candidates
@@ -9403,12 +8820,7 @@ def _fixed_static_declaration_composition_measurement(
         )
         if card.get("oracle_ir_status") != "exact" and compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_residuals
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_residuals)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -9457,11 +8869,7 @@ def _fixed_targeted_return_closure_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = tuple(
             ability
             for ability in card.get("abilities", [])
@@ -9472,16 +8880,7 @@ def _fixed_targeted_return_closure_measurement(
         )
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         matched = tuple(
             ability
             for ability in candidates
@@ -9505,12 +8904,7 @@ def _fixed_targeted_return_closure_measurement(
         )
         if card.get("oracle_ir_status") != "exact" and compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_residuals
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_residuals)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -9549,11 +8943,7 @@ def _fixed_owner_zone_move_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         blockers = {
             str(value) for value in card.get("minimum_known_blocker_set", ())
         }
@@ -9603,12 +8993,7 @@ def _fixed_owner_zone_move_measurement(
         expected_residual_reduction += residual_reduction
         if card.get("oracle_ir_status") != "exact" and compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or exact_ability_gain >= int(coverage["minimum_exact_ability_gain"])
-        or expected_residual_reduction
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), exact_ability_gain, expected_residual_reduction)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -9669,11 +9054,7 @@ def _public_object_movement_closure_measurement(
         if card.get("oracle_ir_status") == "exact":
             continue
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         if not _is_public_object_movement_candidate(
             str(record.oracle_text or "")
         ):
@@ -9796,11 +9177,7 @@ def _shared_public_battlefield_query_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -9864,12 +9241,7 @@ def _shared_public_battlefield_query_measurement(
         matched_cards[oracle_id] = len(compiled.material_residuals)
         if card.get("oracle_ir_status") != "exact" and compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_residuals
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_residuals)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -9899,11 +9271,7 @@ def _typed_public_state_characteristic_query_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = [
             ability
             for ability in card.get("abilities", [])
@@ -9917,16 +9285,7 @@ def _typed_public_state_characteristic_query_measurement(
         ]
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         card_matches = sum(
             node is not None
             and node.exact
@@ -9948,12 +9307,7 @@ def _typed_public_state_characteristic_query_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),
@@ -9983,11 +9337,7 @@ def _typed_query_self_characteristic_measurement(
     complete_cards: set[str] = set()
     for card in frontier.get("cards", []):
         oracle_id = str(card.get("oracle_id") or "")
-        record = cards_by_oracle_id.get(oracle_id)
-        if record is None:
-            raise WorkSelectionCohortMeasurementError(
-                f"Cohort measurement lacks pinned card {oracle_id}"
-            )
+        record = _pinned_cohort_record(cards_by_oracle_id, oracle_id)
         candidates = []
         for ability in card.get("abilities", []):
             if ability.get("status") == "exact":
@@ -10003,16 +9353,7 @@ def _typed_query_self_characteristic_measurement(
                 candidates.append(ability)
         if not candidates:
             continue
-        compiled = compile_oracle_card(
-            record,
-            capability_registry=registry,
-            capability_profile="commander_review",
-        )
-        nodes = {
-            node.node_id: node
-            for face in compiled.faces
-            for node in face.nodes
-        }
+        compiled, nodes = _compile_cohort_nodes(record, registry)
         expected_template_id = (
             "continuous-query-power-toughness-definition-v1"
             if probe_id == _PROBE_QUERY_POWER_TOUGHNESS_DEFINITION
@@ -10033,12 +9374,7 @@ def _typed_query_self_characteristic_measurement(
         )
         if compiled.status == "exact":
             complete_cards.add(oracle_id)
-    reaches_floor = (
-        len(complete_cards) >= int(coverage["minimum_complete_card_gain"])
-        or matched_abilities >= int(coverage["minimum_exact_ability_gain"])
-        or matched_abilities
-        >= int(coverage["minimum_material_residual_reduction"])
-    )
+    reaches_floor = _cohort_reaches_floor(coverage, len(complete_cards), matched_abilities, matched_abilities)
     return _cohort_measurement_row(
         bundle_id, probe_id, cohort_fingerprint,
         affected_cards=len(matched_cards),

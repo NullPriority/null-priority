@@ -24,6 +24,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _partner_rows(effect: Mapping) -> tuple[dict[str, str], ...]:
@@ -121,23 +122,18 @@ class MishraMeldChoiceHandler:
                 "_selected_partner": None,
                 "_step": "partner",
             })
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="Choose an attacking Phyrexian Dragon Engine you own and control to meld.",
-                    choice=ScalarChoice(field_name="partner", value_type="str", legal_values=partner_refs),
-                    public_context=FrozenMap({"partners": partner_refs}),
-                ),
+            return requested_preparation(
+                prompt="Choose an attacking Phyrexian Dragon Engine you own and control to meld.",
+                choice=ScalarChoice(field_name="partner", value_type="str", legal_values=partner_refs),
+                public_context=FrozenMap({"partners": partner_refs}),
                 continuation_effect=continuation,
             )
         if len(recipients) <= 1:
             recipient = recipients[0] if recipients else None
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="Mishra meld partner and defending recipient are determined",
-                    prepend_effects=(_commit_effect(selected_partner, recipient),),
-                ),
+                reason="Mishra meld partner and defending recipient are determined",
+                prepend_effects=(_commit_effect(selected_partner, recipient),),
             )
         recipient_refs = tuple(r.reference for r in recipients)
         continuation = FrozenMap({
@@ -150,12 +146,10 @@ class MishraMeldChoiceHandler:
             "_selected_partner": selected_partner,
             "_step": "recipient",
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose who or what Mishra, Lost to Phyrexia enters attacking.",
-                choice=ScalarChoice(field_name="attacking", value_type="str", legal_values=recipient_refs),
-                public_context=FrozenMap({"recipients": recipient_refs, "partner": selected_partner}),
-            ),
+        return requested_preparation(
+            prompt="Choose who or what Mishra, Lost to Phyrexia enters attacking.",
+            choice=ScalarChoice(field_name="attacking", value_type="str", legal_values=recipient_refs),
+            public_context=FrozenMap({"recipients": recipient_refs, "partner": selected_partner}),
             continuation_effect=continuation,
         )
 

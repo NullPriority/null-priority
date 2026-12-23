@@ -1,5 +1,6 @@
 """Existing attack requirements can bind a qualified target or an enchanted creature."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -137,9 +138,7 @@ class QualifiedAttackRequirementResolutionTests(InheritedNativeFixture, unittest
             card.acquired_control_turn_count = -1
         for index in range(2):
             self.add(engine, "Swamp", ref=f"singer-weakening-mana-{index}")
-        self.assert_closed(game, singer)
-        self.prepare(game, actor="A", active="B", mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, singer, actor="A", active="B", mana={"C": 1, "U": 1})
         offer = self.activation_offer(game, singer)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": offer["id"], "targets": [own.ref], "pay": "auto"}).ok)
@@ -162,8 +161,7 @@ class QualifiedAttackRequirementResolutionTests(InheritedNativeFixture, unittest
         singer = self.add(engine, SINGER)
         subject = self.add(engine, "Grizzly Bears", seat="B")
         seize = self.add(engine, "Word of Seizing", zone="hand")
-        self.prepare(game, mana={"C": 4, "U": 1, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 1, "R": 2})
         self.activate(game, singer, targets=[subject.ref], reserve={"C": 3, "R": 2})
         self.cast_for(game, "A", seize, [subject.ref])
         self.assertIsNone(self.resolve(game))

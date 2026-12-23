@@ -1,5 +1,6 @@
 """CR 104.3a. An authenticated seat leaves independently of another pilot's response."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -41,8 +42,7 @@ class IndependentConcessionTests(unittest.TestCase):
         manager = session.engine.permissions
         previous = manager.capability_for("pilot:B")
         self.assertEqual("A", previous.actor)
-        result = session.act("pilot:B", self.leave(session))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", self.leave(session))
         self.assertEqual(["A", "C"], session.engine.active_seats)
         self.assertEqual("B", session.commands[-1]["actor"])
         self.assertEqual("A", session.state.priority_player)
@@ -62,8 +62,7 @@ class IndependentConcessionTests(unittest.TestCase):
         ref = original.payload_by_actor["A"]["hand"][0]["id"]
         previous = session.engine.permissions.capability_for("pilot:A")
         self.assertIsNone(session.engine.permissions.capability_for("pilot:C"))
-        result = session.act("pilot:C", self.leave(session))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:C", self.leave(session))
         self.assertEqual(original.decision_id, session.state.pending_decision.decision_id)
         self.assertNotEqual(previous.token, session.engine.permissions.capability_for("pilot:A").token)
         self.assertEqual({}, session.decisions[-1]["decision_context"])
@@ -72,8 +71,7 @@ class IndependentConcessionTests(unittest.TestCase):
         self.assertIsNone(session.commands[-1]["continuation"])
         self.assertNotIn("hand", session.commands[-1]["payload"])
         self.assertFalse(session.act("pilot:C", self.leave(session)).ok)
-        result = session.act("pilot:A", {"action": "discard", "cards": [ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action": "discard", "cards": [ref]})
         replay_engine = CommanderEngine(
             session.engine.card_db, GameState.from_dict(deepcopy(initial_state)), session.engine.semantics,
         )
@@ -112,8 +110,7 @@ class IndependentConcessionTests(unittest.TestCase):
 
     def test_last_opponent_leaves_during_cleanup_and_retires_prompt(self):
         session = self.window(cleanup=True, players=2)
-        result = session.act("pilot:B", self.leave(session))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", self.leave(session))
         self.assertTrue(session.state.game_over)
         self.assertIsNone(session.state.pending_decision)
         self.assertEqual([], session.pending_principals())
@@ -123,8 +120,7 @@ class IndependentConcessionTests(unittest.TestCase):
         session = self.window(cleanup=True, controlled=True)
         self.assertEqual(["pilot:B"], session.pending_principals())
         old = session.state.pending_decision.decision_id
-        result = session.act("pilot:A", self.leave(session))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", self.leave(session))
         self.assertEqual(["B", "C"], session.engine.active_seats)
         self.assertNotIn("pilot:A", session.pending_principals())
         self.assertNotEqual(old, session.state.pending_decision.decision_id)
@@ -156,16 +152,14 @@ class IndependentConcessionTests(unittest.TestCase):
         session = self.window(cleanup=True, controlled=True)
         previous = session.engine.permissions.capability_for("pilot:B")
         self.assertEqual("A", previous.actor)
-        result = session.act("pilot:B", self.leave(session))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", self.leave(session))
         self.assertEqual(["pilot:A"], session.pending_principals())
         self.assertEqual({}, session.decisions[-1]["decision_context"])
         self.assertFalse(session.state.pending_decision.responses)
         before = authoritative_state_hash(session.state)
-        result = session.engine.try_submit(
+        result = scenario.rejected_action_without_message(self, session.engine.try_submit,
             token=previous.token, principal="pilot:B", action="discard", payload={"cards": []},
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_old_window_cannot_be_used_after_priority_pass(self):

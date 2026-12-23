@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -8,7 +9,9 @@ import tempfile
 import unittest
 from unittest import mock
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.abilities import (
     ActivationCondition,
@@ -77,7 +80,7 @@ def condition_record(
     suffix: int,
     type_line: str = "Artifact",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"17300000-0000-4000-8000-{suffix:012d}",
         name="Generic Activation Condition",
         mana_cost="{2}",
@@ -86,17 +89,7 @@ def condition_record(
         oracle_text=oracle_text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2026-09-05",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -385,14 +378,7 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def source(engine, name: str):
@@ -525,8 +511,7 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
         self.set_priority(engine, phase="precombat_main", step="main")
         hand_before = len(engine.state.players["A"].zones["hand"])
         offer = self.activation_offer(session, source, ability)
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         for _ in range(12):
             if not engine.state.stack:
                 break
@@ -710,8 +695,7 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
         self.set_priority(engine, phase="beginning", step="upkeep")
         ability = engine._activated_abilities(source)[0]
         offer = self.activation_offer(counter_session, source, ability)
-        result = counter_session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, counter_session.act, "pilot:A", {"action_id": offer["id"]})
         for _ in range(12):
             if not engine.state.stack:
                 break
@@ -742,11 +726,10 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
         self.set_priority(engine, phase="precombat_main", step="main")
         ability = engine._activated_abilities(source)[0]
         offer = self.activation_offer(damage_session, source, ability)
-        result = damage_session.act(
+        result = scenario.accepted_action(self, damage_session.act,
             "pilot:A",
             {"action_id": offer["id"], "targets": [target.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         for _ in range(12):
             if not engine.state.stack:
                 break
@@ -757,11 +740,10 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
         self.set_priority(engine, phase="precombat_main", step="main")
         offer = self.activation_offer(damage_session, source, ability)
         life_before = engine.state.players["B"].life
-        result = damage_session.act(
+        result = scenario.accepted_action(self, damage_session.act,
             "pilot:A",
             {"action_id": offer["id"], "targets": ["B"]},
         )
-        self.assertTrue(result.ok, result.summary)
         for _ in range(12):
             if not engine.state.stack:
                 break
@@ -782,8 +764,7 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
         ability = engine._activated_abilities(source)[0]
         offer = self.activation_offer(life_session, source, ability)
         life_before = engine.state.players["A"].life
-        result = life_session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, life_session.act, "pilot:A", {"action_id": offer["id"]})
         for _ in range(12):
             if not engine.state.stack:
                 break
@@ -843,11 +824,10 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
         offer = self.activation_offer(session, source, ability)
         self.assertIn(target.ref, offer["target_schema"]["legal_refs"])
         self.assertIn("B", offer["target_schema"]["legal_refs"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": offer["id"], "targets": [target.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(source.tapped)
         for _ in range(12):
             if not engine.state.stack:
@@ -905,8 +885,7 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
         privacy.commands.clear()
         privacy.decisions.clear()
         hand_before = len(engine.state.players["A"].zones["hand"])
-        result = privacy.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, privacy.act, "pilot:A", {"action_id": offer["id"]})
         for _ in range(12):
             if not engine.state.stack:
                 break
@@ -934,8 +913,7 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         life_before = engine.state.players["A"].life
-        activated = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         for _ in range(12):
             if not engine.state.stack:
                 break
@@ -1096,9 +1074,7 @@ class EndCombatActivationNativeTests(InheritedNativeFixture, unittest.TestCase):
         attacker = self.add(game.engine, 'Harbor Courier', ref='declared-attacker')
         spectator = self.add(game.engine, 'Harbor Courier', seat='C', ref='nonattacking-creature')
         attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(attacker, 'C')])
         self.priority(game, 'B')
         self.assertNotEqual('end_combat', game.state.step)
@@ -1107,8 +1083,7 @@ class EndCombatActivationNativeTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']
         self.assertNotIn(action_id, {entry['id'] for entry in actions})
         before = authoritative_state_hash(game.state)
-        denied = game.act('pilot:B', command)
-        self.assertFalse(denied.ok)
+        denied = scenario.rejected_action_without_message(self, game.act, 'pilot:B', command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertFalse(game.state.cards[source.object_id].tapped)
 
@@ -1126,8 +1101,7 @@ class EndCombatActivationNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(denied.ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 self.assertFalse(game.state.cards[source.object_id].tapped)
-        accepted = game.act('pilot:B', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, 'pilot:B', command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         game = self.replay(game, load=True)
         self.resolve_top(game)

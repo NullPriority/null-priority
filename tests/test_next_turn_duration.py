@@ -1,5 +1,6 @@
 """CR 109.5, 611.2a, 614.10a, and 800.4m controller-relative expiry."""
 
+import native_database_fixture as native_fixture
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -191,19 +192,13 @@ class NextTurnCompilerTests(unittest.TestCase):
 class NextTurnNativeTests(InheritedNativeFixture, unittest.TestCase):
     until = history.QualifiedPublicHistoryNativeTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "next-turn.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "fixed-extra-turn-cards.json",
-            fixtures / "next-turn-duration-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Next turn", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                               DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='next-turn.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fixed-extra-turn-cards.json', 'next-turn-duration-cards.json'),
+        deck_name='Next turn',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_next_turn_dependency_cannot_be_removed_from_an_original_program(self):
         session = self.session(61128003)

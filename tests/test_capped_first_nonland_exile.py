@@ -1,11 +1,13 @@
 """First-nonland selection is independent of the actual spell cast limit."""
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -13,21 +15,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CappedFirstNonlandExileTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "capped-first-nonland-exile.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "capped-first-nonland-exile-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Capped first nonland", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="capped-first-nonland-exile.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "capped-first-nonland-exile-cards.json",
+        ),
+        deck_name="Capped first nonland",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_breaching_stops_at_first_nonland_and_casts_or_picks_it_up(self):
         for index, (name, choice) in enumerate((("Ulamog, the Ceaseless Hunger", None),
@@ -39,9 +36,7 @@ class CappedFirstNonlandExileTests(InheritedNativeFixture, unittest.TestCase):
                 first = self.add(game.engine, name, zone="library", ref="first-nonland")
                 lands = [self.add(game.engine, "Generic Bound Plains", zone="library", ref=f"early-land-{number}")
                          for number in range(2)]
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 5, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 5, "R": 1})
                 self.cast_for(game, "A", source)
                 self.resolve_top(game)
                 self.assertEqual(1, self.trigger_count(game, source))

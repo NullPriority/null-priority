@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from collections import Counter
@@ -10,7 +11,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, load_assets, make_session, pass_current
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardRecord
 from quorune.compiled_activated_abilities import compiled_activated_abilities
@@ -56,7 +59,7 @@ def token_record(
     *,
     type_line: str = "Instant",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{2}",
@@ -65,17 +68,6 @@ def token_record(
         oracle_text=oracle_text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -1346,14 +1338,7 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
             ),
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def _prepare_priority(session, source):
@@ -1904,11 +1889,10 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
                 all(pest.object_id not in serialized for pest in pests)
             )
             refs = [item["id"] for item in projected["ctx"]["triggers"]]
-            ordered = session.act(
+            ordered = scenario.accepted_action(self, session.act,
                 f"pilot:{actor}",
                 {"action_id": "order", "triggers": refs},
             )
-            self.assertTrue(ordered.ok, ordered.summary)
 
         placed = [
             item
@@ -2007,16 +1991,15 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         for seat in ("B", "C", "D"):
             self.assertIsNone(projector._decision(f"pilot:{seat}"))
         before = authoritative_state_hash(engine.state)
-        rejected = engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, engine.try_submit,
             token=engine.permissions.capability_for("pilot:A").token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": "unknown-replacement"},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
-        result = engine.submit(
+        result = scenario.accepted_action(self, engine.submit,
             token=engine.permissions.capability_for("pilot:A").token,
             principal="pilot:A",
             action="choose",
@@ -2024,7 +2007,6 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
                 "replacement": projected["ctx"]["options"][0]["id"]
             },
         )
-        self.assertTrue(result.ok, result.summary)
         tokens = [
             card
             for card in engine.state.cards.values()
@@ -2099,8 +2081,7 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("outside", clue.zone)
         self.assertEqual(0, engine.state.players["A"].mana_pool["C"])
         self._pass_until(session, lambda: not engine.state.stack)
@@ -2160,23 +2141,21 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         self.assertNotIn("replacement_effects", serialized)
         before = authoritative_state_hash(engine.state)
         capability = engine.permissions.capability_for("pilot:A")
-        rejected = engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": "unknown-replacement"},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
         capability = engine.permissions.capability_for("pilot:A")
-        result = engine.submit(
+        result = scenario.accepted_action(self, engine.submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": projected["ctx"]["options"][0]["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             {"Map Token", "Thopter Token", "Treasure Token"},
             {
@@ -2205,8 +2184,7 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(
             {"Map Token": 1, "Treasure Token": 1},
             {
@@ -2331,11 +2309,10 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [soldier.ref]},
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.assertEqual("outside", soldier.zone)
         self.assertTrue(engine.state.stack)
         self._pass_until(session, lambda: not engine.state.stack)
@@ -2478,8 +2455,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             "A", name=effect["name"], characteristics=effect["characteristics"],
             tapped=effect.get("tapped", False),
         )
-        self.prepare(game, mana={"C": mana})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": mana})
         token, = self.tokens(game)
         self.assertEqual(ref, token.ref)
         return game, token, {"action_id": f"activate:{ref}:ab1", "pay": "auto"}
@@ -2501,8 +2477,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("with" in definition,
                                  "indestructible" in {k.casefold() for k in data.get("keywords", [])})
                 before = [game.state.players[seat].life for seat in "ABCD"]
-                paid = game.act("pilot:A", command)
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual("outside", game.state.cards[food.object_id].zone)
                 self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
                 self.assertEqual(before[0], game.state.players["A"].life)
@@ -2552,8 +2527,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 zones = game.state.players["A"].zones
                 second, first = zones["library"][-2:]
                 hand = list(zones["hand"])
-                paid = game.act("pilot:A", command)
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual("outside", game.state.cards[shard.object_id].zone)
                 self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
                 choice = self.resolve(game)
@@ -2573,8 +2547,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", answer).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", answer)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", answer)
                 self.assertIsNone(self.resolve(game))
                 drawn = second if bottom else first
                 self.assertCountEqual([*hand, drawn], game.state.players["A"].zones["hand"])
@@ -2591,9 +2564,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(7573123)
         epicure = self.add(game.engine, 'Voldaren Epicure', zone='hand')
         payment = self.add(game.engine, 'Generic Bound Body', zone='hand')
-        self.assert_closed(game, epicure)
-        self.prepare(game, mana={'R': 1, 'C': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, epicure, mana={'R': 1, 'C': 1})
         self.cast(game, 'A', epicure)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([40, 39, 39, 39], [game.state.players[seat].life for seat in 'ABCD'])
@@ -2626,8 +2597,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         game.state.players['B'].mana_pool.update({'R': 2})
         game.state.config.semantic_policy = 'trusted_only'
         self.checkpoint(game)
-        play = game.act('pilot:A', {'action_id': 'play-land:' + land.ref})
-        self.assertTrue(play.ok, play.summary)
+        play = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'play-land:' + land.ref})
         self.assertIsNone(self.resolve(game))
         egg, = (obj for obj in game.state.cards.values()
                if obj.zone == 'battlefield' and obj.object_kind == 'token')
@@ -2666,8 +2636,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act('pilot:B', command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, 'pilot:A', command)
         self.assertEqual(0, game.state.players['A'].mana_pool.get('U', 0))
         self.assertIsNone(self.resolve(game))
         self.assertEqual(2, game.engine._numeric_stat(successor.object_id, 'power'))
@@ -2681,10 +2650,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         for seat in ("A", "B"):
             self.add(session.engine, "Worldwalker Helm", seat=seat, ref=f"{seat}-helm")
             self.add(session.engine, "Stridehangar Automaton", seat=seat, ref=f"{seat}-automaton")
-        self.assert_closed(session, source)
-        self.assert_closed(session, bolt)
-        self.prepare(session, mana={"R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, bolt, mana={"R": 1})
         self.cast(session, "A", bolt, [source.ref])
 
         target = self.resolve(session)
@@ -2727,21 +2693,17 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(recipient=recipient):
                 session = self.session(711020 if recipient == "A" else 711021)
                 command = self.add(session.engine, "Prismari Command", zone="hand")
-                self.assert_closed(session, command)
-                self.prepare(session, mana={"C": 1, "U": 1, "R": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, command, mana={"C": 1, "U": 1, "R": 1})
                 action = self.action(session, "A", command)
-                result = session.act("pilot:A", {
+                result = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": action["id"], "modes": ["mode_1", "mode_3"],
                     "targets": ["C", recipient], "pay": "auto",
                 })
-                self.assertTrue(result.ok, result.summary)
                 if recipient == "B":
                     self.priority(session, "B")
-                    result = session.act("pilot:B", {
+                    result = scenario.accepted_action(self, session.act, "pilot:B", {
                         "action_id": "concede", "choices": {"confirm_concede": True},
                     })
-                    self.assertTrue(result.ok, result.summary)
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual(38, session.state.players["C"].life)
                 self.assertEqual("graveyard", session.state.cards[command.object_id].zone)
@@ -2806,8 +2768,7 @@ class PaidEntrantArtifactCopyTests(InheritedNativeFixture, unittest.TestCase):
         denied = game.act("pilot:" + other, {"action_id": "choose", "pay": accept})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + actor, {"action_id": "choose", "pay": accept})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", "pay": accept})
 
     def tokens(self, game, name):
         return tuple(card for card in game.state.cards.values()
@@ -3229,8 +3190,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
                       else {"action_id": "attack", "attackers": []} if decision["kind"] == "combat.attackers"
                       else {"action_id": "block", "blocks": []} if decision["kind"] == "combat.blockers" else None)
             self.assertIsNotNone(action, decision["kind"])
-            result = session.act(principal, action)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, action)
         self.fail("Copy recipe game did not reach the expected phase")
 
     @classmethod
@@ -3339,8 +3299,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
         else:
             action = next(row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                           if row.get("source") == source.ref and row["id"].startswith("activate:"))
-            result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.finish(session)
         current = session.engine._type_parts(session.engine._effective_card_data(source)["type_line"])[0]
         self.assertIn("creature", current)
@@ -3402,8 +3361,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
         self.seal(session)
         action = next(row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if row.get("source") == source.ref and row["id"].startswith("activate:"))
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
         self.finish(session)
         copies = [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
@@ -3545,8 +3503,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
             if decision and decision["kind"] == "replacement.order":
                 break
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         else:
             self.fail("Copy creation did not expose competing artifact replacements")
         self.assertFalse(any(card.is_token for card in session.state.cards.values()),
@@ -3648,8 +3605,7 @@ class PostEntryCopyGrantTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
 
         mana_before = session.state.players["A"].mana_pool["R"]
-        result = session.act("pilot:A", {**command, "targets": [model.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": [model.ref]})
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertEqual("graveyard", session.state.cards[discard.object_id].zone)
         self.assertEqual(mana_before - 1, session.state.players["A"].mana_pool["R"])
@@ -3860,16 +3816,14 @@ class MinstrelTownCombatTests(InheritedNativeFixture, unittest.TestCase):
         for active, count in (("A", 4), ("B", 5)):
             with self.subTest(active=active, controlled_towns=count):
                 game, source, _, _ = self.scene(5071400 + count, town_count=count)
-                self.prepare(game, actor=active, active=active)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor=active, active=active)
                 self.beginning_combat(game, active)
                 self.assertEqual(0, self.trigger_count(game, source))
                 self.assertEqual([], self.elementals(game))
 
     def test_minstrel_rechecks_live_towns_after_replayed_response(self):
         game, source, towns, removal = self.scene(5071406, town_count=5, reply=True)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.beginning_combat(game, "A")
         self.assertEqual(1, self.trigger_count(game, source))
         self.cast_for(game, "B", removal, [towns[0].ref])
@@ -3889,8 +3843,7 @@ class MinstrelTownCombatTests(InheritedNativeFixture, unittest.TestCase):
         opposing = self.add(game.engine, "Generic Bound Body", seat="B", ref="minstrel-opposing-body")
         self.prepare(game, mana={**dict.fromkeys(self.colors, 1), "C": 3})
         self.checkpoint(game)
-        play = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-        self.assertTrue(play.ok, play.summary)
+        play = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         decision = game.packet("pilot:A", full=True)["decision"]
         self.assertEqual("replacement.order", decision["kind"])
         self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
@@ -3903,8 +3856,7 @@ class MinstrelTownCombatTests(InheritedNativeFixture, unittest.TestCase):
 
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         boost, = (action for action in actions if action["id"].startswith(f"activate:{source.ref}:"))
-        activated = game.act("pilot:A", {"action_id": boost["id"], "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": boost["id"], "pay": "auto"})
         self.resolve_top(game)
         for card, expected_power in ((recipient, 7), (opposing, 2), (source, 1)):
             self.assertEqual(expected_power, game.engine._numeric_stat(card.object_id, "power"))
@@ -3989,8 +3941,7 @@ class LiveDefinedTokenRuntimeTests(unittest.TestCase):
         self.add(engine, "Forest", seat="B", ref="forest-B")
         self.assertTrue(self.binding(session, orrery)["strict_capability_ready"])
         session.state.players["B"].mana_pool.update({"C": 3, "U": 2})
-        self.prepare(session, mana={"C": 7, "G": 1, "B": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 7, "G": 1, "B": 1, "R": 1})
         self.pay_cast(session, grove, payment={"C": 5, "G": 1})
         self.assertIsNone(self.resolve(session))
         original, = self._tokens(session)
@@ -4034,8 +3985,7 @@ class LiveDefinedTokenRuntimeTests(unittest.TestCase):
         rites = self.add(engine, "Village Rites", zone="hand")
         self.assertTrue(self.binding(session, voice)["strict_capability_ready"])
         session.state.players["B"].mana_pool["R"] = 1
-        self.prepare(session, mana={"R": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 1, "B": 1})
         self.pay_cast(session, own_shock, ["B"], payment={"R": 1})
         self.assertIsNone(self.resolve(session))
         self.assertFalse(self._tokens(session))
@@ -4046,8 +3996,7 @@ class LiveDefinedTokenRuntimeTests(unittest.TestCase):
         self.assertEqual("A", session.state.stack[-1].controller)
         for _ in range(len(engine.active_seats)):
             principal, = session.pending_principals()
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         token, = self._tokens(session)
         self.assertEqual(life_before, session.state.players["A"].life)
         self.assertEqual((3, 3), self._stats(session, token))
@@ -4120,8 +4069,7 @@ class DistributedTokenCreationRuntimeTests(unittest.TestCase):
             self.assertTrue(self.binding(session, card)["strict_capability_ready"])
         PhasingRuntimeTests._stage_end_step(self, session, "B")
         PhasingRuntimeTests._pass_end_step(self, session, "C")
-        self.prepare(session, actor="C", active="C", mana={"C": 2, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="C", active="C", mana={"C": 2, "G": 1})
         self.pay_cast(session, source, seat="C", payment={"C": 2, "G": 1})
         decision = self.resolve(session)
         self.assertEqual(("replacement.order", ["C"]), (decision.kind, decision.actors))
@@ -4136,8 +4084,7 @@ class DistributedTokenCreationRuntimeTests(unittest.TestCase):
         command = {"action_id": "choose", "replacement": selected}
         self.reject(session, command, seat="A")
         self.reject(session, {**command, "replacement": "unissued"}, seat="C")
-        chosen = session.act("pilot:C", command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:C", command)
         self.assertEqual(["A"], session.state.pending_decision.actors)
         self.assertFalse(self._tokens(session))
         prior_prompt = session.packet("pilot:A", full=True)["decision"]["ctx"]["prompt"]
@@ -4214,15 +4161,13 @@ class DistributedTokenCreationRuntimeTests(unittest.TestCase):
     def test_actual_thran_pair_uses_a_live_opponent_and_revalidates_after_departure(self):
         session = self.session(748102)
         source = self.add(session.engine, "Thran Spider", zone="hand")
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3})
         self.pay_cast(session, source, payment={"C": 3})
         self.assertEqual("semantic.target", self.resolve(session).kind)
         schema = session.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
         self.assertEqual({"B", "C", "D"}, set(schema["legal_refs"]))
         self.reject(session, {"action_id": "choose", "targets": ["A"]}, seat="A")
-        chosen = session.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": ["C"]})
         valid = self.resume(session)
         self.assertIsNone(self.resolve(valid))
         tokens = self._tokens(valid)
@@ -4243,8 +4188,7 @@ class DistributedTokenCreationRuntimeTests(unittest.TestCase):
     def test_actual_slaughter_specialist_creates_only_for_opponents(self):
         session = self.session(748103)
         source = self.add(session.engine, "Slaughter Specialist", zone="hand")
-        self.prepare(session, mana={"C": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 1})
         self.pay_cast(session, source, payment={"C": 1, "B": 1})
         self.assertIsNone(self.resolve(session))
         tokens = self._tokens(session)
@@ -5004,8 +4948,7 @@ class EnchantedCopyNativeTests(EnchantedCopyNativeFixture,unittest.TestCase):
         source=self.add(s.engine,"Followed Footsteps",zone="hand")
         disk=self.add(s.engine,"Nevinyrral's Disk",seat="B")
         self.add(s.engine,"Generic Bound Plains",seat="B")
-        self.assert_closed(s,source);self.assert_closed(s,disk)
-        self.prepare(s,mana={"C":3,"U":2});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, disk, mana={"C":3,"U":2})
         self.cast_for(s,"A",source,[body.ref]);self.assertIsNone(self.resolve(s))
         self.advance_to_upkeep_trigger(s,source);self.priority(s,"B")
         action,=[r for r in s.packet("pilot:B",full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -5210,8 +5153,7 @@ class EventReferentCopyNativeTests(EventReferentCopyNativeFixture,unittest.TestC
             self.add(engine, "Parallel Lives", ref="event-copy-own-doubler")
         for card in (source, dragon, bear, entrant, blink):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 6, "G": 1, "U": 2, "R": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 6, "G": 1, "U": 2, "R": 1, "W": 1})
         self.cast_for(session, "A", source, reserve={"W": 1, "U": 1})
         self.assertIsNone(self.resolve(session))
         self.cast_for(session, "A", entrant, reserve={"W": 1})

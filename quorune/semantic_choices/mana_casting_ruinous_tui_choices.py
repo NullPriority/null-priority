@@ -55,6 +55,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_mode_and_payment(
@@ -141,7 +142,6 @@ class RuinousWaterbendingAdditionalCostChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=dict(effect),
         )
 
@@ -170,7 +170,7 @@ class RuinousWaterbendingAdditionalCostChoiceHandler:
             generic_cost=generic_cost,
             turn_sequence=turn_sequence,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -188,9 +188,8 @@ class RuinousWaterbendingChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="no_choice_required"),
+        return automatic_preparation(
+            reason="no_choice_required",
             continuation_effect=dict(effect),
         )
 
@@ -221,7 +220,7 @@ class RuinousWaterbendingChoiceHandler:
             additional_cost_paid=paid,
             turn_sequence=turn_sequence,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -239,9 +238,8 @@ class TuiAndLaTappedChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="mandatory_trigger"),
+        return automatic_preparation(
+            reason="mandatory_trigger",
             continuation_effect=dict(effect),
         )
 
@@ -266,7 +264,7 @@ class TuiAndLaTappedChoiceHandler:
             draw_count=draw_count,
             turn_sequence=turn_sequence,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -284,9 +282,8 @@ class TuiAndLaUntappedChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="mandatory_trigger"),
+        return automatic_preparation(
+            reason="mandatory_trigger",
             continuation_effect=dict(effect),
         )
 
@@ -311,7 +308,7 @@ class TuiAndLaUntappedChoiceHandler:
             counter_count=counter_count,
             turn_sequence=turn_sequence,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_56_CHOICE_HANDLERS: tuple[Any, ...] = (

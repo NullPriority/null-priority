@@ -6,6 +6,7 @@ from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -13,21 +14,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TemptingContractCreationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "tempting-contract-creation.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "tempting-contract-creation-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Tempting Contract", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="tempting-contract-creation.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "tempting-contract-creation-cards.json",
+        ),
+        deck_name="Tempting Contract",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_opponents_choose_in_apnap_and_controller_gets_one_per_creator_in_one_batch(self):
         game = self.session(60367770)

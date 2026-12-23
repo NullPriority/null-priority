@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 from pathlib import Path
@@ -608,20 +610,12 @@ class BlockTransitionCommitAndResolutionTests(unittest.TestCase):
 
 
 class BlockingControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'blocking-controller.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/blocking-controller-results-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Blocking controller', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='blocking-controller.sqlite3',
+        sources=('bound-effect-program-cards.json', 'blocking-controller-results-cards.json'),
+        deck_name='Blocking controller',
+        land='Generic Bound Plains',
+    )
 
     def declare_wall_blocks(self, session, wall, attackers):
         self.attack(session, [(attacker, 'B') for attacker in attackers])
@@ -631,8 +625,7 @@ class BlockingControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:C', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:B', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', command)
 
     def add_control_response(self, session):
         theft = self.add(session.engine, 'Turn Against', seat='C', zone='hand')
@@ -654,8 +647,7 @@ class BlockingControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
         attackers = [self.add(session.engine, "Grizzly Bears", ref=f"wall-pair-{i}") for i in range(2)]
         for card in attackers:
             card.acquired_control_turn_count = -1
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         with patch.object(session.engine, "_dispatch_semantic_event",
                           wraps=session.engine._dispatch_semantic_event) as dispatch:
             self.declare_wall_blocks(session, wall, attackers)
@@ -687,8 +679,7 @@ class BlockingControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
         theft = self.add_control_response(session)
         for source in (strain, gladiator, wall):
             self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.declare_wall_blocks(session, wall, attackers)
         self.assertEqual([strain.object_id, gladiator.object_id], [item.source_object_id for item in session.state.stack])
         self.assertTrue(all(not item.targets for item in session.state.stack))
@@ -697,10 +688,9 @@ class BlockingControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual('C', session.state.cards[wall.object_id].controller)
         self.priority(session, 'B')
         offered = self.action(session, 'B', salve)
-        result = session.act('pilot:B', {
+        result = scenario.accepted_action(self, session.act, 'pilot:B', {
             'action_id': offered['id'], 'modes': ['mode_2'], 'targets': ['C'], 'pay': 'auto',
         })
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(session)
         life = {seat: player.life for seat, player in session.state.players.items()}
         session = self.replay(session, load=True)
@@ -721,9 +711,7 @@ class BlockingControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
         blink = self.add(session.engine, 'Planar Incision', seat='D', zone='hand')
         for i in range(2):
             self.add(session.engine, 'Island', seat='D', ref=f'blink-island-{i}')
-        self.assert_closed(session, heat)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, heat)
         self.declare_wall_blocks(session, wall, [attacker])
         trigger, = session.state.stack
         self.assertEqual(heat.object_id, trigger.source_object_id)
@@ -756,9 +744,7 @@ class BlockingControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
                 for card in attackers:
                     card.acquired_control_turn_count = -1
                 theft = self.add_control_response(session)
-                self.assert_closed(session, aura)
-                self.prepare(session, mana=mana)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, aura, mana=mana)
                 self.cast_for(session, 'A', aura, [wall.ref])
                 self.resolve_top(session)
                 self.declare_wall_blocks(session, wall, attackers)
@@ -784,9 +770,7 @@ class BlockingControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
         blink = self.add(session.engine, 'Planar Incision', seat='D', zone='hand')
         for i in range(2):
             self.add(session.engine, 'Island', seat='D', ref=f'attached-attack-blink-{i}')
-        self.assert_closed(session, aura)
-        self.prepare(session, mana={'C': 2, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, mana={'C': 2, 'B': 1})
         self.cast_for(session, 'A', aura, [attacker.ref])
         self.resolve_top(session)
         self.attack(session, [(attacker, 'B'), (other, 'D')])

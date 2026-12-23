@@ -1,5 +1,6 @@
 """CR 106.6 and 602.2b. Verify spell colors, activation contexts and subtype costs."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from activated_oracle_fixture import ActivatedOracleFixture
@@ -20,9 +21,7 @@ class ColorlessAndGraveyardCostsTests(ActivatedOracleFixture, unittest.TestCase)
                 sage.acquired_control_turn_count = -1
                 colored = self.add(game.engine, "Grizzly Bears", zone="hand")
                 equip = self.add(game.engine, "Bonesplitter", zone="hand" if cast else "battlefield")
-                self.assert_closed(game, sage)
-                self.prepare(game, mana={"G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, sage, mana={"G": 1})
                 ability, = game.engine._activated_abilities(sage)
                 self.play(game, f"activate:{sage.ref}:{ability.ability_id}")
                 game = self.replay(game, load=True)
@@ -49,9 +48,7 @@ class ColorlessAndGraveyardCostsTests(ActivatedOracleFixture, unittest.TestCase)
         wrong = self.add(game.engine, "Grizzly Bears", zone="graveyard")
         foreign = self.add(game.engine, "Royal Assassin", zone="graveyard", ref="foreign-assassin", seat="B")
         target = self.add(game.engine, "Grizzly Bears", ref="target-bear", seat="C")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         ability, = game.engine._activated_abilities(source)
         action = f"activate:{source.ref}:{ability.ability_id}"
         before = authoritative_state_hash(game.state)

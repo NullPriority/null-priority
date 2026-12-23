@@ -10,6 +10,7 @@ from ..targeted_graveyard_exile_model import GraveyardExileChoiceSpec, GRAVEYARD
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _validate(effect, actor):
@@ -56,24 +57,33 @@ class TargetedGraveyardExileChoiceHandler:
         if context.actor not in context.query.seats:
             raise SemanticChoiceError('Graveyard exile chooser must be a known player')
         if context.actor not in context.query.active_seats:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='The affected graveyard owner left the game'))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='The affected graveyard owner left the game',
+            )
         linked = is_entry(effect)
         if linked and context.actor != context.stack_controller:
             raise SemanticChoiceError("The original controller chooses a graveyard card")
         candidates = _candidates(context.query, context.actor, linked=linked)
         if not candidates:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='The affected graveyard is empty'))
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='The affected graveyard is empty',
+            )
+        return requested_preparation(
             prompt='Choose a card from a graveyard to exile.' if linked else 'Choose a card from your graveyard to exile.',
-            choice=ObjectChoice(field_name='objects', legal_refs=tuple(identity.ref for identity, _ in candidates),
-                zones=('graveyard',), minimum=1, maximum=1, owner_relation='any' if linked else 'actor'),
+            choice=ObjectChoice(
+                field_name='objects',
+                legal_refs=tuple(identity.ref for identity, _ in candidates),
+                zones=('graveyard',),
+                owner_relation='any' if linked else 'actor',
+            ),
             public_context=FrozenMap({'stack': context.stack_ref, 'operation': self.operation,
-                'objects': [{'id': identity.ref, 'name': row.printed_name} for identity, row in candidates]})),
+                'objects': [{'id': identity.ref, 'name': row.printed_name} for identity, row in candidates]}),
             continuation_effect=FrozenMap({**dict(effect), '_choice_actor': context.actor,
                 '_stack_label': context.stack_label,
-                '_graveyard_candidates': tuple(identity.to_dict() for identity, _ in candidates)}))
+                '_graveyard_candidates': tuple(identity.to_dict() for identity, _ in candidates)}),
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
@@ -105,16 +115,22 @@ class TargetedGraveyardExileChoiceHandler:
             from ..continuous_effect_model import ContinuousObjectIdentity
             from ..semantic_runtime.zone_move_intent import LinkedGraveyardManaExileIntent
 
-            return SemanticChoiceCompletion(intents=(LinkedGraveyardManaExileIntent(
-                actor=actor, object_refs=tuple(selected), expected_zones=("graveyard",), destination="exile",
-                reason=label, source=ContinuousObjectIdentity.from_dict(effect["selection"]["source"]),
-                pair=spec, parent_stack_ref=continuation.stack_ref),))
+            return intent_completion(
+                intent=LinkedGraveyardManaExileIntent(
+                    actor=actor, object_refs=tuple(selected), expected_zones=("graveyard",), destination="exile",
+                    reason=label, source=ContinuousObjectIdentity.from_dict(effect["selection"]["source"]),
+                    pair=spec, parent_stack_ref=continuation.stack_ref),
+            )
         if spec.result is not None:
             from ..semantic_runtime.graveyard_exile_result_intent import GraveyardExileLifeResultIntent
             identity = next(value for value in current if value.ref == selected[0])
-            return SemanticChoiceCompletion(intents=(GraveyardExileLifeResultIntent(
+            return intent_completion(
+                intent=GraveyardExileLifeResultIntent(
+                    actor=actor, object_refs=tuple(selected), expected_zones=('graveyard',), destination='exile',
+                    reason=label, owned_only=True, selected_identity=identity.logical_object_id, result=spec.result),
+            )
+        return intent_completion(
+            intent=MoveObjectsSimultaneouslyIntent(
                 actor=actor, object_refs=tuple(selected), expected_zones=('graveyard',), destination='exile',
-                reason=label, owned_only=True, selected_identity=identity.logical_object_id, result=spec.result),))
-        return SemanticChoiceCompletion(intents=(MoveObjectsSimultaneouslyIntent(
-            actor=actor, object_refs=tuple(selected), expected_zones=('graveyard',), destination='exile',
-            reason=label, owned_only=True),))
+                reason=label, owned_only=True),
+        )

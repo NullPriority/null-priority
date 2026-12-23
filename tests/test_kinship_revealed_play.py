@@ -1,4 +1,5 @@
 """Actual shared-type reveal followed by an optional spell or land play."""
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -25,25 +26,19 @@ from test_shared_creature_type_quantities import SharedTypeLibraryNativeFixture
 
 
 class KinshipRevealedPlayTests(SharedTypeLibraryNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "kinship-play.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "shared-type-library-cards.json",
-            fixtures / "controlled-chosen-subtype-addition-cards.json",
-            fixtures / "cast-after-attacking-cards.json",
-            fixtures / "optional-result-followup-cards.json",
-            fixtures / "external-entry-tapped-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        ruler = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Kinship resolution", [
-            DeckEntry(ruler, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [ruler])
+    setUpClass = native_fixture.native_database_setup(
+        filename='kinship-play.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'shared-type-library-cards.json',
+            'controlled-chosen-subtype-addition-cards.json',
+            'cast-after-attacking-cards.json',
+            'optional-result-followup-cards.json',
+            'external-entry-tapped-cards.json',
+        ),
+        deck_name='Kinship resolution',
+        land='Generic Bound Plains',
+    )
 
     def scene(self, seed, card_name, *, adaptation=False):
         game = self.private_library_session(seed, top_name=card_name)

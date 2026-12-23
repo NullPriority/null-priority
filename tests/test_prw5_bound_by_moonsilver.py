@@ -1,5 +1,6 @@
 """PRW5: Bound by Moonsilver cant_transform declaration restriction (static Aura)."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -215,9 +216,7 @@ class PaidAuraMoveTests(InheritedNativeFixture, unittest.TestCase):
         second = self.add(game.engine, "Hill Giant", seat="C", ref="second")
         price = self.add(game.engine, "Ornithopter", ref="price")
         self.add(game.engine, "Plains", ref="spare")
-        self.assert_closed(game, aura)
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, aura, mana={"C": 2, "W": 1})
         self.cast(game, "A", aura, [first.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(first.object_id, game.state.cards[aura.object_id].attached_to)

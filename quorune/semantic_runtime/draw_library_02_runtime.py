@@ -35,6 +35,8 @@ from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_19_runtime ===
@@ -459,14 +461,9 @@ class CaseVisageSolveHandler:
 
 def execute_case_visage_solve_intent(sink: Any, intent: CaseVisageSolveIntent) -> bool:
     """Resolve To solve intervening-if: mark Case solved only if still unsolved and >= 15 in GY."""
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Case of the Shifting Visage solve requires its current resolving trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Case of the Shifting Visage solve requires its current resolving trigger'
+    )
     if not intent.source_object_id:
         return False
     source = sink.state.cards.get(intent.source_object_id)
@@ -552,14 +549,9 @@ class CaseVisageCopySpellHandler:
 
 def execute_case_visage_copy_spell_intent(sink: Any, intent: CaseVisageCopySpellIntent) -> str | None:
     """Copy the triggering nonlegendary creature spell on top of the stack (CR 707.10 / 608.3f)."""
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Case of the Shifting Visage copy requires its current resolving trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Case of the Shifting Visage copy requires its current resolving trigger'
+    )
     if not intent.target_stack_ref:
         return None
     target = next(
@@ -610,14 +602,9 @@ def execute_dispersal_bounce_intent(sink: Any, intent: DispersalBounceIntent) ->
     """Return all chosen nonland permanents to their owners' hands simultaneously."""
     from ..zone_transitions import ZoneTransitionOwner
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Dispersal bounce requires its current resolving spell")
+    item = _require_current_resolving_item(
+        sink, intent, 'Dispersal bounce requires its current resolving spell'
+    )
     changes: list[tuple[str, str]] = []
     moved_refs: list[str] = []
     by_ref = {card.ref: card for card in sink.state.cards.values()}
@@ -662,14 +649,9 @@ def execute_dispersal_discard_intent(sink: Any, intent: DispersalDiscardIntent) 
     from ..zone_transitions import ZoneTransitionOwner
     from ..zone_trigger_events import ZoneTransitionKind
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Dispersal discard requires its current resolving spell")
+    item = _require_current_resolving_item(
+        sink, intent, 'Dispersal discard requires its current resolving spell'
+    )
     changes: list[tuple[str, str]] = []
     transition_kinds: dict[str, ZoneTransitionKind] = {}
     moved_refs: list[str] = []
@@ -767,14 +749,9 @@ class LockerGrantEscapeHandler:
 
 def execute_locker_grant_escape_intent(sink: Any, intent: LockerGrantEscapeIntent) -> tuple[str, ...]:
     """Snapshot current creature cards in controller's graveyard and grant Escape until cleanup (CR 611.2c)."""
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("The Grim Captain's Locker requires its current resolving ability")
+    item = _require_current_resolving_item(
+        sink, intent, "The Grim Captain's Locker requires its current resolving ability"
+    )
     player = sink.state.players.get(intent.actor)
     if player is None or not player.in_game:
         return ()
@@ -1317,13 +1294,7 @@ def bind_p2_b7_06_effect(
     op = raw_effect.get("op")
     if op not in P2_B7_06_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

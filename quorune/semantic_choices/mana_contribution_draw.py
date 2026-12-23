@@ -25,6 +25,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import intent_completion
 
 
 MANA_SELECTOR = "contribution_mana"
@@ -194,7 +195,7 @@ class ManaContributionDrawHandler:
         intent = _contribution_intent(actor, chosen, continuation, pool_payment)
         if len(journal) < len(ordered):
             next_payment = FrozenMap({**contribution_instruction(effect), JOURNAL: [row.to_dict() for row in journal]})
-            return SemanticChoiceCompletion(intents=(intent,), repeat_effect=next_payment)
+            return intent_completion(intent=intent, repeat_effect=next_payment)
         total = sum(row.amount for row in journal)
         draws = (FrozenMap({"op": "draw_each_player", "count": total, "private": True}),) if total else ()
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=draws)
+        return intent_completion(intent=intent, prepend_effects=draws)

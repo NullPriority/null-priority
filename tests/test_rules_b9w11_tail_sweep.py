@@ -21,6 +21,7 @@ Audits the cleanest remaining non-702 blocked rules across the repo tail:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -237,8 +238,7 @@ class B9w11EnduringStory702195cTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Outcaster Trailblazer", seat="A", ref="power-4-obs")
         ori = self.add(game.engine, "Ori, Keeper of Songs", seat="A", zone="hand", ref="ori-src")
 
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
         events_start = len(game.state.events)
 
         self.cast(game, "A", ori)

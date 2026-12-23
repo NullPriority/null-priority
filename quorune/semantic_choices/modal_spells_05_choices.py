@@ -82,6 +82,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b4_36_choices ===
@@ -174,38 +175,32 @@ class MoonlightBargainChoiceHandler:
             cont["_index"] = index
             cont["_pay_refs"] = pay_refs
             cont["_graveyard_refs"] = gy_refs
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{MOONLIGHT_BARGAIN_NAME}: Pay {MOONLIGHT_BARGAIN_LIFE_COST} life "
-                        f"to put this card into your hand, or put it into your graveyard."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="decision",
-                        legal_values=("pay_life", "graveyard"),
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": MOONLIGHT_BARGAIN_NAME,
-                            "source_ref": source_ref,
-                            "current_card_ref": current_ref,
-                            "remaining_count": len(looked) - index,
-                            "remaining_life": remaining_life,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{MOONLIGHT_BARGAIN_NAME}: Pay {MOONLIGHT_BARGAIN_LIFE_COST} life "
+                    f"to put this card into your hand, or put it into your graveyard."
+                ),
+                choice=ScalarChoice(
+                    field_name="decision",
+                    legal_values=("pay_life", "graveyard"),
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": MOONLIGHT_BARGAIN_NAME,
+                        "source_ref": source_ref,
+                        "current_card_ref": current_ref,
+                        "remaining_count": len(looked) - index,
+                        "remaining_life": remaining_life,
+                    }
                 ),
                 continuation_effect=FrozenMap(cont),
             )
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            auto_continue=AutoContinue(
-                reason=(
-                    f"{MOONLIGHT_BARGAIN_NAME}: all looked-at cards decided "
-                    f"(pay={len(pay_refs)}, graveyard={len(gy_refs)})."
-                ),
-                prepend_effects=(),
+            reason=(
+                f"{MOONLIGHT_BARGAIN_NAME}: all looked-at cards decided "
+                f"(pay={len(pay_refs)}, graveyard={len(gy_refs)})."
             ),
         )
 
@@ -218,16 +213,13 @@ class MoonlightBargainChoiceHandler:
         effect = continuation.effect if hasattr(continuation, "effect") else continuation
         actor, source_ref, looked, index, pay_refs, gy_refs = _bargain_state(effect, query)
         if index >= len(looked):
-            return SemanticChoiceCompletion(
-                intents=(
-                    MoonlightBargainIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        pay_refs=pay_refs,
-                        graveyard_refs=gy_refs,
-                    ),
+            return intent_completion(
+                intent=MoonlightBargainIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    pay_refs=pay_refs,
+                    graveyard_refs=gy_refs,
                 ),
-                prepend_effects=(),
             )
 
         decision = response.get("decision")
@@ -266,20 +258,16 @@ class MoonlightBargainChoiceHandler:
             next_effect["_pay_refs"] = pay_refs
             next_effect["_graveyard_refs"] = gy_refs
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(FrozenMap(next_effect),),
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                MoonlightBargainIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    pay_refs=pay_refs,
-                    graveyard_refs=gy_refs,
-                ),
+        return intent_completion(
+            intent=MoonlightBargainIntent(
+                actor=actor,
+                source_ref=source_ref,
+                pay_refs=pay_refs,
+                graveyard_refs=gy_refs,
             ),
-            prepend_effects=(),
         )
 
 
@@ -311,13 +299,9 @@ class MythUnboundDrawChoiceHandler:
         del context
         if effect.get("p2_b4_36_version") != 1:
             raise SemanticChoiceError(f"{MYTH_UNBOUND_NAME} requires p2_b4_36_version == 1")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            auto_continue=AutoContinue(
-                reason=f"{MYTH_UNBOUND_NAME}: draw a card when commander enters command zone.",
-                prepend_effects=(),
-            ),
+            reason=f"{MYTH_UNBOUND_NAME}: draw a card when commander enters command zone.",
         )
 
     def complete(
@@ -333,16 +317,13 @@ class MythUnboundDrawChoiceHandler:
             raise SemanticChoiceError(f"{MYTH_UNBOUND_NAME} requires a valid controller")
         source_ref = str(effect.get("_source_ref") or "myth_unbound")
         commander_ref = str(effect.get("_commander_ref") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                MythUnboundDrawIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    commander_ref=commander_ref,
-                    count=1,
-                ),
+        return intent_completion(
+            intent=MythUnboundDrawIntent(
+                actor=actor,
+                source_ref=source_ref,
+                commander_ref=commander_ref,
+                count=1,
             ),
-            prepend_effects=(),
         )
 
 
@@ -433,7 +414,6 @@ class GlorfindelDauntlessRescuerChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=continuation,
         )
 
@@ -463,9 +443,8 @@ class GlorfindelDauntlessRescuerChoiceHandler:
             turn_sequence=turn_seq,
             instruction_pointer=ip,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -505,10 +484,8 @@ class GorbagOfMinasMorgulChoiceHandler:
             and _is_goblin_or_orc(host, subject)
         )
         if not eligible:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_eligible_goblin_or_orc_to_sacrifice"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_eligible_goblin_or_orc_to_sacrifice",
             )
 
         subject_name = str(getattr(subject, "printed_name", subject_ref))
@@ -546,7 +523,6 @@ class GorbagOfMinasMorgulChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=continuation,
         )
 
@@ -580,9 +556,8 @@ class GorbagOfMinasMorgulChoiceHandler:
                 turn_sequence=turn_seq,
                 instruction_pointer=ip,
             )
-            return SemanticChoiceCompletion(
-                intents=(intent,),
-                prepend_effects=(),
+            return intent_completion(
+                intent=intent,
             )
 
         mode_effect = FrozenMap(
@@ -597,7 +572,6 @@ class GorbagOfMinasMorgulChoiceHandler:
             }
         )
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(mode_effect,),
         )
 
@@ -659,7 +633,6 @@ class GorbagModeChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=continuation,
         )
 
@@ -692,9 +665,8 @@ class GorbagModeChoiceHandler:
             turn_sequence=turn_seq,
             instruction_pointer=ip,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -763,17 +735,15 @@ class DimirCharmChoiceHandler:
 
         if mode == DIMIR_CHARM_MODE_COUNTER:
             cont["target_ref"] = _resolve_target_ref(effect, item)
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="resolve_dimir_charm_counter_sorcery"),
+            return automatic_preparation(
+                reason="resolve_dimir_charm_counter_sorcery",
                 continuation_effect=FrozenMap(cont),
             )
 
         if mode == DIMIR_CHARM_MODE_DESTROY:
             cont["target_ref"] = _resolve_target_ref(effect, item)
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="resolve_dimir_charm_destroy"),
+            return automatic_preparation(
+                reason="resolve_dimir_charm_destroy",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -783,15 +753,13 @@ class DimirCharmChoiceHandler:
         looked_refs = _top_library_refs(host_or_query, target_player, DIMIR_CHARM_LOOK_COUNT)
         cont["looked_refs"] = looked_refs
         if not looked_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_library_empty"),
+            return automatic_preparation(
+                reason="target_library_empty",
                 continuation_effect=FrozenMap(cont),
             )
         if len(looked_refs) == 1:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="single_card_put_back"),
+            return automatic_preparation(
+                reason="single_card_put_back",
                 continuation_effect=FrozenMap(cont),
             )
         request = SemanticChoiceRequest(
@@ -804,8 +772,6 @@ class DimirCharmChoiceHandler:
                 field_name="put_back_ref",
                 zones=("library",),
                 legal_refs=looked_refs,
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -840,28 +806,24 @@ class DimirCharmChoiceHandler:
 
         if mode == DIMIR_CHARM_MODE_COUNTER:
             target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
-            return SemanticChoiceCompletion(
-                intents=(
-                    DimirCharmCounterSorceryIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        target_ref=target_ref,
-                    ),
-                )
+            return intent_completion(
+                intent=DimirCharmCounterSorceryIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    target_ref=target_ref,
+                ),
             )
 
         if mode == DIMIR_CHARM_MODE_DESTROY:
             target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
-            return SemanticChoiceCompletion(
-                intents=(
-                    DimirCharmDestroyIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        target_ref=target_ref,
-                    ),
-                )
+            return intent_completion(
+                intent=DimirCharmDestroyIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    target_ref=target_ref,
+                ),
             )
 
         target_player = str(
@@ -882,17 +844,15 @@ class DimirCharmChoiceHandler:
                 raise SemanticChoiceError(
                     f"Card ref '{put_back_ref}' is not among the looked cards for {DIMIR_CHARM_NAME}"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                DimirCharmLookIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    target_player=target_player,
-                    looked_refs=looked_refs,
-                    put_back_ref=put_back_ref,
-                ),
-            )
+        return intent_completion(
+            intent=DimirCharmLookIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                target_player=target_player,
+                looked_refs=looked_refs,
+                put_back_ref=put_back_ref,
+            ),
         )
 
 
@@ -927,9 +887,8 @@ class DrownInFilthChoiceHandler:
         if source_object_id:
             cont["source_object_id"] = source_object_id
         cont["target_ref"] = target_ref
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="resolve_drown_in_filth"),
+        return automatic_preparation(
+            reason="resolve_drown_in_filth",
             continuation_effect=FrozenMap(cont),
         )
 
@@ -946,15 +905,13 @@ class DrownInFilthChoiceHandler:
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
         target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
-        return SemanticChoiceCompletion(
-            intents=(
-                DrownInFilthIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    target_ref=target_ref,
-                ),
-            )
+        return intent_completion(
+            intent=DrownInFilthIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                target_ref=target_ref,
+            ),
         )
 
 

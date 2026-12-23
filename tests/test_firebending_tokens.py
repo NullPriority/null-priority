@@ -1,5 +1,7 @@
 """Created tokens own separate Firebending triggers and combat-retained mana."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from common import resolve_pinned_card_db
 from quorune.compiler.preflight_keyword_coverage import bound_mixed_keyword_lines
@@ -40,20 +42,13 @@ class FirebendingTokenRuntimeTests(unittest.TestCase):
     private_replay = native.AbilitySourceCounterRuntimeTests.private_replay
     advance = combat.ProvokeTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "firebending-tokens.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/firebending-token-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Intrinsic Firebending tokens", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='firebending-tokens.sqlite3',
+        sources=('bound-effect-program-cards.json', 'firebending-token-cards.json'),
+        deck_name='Intrinsic Firebending tokens',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -68,8 +63,7 @@ class FirebendingTokenRuntimeTests(unittest.TestCase):
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand", ref="firebending-private-C")
         for card in (source, haste, sacrifice):
             self.assertTrue(self.binding(session, card)["strict_capability_ready"], card.printed_name)
-        self.prepare(session, mana={"C": 10, "R": 10})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 10, "R": 10})
         self.cast(session, source)
         self.assertIsNone(self.settle(session))
         tokens = [card for card in session.state.cards.values() if card.zone == "battlefield" and card.is_token]
@@ -83,8 +77,7 @@ class FirebendingTokenRuntimeTests(unittest.TestCase):
         self.assertEqual(0, session.state.players["A"].mana_pool["R"])
         attack = {"action_id": "attack", "attacks": {tokens[0].ref: "B", tokens[1].ref: "C"}}
         self.reject(session, attack, seat="D")
-        result = session.act("pilot:A", attack)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", attack)
         pending = [*session.state.stack,
             *(item for batch in session.state.pending_trigger_batches for item in batch.items)]
         triggers = [item for item in pending if item.source_object_id in {token.object_id for token in tokens}]
@@ -96,14 +89,12 @@ class FirebendingTokenRuntimeTests(unittest.TestCase):
             rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
             command = {"action_id": "order", "triggers": [row["id"] for row in rows]}
             self.reject(session, command, seat="D")
-            result = session.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.priority(session, "A")
         row = next(row for row in self.actions(session) if row["id"].startswith("activate:" + sacrifice.ref + ":"))
         command = {"action_id": row["id"], "cost_cards": [tokens[0].ref], "targets": ["D"], "pay": "auto"}
         self.reject(session, command, seat="D")
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertNotIn(tokens[0].object_id, session.state.players["A"].zones["battlefield"])
         session = self.replay(session, load=True)
         self.assertIsNone(self.settle(session))
@@ -161,8 +152,7 @@ class FirebendingSourceAndExileTriggerTests(InheritedNativeFixture, unittest.Tes
                     self.assert_closed(game, response)
                 for card in (source, boost):
                     self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
                 result = game.act("pilot:A", {"action_id": "attack", "attackers": {source.ref: "B"}})
                 self.assertTrue(result.ok, result.summary)
@@ -202,8 +192,7 @@ class FirebendingSourceAndExileTriggerTests(InheritedNativeFixture, unittest.Tes
         self.add(game.engine, "Mountain", zone="library", ref="zuko-exile-land")
         for card in (source, impulse, blink, creature):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "R": 3, "W": 5, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "R": 3, "W": 5, "B": 1})
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
@@ -348,8 +337,7 @@ class FirebendingSiblingTests(InheritedNativeFixture, unittest.TestCase):
             {"source": source.ref, "target": blocker.ref, "amount": 2},
             {"source": source.ref, "target": "B", "amount": 5},
         ]}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.until(game, lambda g: g.state.phase == "postcombat_main")
         self.assertEqual(35, game.state.players["B"].life)
         self.assertEqual(4, game.state.players["A"].mana_pool["R"])
@@ -414,8 +402,7 @@ class FirebendingSiblingTests(InheritedNativeFixture, unittest.TestCase):
                     if a["id"].startswith("activate:" + source.ref + ":")]
         command = {"action_id": ability, "pay": "auto"}
         self.reject(game, "B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([9, 6, 5, 2], [game.engine._numeric_stat(c.object_id, "power")
                                        for c in (source, copy, other, bear)])
@@ -467,8 +454,7 @@ class FirebendingSiblingTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         action = next(a for a in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if a["id"].startswith("activate:" + land.ref + ":"))
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(7, game.state.players["A"].mana_pool["R"])
         self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
         self.assertEqual(6, game.state.players["A"].mana_pool["R"])

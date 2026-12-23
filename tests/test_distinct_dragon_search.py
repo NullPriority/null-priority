@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import DISTINCT_QUALIFIED_SEARCH_CAPABILITY, FixedCountedLibrarySearchTemplate
@@ -16,20 +18,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DistinctDragonSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "distinct-dragon-search.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/distinct-dragon-search-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Distinct Dragon search", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="distinct-dragon-search.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "distinct-dragon-search-cards.json",
+        ),
+        deck_name="Distinct Dragon search",
+        land="Generic Bound Plains",
+    )
 
     def test_original_native_search_and_typed_constraint_fields_are_required(self):
         record = self.db.lookup("Tiamat", fuzzy=False)
@@ -95,8 +92,7 @@ class DistinctDragonSearchTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Tiamat", zone="graveyard")
         spell = self.add(game.engine, "Zombify", zone="hand")
         self.add(game.engine, "Shivan Dragon", zone="library")
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 1})
         before = game.state.players["A"].stats.get("shuffle_count", 0)
         self.cast(game, "A", spell, [source.ref])
         self.assertIsNone(self.resolve(game))

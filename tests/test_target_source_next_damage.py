@@ -1,4 +1,5 @@
 """Pinned CR 615.8: life on resolution and one subsequent damage instance."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -266,9 +267,7 @@ class TargetSourceNextDamageTests(InheritedNativeFixture, unittest.TestCase):
         blink = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
         self.add(game.engine, "Fervor", seat="B")
         self.add(game.engine, "Plains", seat="B")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "W": 1})
         self.cast_for(game, "A", spell, [pinger.ref])
         invalid = self.replay(game, load=True)
         self.cast_for(invalid, "B", blink, [pinger.ref])

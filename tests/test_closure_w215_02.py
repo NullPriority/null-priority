@@ -1,4 +1,5 @@
 """Combat declaration boundaries at the public decision and transition owners."""
+import scenario_protocol_fixture as scenario
 import unittest
 
 import test_attacking_player_quantities as counts
@@ -85,13 +86,11 @@ class DefenderScopeTests(InheritedNativeFixture, unittest.TestCase):
             for i, seat in enumerate("CCDAB")
         ]
         left.acquired_control_turn_count = right.acquired_control_turn_count = -1
-        self.prepare(game, actor="C", active="C")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C")
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "combat.attackers")
-        result = game.act("pilot:C", {"action_id": "attack",
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "attack",
                                       "attackers": {right.ref: battle.ref, left.ref: walker.ref}})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(["D", "A"], game.engine._attacked_defending_players())
         self.assertEqual((), game.state.combat.declared_player_attacks.players)
         self.until(game, lambda s: s.state.pending_decision is not None
@@ -125,8 +124,7 @@ class DefenderScopeTests(InheritedNativeFixture, unittest.TestCase):
         guard = restrictions.CombatDeclarationRestrictionTests.creature(
             game.engine, "C", "Group Blocker", oracle_text="This creature can't block alone.",
         )
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(left, "B"), (right, "C")])
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "combat.blockers")
@@ -138,9 +136,8 @@ class DefenderScopeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(refused.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual({left.object_id: [first.object_id]}, game.state.combat.blockers)
-        accepted = game.act("pilot:C", {"action_id": "block",
+        accepted = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "block",
                                         "blocks": {guard.ref: right.ref, ally.ref: right.ref}})
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertCountEqual([guard.object_id, ally.object_id], game.state.combat.blockers[right.object_id])
         self.assertEqual([first.object_id], game.state.combat.blockers[left.object_id])
         self.replay(game, load=True)
@@ -186,8 +183,7 @@ class PutBlockingTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Generic Bound Plains", seat=seat, ref=f"toll-{seat}")
             for seat in "AB"
         ]
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         for seat, kind, proposal, own, foreign in (
             ("A", "combat.attackers", {"action_id": "attack", "attackers": {attacker.ref: "B"}},
              source_a, source_b),
@@ -238,8 +234,7 @@ class TriggeredDeclarationManaTests(InheritedNativeFixture, unittest.TestCase):
             game.engine, "B", "Taxed blocker", oracle_text="This creature can't attack or block unless you pay {2}.",
         )
         islands = {seat: self.add(game.engine, "Island", seat=seat, ref=f"island-{seat}") for seat in "AB"}
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
         self.cast_for(game, "A", tide)
         self.assertIsNone(self.resolve(game))
         producers = []
@@ -252,13 +247,11 @@ class TriggeredDeclarationManaTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(0, game.state.players[seat].mana_pool["U"])
             self.assertFalse(game.state.cards[islands[seat].object_id].tapped)
             before = authoritative_state_hash(game.state)
-            invalid = game.act("pilot:" + seat, {
+            invalid = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, {
                 **proposal, "pay": "manual", "mana": [], "payment": {"U": 2},
             })
-            self.assertFalse(invalid.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            accepted = game.act("pilot:" + seat, {**proposal, "pay": "auto"})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:" + seat, {**proposal, "pay": "auto"})
             self.assertTrue(game.state.cards[islands[seat].object_id].tapped)
             self.assertEqual(0, game.state.players[seat].mana_pool["U"])
             self.assertFalse(game.state.stack)

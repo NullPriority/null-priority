@@ -2,6 +2,7 @@
 from ..replacement.immutable import FrozenMap
 from ..rules.ward_waterbend import WardWaterbendPaymentIntent,choice_candidates
 from .model import ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import intent_completion, requested_preparation
 
 
 def prepare_ward_waterbend(effect,context,amount):
@@ -11,12 +12,14 @@ def prepare_ward_waterbend(effect,context,amount):
     choice=ObjectChoice(field_name='waterbend_cards',legal_refs=tuple(objects),zones=('battlefield',),
         minimum=0,maximum=min(amount,len(objects)),optional=True,controller_relation='you',
         schema_extras=FrozenMap({'pay':{'type':'boolean','legal_values':[False,True] if payable else [False]}}))
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(
+    return requested_preparation(
         prompt=f'Pay Waterbend {{{amount}}} by tapping artifacts or creatures and paying the rest, or decline.',
-        choice=choice,public_context=FrozenMap({'stack':context.stack_ref,'target_stack':effect['stack'],
-            'operation':'ward_counter_unless_pay','payment_kind':'waterbend','payable':payable})),
+        choice=choice,
+        public_context=FrozenMap({'stack':context.stack_ref,'target_stack':effect['stack'],
+            'operation':'ward_counter_unless_pay','payment_kind':'waterbend','payable':payable}),
         continuation_effect=FrozenMap({**dict(effect),'_choice_actor':context.actor,'_stack_label':context.stack_label,
-            '_waterbend_objects':objects,'_waterbend_payable':payable,'_ward_stack':context.stack_ref}))
+            '_waterbend_objects':objects,'_waterbend_payable':payable,'_ward_stack':context.stack_ref}),
+    )
 
 
 def complete_ward_waterbend(effect,response,query,amount,*,payer):
@@ -36,4 +39,4 @@ def complete_ward_waterbend(effect,response,query,amount,*,payer):
     if any(ref not in rows or effect['_waterbend_objects'].get(ref)!=rows[ref].logical_object_id for ref in refs):
         raise SemanticChoiceError('A selected Waterbend permanent changed incarnation')
     identities=tuple({'ref':ref,'logical_object_id':rows[ref].logical_object_id} for ref in refs)
-    return SemanticChoiceCompletion(intents=(WardWaterbendPaymentIntent(payer,effect['_ward_stack'],effect['stack'],amount,identities),))
+    return intent_completion(intent=WardWaterbendPaymentIntent(payer,effect['_ward_stack'],effect['stack'],amount,identities))

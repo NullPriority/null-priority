@@ -28,6 +28,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -94,32 +95,24 @@ class GrislySpectacleChoiceHandler:
                 if had_target_override is not None
                 else bool(explicit_target)
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="grisly_spectacle_explicit_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    GrislySpectacleIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=explicit_target,
-                        had_target=had_target,
-                    ),
+            return automatic_preparation(
+                reason="grisly_spectacle_explicit_target",
+                intent=GrislySpectacleIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=explicit_target,
+                    had_target=had_target,
                 ),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="grisly_spectacle_no_legal_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    GrislySpectacleIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        had_target=False,
-                    ),
+            return automatic_preparation(
+                reason="grisly_spectacle_no_legal_targets",
+                intent=GrislySpectacleIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    had_target=False,
                 ),
             )
 
@@ -137,15 +130,11 @@ class GrislySpectacleChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -165,14 +154,12 @@ class GrislySpectacleChoiceHandler:
             raise SemanticChoiceError(
                 f"{GRISLY_SPECTACLE_NAME}: illegal target ref {chosen!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                GrislySpectacleIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=chosen,
-                    had_target=True,
-                ),
+        return intent_completion(
+            intent=GrislySpectacleIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=chosen,
+                had_target=True,
             ),
         )
 
@@ -227,11 +214,9 @@ class LeylinePhantomChoiceHandler:
             effect.get("controller") or getattr(item, "controller", "") or ""
         )
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="leyline_phantom_combat_damage_bounce"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(self._build_intent(controller, source_ref, effect),),
+        return automatic_preparation(
+            reason="leyline_phantom_combat_damage_bounce",
+            intent=self._build_intent(controller, source_ref, effect),
         )
 
     def complete(
@@ -243,10 +228,8 @@ class LeylinePhantomChoiceHandler:
     ) -> SemanticChoiceCompletion:
         controller = str(continuation_effect.get("controller") or "")
         source_ref = str(continuation_effect.get("source_ref") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                self._build_intent(controller, source_ref, continuation_effect),
-            ),
+        return intent_completion(
+            intent=self._build_intent(controller, source_ref, continuation_effect),
         )
 
 

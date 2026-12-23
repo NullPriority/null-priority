@@ -37,6 +37,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -106,23 +107,19 @@ class SearingBlazeChoiceHandler:
                 )
                 primary_target_kind = primary_target_kind or kind
                 primary_controller_seat = primary_controller_seat or owner
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="searing_blaze_targets_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SearingBlazeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        primary_target_ref=primary_target_ref,
-                        primary_target_kind=primary_target_kind,
-                        primary_controller_seat=primary_controller_seat,
-                        creature_target_ref=creature_target_ref,
-                        had_both_targets=had_both_targets,
-                        primary_illegal=primary_illegal,
-                        creature_illegal=creature_illegal,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="searing_blaze_targets_bound",
+                intent=SearingBlazeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    primary_target_ref=primary_target_ref,
+                    primary_target_kind=primary_target_kind,
+                    primary_controller_seat=primary_controller_seat,
+                    creature_target_ref=creature_target_ref,
+                    had_both_targets=had_both_targets,
+                    primary_illegal=primary_illegal,
+                    creature_illegal=creature_illegal,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -142,46 +139,37 @@ class SearingBlazeChoiceHandler:
                 fallback_primary_controller=primary_controller_seat,
             )
             if not legal_creatures:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="searing_blaze_no_legal_creature_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        SearingBlazeIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            primary_target_ref=primary_target_ref,
-                            primary_target_kind=primary_target_kind,
-                            primary_controller_seat=primary_controller_seat,
-                            creature_target_ref="",
-                            had_both_targets=False,
-                            primary_illegal=primary_illegal,
-                            creature_illegal=True,
-                            turn_sequence=turn_seq,
-                        ),
+                return automatic_preparation(
+                    reason="searing_blaze_no_legal_creature_target",
+                    intent=SearingBlazeIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        primary_target_ref=primary_target_ref,
+                        primary_target_kind=primary_target_kind,
+                        primary_controller_seat=primary_controller_seat,
+                        creature_target_ref="",
+                        had_both_targets=False,
+                        primary_illegal=primary_illegal,
+                        creature_illegal=True,
+                        turn_sequence=turn_seq,
                     ),
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{SEARING_BLAZE_NAME}: choose target creature controlled by "
-                        f"{primary_controller_seat or primary_target_ref}."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="creature_target_ref",
-                        legal_refs=legal_creatures,
-                        zones=("battlefield",),
-                        minimum=1,
-                        maximum=1,
-                        visibility="public",
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card": SEARING_BLAZE_NAME,
-                            "controller": controller,
-                            "primary_target_ref": primary_target_ref,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{SEARING_BLAZE_NAME}: choose target creature controlled by "
+                    f"{primary_controller_seat or primary_target_ref}."
+                ),
+                choice=ObjectChoice(
+                    field_name="creature_target_ref",
+                    legal_refs=legal_creatures,
+                    zones=("battlefield",),
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card": SEARING_BLAZE_NAME,
+                        "controller": controller,
+                        "primary_target_ref": primary_target_ref,
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -204,38 +192,32 @@ class SearingBlazeChoiceHandler:
             if legal_creature_targets_for_primary(host_or_query, controller, ref)
         )
         if not eligible_primaries:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="searing_blaze_no_legal_target_pair"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SearingBlazeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        had_both_targets=False,
-                        primary_illegal=True,
-                        creature_illegal=True,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="searing_blaze_no_legal_target_pair",
+                intent=SearingBlazeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    had_both_targets=False,
+                    primary_illegal=True,
+                    creature_illegal=True,
+                    turn_sequence=turn_seq,
                 ),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{SEARING_BLAZE_NAME}: choose target player or planeswalker "
-                    "(that controls at least one legal creature target)."
-                ),
-                choice=ScalarChoice(
-                    field_name="primary_target_ref",
-                    legal_values=eligible_primaries,
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card": SEARING_BLAZE_NAME,
-                        "controller": controller,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{SEARING_BLAZE_NAME}: choose target player or planeswalker "
+                "(that controls at least one legal creature target)."
+            ),
+            choice=ScalarChoice(
+                field_name="primary_target_ref",
+                legal_values=eligible_primaries,
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card": SEARING_BLAZE_NAME,
+                    "controller": controller,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -283,7 +265,7 @@ class SearingBlazeChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             )
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(followup,))
+            return SemanticChoiceCompletion(prepend_effects=(followup,))
 
         # stage == "creature"
         legal_refs = tuple(
@@ -294,22 +276,20 @@ class SearingBlazeChoiceHandler:
             raise SemanticChoiceError(
                 f"{SEARING_BLAZE_NAME}: illegal creature target ref {chosen_creature!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                SearingBlazeIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    primary_target_ref=str(continuation_effect.get("primary_target_ref") or ""),
-                    primary_target_kind=str(continuation_effect.get("primary_target_kind") or ""),
-                    primary_controller_seat=str(
-                        continuation_effect.get("primary_controller_seat") or ""
-                    ),
-                    creature_target_ref=chosen_creature,
-                    had_both_targets=True,
-                    primary_illegal=False,
-                    creature_illegal=False,
-                    turn_sequence=turn_seq,
+        return intent_completion(
+            intent=SearingBlazeIntent(
+                controller=controller,
+                source_ref=source_ref,
+                primary_target_ref=str(continuation_effect.get("primary_target_ref") or ""),
+                primary_target_kind=str(continuation_effect.get("primary_target_kind") or ""),
+                primary_controller_seat=str(
+                    continuation_effect.get("primary_controller_seat") or ""
                 ),
+                creature_target_ref=chosen_creature,
+                had_both_targets=True,
+                primary_illegal=False,
+                creature_illegal=False,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -361,63 +341,50 @@ class StoneGiantChoiceHandler:
         turn_seq = _optional_turn_sequence(effect.get("turn_sequence"))
 
         if target_ref:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="stone_giant_target_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    StoneGiantIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        had_target=had_target,
-                        target_illegal=target_illegal,
-                        turn_sequence=turn_seq,
-                        activated_during_end_step=activated_during_end_step,
-                    ),
+            return automatic_preparation(
+                reason="stone_giant_target_bound",
+                intent=StoneGiantIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    had_target=had_target,
+                    target_illegal=target_illegal,
+                    turn_sequence=turn_seq,
+                    activated_during_end_step=activated_during_end_step,
                 ),
             )
 
         legal_refs = legal_stone_giant_targets(host_or_query, controller, source_ref)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="stone_giant_no_legal_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    StoneGiantIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        had_target=False,
-                        target_illegal=True,
-                        turn_sequence=turn_seq,
-                        activated_during_end_step=activated_during_end_step,
-                    ),
+            return automatic_preparation(
+                reason="stone_giant_no_legal_target",
+                intent=StoneGiantIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    had_target=False,
+                    target_illegal=True,
+                    turn_sequence=turn_seq,
+                    activated_during_end_step=activated_during_end_step,
                 ),
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{STONE_GIANT_NAME}: choose target creature you control with "
-                    "toughness less than Stone Giant's power."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card": STONE_GIANT_NAME,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{STONE_GIANT_NAME}: choose target creature you control with "
+                "toughness less than Stone Giant's power."
+            ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card": STONE_GIANT_NAME,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -452,17 +419,15 @@ class StoneGiantChoiceHandler:
             raise SemanticChoiceError(
                 f"{STONE_GIANT_NAME}: illegal target creature ref {chosen_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                StoneGiantIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=chosen_ref,
-                    had_target=True,
-                    target_illegal=False,
-                    turn_sequence=turn_seq,
-                    activated_during_end_step=activated_during_end_step,
-                ),
+        return intent_completion(
+            intent=StoneGiantIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=chosen_ref,
+                had_target=True,
+                target_illegal=False,
+                turn_sequence=turn_seq,
+                activated_during_end_step=activated_during_end_step,
             ),
         )
 
@@ -495,17 +460,13 @@ class StoneGiantDelayedDestroyChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         target_ref = str(effect.get("target_ref") or "")
         trigger_turn = _optional_turn_sequence(effect.get("trigger_turn_sequence"))
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="stone_giant_delayed_destroy_no_choice"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                StoneGiantDelayedDestroyIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    trigger_turn_sequence=trigger_turn,
-                ),
+        return automatic_preparation(
+            reason="stone_giant_delayed_destroy_no_choice",
+            intent=StoneGiantDelayedDestroyIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                trigger_turn_sequence=trigger_turn,
             ),
         )
 
@@ -517,15 +478,13 @@ class StoneGiantDelayedDestroyChoiceHandler:
         response: Any,
     ) -> SemanticChoiceCompletion:
         del host_or_query, request, response
-        return SemanticChoiceCompletion(
-            intents=(
-                StoneGiantDelayedDestroyIntent(
-                    controller=str(continuation_effect.get("controller") or ""),
-                    source_ref=str(continuation_effect.get("source_ref") or ""),
-                    target_ref=str(continuation_effect.get("target_ref") or ""),
-                    trigger_turn_sequence=_optional_turn_sequence(
-                        continuation_effect.get("trigger_turn_sequence")
-                    ),
+        return intent_completion(
+            intent=StoneGiantDelayedDestroyIntent(
+                controller=str(continuation_effect.get("controller") or ""),
+                source_ref=str(continuation_effect.get("source_ref") or ""),
+                target_ref=str(continuation_effect.get("target_ref") or ""),
+                trigger_turn_sequence=_optional_turn_sequence(
+                    continuation_effect.get("trigger_turn_sequence")
                 ),
             ),
         )

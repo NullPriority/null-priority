@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Summon: Brynhildr (Chain lore-turn exile play & Gestalt Mode next-creature haste)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -163,8 +164,7 @@ class FamP1SummonBrynhildrTests(InheritedNativeFixture, unittest.TestCase):
         lib = game.state.players["A"].zones["library"]
         lib.remove(top_bears.object_id)
         lib.insert(0, top_bears.object_id)
-        self.prepare(game, actor="A", active="A", mana={"C": 3, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 3, "R": 1})
 
         # Cast Summon: Brynhildr -> resolves -> Chapter I exiles top-bears (playable THIS turn!).
         cast = game.act("pilot:A", {"action_id": f"cast:{saga.ref}", "pay": "auto"})
@@ -226,8 +226,7 @@ class FamP1SummonBrynhildrTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNotNone(brynhildr_lore_play_permission(game.engine, "A", game.state.cards[top_bears.object_id]))
 
         # Cast exiled top-bears -> delayed haste trigger fires -> top-bears enters WITH Haste!
-        self.prepare(game, actor="A", active="A", mana={"C": 6, "G": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 6, "G": 1, "R": 1})
         cast_exiled = game.act("pilot:A", {"action_id": f"cast:{top_bears.ref}", "pay": "auto"})
         self.assertTrue(cast_exiled.ok, cast_exiled.summary)
         self.assertIsNone(self.resolve(game))

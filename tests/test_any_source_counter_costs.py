@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 """CR118.3/122.1/602.2b: fixed one/two counters, chosen kinds, one source."""
 
 from dataclasses import replace
@@ -66,17 +68,13 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
     advance = journeys.TemporaryKeywordRemovalRuntimeTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'any-source-counters.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/any-source-counter-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Any source counters',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='any-source-counters.sqlite3',
+        sources=('bound-effect-program-cards.json', 'any-source-counter-cost-cards.json'),
+        deck_name='Any source counters',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -121,8 +119,7 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
         session = self.session(735020)
         source = self.add(session.engine, 'Loch Mare', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 10, 'U': 10})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 10, 'U': 10})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[source.object_id]
@@ -136,12 +133,10 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
         for actor, command in (('pilot:B', good), ('pilot:A', {**good, 'source_counter_payment': 'forged'}),
                                ('pilot:A', {'action_id': action['id'], 'pay': 'auto'}),
                                ('pilot:A', {**good, 'source_counter_payment': True})):
-            rejected = session.act(actor, command)
-            self.assertFalse(rejected.ok)
+            rejected = scenario.rejected_action_without_message(self, session.act, actor, command)
             self.assertEqual(before, authoritative_state_hash(session.state))
         hand = len(session.state.players['A'].zones['hand'])
-        result = session.act('pilot:A', good)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', good)
         self.assertEqual(2, session.state.cards[source.object_id].counters.get('-1/-1', 0))
         self.assertEqual(tuple(value + 1 for value in before_stats),
             tuple(session.engine._numeric_stat(source.object_id, field) for field in ('power', 'toughness')))
@@ -171,8 +166,7 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
             command['payment'] = payment
         if action.get('cost_options'):
             command['cost_option'] = action['cost_options'][0]['id']
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def test_actual_loch_two_distinct_kinds_then_keyword_removal_keep_exact_resource_and_tap_consequences(self):
         session = self.session(735030)
@@ -181,8 +175,7 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
         source.tapped = True
         target = self.add(session.engine, 'Generic Bound Body', seat='D')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 3, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'U': 2})
         before_stats = tuple(session.engine._numeric_stat(source.object_id, field) for field in ('power', 'toughness'))
         self.assertIn('flying', session.engine._combat_keywords(source))
         self.pay_counter_ability(session, source, {'-1/-1': 1, 'stun': 1}, targets=[target.ref], payment={'C': 2, 'U': 1})
@@ -211,8 +204,7 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
             response = self.add(session.engine, 'Murder', seat='B', zone='hand')
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
             session.state.players['B'].mana_pool.update({'C': 1, 'B': 2})
-            self.prepare(session, mana={'C': 2, 'W': 1, 'B': 1})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 2, 'W': 1, 'B': 1})
             self.pay_counter_ability(session, source, {'-1/-1': amount}, targets=[target.ref])
             self.assertEqual(0, session.state.cards[source.object_id].counters.get('-1/-1', 0))
             self.assertIsNone(self.resolve(session))
@@ -232,8 +224,7 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
         target = self.add(session.engine, 'Generic Bound Body', zone='graveyard', ref='reaping-small')
         other = self.add(session.engine, 'Generic Bound Body', zone='graveyard', ref='reaping-unselected')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1})
         self.pay_counter_ability(session, source, {'-1/-1': 2}, targets=[target.ref])
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         session = self.replay(session, load=True)
@@ -248,8 +239,7 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
         source.counters['-1/-1'] = 1
         target = self.add(session.engine, 'Generic Bound Body', ref='hovel-other')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'R': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 2})
         self.pay_counter_ability(session, source, {'-1/-1': 1}, targets=[target.ref])
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -265,8 +255,7 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
         blocker = self.add(session.engine, 'Generic Bound Body', seat='B', ref='bramble-blocker')
         self.add(session.engine, 'Generic Bound Body', seat='B', ref='bramble-legal-blocker')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'R': 1})
         self.pay_counter_ability(session, source, {'-1/-1': 1}, targets=[blocker.ref])
         self.assertIsNone(self.resolve(session))
         self.advance(session, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == 'combat.attackers')
@@ -291,8 +280,7 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Moonlit Lamenter')
         source.counters['-1/-1'] = 1
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1})
         hand = len(session.state.players['A'].zones['hand'])
         self.pay_counter_ability(session, source, {'-1/-1': 1})
         session = self.replay(session, load=True)
@@ -309,8 +297,7 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
         response = self.add(session.engine, 'Unsummon', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool['U'] = 1
-        self.prepare(session, mana={'C': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1})
         self.pay_counter_ability(session, source, {'stun': 1}, targets=[target.ref])
         self.cast(session, 'B', response, [source.ref])
         session = self.replay(session, load=True)

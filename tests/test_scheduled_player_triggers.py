@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -10,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.rules.trigger_source_information import (
     TAPPED_DRAW_SOURCE_DAMAGE_CAPABILITY, tapped_draw_damage_condition,
 )
@@ -143,16 +146,14 @@ class ScheduledPlayerTriggerCompilerTests(unittest.TestCase):
 
 
 class AdditionalDrawStepRuntimeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory()
-        path=Path(cls.temporary.name)/'additional-draw.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-                              ROOT/'tests/fixtures/additional-draw-step-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Additional draw',[DeckEntry('Generic Bound Commander',1,'commander'),
-                                                 DeckEntry('Generic Bound Plains',12)],['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='additional-draw.sqlite3',
+        sources=('bound-effect-program-cards.json', 'additional-draw-step-cards.json'),
+        deck_name='Additional draw',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=12,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -181,8 +182,7 @@ class AdditionalDrawStepRuntimeTests(unittest.TestCase):
         self.checkpoint(session)
         for _ in range(16):
             if session.state.step=='draw':break
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.assertEqual('draw',session.state.step)
 
     def assert_admission(self,name):
@@ -396,8 +396,7 @@ class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
                       session.engine.semantics.get(trigger.semantic_key).coverage)
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act('pilot:B', {'action_id': 'concede'})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, 'pilot:B', {'action_id': 'concede'})
         self.assertEqual(before, authoritative_state_hash(session.state))
         result = session.act('pilot:B', {'action_id': 'concede', 'choices': {'confirm_concede': True}})
         self.assertTrue(result.ok, result.summary)
@@ -490,8 +489,7 @@ class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:A", valid).ok)
         self.assertFalse(session.act("pilot:B", {**valid, "cards": [enchantment.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:B", valid)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", valid)
         for card, zone in ((source, "battlefield"), (body, "battlefield"),
                            (enchantment, "battlefield"), (land, "graveyard")):
             self.assertEqual(zone, session.state.cards[card.object_id].zone)
@@ -574,23 +572,18 @@ class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
 class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
     enter_draw_step = AdditionalDrawStepRuntimeTests.enter_draw_step
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "mana-vault.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "mana-vault-cards.json",
-            fixtures / "targeted-tap-state-cards.json",
-            fixtures / "announced-x-source-sacrifice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Source tap status on draw", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="mana-vault.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "mana-vault-cards.json",
+            "targeted-tap-state-cards.json",
+            "announced-x-source-sacrifice-cards.json",
+        ),
+        deck_name="Source tap status on draw",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def vault(self, game, *, tapped=True, **other):
         source = self.add(game.engine, "Mana Vault", **other)
@@ -607,8 +600,7 @@ class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
         return cards
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -685,9 +677,7 @@ class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(603_450_120)
         source = self.vault(game, tapped=False)
         spell = self.add(game.engine, "Darksteel Ingot", zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell)
         self.cast_for(game, "A", spell)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))

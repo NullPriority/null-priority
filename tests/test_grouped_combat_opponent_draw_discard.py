@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.native_rules import native
@@ -17,20 +19,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class GroupedCombatOpponentDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "grouped-combat-opponent-draw-discard.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/grouped-combat-opponent-draw-discard-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Grouped combat opponents", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="grouped-combat-opponent-draw-discard.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "grouped-combat-opponent-draw-discard-cards.json",
+        ),
+        deck_name="Grouped combat opponents",
+        land="Generic Bound Plains",
+    )
 
     def test_exact_native_combat_clause_requires_its_private_ordered_result(self):
         record = self.db.lookup("Hordewing Skaab", fuzzy=False)
@@ -58,9 +55,7 @@ class GroupedCombatOpponentDrawDiscardTests(InheritedNativeFixture, unittest.Tes
                         for i in range(2))
         for creature in (source, *zombies, other):
             creature.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         hand_before = len(game.state.players["A"].zones["hand"])
 
         self.attack(game, [(source, "B"), (zombies[0], "B"), (zombies[1], "C"), (other, "D")])
@@ -76,14 +71,12 @@ class GroupedCombatOpponentDrawDiscardTests(InheritedNativeFixture, unittest.Tes
         self.assertEqual(before, authoritative_state_hash(game.state))
 
         decline = self.replay(game, load=True)
-        result = decline.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, decline.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertIsNone(self.resolve(decline))
         self.assertEqual(hand_before, len(decline.state.players["A"].zones["hand"]))
         self.replay(decline, load=True)
 
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         decision = self.resolve(game)
         self.assertEqual(("choice.apnap", ["A"]), (decision.kind, decision.actors))
         self.assertEqual(hand_before + 2, len(game.state.players["A"].zones["hand"]))

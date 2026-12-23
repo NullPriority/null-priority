@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,16 +24,11 @@ VERSION_FIELD = "all_permanents_then_token_exile_version"
 
 
 class AllPermanentCounterRemovalAndTokenExileTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "global-counters-and-token-exile.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/all-permanent-counter-removal-and-token-exile-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Aether Snap witness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="global-counters-and-token-exile.sqlite3",
+        sources=("all-permanent-counter-removal-and-token-exile-cards.json",),
+        deck_name="Aether Snap witness",
+    )
 
     def source_program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)

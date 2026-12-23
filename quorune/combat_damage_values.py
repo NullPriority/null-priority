@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 from typing import Any
@@ -43,11 +44,7 @@ class DamageAssignment:
         exact_assignment_integer(self.amount, label="Damage amount")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "source": self.source,
-            "target": self.target,
-            "amount": self.amount,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 @dataclass(frozen=True, slots=True)

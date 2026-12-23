@@ -1,5 +1,6 @@
 """November 2026 CR 105.1 and 105.4. Color choices exclude mana-only values."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 import json
 import unittest
@@ -116,9 +117,7 @@ class TargetColorChoiceTests(InheritedNativeFixture, unittest.TestCase):
         source.acquired_control_turn_count = -1
         body = self.add(game.engine, "Grizzly Bears", seat="B")
         private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="private-counter-105")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={})
         self.activate(game, source, body.ref)
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
@@ -168,8 +167,7 @@ class TargetColorChoiceTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual({"G"}, self.colors(game, body))
                 assert_private_pending(self, game, private)
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual({symbol}, self.colors(game, body))
                 self.assertFalse(game.state.stack)
@@ -203,9 +201,7 @@ class EntryColorChoiceTests(unittest.TestCase):
                 game = self.session(105042)
                 source = self.add(game.engine, "Sol Grail", zone="hand")
                 private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand", ref="private-growth-105")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 3})
                 self.cast(game, "A", source)
                 self.resolve(game)
                 self.assertEqual("replacement.order", game.state.pending_decision.kind)
@@ -221,8 +217,7 @@ class EntryColorChoiceTests(unittest.TestCase):
                 self.assertNotIn("chosen_color", game.state.cards[source.object_id].annotations)
                 game = self.replay(game, load=True)
                 command = {"choices": {"replacement": selected}}
-                result = game.act("pilot:A", {"action_id": "choose", **command})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", **command})
                 self.resolve(game)
                 grail = game.state.cards[source.object_id]
                 self.assertEqual(("battlefield", symbol), (grail.zone, grail.annotations["chosen_color"]))

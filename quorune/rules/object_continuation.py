@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 """Generic CR 400.7 object-continuation helpers for isolated rules testing.
 
@@ -117,14 +118,7 @@ class ContinuationBinding:
         )
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "object_id": self.object_id,
-            "origin_zone": self.origin_zone,
-            "destination_zone": self.destination_zone,
-            "origin_logical_object_id": self.origin_logical_object_id,
-            "destination_logical_object_id": self.destination_logical_object_id,
-            "rule_id": self.rule_id,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ContinuationBinding:
@@ -200,12 +194,7 @@ class StaticGrantedAbility:
         return not self.applies_zones or "battlefield" in self.applies_zones
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "effect_id": self.effect_id,
-            "source_ref": self.source_ref,
-            "ability_key": self.ability_key,
-            "applies_zones": list(self.applies_zones),
-        }
+        return _value_record_to_dict(self, __class__, convert={'applies_zones': 'list'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> StaticGrantedAbility:

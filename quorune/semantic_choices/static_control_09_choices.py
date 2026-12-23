@@ -15,6 +15,7 @@ from ..semantic_runtime.static_control_07_runtime import (
     GALLIFREY_RUNTIME_DEPS,
     GallifreyUpkeepPutIntent,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -118,6 +119,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b2_36_choices ===
@@ -162,28 +164,23 @@ class GallifreyUpkeepPutChoiceHandler:
             raise SemanticChoiceError("Gallifrey Stands upkeep effect is malformed")
         candidates = _eligible_hand_doctors(context.query, player)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No Doctor creature card in your hand.",
-                ),
+                reason="No Doctor creature card in your hand.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may put a Doctor creature card from your hand onto the battlefield.",
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="self",
-                ),
-                public_context=FrozenMap({}),
+        return requested_preparation(
+            prompt="You may put a Doctor creature card from your hand onto the battlefield.",
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("hand",),
+                minimum=0,
+                maximum=1,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="self",
             ),
+            public_context=FrozenMap({}),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
 
@@ -231,7 +228,7 @@ class GallifreyUpkeepPutChoiceHandler:
                 else GALLIFREY_NAME
             ),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # === p2_b2_51_choices ===
@@ -270,26 +267,21 @@ class GhostOfRamirezChoiceHandler:
             raise SemanticChoiceError("Ghost of Ramirez DePietro choice effect is malformed")
         raw_eligible = tuple(effect.get("_eligible_cards") or ())
         if not raw_eligible:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No card in a graveyard was discarded or put there from a library this turn.",
-                ),
+                reason="No card in a graveyard was discarded or put there from a library this turn.",
             )
         legal_refs = tuple(entry["ref"] for entry in raw_eligible) + (DECLINE_CHOICE,)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose up to one target card in a graveyard that was discarded or put "
-                    "there from a library this turn to put into its owner's hand, or decline."
-                ),
-                choice=ScalarChoice(
-                    "card",
-                    legal_values=legal_refs,
-                ),
-                public_context=FrozenMap({"eligible_count": len(raw_eligible)}),
+        return requested_preparation(
+            prompt=(
+                "Choose up to one target card in a graveyard that was discarded or put "
+                "there from a library this turn to put into its owner's hand, or decline."
             ),
+            choice=ScalarChoice(
+                "card",
+                legal_values=legal_refs,
+            ),
+            public_context=FrozenMap({"eligible_count": len(raw_eligible)}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -307,7 +299,7 @@ class GhostOfRamirezChoiceHandler:
             raise SemanticChoiceError("Ghost of Ramirez DePietro continuation is invalid")
         chosen = response.get("card")
         if chosen == DECLINE_CHOICE:
-            return SemanticChoiceCompletion(intents=())
+            return SemanticChoiceCompletion()
         match = next(
             (entry for entry in raw_eligible if entry.get("ref") == chosen),
             None,
@@ -323,7 +315,7 @@ class GhostOfRamirezChoiceHandler:
             expected_logical_object_id=match["logical_object_id"],
             expected_owner=match["owner"],
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B2_51_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -371,15 +363,12 @@ class KaimaEndStepGoadChoiceHandler:
             source_ref=source_ref,
             reason=KAIMA_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=(
-                    f"{KAIMA_NAME}: goad each creature opponents control enchanted "
-                    "by an Aura you control and put a +1/+1 counter on Kaima for each."
-                ),
+            intent=intent,
+            reason=(
+                f"{KAIMA_NAME}: goad each creature opponents control enchanted "
+                "by an Aura you control and put a +1/+1 counter on Kaima for each."
             ),
         )
 
@@ -395,15 +384,12 @@ class KaimaEndStepGoadChoiceHandler:
             raise SemanticChoiceError("Kaima end step goad continuation missing actor")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Kaima end step goad continuation missing source_ref")
-        return SemanticChoiceCompletion(
-            intents=(
-                KaimaEndStepGoadIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    reason=KAIMA_NAME,
-                ),
+        return intent_completion(
+            intent=KaimaEndStepGoadIntent(
+                actor=actor,
+                source_ref=source_ref,
+                reason=KAIMA_NAME,
             ),
-            prepend_effects=(),
         )
 
 
@@ -468,15 +454,12 @@ class KoseiCombatDamageChoiceHandler:
             lki_active=lki_active,
             reason=KOSEI_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=(
-                    f"{KOSEI_NAME}: draw {amount} card(s) and deal {amount} "
-                    f"damage to each opponent other than {damaged_player}."
-                ),
+            intent=intent,
+            reason=(
+                f"{KOSEI_NAME}: draw {amount} card(s) and deal {amount} "
+                f"damage to each opponent other than {damaged_player}."
             ),
         )
 
@@ -501,18 +484,15 @@ class KoseiCombatDamageChoiceHandler:
         lki_active = continuation.get("_lki_active")
         if lki_active is not None:
             lki_active = bool(lki_active)
-        return SemanticChoiceCompletion(
-            intents=(
-                KoseiCombatDamageIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    damaged_player=damaged_player,
-                    amount=amount,
-                    lki_active=lki_active,
-                    reason=KOSEI_NAME,
-                ),
+        return intent_completion(
+            intent=KoseiCombatDamageIntent(
+                actor=actor,
+                source_ref=source_ref,
+                damaged_player=damaged_player,
+                amount=amount,
+                lki_active=lki_active,
+                reason=KOSEI_NAME,
             ),
-            prepend_effects=(),
         )
 
 
@@ -608,18 +588,15 @@ class RecklessEndeavorChoiceHandler:
         cont["_die_results"] = list(pair)
 
         if pair[0] == pair[1]:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(cont),
-                preparation_intents=(
-                    RecklessEndeavorIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        die_results=pair,
-                        chosen_index=0,
-                    ),
+                intent=RecklessEndeavorIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    die_results=pair,
+                    chosen_index=0,
                 ),
-                auto_continue=AutoContinue(reason="identical_d12_results"),
+                reason="identical_d12_results",
             )
 
         request = SemanticChoiceRequest(
@@ -665,14 +642,12 @@ class RecklessEndeavorChoiceHandler:
                 "Reckless Endeavor continuation requires valid _die_results pair"
             )
         chosen_index = _extract_chosen_index(response)
-        return SemanticChoiceCompletion(
-            intents=(
-                RecklessEndeavorIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    die_results=pair,
-                    chosen_index=chosen_index,
-                ),
+        return intent_completion(
+            intent=RecklessEndeavorIntent(
+                actor=actor,
+                source_ref=source_ref,
+                die_results=pair,
+                chosen_index=chosen_index,
             ),
         )
 
@@ -742,17 +717,14 @@ class RevivifyChoiceHandler:
             if (natural_roll + eligible_count) >= 15
             else "revivify_return_to_hand"
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(cont),
-            preparation_intents=(
-                RevivifyIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    natural_roll=natural_roll,
-                ),
+            intent=RevivifyIntent(
+                actor=actor,
+                source_ref=source_ref,
+                natural_roll=natural_roll,
             ),
-            auto_continue=AutoContinue(reason=reason),
+            reason=reason,
         )
 
     def complete(
@@ -865,14 +837,10 @@ class NemesisTrapAltCostChoiceHandler:
             attacker_refs=attacker_refs,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="nemesis_trap_alt_cost_check",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="nemesis_trap_alt_cost_check",
         )
 
     def complete(
@@ -892,7 +860,7 @@ class NemesisTrapAltCostChoiceHandler:
             attacker_refs=attacker_refs,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -967,14 +935,10 @@ class NemesisTrapResolveChoiceHandler:
                 attacker_refs=attacker_refs,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         legal = legal_targets_for_nemesis_trap(
@@ -992,23 +956,16 @@ class NemesisTrapResolveChoiceHandler:
                 attacker_refs=attacker_refs,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_attacking_creatures",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_attacking_creatures",
             )
 
         choice = ObjectChoice(
             field_name="target_ref",
             legal_refs=legal,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose target attacking creature for {NEMESIS_TRAP_NAME}.",
@@ -1034,8 +991,6 @@ class NemesisTrapResolveChoiceHandler:
                     "attacker_refs": attacker_refs,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -1069,7 +1024,7 @@ class NemesisTrapResolveChoiceHandler:
             attacker_refs=attacker_refs,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1119,14 +1074,10 @@ class NemesisTrapDelayedExileChoiceHandler:
             source_object_id=source_oid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="nemesis_trap_delayed_exile_trigger",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="nemesis_trap_delayed_exile_trigger",
         )
 
     def complete(
@@ -1147,7 +1098,7 @@ class NemesisTrapDelayedExileChoiceHandler:
             source_object_id=source_oid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1220,14 +1171,10 @@ class PollenLullabyChoiceHandler:
             opponent_placement=opp_placement,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="pollen_lullaby_resolve",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="pollen_lullaby_resolve",
         )
 
     def complete(
@@ -1260,7 +1207,7 @@ class PollenLullabyChoiceHandler:
             opponent_placement=opp_placement,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B4_59_CHOICE_HANDLERS = (
@@ -1272,18 +1219,7 @@ P2_B4_59_CHOICE_HANDLERS = (
 
 
 # === p2_b6_54_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
@@ -1322,7 +1258,7 @@ class TriskaidekaphobiaChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{TRISKAIDEKAPHOBIA_NAME}: Choose one — "
                 "gain_1 (each player with 13 life loses, then each player gains 1 life) or "
@@ -1341,10 +1277,6 @@ class TriskaidekaphobiaChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -1361,13 +1293,11 @@ class TriskaidekaphobiaChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal mode for {TRISKAIDEKAPHOBIA_NAME}: {mode!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                TriskaidekaphobiaIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    mode=mode,
-                ),
+        return intent_completion(
+            intent=TriskaidekaphobiaIntent(
+                controller=controller,
+                source_ref=source_ref,
+                mode=mode,
             ),
         )
 
@@ -1398,20 +1328,15 @@ class TawnossTinkeringChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_tawnoss_tinkering_targets(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="no_legal_controlled_artifact_creature_or_land"
-                ),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_controlled_artifact_creature_or_land",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TAWNOSS_NAME}: Choose target artifact, creature, or land you control.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1422,10 +1347,6 @@ class TawnossTinkeringChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1443,14 +1364,12 @@ class TawnossTinkeringChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target for {TAWNOSS_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                TawnossTinkeringIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    counters=2,
-                ),
+        return intent_completion(
+            intent=TawnossTinkeringIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                counters=2,
             ),
         )
 

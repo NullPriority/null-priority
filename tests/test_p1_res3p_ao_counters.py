@@ -1,4 +1,5 @@
 """P1 slice W18 Wave 3: Ao, the Dawn Sky (modal dies trigger, MV-budgeted top-7, creature/Vehicle counters)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -172,8 +173,7 @@ class AoCreatureOrVehicleCounterTests(InheritedNativeFixture, unittest.TestCase)
             ["Ornithopter", "Sol Ring", "Smuggler's Copter", "Grizzly Bears", "Centaur Courser", "Plains", "Hill Giant"],
         )
         ornithopter, sol_ring, copter, bear, courser, plains, giant = top_cards
-        self.prepare(game, mana={"C": 1, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 2})
 
         self._kill_ao_and_select_mode(game, ao, murder, "mode_1")
         # Resolve the triggered ability to open the library selection choice.
@@ -214,10 +214,7 @@ class AoCreatureOrVehicleCounterTests(InheritedNativeFixture, unittest.TestCase)
         copter = self.add(game.engine, "Smuggler's Copter", seat="A")
         ring = self.add(game.engine, "Sol Ring", seat="A")
         opp = self.add(game.engine, "Centaur Courser", seat="B")
-        self.assert_closed(game, ao)
-        self.assert_closed(game, murder)
-        self.prepare(game, mana={"C": 1, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, ao, murder, mana={"C": 1, "B": 2})
 
         self._kill_ao_and_select_mode(game, ao, murder, "mode_2")
         self.assertIsNone(self.resolve(game))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from contextlib import contextmanager
 from dataclasses import replace
@@ -18,6 +19,7 @@ from common import (
     make_session,
     set_fixture_turn,
 )
+from common import minimal_card_record
 from quorune.aura import (
     AuraControllerRelation,
     AuraEnchantSubject,
@@ -59,7 +61,7 @@ from scripts.build_test_database import _card_payload, build_fixture_database
 
 
 def aura_record(oracle_id: str, *, restriction: str = "creature") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oracle_id,
         name="Exact Test Aura",
         mana_cost="{U}",
@@ -69,19 +71,9 @@ def aura_record(oracle_id: str, *, restriction: str = "creature") -> CardRecord:
             f"Enchant {restriction}\n"
             "Enchanted creature gets +1/+1."
         ),
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
         keywords=("Enchant",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -933,8 +925,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             session.initial_checkpoint = checkpoint_envelope(engine.state)
             session.commands.clear()
             session.decisions.clear()
-            result = session.act("pilot:A", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
             record_dir = folder / "player-aura-replay"
             session.save(record_dir)
             replay = replay_record(record_dir, catalog, verify=True)
@@ -979,13 +970,12 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             self.assertEqual({"A", "B"}, set(choice["legal_seats"]))
             capability = engine.permissions.capability_for("pilot:A")
             self.assertIsNotNone(capability)
-            result = engine.submit(
+            result = scenario.accepted_action_without_message(self, engine.submit,
                 token=capability.token,
                 principal="pilot:A",
                 action="choose",
                 payload={"aura_target": "B"},
             )
-            self.assertTrue(result.ok)
         self.assertEqual("battlefield", aura.zone)
         self.assertEqual("player:B", aura.attached_to)
         self.assertIn(aura.object_id, engine.state.players["B"].attachments)
@@ -1496,13 +1486,12 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             self.assertEqual("graveyard", aura.zone)
             capability = engine.permissions.capability_for("pilot:A")
             self.assertIsNotNone(capability)
-            result = engine.submit(
+            result = scenario.accepted_action_without_message(self, engine.submit,
                 token=capability.token,
                 principal="pilot:A",
                 action="choose",
                 payload={"aura_target": target.ref},
             )
-            self.assertTrue(result.ok)
             self.assertEqual("battlefield", aura.zone)
             self.assertEqual(target.object_id, aura.attached_to)
             self.assertNotIn(item, engine.state.stack)
@@ -1787,11 +1776,10 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             session.initial_checkpoint = checkpoint_envelope(engine.state)
             session.commands.clear()
             session.decisions.clear()
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {"action_id": "choose", "aura_target": target.ref},
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual(target.object_id, aura.attached_to)
             with tempfile.TemporaryDirectory() as temporary:
                 record_dir = Path(temporary) / "aura-replay"

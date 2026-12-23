@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.amass_templates import (
     AMASSED_ARMY_RESULT_REF,
@@ -59,27 +60,13 @@ from scripts.build_test_database import build_fixture_database
 class RulesB14W4KeywordActionsTests(InheritedNativeFixture, unittest.TestCase):
     register_fixture_cards_on_add = False
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b14w4_rules.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [
-                fixtures / "bound-effect-program-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Rules B14-w4",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="b14w4_rules.sqlite3",
+        sources=("bound-effect-program-cards.json",),
+        deck_name="Rules B14-w4",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     @classmethod
     def tearDownClass(cls):

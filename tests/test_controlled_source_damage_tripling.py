@@ -1,5 +1,6 @@
 """Damage tripling follows the actual source and canonical recipient result."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -25,25 +27,20 @@ PROFILE = "commander_review"
 
 
 class ControlledSourceDamageTriplingTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-source-damage-tripling.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "announced-target-creature-control-cards.json",
-            fixtures / "combat-damage-dealer-recipient-control-cards.json",
-            fixtures / "optional-draw-attack-restriction-cards.json",
-            fixtures / "announced-x-public-damage-set-cards.json",
-            fixtures / "controlled-source-damage-tripling-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controlled-source damage tripling", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="controlled-source-damage-tripling.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "announced-target-creature-control-cards.json",
+            "combat-damage-dealer-recipient-control-cards.json",
+            "optional-draw-attack-restriction-cards.json",
+            "announced-x-public-damage-set-cards.json",
+            "controlled-source-damage-tripling-cards.json",
+        ),
+        deck_name="Controlled-source damage tripling",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def anchor(self, game, *, name=CARD):
         game.state.config.semantic_policy = "trusted_only"
@@ -154,8 +151,7 @@ class ControlledSourceDamageTriplingTests(InheritedNativeFixture, unittest.TestC
         spell = self.add(game.engine, "Chandra's Pyrohelix", zone="hand")
         creature = self.add(game.engine, "Grizzly Bears", seat="B")
         creature.counters["+1/+1"] = 3
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         offer = self.action(game, "A", spell)
         command = {"action_id": offer["id"], "targets": [creature.ref, "D"], "pay": "auto"}
         before = authoritative_state_hash(game.state)

@@ -1,5 +1,7 @@
 """Native rule support for cards in the saved-deck playtest lists."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -30,20 +32,13 @@ class SavedDeckCardRulesTests(unittest.TestCase):
     cast = witnesses.SelfPublicZoneRuntimeTests.cast
     assert_closed = witnesses.SelfPublicZoneRuntimeTests.assert_closed
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "saved-deck-rules.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/library-search-rules-cards.json",
-            ROOT / "tests/fixtures/saved-deck-rules-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Saved deck rules", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='saved-deck-rules.sqlite3',
+        sources=('bound-effect-program-cards.json', 'library-search-rules-cards.json', 'saved-deck-rules-cards.json'),
+        deck_name='Saved deck rules',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -114,8 +109,7 @@ class SavedDeckCardRulesTests(unittest.TestCase):
         source.counters["loyalty"] = 5
         opponent = self.add(engine, "Generic Bound Body", seat="C", zone="graveyard", ref="ashiok-opposing-grave")
         own = self.add(engine, "Generic Bound Body", zone="graveyard", ref="ashiok-own-grave")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         before = len(session.state.players["B"].zones["library"])
         action, = self.activation(session, source)
         self.perform(session, action, targets=["B"])
@@ -134,8 +128,7 @@ class SavedDeckCardRulesTests(unittest.TestCase):
                 ashiok = self.add(session.engine, CARDS[1])
                 ashiok.counters["loyalty"] = 5
                 tutor = self.add(session.engine, "Demonic Tutor", seat=actor, zone="hand")
-                self.prepare(session, actor=actor, active=actor, mana={"C": 1, "B": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, actor=actor, active=actor, mana={"C": 1, "B": 1})
                 self.cast(session, actor, tutor)
                 decision = self.resolve(session)
                 if actor == "A":
@@ -151,8 +144,7 @@ class SavedDeckCardRulesTests(unittest.TestCase):
         engine = session.engine
         source = self.add(engine, CARDS[3], ref="osgir")
         ring = self.add(engine, "Sol Ring", zone="graveyard", ref="osgir-paid-ring")
-        self.prepare(session, mana={"C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2})
         action = next(row for row in self.activation(session, source) if row.get("id", "").endswith(":ab3"))
         before = authoritative_state_hash(session.state)
         wrong = session.act("pilot:A", {"action_id": action["id"], "x": 2, "cost_cards": [ring.ref], "pay": "auto"})
@@ -173,8 +165,7 @@ class SavedDeckCardRulesTests(unittest.TestCase):
         cards = [self.add(engine, "Generic Bound Body", seat="B", zone="graveyard", ref=f"hearse-card-{index}")
                  for index in range(2)]
         self.add(engine, "Generic Bound Body", seat="B", zone="exile", ref="unlinked-exile")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         exile = next(row for row in self.activation(session, source) if row.get("id", "").endswith(":ab1"))
         self.perform(session, exile, targets=[card.ref for card in cards])
         self.resolve(session)
@@ -194,8 +185,7 @@ class SavedDeckCardRulesTests(unittest.TestCase):
                 tomb = self.add(engine, "Ancient Tomb", ref="damping-tomb")
                 if doubling:
                     self.add(engine, "Mana Reflection")
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 action, = self.activation(session, tomb)
                 choices = {"land_mana_replacement_output": {"C": colorless}} if doubling else {}
                 self.perform(session, action, **choices)
@@ -209,8 +199,7 @@ class SavedDeckCardRulesTests(unittest.TestCase):
         self.add(engine, CARDS[4], seat="B")
         first = self.add(engine, "Sol Ring", zone="hand", ref="first-sphere-spell")
         second = self.add(engine, "Sol Ring", zone="hand", ref="second-sphere-spell")
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3})
         self.cast(session, "A", first)
         self.resolve(session)
         before = authoritative_state_hash(session.state)

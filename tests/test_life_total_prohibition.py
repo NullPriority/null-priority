@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """The controller's settled life total uses the same authority as payment and damage."""
@@ -133,8 +134,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, source)
                 self.assert_closed(game, spell)
                 mana = {"C": 1, **({"B": 1} if black_available else {})}
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 command = {"action_id": "cast:" + spell.ref, "pay": "auto"}
                 self.assertEqual(black_available, command["action_id"] in self.actions(game, "A"))
                 before = game.state.players["A"].life
@@ -161,8 +161,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
                     self.assert_closed(game, doubler)
                 game.state.players["A"].life = initial
                 game.state.players["B"].life = 24
-                self.prepare(game, mana={"C": 6})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 6})
                 start = len(game.state.turn_history.events)
                 offered = next(key for key in self.actions(game, "A") if key.startswith(f"activate:{conduit.ref}:"))
                 self.submit(game, "A", {"action_id": offered, "targets": ["B", "A"], "pay": "auto"})
@@ -184,9 +183,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(119_800_703)
         game.state.config.semantic_policy = "trusted_only"
         source = self.add(game.engine, ORIGINAL, zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 8})
         payment = prepare_life_payment(game.engine, "A", 2)
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
@@ -273,8 +270,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, conduit)
                 game.state.players["A"].life = initial
                 game.state.players["B"].life = 24
-                self.prepare(game, mana={"C": 6})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 6})
                 offered = next(key for key in self.actions(game, "A") if key.startswith(f"activate:{conduit.ref}:"))
                 self.submit(game, "A", {"action_id": offered, "targets": ["A", "B"], "pay": "auto"})
                 self.assertIsNone(self.resolve(game))
@@ -292,8 +288,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         commander_id = game.state.players["B"].zones["command"][0]
         commander = game.engine.move_card(commander_id, "battlefield", controller="B", log=False)
         commander.acquired_control_turn_count = -1
-        self.prepare(game, actor="B", active="B", mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 2})
         offered = next(key for key in self.actions(game, "B") if key.startswith(f"activate:{collar.ref}:"))
         self.submit(game, "B", {"action_id": offered, "targets": [commander.ref], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
@@ -311,10 +306,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         source = self.add(game.engine, ORIGINAL)
         control = self.add(game.engine, "Control Magic", seat="B", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, control)
-        self.prepare(game, actor="B", active="B", mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, control, actor="B", active="B", mana={"C": 2, "U": 2})
         before = collect_life_gain_permissions(game.engine)
         self.assertFalse(before.allows_loss("A"))
         self.assertTrue(before.allows_loss("B"))
@@ -336,8 +328,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         self.assert_closed(game, spell)
         game.state.players["B"].life = 14
-        self.prepare(game, mana={"C": 5, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 2})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         self.assertEqual((40, 14, 14, 14), tuple(game.state.players[seat].life for seat in "ABCD"))
@@ -348,10 +339,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         source = self.add(game.engine, ORIGINAL)
         land = self.add(game.engine, "Hallowed Fountain", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, land)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, land)
         action = self.actions(game, "A")["play-land:" + land.ref]
         self.assertNotIn("pay_life", action.get("choice_schema", {}))
         command = {"action_id": action["id"], "pay_life": True}

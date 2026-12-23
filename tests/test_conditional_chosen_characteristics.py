@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 109.5/611.3/614.12a: retained choices and live conditions compose."""
@@ -158,9 +159,7 @@ class ConditionalChosenCharacteristicRuntimeTests(unittest.TestCase):
         foreign = self.add(engine, 'Llanowar Elves', seat='B', ref='chosen-foreign-elf')
         late = self.add(engine, 'Llanowar Elves', zone='hand', ref='chosen-late-tenth')
         private = self.add(engine, 'Generic Bound Growth', seat='C', zone='hand', ref='chosen-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'W': 1, 'G': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'W': 1, 'G': 3})
         self.cast(session, 'A', source)
         self.resolve(session)
         self.assertEqual('replacement.order', session.state.pending_decision.kind)

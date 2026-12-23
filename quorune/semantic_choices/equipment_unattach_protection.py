@@ -10,6 +10,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _equipment_pairs(query, player):
@@ -53,16 +54,14 @@ class EquipmentUnattachProtectionHandler:
             raise SemanticChoiceError("Only the resolving controller may unattach Equipment")
         pairs = _equipment_pairs(context.query, player)
         if not pairs:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No Equipment is attached to a creature you control."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No Equipment is attached to a creature you control.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="You may unattach one Equipment from a creature you control.",
-                choice=ObjectChoice("cards", tuple(sorted(pairs)), ("battlefield",),
-                                    minimum=0, maximum=1, optional=True),
-            ),
+        return requested_preparation(
+            prompt="You may unattach one Equipment from a creature you control.",
+            choice=ObjectChoice("cards", tuple(sorted(pairs)), ("battlefield",),
+                                minimum=0, maximum=1, optional=True),
             continuation_effect=FrozenMap({**effect, "pairs": pairs}),
         )
 

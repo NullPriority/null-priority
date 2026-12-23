@@ -10,6 +10,7 @@ from ..semantic_runtime.life_gain_cost_intent import LifeGainCostBatchIntent
 from .context import ChoiceObjectView, SemanticChoiceContext
 from .source_maintenance import _declined_source_sacrifice, _original_battlefield_source
 from .model import AutoContinue,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _PHASE={'stage','effect_cost_age','effect_cost_recipients'}
 _PRIVATE={'_choice_actor','_stack_label','_source_logical_object_id'}
@@ -61,16 +62,15 @@ def place_upkeep_age(
         raise SemanticChoiceError("Cumulative upkeep age placement lost its source")
     if price_effect is None:
         price_effect = {**effect, "stage": "pay"}
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect),
-        preparation_intents=(PlaceCountersIntent(
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intent=PlaceCountersIntent(
             actor=context.actor if placer is None else placer,
             object_refs=(ref,), counter_name="age",
             amount=1, reason=context.stack_label, source_ref=context.source_ref,
-        ),),
-        auto_continue=AutoContinue(
-            reason, prepend_effects=(FrozenMap(price_effect),),
         ),
+        reason=reason,
+        prepend_effects=(FrozenMap(price_effect),),
     )
 
 
@@ -120,7 +120,7 @@ def prepare_cumulative_effect_cost_upkeep(effect,context):
         effect = {k: v for k, v in effect.items() if k not in {"upkeep_stack", "upkeep_identity"}}
     spec, raw = _spec(effect, context.actor)
     source = upkeep_source(effect, context)
-    if source is None:return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),auto_continue=AutoContinue('Original upkeep permanent left battlefield'))
+    if source is None:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Original upkeep permanent left battlefield')
     if 'stage' not in effect:
         return place_upkeep_age(effect, context, reason='Commit age placement before pricing')
     if effect['stage'] == 'pay':
@@ -142,16 +142,14 @@ def prepare_cumulative_effect_cost_upkeep(effect,context):
         '_stack_label': context.stack_label,
         '_source_logical_object_id': context.source_logical_object_id,
     }
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt='Pay the complete upkeep cost or sacrifice the permanent.',
-            choice=choice,
-            public_context=FrozenMap({
-                'payment_kind': spec.kind, 'age_counters': age,
-                'chosen_costs': len(recipients), 'unit_amount': spec.unit_amount,
-                'mana_color': spec.color, 'eligible_opponents': opponents,
-            }),
-        ),
+    return requested_preparation(
+        prompt='Pay the complete upkeep cost or sacrifice the permanent.',
+        choice=choice,
+        public_context=FrozenMap({
+            'payment_kind': spec.kind, 'age_counters': age,
+            'chosen_costs': len(recipients), 'unit_amount': spec.unit_amount,
+            'mana_color': spec.color, 'eligible_opponents': opponents,
+        }),
         continuation_effect=FrozenMap(stored),
     )
 
@@ -193,4 +191,4 @@ def complete_cumulative_effect_cost_upkeep(continuation,response,query):
             'upkeep_stack': continuation.stack_ref,
             'upkeep_identity': effect['_source_logical_object_id'],
         }))
-    return SemanticChoiceCompletion(intents=(LifeGainCostBatchIntent(actor=actor,players=selected,amount=spec.unit_amount,reason=effect['_stack_label'],source_ref=effect['source']),))
+    return intent_completion(intent=LifeGainCostBatchIntent(actor=actor,players=selected,amount=spec.unit_amount,reason=effect['_stack_label'],source_ref=effect['source']))

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
@@ -477,16 +479,7 @@ class FixedAffectedPlayerDiscardRuntimeTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def register(self, engine, *names: str) -> None:
         register_generated_programs(
@@ -575,7 +568,7 @@ class FixedAffectedPlayerDiscardRuntimeTests(unittest.TestCase):
             self.assertIsNotNone(projected)
             assert projected is not None
             selected = projected["ctx"]["options"][0]["id"]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 principal,
                 {
                     "action_id": "choose",
@@ -584,7 +577,6 @@ class FixedAffectedPlayerDiscardRuntimeTests(unittest.TestCase):
                     "reason": "Choose the discard destination replacement.",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
 
     def assert_replays(self, session, label: str) -> None:
         expected_hash = authoritative_state_hash(session.state)
@@ -663,8 +655,7 @@ class FixedAffectedPlayerDiscardRuntimeTests(unittest.TestCase):
                         f"pilot:{other}"
                     )
                 )
-            result = self.choose(session, seat, [chosen[seat].ref])
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, self.choose, session, seat, [chosen[seat].ref])
             if index < 2:
                 self.assertTrue(
                     all(card.zone == "hand" for card in chosen.values())
@@ -697,12 +688,11 @@ class FixedAffectedPlayerDiscardRuntimeTests(unittest.TestCase):
 
         for seat in "ABD":
             self.assertEqual(f"pilot:{seat}", session.pending_principals()[0])
-            result = self.choose(
+            result = scenario.accepted_action(self, self.choose,
                 session,
                 seat,
                 [card.ref for card in retained[seat]],
             )
-            self.assertTrue(result.ok, result.summary)
             if seat != "D":
                 self.assertTrue(
                     all(
@@ -738,9 +728,7 @@ class FixedAffectedPlayerDiscardRuntimeTests(unittest.TestCase):
             ),
         )
 
-        result = self.choose(session, "B", [discarded.ref])
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, "B", [discarded.ref])
         self.assertEqual("graveyard", discarded.zone)
         self.assertEqual(
             controller_hand_before + 1,
@@ -762,8 +750,7 @@ class FixedAffectedPlayerDiscardRuntimeTests(unittest.TestCase):
             reason="focused stale discard choice",
         )
         before = authoritative_state_hash(engine.state)
-        result = self.choose(session, "B", [stale.ref, current.ref])
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, self.choose, session, "B", [stale.ref, current.ref])
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
         engine.permissions.invalidate_current()
@@ -872,8 +859,7 @@ class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
                       binding["blockers"])
         offer = self.ready(session, source, {"B": 1, "C": 1})
         self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("choice.apnap", self.resolve(session).kind)
         selected = {seat: hands[seat][:2] for seat in ("A", "B", "D")}
         for index, seat in enumerate(("A", "B", "D")):
@@ -948,11 +934,10 @@ class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
         self.assert_whole_admission(session, source)
         offer = self.ready(session, source, {"B": 1, "C": 3})
         self.checkpoint(session)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": offer["id"], "modes": ["mode_1", "mode_2"],
             "targets": ["B", creature.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("choice.apnap", self.resolve(session).kind)
         self.assertEqual(["pilot:B"], list(session.pending_principals()))
         self.assertEqual({"+1/+1": 1, "charge": 2}, session.state.cards[creature.object_id].counters)
@@ -1016,8 +1001,7 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
         self.assert_whole_admission(session, source.printed_name)
         action = self.ready(session, source, {"B": 1})
         self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.assertEqual(["A"], session.state.pending_decision.actors)
         for seat in "BCD":
@@ -1028,8 +1012,7 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
         denied = session.act("pilot:B", {"action_id": "choose", "cards": refs})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        chosen = session.act("pilot:A", {"action_id": "choose", "cards": refs})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": refs})
         self.resolve(session)
         self.assertTrue(all(next(card for card in session.state.cards.values() if card.ref == ref).zone == "graveyard" for ref in refs))
         self.replay(session, load=True)
@@ -1047,8 +1030,7 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
                 source.acquired_control_turn_count = -1
                 self.assert_whole_admission(game, source.printed_name)
                 initial = {s: set(game.state.players[s].zones["hand"]) for s in "ABCD"}
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(source, "B")])
                 self.until(game, lambda s: self.trigger_count(s, source) == 1)
                 self.assertEqual(0, game.state.players["B"].poison)
@@ -1063,8 +1045,7 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
                     before = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:C", command).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    accepted = game.act("pilot:B", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
                     self.assertIsNone(self.resolve(game))
                 else:
                     self.assertIsNone(choice)
@@ -1093,8 +1074,7 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
         session.state.combat = CombatState()
         engine._issue_attackers()
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"a": "attack", "atk": {source.ref: "B"}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {source.ref: "B"}})
         for _ in range(64):
             decision = session.state.pending_decision
             if session.state.players["B"].life == 38 and decision is not None and decision.kind != "priority":
@@ -1119,8 +1099,7 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
         denied = session.act("pilot:A", {"action_id": "choose", "cards": [ref]})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:B", {"action_id": "choose", "cards": [ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "cards": [ref]})
         self.resolve(session)
         self.assertEqual(before_count - 1, len(session.state.players["B"].zones["hand"]))
         self.assertEqual("graveyard", next(card for card in session.state.cards.values() if card.ref == ref).zone)
@@ -1146,8 +1125,7 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
         denied = session.act("pilot:A", {"action_id": "choose", "cards": [ref]})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        chosen = session.act("pilot:B", {"action_id": "choose", "cards": [ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "cards": [ref]})
         self.resolve(session)
         self.assertEqual("graveyard", next(card for card in session.state.cards.values() if card.ref == ref).zone)
         self.assertEqual({**sizes, "B": sizes["B"] - 1},
@@ -1193,8 +1171,7 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
         self.assertEqual((40, 40), (session.state.players["A"].life, session.state.players["B"].life))
         ref = session.state.cards[session.state.players["B"].zones["hand"][0]].ref
         session = self.replay(session, load=True)
-        result = session.act("pilot:B", {"action_id": "choose", "cards": [ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "cards": [ref]})
         self.resolve(session)
         self.assertEqual((41, 40), (session.state.players["A"].life, session.state.players["B"].life))
         self.assertEqual("graveyard", next(card for card in session.state.cards.values() if card.ref == ref).zone)
@@ -1229,8 +1206,7 @@ class OppressionNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
         for seat, spell, targets, chosen in (("A", bear, (), private_a), ("B", murder, (bear.ref,), private_b)):
             self.cast(game, seat, spell, list(targets))
             item, trigger = game.state.stack
@@ -1247,8 +1223,7 @@ class OppressionNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act("pilot:D", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
             game = self.replay(game, load=True)
-            do_discard = game.act("pilot:" + seat, command)
-            self.assertTrue(do_discard.ok, do_discard.summary)
+            do_discard = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
             self.assertIsNone(self.resolve(game))
             self.assertEqual("graveyard", game.state.cards[chosen.object_id].zone)
             self.assertEqual("hand", game.state.cards[private_d.object_id].zone)

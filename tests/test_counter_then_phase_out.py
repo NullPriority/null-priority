@@ -1,5 +1,6 @@
 """The same-target counter placement and phasing sequence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -82,9 +83,7 @@ class CounterThenPhaseOutTests(InheritedNativeFixture, unittest.TestCase):
                                                        profile=PROFILE)["strict"])
 
     def begin(self, game, source, creature):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1})
         self.cast(game, "A", source, [creature.ref])
 
     def reject(self, game, seat, command):

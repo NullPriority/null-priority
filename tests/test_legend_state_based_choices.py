@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from copy import deepcopy
 import json
@@ -130,6 +131,7 @@ class LegendStateBasedChoiceModelTests(unittest.TestCase):
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -140,21 +142,17 @@ from scripts.build_test_database import build_fixture_database
 
 class LegendStateBasedChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
     """Post-resolution owner snapshots; setup does not claim a producing spell."""
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'legend-state-choices.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/per-player-target-cards.json',
-            ROOT / 'tests/fixtures/state-based-destination-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Legend owner controls', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 14),
-        ], ['Isamaru, Hound of Konda'])
+    setUpClass = native_database_setup(
+        filename="legend-state-choices.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "per-player-target-cards.json",
+            "state-based-destination-cards.json",
+        ),
+        deck_name="Legend owner controls",
+        land="Generic Bound Plains",
+        land_count=14,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -181,8 +179,7 @@ class LegendStateBasedChoiceNativeTests(InheritedNativeFixture, unittest.TestCas
             engine.pump()
             actions = s.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']
             offer = next(row for row in actions if row.get('card') == incoming.ref)
-            result = s.act('pilot:B', {'action_id': offer['id'], 'pay': 'auto'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, 'pilot:B', {'action_id': offer['id'], 'pay': 'auto'})
         commanders = {}
         for owner, controller in (('A', 'A'), ('B', 'A'), ('C', 'C'), ('D', 'C')):
             card = next(card for card in s.state.cards.values() if card.owner == owner and card.is_commander)
@@ -217,8 +214,7 @@ class LegendStateBasedChoiceNativeTests(InheritedNativeFixture, unittest.TestCas
         return s, commanders, private
 
     def choose(self, s, actor, ref):
-        result = s.act('pilot:' + actor, {'action_id': 'choose', 'card': ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:' + actor, {'action_id': 'choose', 'card': ref})
 
     def test_current_apnap_keeps_precede_all_departures_and_commander_choices(self):
         s, ids, private = self.scene(704500201)
@@ -251,8 +247,7 @@ class LegendStateBasedChoiceNativeTests(InheritedNativeFixture, unittest.TestCas
             (s.state.pending_decision.kind, s.state.pending_decision.actors))
         for owner in ('B', 'D'):
             self.assertEqual([owner], s.state.pending_decision.actors)
-            result = s.act('pilot:' + owner, {'action_id': 'remain'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, 'pilot:' + owner, {'action_id': 'remain'})
         self.assertEqual(('priority', ['B']), (s.state.pending_decision.kind, s.state.pending_decision.actors))
         for viewer in 'ABD':
             self.assertNotIn(private.ref, json.dumps(s.packet('pilot:' + viewer, full=True)))
@@ -312,8 +307,7 @@ class LegendStateBasedChoiceNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual('graveyard', s.state.cards[ids['D']].zone)
         self.assertEqual(('state.commander_zone', ['D']),
             (s.state.pending_decision.kind, s.state.pending_decision.actors))
-        result = s.act('pilot:D', {'action_id': 'remain'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:D', {'action_id': 'remain'})
         self.assertEqual(('priority', ['C']), (s.state.pending_decision.kind, s.state.pending_decision.actors))
         self.replay(s, load=True)
 
@@ -350,8 +344,7 @@ class LegendStateBasedChoiceNativeTests(InheritedNativeFixture, unittest.TestCas
             self.assertFalse(s.act('pilot:' + actor, choice).ok)
             self.assertEqual(before, authoritative_state_hash(s.state))
             s.state.pending_decision.continuation = original
-            result = s.act('pilot:' + actor, choice)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, 'pilot:' + actor, choice)
         self.assertIsNone(current_legend_choices())
         self.assertEqual(('battlefield', 'exile', 'battlefield', 'exile'), tuple(
             s.state.cards[ids[seat]].zone for seat in 'ABCD'))

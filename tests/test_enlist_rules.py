@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -165,10 +166,9 @@ class ExertAttackRuntimeTests(unittest.TestCase):
                 key = self.exert_key(session, source)
                 self.checkpoint(session)
 
-                accepted = session.act('pilot:A', {
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
                     'action_id': 'attack', 'attackers': {source.ref: 'B'}, 'exert': {source.ref: [key]},
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.assertEqual(['A'], engine.state.cards[source.object_id].annotations['exert_next_untap_players'])
                 if target is None:
                     self.assertFalse(engine.state.stack)
@@ -218,10 +218,9 @@ class ExertAttackRuntimeTests(unittest.TestCase):
         self.attacks(session)
         key = self.exert_key(session, source)
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
             'action_id': 'attack', 'attackers': {source.ref: 'B'}, 'exert': {source.ref: [key]},
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertIsNone(self.resolve(session))
         shield, = engine.state.damage_prevention_shields
         self.assertEqual(('combat', source.ref), (shield.damage_kind.value, shield.subject.ref))
@@ -252,10 +251,9 @@ class ExertAttackRuntimeTests(unittest.TestCase):
         key = self.exert_key(session, source)
         incarnation = source.logical_object_id
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
             'action_id': 'attack', 'attackers': {source.ref: 'B'}, 'exert': {source.ref: [key]},
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         action = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                       if row.get('card') == blink.ref)
         accepted = session.act('pilot:A', {'action_id': action['id'], 'targets': [source.ref], 'pay': 'auto'})

@@ -1,4 +1,5 @@
 """Native own-turn pricing by current battlefield creature power."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune import public_characteristic_aggregates as aggregate_runtime
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -30,17 +32,11 @@ from scripts.update_capability_evidence import build_index, discover_tests
 class ControlledCreaturePowerCostTests(InheritedNativeFixture, unittest.TestCase):
     name = "Temur Battlecrier"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "controlled-creature-power-cost.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-creature-power-cost-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Controlled creature power costs", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="controlled-creature-power-cost.sqlite3",
+        sources=("controlled-creature-power-cost-cards.json",),
+        deck_name="Controlled creature power costs",
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -55,8 +51,7 @@ class ControlledCreaturePowerCostTests(InheritedNativeFixture, unittest.TestCase
             game.state.current_turn = replace(game.state.current_turn, player=active)
         for seat, mana in pools.items():
             game.state.players[seat].mana_pool.update(mana)
-        self.prepare(game, actor=active, active=active)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=active, active=active)
 
     def offer(self, game, seat, card):
         self.priority(game, seat)

@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_own
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_24_runtime ===
@@ -419,14 +420,9 @@ def execute_lonis_reveal_put_intent(sink: Any, intent: LonisRevealPutIntent) -> 
     """Put the chosen nonland permanent (MV <= X) onto the battlefield under actor's control,
     then put the remaining revealed cards on the bottom of target opponent's library in random order.
     """
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Lonis reveal-put requires its current resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'Lonis reveal-put requires its current resolving stack item'
+    )
 
     active_seats = _active_seat_set(sink)
     if intent.target_player == intent.actor or intent.target_player not in active_seats:
@@ -591,14 +587,9 @@ def execute_serene_sleuth_combat_intent(sink: Any, intent: SereneSleuthCombatInt
     from ..token_creation import create_tokens
     from .combat_metadata import active_goading_players
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Serene Sleuth combat trigger requires its current resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'Serene Sleuth combat trigger requires its current resolving stack item'
+    )
 
     controlled_creatures: list[Any] = []
     goaded_creatures: list[Any] = []

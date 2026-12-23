@@ -30,6 +30,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
@@ -107,16 +108,12 @@ class CorpseweftChoiceHandler:
                 tuple(str(r) for r in raw if r is not None and str(r)),
                 legal_refs,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="corpseweft_explicit_exile_cost"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    CorpseweftExileTokenIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        exiled_refs=chosen,
-                    ),
+            return automatic_preparation(
+                reason="corpseweft_explicit_exile_cost",
+                intent=CorpseweftExileTokenIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    exiled_refs=chosen,
                 ),
             )
 
@@ -140,16 +137,12 @@ class CorpseweftChoiceHandler:
                 field_name="exiled_refs",
                 legal_refs=legal_refs,
                 zones=("graveyard",),
-                minimum=1,
                 maximum=len(legal_refs),
-                distinct=True,
             ),
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -167,16 +160,12 @@ class CorpseweftChoiceHandler:
             _extract_selected_refs(response, "exiled_refs"),
             legal_refs,
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                CorpseweftExileTokenIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    exiled_refs=chosen,
-                ),
+        return intent_completion(
+            intent=CorpseweftExileTokenIntent(
+                controller=controller,
+                source_ref=source_ref,
+                exiled_refs=chosen,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 
@@ -213,45 +202,33 @@ class LithomancersFocusChoiceHandler:
         if "target_ref" in effect or effect.get("target_explicit"):
             raw_target = str(effect.get("target_ref") or "")
             if not raw_target or raw_target not in legal_refs:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="lithomancers_focus_target_illegal"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        LithomancersFocusIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref=raw_target,
-                            fizzled=True,
-                        ),
-                    ),
-                )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="lithomancers_focus_explicit_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    LithomancersFocusIntent(
+                return automatic_preparation(
+                    reason="lithomancers_focus_target_illegal",
+                    intent=LithomancersFocusIntent(
                         controller=controller,
                         source_ref=source_ref,
                         target_ref=raw_target,
-                        fizzled=False,
+                        fizzled=True,
                     ),
+                )
+            return automatic_preparation(
+                reason="lithomancers_focus_explicit_target",
+                intent=LithomancersFocusIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=raw_target,
+                    fizzled=False,
                 ),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="lithomancers_focus_no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    LithomancersFocusIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        fizzled=True,
-                    ),
+            return automatic_preparation(
+                reason="lithomancers_focus_no_legal_creatures",
+                intent=LithomancersFocusIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    fizzled=True,
                 ),
             )
 
@@ -270,16 +247,11 @@ class LithomancersFocusChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -298,17 +270,13 @@ class LithomancersFocusChoiceHandler:
             raise SemanticChoiceError(
                 f"{LITHOMANCERS_FOCUS_NAME}: illegal target_ref {chosen!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                LithomancersFocusIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=chosen,
-                    fizzled=False,
-                ),
+        return intent_completion(
+            intent=LithomancersFocusIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=chosen,
+                fizzled=False,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 

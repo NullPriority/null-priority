@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -230,8 +231,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
         if row.get("cost_options"):
             command["cost_option"] = row["cost_options"][0]["id"]
         self.reject(session, command, seat="D" if seat != "D" else "C")
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def _resolve_checked_counter_source(self, session, source):
         for _ in range(24):
@@ -338,8 +338,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
         self.reject(session, {**command, "copy_targets": [[first_ref]]})
         self.reject(session, {**command, "copy_targets": [[first_ref], ["not-a-stack-object"]]})
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         copies = [item for item in session.state.stack if item.kind == "spell_copy"]
         self.assertEqual([[first_ref], [second_ref]], [item.targets for item in copies])
         self.assertEqual(3, len(session.engine._current_turn_history("spell_cast")))
@@ -354,8 +353,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
             command = {"action_id": "choose", "pay": paid}
             self.reject(session, command, seat="A")
             session = self.replay(session, load=True)
-            result = session.act("pilot:" + seat, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
             self.assertEqual(0 if paid else 1, session.state.players[seat].mana_pool["C"])
         self.assertIsNone(self.settle(session))
         self.assertEqual("graveyard", session.state.cards[first.object_id].zone)
@@ -373,8 +371,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
             with self.subTest(card=name):
                 session = self.session(715_111_600 + index)
                 source = self.add(session.engine, name, zone="hand")
-                self.prepare(session, mana={"C": 10, "G": 5, "B": 5})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 10, "G": 5, "B": 5})
                 before = set(session.state.cards)
                 self._cast_checked_face(session, source, face)
                 self.assertIsNone(self.settle(session))
@@ -430,8 +427,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
             self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))
             command = {"action_id": "choose", "targets": []}
             self.reject(session, command, seat="A")
-            result = session.act("pilot:B", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:B", command)
             self.assertIsNone(self.settle(session))
         tokens = [card for oid, card in session.state.cards.items()
                   if oid not in before and card.is_token and card.zone == "battlefield"]

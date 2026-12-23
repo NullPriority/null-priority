@@ -1,3 +1,4 @@
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -56,19 +57,13 @@ class ScaledPublicCountRuntimeTests(unittest.TestCase):
     cast = native.CompiledReviewedTriggerConsumerTests.cast
     choose = native.CompiledReviewedTriggerConsumerTests.choose
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "scaled-public-count.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/scaled-public-count-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Scaled public counts", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='scaled-public-count.sqlite3',
+        sources=('bound-effect-program-cards.json', 'scaled-public-count-cards.json'),
+        deck_name='Scaled public counts',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):

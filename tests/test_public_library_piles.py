@@ -1,5 +1,7 @@
 """CR 404.3 and 700.3. Native public piles preserve object identity and owner order."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario_fixture
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -33,33 +35,22 @@ TOP_NAMES = (
 
 
 class PublicLibraryPileFixture(InheritedNativeFixture):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        path = Path(cls.temporary.name) / "public-library-piles.sqlite3"
-        build_fixture_database(
-            [
-                FIXTURES / "bound-effect-program-cards.json",
-                FIXTURES / "public-library-piles-cards.json",
-                FIXTURES / "precons-wave5-cards.json",
-                FIXTURES / "library-search-rules-cards.json",
-                FIXTURES / "entry-x-result-cards.json",
-                FIXTURES / "opening-hand-battlefield-cards.json",
-                FIXTURES / "targeted-spell-control-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Public pile choices",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='public-library-piles.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'public-library-piles-cards.json',
+            'precons-wave5-cards.json',
+            'library-search-rules-cards.json',
+            'entry-x-result-cards.json',
+            'opening-hand-battlefield-cards.json',
+            'targeted-spell-control-cards.json',
+        ),
+        deck_name='Public pile choices',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        cleanup_temporary=True,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -107,8 +98,7 @@ class PublicLibraryPileFixture(InheritedNativeFixture):
         self.checkpoint(game)
         command = {"action_id": action["id"], "pay": "auto"}
         self.reject(game, "A", {**command, "targets": ["B"]})
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario_fixture.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual((), tuple(game.state.stack[-1].targets))
         observer = game.packet("pilot:B", full=True)
         self.assertNotIn("known_top", observer["state"]["players"]["A"])
@@ -169,14 +159,12 @@ class PublicLibraryPileFixture(InheritedNativeFixture):
             self.assertIn(card.printed_name, reveal["s"])
 
     def submit(self, game, actor, **fields):
-        result = game.act("pilot:" + actor, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario_fixture.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", **fields})
 
     def reject(self, game, actor, response):
         before = authoritative_state_hash(game.state)
         commands = len(game.commands)
-        result = game.act("pilot:" + actor, response)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario_fixture.rejected_action(self, game.act, "pilot:" + actor, response)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(commands, len(game.commands))
 
@@ -202,9 +190,7 @@ class PublicLibraryPileFixture(InheritedNativeFixture):
         return schema
 
     def start_intuition(self, game, spell, *, target="C"):
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, spell, mana={"C": 2, "U": 1})
         self.reject(game, "A", {"action_id": "cast:" + spell.ref, "targets": ["A"], "pay": "auto"})
         self.cast(game, "A", spell, [target])
         self.assertEqual([target], list(game.state.stack[-1].targets))
@@ -221,9 +207,7 @@ class PublicLibraryPileFixture(InheritedNativeFixture):
         return game, spell, cards, private
 
     def _start_gifts(self, game, spell, target):
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 3, "U": 1})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, spell, mana={"C": 3, "U": 1})
         self.reject(game, "A", {"action_id": "cast:" + spell.ref, "targets": ["A"], "pay": "auto"})
         self.cast(game, "A", spell, [target])
         self.assertEqual([target], list(game.state.stack[-1].targets))
@@ -620,8 +604,7 @@ class PublicLibraryPilesNativeTests(PublicLibraryPileFixture, unittest.TestCase)
         game, spell, _, _, _ = self.scene(7012341, count=1, spell_name="Intuition")
         for seat in "BCD":
             self.add(game.engine, "Leyline of Sanctity", seat=seat, ref=f"intuition-protected-{seat}")
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertNotIn("cast:" + spell.ref, {action["id"] for action in actions})
         self.reject(game, "A", {"action_id": "cast:" + spell.ref, "targets": ["B"], "pay": "auto"})
@@ -630,8 +613,7 @@ class PublicLibraryPilesNativeTests(PublicLibraryPileFixture, unittest.TestCase)
         action_id = f"activate:{card.ref}:{ability}"
         offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(action_id, {row["id"] for row in offered})
-        result = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario_fixture.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         self.assertFalse(game.state.stack[-1].targets)
 
     def test_karn_scion_of_urza_public_opponent_and_a_different_source_can_return_the_marked_card(self):
@@ -642,10 +624,7 @@ class PublicLibraryPilesNativeTests(PublicLibraryPileFixture, unittest.TestCase)
         foreign = self.add(game.engine, "Generic Bound Body", seat="B", zone="exile", ref="foreign-silver-card")
         foreign.counters["silver"] = 1
         unmarked = self.add(game.engine, "Generic Bound Body", zone="exile", ref="owned-unmarked-card")
-        self.assert_closed(game, karn)
-        self.assert_closed(game, bounce)
-        self.prepare(game, mana={"C": 8, "U": 2})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, karn, bounce, mana={"C": 8, "U": 2})
         self.cast(game, "A", karn)
         self.assertIsNone(self.resolve(game))
         self._karn_activate(game, karn, "ab1")
@@ -692,9 +671,7 @@ class PublicLibraryPilesNativeTests(PublicLibraryPileFixture, unittest.TestCase)
         other = self.add(game.engine, "Generic Bound Body", seat="B", zone="exile", ref="incumbent-silver-other")
         for card in (marked, other):
             card.counters["silver"] = 1
-        self.assert_closed(game, karn)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, karn, mana={"C": 4})
         self.cast(game, "A", karn)
         self.assertIsNone(self.resolve(game))
         self._karn_activate(game, karn, "ab2")
@@ -713,9 +690,7 @@ class PublicLibraryPilesNativeTests(PublicLibraryPileFixture, unittest.TestCase)
             with self.subTest(count=count):
                 game, karn, cards, _, _ = self.scene(20721941 + count, count=count, seats="AB",
                                                      spell_name="Karn, Scion of Urza")
-                self.assert_closed(game, karn)
-                self.prepare(game, mana={"C": 4})
-                self.checkpoint(game)
+                scenario_fixture.prepare_checkpoint(self, game, karn, mana={"C": 4})
                 self.cast(game, "A", karn)
                 self.assertIsNone(self.resolve(game))
                 self._karn_activate(game, karn, "ab1")
@@ -950,17 +925,12 @@ class KarnArtifactLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
     until_following_turn = _turns.until_following_turn
     reject = _turns.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "karn-artifact-loyalty.sqlite3"
-        build_fixture_database([FIXTURES / "bound-effect-program-cards.json",
-                                FIXTURES / "karn-artifact-loyalty-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Karn artifact loyalty", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='karn-artifact-loyalty.sqlite3',
+        sources=('bound-effect-program-cards.json', 'karn-artifact-loyalty-cards.json'),
+        deck_name='Karn artifact loyalty',
+        land='Generic Bound Plains',
+    )
 
     def play(self, seed):
         game = self.session(seed)
@@ -973,8 +943,7 @@ class KarnArtifactLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         return game.state.cards[card.object_id]
 
     def act(self, game, seat, action_id, **fields):
-        outcome = game.act("pilot:" + seat, {"action_id": action_id, **fields})
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario_fixture.accepted_action(self, game.act, "pilot:" + seat, {"action_id": action_id, **fields})
 
     def offer(self, game, player, card, ability):
         if type(ability) is int:
@@ -1000,8 +969,7 @@ class KarnArtifactLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         later = self.add(game.engine, "Time Warp", zone="hand", ref="karn-extra-opponent")
         for card in (karn, mirror, earlier):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 12, "U": 4})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, mana={"C": 12, "U": 4})
         self.cast_for(game, "A", karn, reserve={"C": 8, "U": 4})
         self.resolve_top(game)
         self.assertEqual(5, self.current(game, karn).counters["loyalty"])
@@ -1047,8 +1015,7 @@ class KarnArtifactLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
                 wing = self.add(game.engine, "Ornithopter")
                 chalice = self.add(game.engine, "Chalice of the Void")
                 chalice.counters["+1/+1"] = 1
-                self.prepare(game, mana={"C": 6})
-                self.checkpoint(game)
+                scenario_fixture.prepare_checkpoint(self, game, mana={"C": 6})
                 self.cast_for(game, "A", karn, reserve={"C": 2})
                 self.resolve_top(game)
                 action = self.offer(game, "A", karn, 1)
@@ -1078,9 +1045,7 @@ class KarnArtifactLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Sol Ring", seat="B", zone="exile", ref="karn-foreign-artifact")
         nonartifact = self.add(game.engine, "Grizzly Bears", zone="exile", ref="karn-exile-creature")
         mark_library_card_exiled_face_down(hidden, viewer="A")
-        self.assert_closed(game, karn)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, karn, mana={"C": 4})
         self.cast_for(game, "A", karn)
         self.resolve_top(game)
         action = self.offer(game, "A", karn, -2)

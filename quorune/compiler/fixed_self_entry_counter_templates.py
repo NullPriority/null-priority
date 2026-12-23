@@ -54,17 +54,14 @@ def other_subtype_entry_counter_node(*, node_id, line, material_line, span, capa
 
     gate = explicit_capabilities_gate(other_subtype_entry_counter_dependencies(),
         capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="The self-entry counter needs the controlled subtype union and current source",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="The self-entry counter needs the controlled subtype union and current source",)
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="permanent.enter.self", effects=(other_subtype_entry_counter_effect(),), lowerable=True, exact=not blocked,
         template_id=OTHER_SUBTYPE_ENTRY_COUNTER_TEMPLATE, residual_ids=blocked,
         mechanics=("cr-122-counters", "cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), **gate.node_capabilities(),)
 
 
 FIXED_SELF_ENTRY_COUNTER_CAPABILITY = "counter.producer.fixed_self_entry"

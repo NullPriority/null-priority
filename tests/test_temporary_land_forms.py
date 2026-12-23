@@ -1,5 +1,6 @@
 """CR 508.1, 602, 611.2a and 613.4. Real paid land forms and granted children."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
@@ -22,9 +23,7 @@ class TemporaryLandFormTests(ActivatedOracleFixture, unittest.TestCase):
         if graves:
             self.add(game.engine, "Generic Bound Plains", zone="graveyard")
             self.add(game.engine, "Generic Bound Commander", seat="B", zone="graveyard", ref="other-dead")
-        self.assert_closed(game, land)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, land, mana=mana)
         self.assertFalse(any(a.cost_text in ("{X}", "{0}") for a in game.engine._activated_abilities(land)))
         self.activate(game, land, price)
         game = self.replay(game, load=True)

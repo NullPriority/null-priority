@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned live layer-7c quantities retain their subject and information boundary."""
@@ -415,8 +416,7 @@ class LiveModifierQuantityRuntimeTests(unittest.TestCase):
         s = self.session(763115)
         armor = self.add(s.engine, "Tangleweave Armor", zone="hand")
         body = self.add(s.engine, "Generic Bound Body")
-        self.prepare(s, mana={"C": 6, "G": 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={"C": 6, "G": 2})
         self.cast(s, armor, {"C": 2, "G": 2})
         self.assertIsNone(self.resolve(s))
         germ = s.state.cards[armor.attached_to]
@@ -500,8 +500,7 @@ class LiveModifierQuantityRuntimeTests(unittest.TestCase):
         other = self.add(s.engine, 'Sliver Construct')
         aura = self.add(s.engine, 'Blessing of the Nephilim', zone='hand')
         equipment = self.add(s.engine, 'Civic Saber', zone='hand')
-        self.prepare(s, mana={'C': 6, 'R': 1, 'W': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 6, 'R': 1, 'W': 3})
         for card in (kellan, master):
             binding = self.binding(s, card)
             self.assertTrue(binding['strict_capability_ready'], binding['blockers'])
@@ -545,8 +544,7 @@ class LiveModifierQuantityRuntimeTests(unittest.TestCase):
         unmarked = self.add(s.engine, 'Sliver Construct', seat='C', ref='slime-unmarked')
         own.counters['slime'] = marked.counters['slime'] = 1
         unmarked.counters['charge'] = 3
-        self.prepare(s, mana={'C': 5, 'B': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 5, 'B': 2})
         binding = self.binding(s, source)
         self.assertTrue(binding['strict_capability_ready'], binding['blockers'])
         self.cast(s, source, {'C': 5, 'B': 2})

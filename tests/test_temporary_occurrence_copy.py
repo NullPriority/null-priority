@@ -1,4 +1,6 @@
 """An optional temporary copy reads the exact original creature entry occurrence."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -90,15 +92,13 @@ class TemporaryOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _command(self, game, command):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _offer(self, game):
         pending = self.resolve(game)
@@ -288,8 +288,7 @@ class TemporaryOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
         denied = game.act("pilot:B", {"action_id": "choose", "pay": True})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        declined = game.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertIsNone(self.resolve(game))
         self.assertFalse(any(card.is_token for card in game.state.cards.values()))
         self.assertEqual(2, sum(game.state.players["A"].mana_pool.values()))
@@ -345,8 +344,7 @@ class TemporaryOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIsNone(game.packet("pilot:C", full=True)["decision"])
                 self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", {"action_id": "choose", "pay": True})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
                 self.assertEqual(2, sum(game.state.players["A"].mana_pool.values()))
                 if case == "departed":
                     order = game.state.pending_decision
@@ -359,8 +357,7 @@ class TemporaryOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
                     before = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:A", command).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    accepted = game.act("pilot:C", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:C", command)
                 self.assertIsNone(self.resolve(game))
                 copies = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
                 self.assertEqual(4 if case == "departed" else 1, len(copies))
@@ -404,25 +401,18 @@ if __name__ == "__main__":
 class SarkhanDragonOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase):
     source_name = "Sarkhan, Soul Aflame"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "sarkhan-occurrence-copy.sqlite3"
-        build_fixture_database([
-            FIXTURES / "bound-effect-program-cards.json", FIXTURES / "sarkhan-entered-dragon-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Named temporary Dragon copy", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='sarkhan-occurrence-copy.sqlite3',
+        sources=('bound-effect-program-cards.json', 'sarkhan-entered-dragon-copy-cards.json'),
+        deck_name='Named temporary Dragon copy',
+        land='Generic Bound Plains',
+    )
 
     def command(self, game, seat, response):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", response).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, response)
 
     def copy_offer(self, game, seat):
         decision = self.resolve(game)
@@ -461,8 +451,7 @@ class SarkhanDragonOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase
         original = source.logical_object_id
         for card in (source, dragon, later):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 10, "G": 2, "R": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 10, "G": 2, "R": 5})
         self.assertEqual((2, 3), self.generic_price(game, dragon))
         self.assertEqual((3, 2), self.generic_price(game, later))
         self.assertEqual((1, 0), self.generic_price(game, non_dragon))
@@ -577,8 +566,7 @@ class SarkhanDragonOccurrenceCopyTests(InheritedNativeFixture, unittest.TestCase
         roost = self.add(game.engine, "Dragon Roost")
         for card in (source, roost):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "R": 2})
         self.priority(game, "A")
         action, = [row for row in game.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
                    if row["id"].startswith("activate:" + roost.ref + ":")]

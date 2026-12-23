@@ -1,4 +1,5 @@
 """Native entry and departure triggers sharing one original exile batch."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -56,8 +57,7 @@ class LinkedBatchDepartureReturnTests(InheritedNativeFixture, unittest.TestCase)
         for card in (original, removal):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool["U"] = 1
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         self.cast(game, "A", original)
         self.resolve_top(game)
 
@@ -112,8 +112,7 @@ class LinkedBatchDepartureReturnTests(InheritedNativeFixture, unittest.TestCase)
         if game.state.pending_decision.kind == "trigger.order":
             decision = game.packet("pilot:A", full=True)["decision"]["ctx"]
             refs = [row["id"] for row in decision["triggers"]]
-            order = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-            self.assertTrue(order.ok, order.summary)
+            order = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
         for target in targets:
             self.assertEqual("semantic.target", game.state.pending_decision.kind)
             result = game.act("pilot:A", {"action_id": "choose", "targets": [target.ref]})
@@ -254,8 +253,7 @@ class LinkedBatchDepartureReturnTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        selected = game.act("pilot:C", command)
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:C", command)
         self.assertIsNone(self.resolve(game))
         self._assert_zone(game, "battlefield", (land, aura, anchor, other))
         self.assertEqual(("C", anchor.object_id), (

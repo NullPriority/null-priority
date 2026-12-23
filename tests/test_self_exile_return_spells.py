@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR608.2b/c/n: a printed self-exile instruction happens only on resolution."""
@@ -106,8 +107,7 @@ class SelfExileReturnSpellTests(unittest.TestCase):
         )
         colorless = self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="per-color-colorless")
         foreign = self.add(game.engine, "Lightning Helix", seat="B", zone="graveyard", ref="per-color-foreign")
-        self.prepare(game, mana=payment)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=payment)
         offer, = (row for row in self.actions(game) if row["id"] == f"cast:{source.ref}")
         groups = {row["id"]: row for row in offer["target_schema"]["groups"]}
         self.assertEqual(("white", "blue", "black", "red", "green"), tuple(groups))
@@ -129,8 +129,7 @@ class SelfExileReturnSpellTests(unittest.TestCase):
         ):
             self.assertFalse(game.act("pilot:" + seat, bad).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(targets["white"], game.state.stack[-1].context["target_groups"]["white"])
         self.assertEqual(targets["red"], game.state.stack[-1].context["target_groups"]["red"])
         game = self.replay(game, load=True)
@@ -152,8 +151,7 @@ class SelfExileReturnSpellTests(unittest.TestCase):
                 for removal in removals:
                     self.assertTrue(self.binding(game, removal)["strict_capability_ready"])
                 game.state.players["B"].mana_pool["B"] = removed
-                self.prepare(game, mana=payment)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=payment)
                 targets = {"white": [picks[0].ref], "red": [picks[1].ref]} if removed else {}
                 cast = game.act("pilot:A", {"action_id": f"cast:{source.ref}", "targets": targets,
                                           "pay": "manual", "payment": payment})
@@ -225,10 +223,8 @@ class SelfExileReturnSpellTests(unittest.TestCase):
                     self.assertEqual(before, authoritative_state_hash(game.state))
                     game = self.replay(game, load=True)
                     advance_fixture_turn(game.engine)
-                    self.prepare(game, mana={"C": 4, "U": 2})
-                    self.checkpoint(game)
-                    accepted = game.act("pilot:A", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 2})
+                    accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 else:
                     self.cast(game, "A", source, payment={"C": 5, "U": 2})
                 self.assertEqual("exile" if foretell else "hand", game.state.stack[-1].context["cast_origin"])
@@ -259,8 +255,7 @@ class SelfExileReturnSpellTests(unittest.TestCase):
         source = self.add(game.engine, "Alrund's Epiphany", zone="hand")
         counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
         game.state.players["B"].mana_pool["U"] = 2
-        self.prepare(game, mana={"C": 5, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 2})
         self.cast(game, "A", source, payment={"C": 5, "U": 2})
         self.cast(game, "B", counter, [game.state.stack[-1].ref], {"U": 2})
         self.assertIsNone(self.resolve(game))
@@ -618,8 +613,7 @@ class TerminalMoveCompositionNativeTests(InheritedNativeFixture, unittest.TestCa
         self.assertFalse(game.act("pilot:B", {"action_id": "reveal"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        revealed = game.act("pilot:A", {"action_id": "reveal"})
-        self.assertTrue(revealed.ok, revealed.summary)
+        revealed = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "reveal"})
         self.assertTrue(miracle_reveal_active(game.state, game.state.cards[source.object_id]))
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         paid = game.act("pilot:A", {"action_id": "choose", "choice": "cast", "pay": "auto"})

@@ -24,6 +24,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import intent_completion, requested_preparation
 
 
 _LOOKED = "_looked"
@@ -103,28 +104,24 @@ class TargetLibraryOrderHandler:
             rows = () if shuffle_stage else _current_window(context.query, target)
             public = {"stack": context.stack_ref, "operation": self.operation}
             if not rows:
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt="Have the targeted player shuffle their library?",
-                        choice=ScalarChoice("choice", ("shuffle", "keep")),
-                        public_context=FrozenMap(public),
-                    ),
+                return requested_preparation(
+                    prompt="Have the targeted player shuffle their library?",
+                    choice=ScalarChoice("choice", ("shuffle", "keep")),
+                    public_context=FrozenMap(public),
                     continuation_effect=FrozenMap({**raw, TARGET_LIBRARY_ORDER_STAGE: True}),
                 )
 
             identities = _window_identities(rows)
             refs = tuple(card.ref for card in identities)
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="Arrange the looked-at cards with the top card first.",
-                    choice=OrderingChoice(
-                        "order", refs, visibility="actor_private",
-                        schema_extras=FrozenMap({"order": "top_to_bottom"}),
-                    ),
-                    public_context=FrozenMap({
-                        **public, "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
-                    }),
+            return requested_preparation(
+                prompt="Arrange the looked-at cards with the top card first.",
+                choice=OrderingChoice(
+                    "order", refs, visibility="actor_private",
+                    schema_extras=FrozenMap({"order": "top_to_bottom"}),
                 ),
+                public_context=FrozenMap({
+                    **public, "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
+                }),
                 continuation_effect=FrozenMap({
                     **raw, _LOOKED: [card.to_dict() for card in identities],
                 }),
@@ -154,9 +151,9 @@ class TargetLibraryOrderHandler:
                     return SemanticChoiceCompletion()
                 if choice != "shuffle":
                     raise ValueError("Choose whether the targeted player shuffles")
-                return SemanticChoiceCompletion(intents=(
-                    ShuffleLibraryIntent(actor=actor, player=target, reason=label),
-                ))
+                return intent_completion(
+                    intent=ShuffleLibraryIntent(actor=actor, player=target, reason=label),
+                )
 
             if not isinstance(looked, (list, tuple)) or not looked:
                 raise ValueError("Library order is missing the looked-at identities")
@@ -166,10 +163,10 @@ class TargetLibraryOrderHandler:
             refs = partition_refs(response.get("order"), field="order")
             if len(refs) != len(saved) or set(refs) != {card.ref for card in saved}:
                 raise ValueError("Order exactly the original looked-at cards")
-            return SemanticChoiceCompletion(
-                intents=(ReorderLibraryTopIntent(
+            return intent_completion(
+                intent=ReorderLibraryTopIntent(
                     actor=actor, player=target, viewer=actor, refs_top_first=refs, reason=label,
-                ),),
+                ),
                 repeat_effect=FrozenMap({**raw, TARGET_LIBRARY_ORDER_STAGE: True}),
             )
         except (KeyError, TypeError, ValueError) as exc:

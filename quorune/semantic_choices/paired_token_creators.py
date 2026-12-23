@@ -7,6 +7,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _LOCAL = frozenset({"_legal_values", "_stack_label"})
 _RESPONSE = frozenset({"choice", "choice_schema", "action", "action_id"})
@@ -31,13 +32,16 @@ def prepare_paired_token_choice(effect, context):
     legal = _opponents(context.query, actor)
     saved = FrozenMap({**effect, "_legal_values": legal, "_stack_label": context.stack_label})
     if not legal:
-        return SemanticChoicePreparation(request=None, continuation_effect=saved,
-            auto_continue=AutoContinue(reason="There is no remaining opponent to choose."))
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(
+        return automatic_preparation(
+            continuation_effect=saved,
+            reason="There is no remaining opponent to choose.",
+        )
+    return requested_preparation(
         prompt="Choose an opponent to create tokens.",
         choice=ScalarChoice(field_name="choice", legal_values=legal),
-        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"]})),
-        continuation_effect=saved)
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"]}),
+        continuation_effect=saved,
+    )
 
 
 def complete_paired_token_choice(continuation, response, query):
@@ -58,11 +62,11 @@ def complete_paired_token_choice(continuation, response, query):
     except (AttributeError, TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
     result = paired_token_result(token, amount, use, chosen)
-    return SemanticChoiceCompletion(
-        intents=(RecordChoiceIntent(
+    return intent_completion(
+        intent=RecordChoiceIntent(
             actor=actor, event_code="semantic.option.chosen",
             message=f"{actor} chose {chosen} for {effect['_stack_label']}.",
             details=FrozenMap({"stack": continuation.stack_ref, "choice": chosen}),
-        ),),
+        ),
         prepend_effects=tuple(FrozenMap(instruction) for instruction in result),
     )

@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card
 from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _get_player_stats
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_15_runtime ===
@@ -266,14 +267,9 @@ def execute_plasma_caster_coin_flip_intent(sink: Any, intent: PlasmaCasterCoinFl
     from ..damage import damage_proposal, resolve_damage_batch
     from ..rules.random_selection import flip_fixed_coin
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Plasma Caster coin flip requires its resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'Plasma Caster coin flip requires its resolving stack item'
+    )
 
     target = next(
         (c for c in sink.state.cards.values() if c.ref == intent.target_ref),

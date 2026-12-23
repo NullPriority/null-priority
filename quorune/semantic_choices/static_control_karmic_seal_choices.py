@@ -54,6 +54,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 LEGAL_TWO_COLOR_PAIRS: tuple[str, ...] = (
     "W,U",
@@ -69,33 +70,7 @@ LEGAL_TWO_COLOR_PAIRS: tuple[str, ...] = (
 )
 
 
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "chosen_ref",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return None
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
 
 
 def _extract_two_colors(response: Any) -> tuple[str, str]:
@@ -198,14 +173,10 @@ class KarmicJusticeChoiceHandler:
                 destroyed_ref=str(destroyed_ref) if destroyed_ref else None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -218,14 +189,10 @@ class KarmicJusticeChoiceHandler:
                 destroyed_ref=str(destroyed_ref) if destroyed_ref else None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         choice = ObjectChoice(
@@ -233,8 +200,6 @@ class KarmicJusticeChoiceHandler:
             legal_refs=legal,
             zones=("battlefield",),
             minimum=0,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -266,7 +231,6 @@ class KarmicJusticeChoiceHandler:
                     "destroyed_ref": destroyed_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -305,9 +269,8 @@ class KarmicJusticeChoiceHandler:
             destroyed_ref=str(destroyed_ref) if destroyed_ref else None,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -370,14 +333,10 @@ class SealOfTheGuildpactChooseColorsChoiceHandler:
                 chosen_colors=colors,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_colors",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_colors",
             )
 
         choice = ScalarChoice(
@@ -411,7 +370,6 @@ class SealOfTheGuildpactChooseColorsChoiceHandler:
                     "_source_object_id": source_oid,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -441,9 +399,8 @@ class SealOfTheGuildpactChooseColorsChoiceHandler:
             chosen_colors=colors,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -526,14 +483,10 @@ class SealOfTheGuildpactCostReductionChoiceHandler:
             mana_cost_after=mana_cost_after,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="static_cost_reduction",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="static_cost_reduction",
         )
 
     def complete(

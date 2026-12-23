@@ -1,6 +1,7 @@
 """Land-entry replacement sacrificing a matching basic-subtype land or going to graveyard (CR 614.1c, 614.12)."""
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -49,13 +50,7 @@ class EntryBasicLandSacrificeChoice:
             raise ValueError("Entry land sacrifice choice requires a canonical basic land subtype")
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "object_id": self.object_id,
-            "ref": self.ref,
-            "incarnation": self.incarnation,
-            "actor": self.actor,
-            "subtype": self.subtype,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, object]) -> "EntryBasicLandSacrificeChoice":

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -150,21 +151,18 @@ class StaticPlayerRestrictionRuntimeTests(unittest.TestCase):
         if payment is not None:
             command.update(pay='manual', payment=payment)
         self.reject(s, command, seat='D' if seat != 'D' else 'C')
-        result = s.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:'+seat, command)
 
     def reject(self, s, command, *, seat='A'):
         before = authoritative_state_hash(s.state)
-        result = s.act('pilot:'+seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
         self.assertEqual(before, authoritative_state_hash(s.state))
 
     def activate(self, s, card, *, seat='A'):
         self.priority(s, seat)
         row = next((r for r in self.actions(s, seat) if r['id'].startswith('activate:'+card.ref+':')), None)
         self.assertIsNotNone(row, card.printed_name)
-        result = s.act('pilot:'+seat, {'action_id': row['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:'+seat, {'action_id': row['id'], 'pay': 'auto'})
         return row
 
     def test_five_originals_have_complete_native_programs_and_independent_minimum(self):
@@ -194,8 +192,7 @@ class StaticPlayerRestrictionRuntimeTests(unittest.TestCase):
         forest = self.add(s.engine, 'Forest', seat='B')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         s.state.players['B'].mana_pool['R'] = 1
-        self.prepare(s, mana={'C': 1, 'G': 2, 'R': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 1, 'G': 2, 'R': 1})
         self.cast(s, source, payment={'C': 1, 'G': 2})
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
@@ -207,8 +204,7 @@ class StaticPlayerRestrictionRuntimeTests(unittest.TestCase):
         self.assertEqual(1, s.state.players['B'].mana_pool['G'])
         self.assertIsNone(self.resolve(s))
         self.assertEqual(38, s.state.players['D'].life)
-        self.prepare(s, actor='B', active='B', mana={'R': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B', mana={'R': 1})
         self.cast(s, enemy, ['C'], seat='B')
         self.assertIsNone(self.resolve(s))
         self.assertEqual(38, s.state.players['C'].life)
@@ -234,20 +230,16 @@ class StaticPlayerRestrictionRuntimeTests(unittest.TestCase):
         s.engine.change_control(source.object_id, 'B', reason='static player source-controller boundary')
         self.assertEqual('payable', activation_availability(s.engine, 'B', artifact, ability)[0])
         own = self.add(s.engine, 'Shock', zone='hand', ref='controlled-abolisher-A-shock')
-        self.prepare(s, mana={'R': 1, 'C': 1, 'W': 1}, active='B')
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 1, 'C': 1, 'W': 1}, active='B')
         self.assertEqual('static_cast_prohibition', build_cast_offer(s.engine, 'A', s.state.cards[own.object_id]).reason)
         # On A's turn the B-controlled source permits A to remove its ability.
-        self.prepare(s, mana={'R': 1, 'C': 1, 'W': 1}, active='A')
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 1, 'C': 1, 'W': 1}, active='A')
         self.cast(s, humble, [source.ref])
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
-        self.prepare(s, mana={'R': 1}, active='B')
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 1}, active='B')
         self.assertEqual('payable', build_cast_offer(s.engine, 'A', s.state.cards[own.object_id]).status)
-        self.prepare(s, mana={'R': 1}, active='B')
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 1}, active='B')
         self.cast(s, own, ['D'])
         self.assertIsNone(self.resolve(s))
         self.assertEqual(38, s.state.players['D'].life)
@@ -304,8 +296,7 @@ class StaticPlayerRestrictionRuntimeTests(unittest.TestCase):
         self.reject(s, {'action_id': 'cast:'+second.ref, 'targets': ['D'], 'pay': 'auto'})
         turn = s.state.turn_sequence
         self.advance(s, lambda current: current.state.turn_sequence > turn)
-        self.prepare(s, actor='A', active='B', mana={'R': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='A', active='B', mana={'R': 1})
         self.cast(s, second, ['D'])
         self.assertIsNone(self.resolve(s))
         self.assertEqual(38, s.state.players['D'].life)
@@ -357,8 +348,7 @@ class StaticPlayerRestrictionRuntimeTests(unittest.TestCase):
         token_ref = s.engine.create_token('B', name='', copy_of=ring.ref, reason='player restriction token mana boundary')[0]
         token = next(c for c in s.state.cards.values() if c.ref == token_ref)
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, actor='B', active='A')
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='A')
         refs = {r.ref for r in available_mana_sources(s.engine, 'B')}
         self.assertIn(land.ref, refs)
         self.assertNotIn(ring.ref, refs)
@@ -373,8 +363,7 @@ class StaticPlayerRestrictionRuntimeTests(unittest.TestCase):
         refs = {r.ref for r in available_mana_sources(s.engine, 'B')}
         self.assertTrue({ring.ref, token.ref, land.ref}.issubset(refs))
         source.phased_out = False
-        self.prepare(s, actor='B', active='B')
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B')
         self.activate(s, token, seat='B')
         self.assertEqual(2, s.state.players['B'].mana_pool['C'])
         self.assertTrue(s.state.cards[token.object_id].tapped)
@@ -404,8 +393,7 @@ class StaticPlayerRestrictionRuntimeTests(unittest.TestCase):
             self.assertEqual('unavailable', activation_availability(s.engine, 'B', s.state.cards[card.object_id], ability)[0])
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
-        self.prepare(s, actor='B', active='B', mana={'B': 1, 'R': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B', mana={'B': 1, 'R': 1})
         self.activate(s, forest, seat='B')
         self.activate(s, cycle, seat='B')
         self.assertIsNone(self.resolve(s))
@@ -441,8 +429,7 @@ class StaticPlayerRestrictionRuntimeTests(unittest.TestCase):
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
         self.assertEqual('graveyard', s.state.cards[cycle.object_id].zone)
-        self.prepare(s, actor='B', active='B', mana={'R': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B', mana={'R': 1})
         self.activate(s, artifact, seat='B')
         self.assertEqual(2, s.state.players['B'].mana_pool['C'])
         self.cast(s, enemy, ['C'], seat='B')
@@ -497,8 +484,7 @@ class StaticPlayerRestrictionRuntimeTests(unittest.TestCase):
         self.cast(s, enemy, ['C'], seat='B')
         self.assertIsNone(self.resolve(s))
         self.assertEqual((38, 38), (s.state.players['C'].life, s.state.players['D'].life))
-        self.prepare(s, actor='B', active='B', mana={'C': 2, 'W': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B', mana={'C': 2, 'W': 1})
         self.assertFalse(any(r['id'] == 'cast:'+grave.ref for r in self.actions(s, 'B')))
         self.reject(s, {'action_id': 'cast:'+grave.ref, 'targets': [target.ref], 'pay': 'auto'}, seat='B')
         self.private_replay(s, private)

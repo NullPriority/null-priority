@@ -31,6 +31,7 @@ from ..semantic_runtime.damage_removal_08_runtime import (
     legal_bumi_bash_targets,
     legal_razor_rings_targets,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -94,6 +95,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b5_44_choices ===
@@ -188,8 +190,7 @@ class RazorRingsChoiceHandler:
                 damage=damage,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": RAZOR_RINGS_OP,
@@ -200,11 +201,8 @@ class RazorRingsChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -215,8 +213,7 @@ class RazorRingsChoiceHandler:
                 damage=damage,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": RAZOR_RINGS_OP,
@@ -227,11 +224,8 @@ class RazorRingsChoiceHandler:
                         "target_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -243,10 +237,6 @@ class RazorRingsChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -269,7 +259,6 @@ class RazorRingsChoiceHandler:
                     "damage": damage,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -300,7 +289,7 @@ class RazorRingsChoiceHandler:
             damage=damage,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -376,8 +365,7 @@ class BumiBashChoiceHandler:
                     target_ref=target_ref,
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(
                         {
                             "op": BUMI_BASH_OP,
@@ -388,19 +376,15 @@ class BumiBashChoiceHandler:
                             "target_ref": target_ref,
                         }
                     ),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="presupplied_mode_and_target",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="presupplied_mode_and_target",
                 )
             followup = _bumi_bash_target_followup(
                 actor=actor,
                 source_ref=source_ref,
                 mode=mode,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BUMI_BASH_OP,
@@ -410,10 +394,8 @@ class BumiBashChoiceHandler:
                         "mode": mode,
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="presupplied_mode",
-                    prepend_effects=(followup,),
-                ),
+                reason="presupplied_mode",
+                prepend_effects=(followup,),
             )
 
         if not available_modes:
@@ -424,8 +406,7 @@ class BumiBashChoiceHandler:
                 target_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BUMI_BASH_OP,
@@ -434,11 +415,8 @@ class BumiBashChoiceHandler:
                         "_source_ref": source_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_modes",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_modes",
             )
 
         request = SemanticChoiceRequest(
@@ -468,7 +446,6 @@ class BumiBashChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -506,14 +483,14 @@ class BumiBashChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         followup = _bumi_bash_target_followup(
             actor=actor,
             source_ref=source_ref,
             mode=mode,
         )
-        return SemanticChoiceCompletion(intents=(), prepend_effects=(followup,))
+        return SemanticChoiceCompletion(prepend_effects=(followup,))
 
 
 # ---------------------------------------------------------------------------
@@ -579,8 +556,7 @@ class BumiBashTargetChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BUMI_BASH_TARGET_OP,
@@ -591,11 +567,8 @@ class BumiBashTargetChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -606,8 +579,7 @@ class BumiBashTargetChoiceHandler:
                 target_ref="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": BUMI_BASH_TARGET_OP,
@@ -618,11 +590,8 @@ class BumiBashTargetChoiceHandler:
                         "target_ref": "",
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         if mode == BUMI_BASH_MODE_DAMAGE:
@@ -641,10 +610,6 @@ class BumiBashTargetChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -667,7 +632,6 @@ class BumiBashTargetChoiceHandler:
                     "mode": mode,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -698,7 +662,7 @@ class BumiBashTargetChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_44_CHOICE_HANDLERS = (
@@ -751,12 +715,10 @@ class FertilidsFavorChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         players = legal_in_game_players(host_or_query)
         if not players:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_in_game_players"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_in_game_players",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FERTILIDS_FAVOR_NAME}: Choose target player to search their library for a basic land card.",
             choice=ScalarChoice(
                 field_name="target_player",
@@ -770,10 +732,6 @@ class FertilidsFavorChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -823,7 +781,7 @@ class FertilidsFavorChoiceHandler:
             land_ref="",
             counter_target_ref="",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -846,12 +804,10 @@ class FertilidsFavorCountersChoiceHandler:
         target_player = str(effect.get("target_player") or "")
         targets = legal_artifacts_or_creatures(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_artifact_or_creature"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_artifact_or_creature",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FERTILIDS_FAVOR_NAME}: Put two +1/+1 counters on up to one target artifact or creature.",
             choice=ScalarChoice(
                 field_name="counter_target_ref",
@@ -866,10 +822,6 @@ class FertilidsFavorCountersChoiceHandler:
                     "target_player": target_player,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -912,7 +864,7 @@ class FertilidsFavorCountersChoiceHandler:
             land_ref="",
             counter_target_ref=counter_target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -936,12 +888,10 @@ class FertilidsFavorLandChoiceHandler:
         counter_target_ref = str(effect.get("counter_target_ref") or "")
         lands = legal_basic_lands_in_library(host_or_query, target_player)
         if not lands:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_basic_land_in_library"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_basic_land_in_library",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{FERTILIDS_FAVOR_NAME}: Choose a basic land card from {target_player}'s library (or fail to find).",
             choice=ScalarChoice(
                 field_name="land_ref",
@@ -957,10 +907,6 @@ class FertilidsFavorLandChoiceHandler:
                     "counter_target_ref": counter_target_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -990,7 +936,7 @@ class FertilidsFavorLandChoiceHandler:
             land_ref=land_ref,
             counter_target_ref=counter_target_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -1011,7 +957,7 @@ class SunderTheGatewayChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         modes = legal_sunder_modes(host_or_query, controller)
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{SUNDER_THE_GATEWAY_NAME}: Choose one mode.",
             choice=ScalarChoice(
                 field_name="mode",
@@ -1025,10 +971,6 @@ class SunderTheGatewayChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1068,8 +1010,8 @@ class SunderTheGatewayChoiceHandler:
                 "source_ref": source_ref,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(incubate_intent,),
+        return intent_completion(
+            intent=incubate_intent,
             prepend_effects=(transform_effect,),
         )
 
@@ -1093,19 +1035,15 @@ class SunderDestroyChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_sunder_destroy_targets(host_or_query, controller)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_destroy_target"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_destroy_target",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{SUNDER_THE_GATEWAY_NAME}: Destroy target nontoken artifact or enchantment an opponent controls.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=targets,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
                 controller_relation="opponent",
             ),
             public_context=FrozenMap(
@@ -1116,10 +1054,6 @@ class SunderDestroyChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1142,7 +1076,7 @@ class SunderDestroyChoiceHandler:
             target_ref=target_ref,
             incubate_amount=2,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -1164,19 +1098,15 @@ class SunderTransformChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         incubators = legal_incubator_tokens(host_or_query, controller)
         if not incubators:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_untransformed_incubator_token"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_untransformed_incubator_token",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{SUNDER_THE_GATEWAY_NAME}: Transform an Incubator token you control.",
             choice=ObjectChoice(
                 field_name="incubator_ref",
                 legal_refs=incubators,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
                 controller_relation="self",
             ),
             public_context=FrozenMap(
@@ -1187,10 +1117,6 @@ class SunderTransformChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1212,7 +1138,7 @@ class SunderTransformChoiceHandler:
             source_ref=source_ref,
             incubator_ref=incubator_ref,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_39_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -1268,16 +1194,14 @@ class FlamesOfTheRazeBoarChoiceHandler:
         prebound = effect.get("target_ref")
         if isinstance(prebound, str) and prebound and prebound in legal_refs:
             cont["target_ref"] = prebound
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_prebound"),
+            return automatic_preparation(
+                reason="target_prebound",
                 continuation_effect=FrozenMap(cont),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target_creature"),
+            return automatic_preparation(
+                reason="no_legal_target_creature",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -1287,7 +1211,6 @@ class FlamesOfTheRazeBoarChoiceHandler:
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1316,15 +1239,12 @@ class FlamesOfTheRazeBoarChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         if request is None:
             target_ref = str(effect.get("target_ref") or "")
-            return SemanticChoiceCompletion(
-                intents=(
-                    FlamesOfTheRazeBoarResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                    ),
+            return intent_completion(
+                intent=FlamesOfTheRazeBoarResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
                 ),
-                prepend_effects=(),
             )
         legal_refs = tuple(request.choice.legal_refs)
         target_ref = _extract_single_ref(response, "target_ref")
@@ -1332,15 +1252,12 @@ class FlamesOfTheRazeBoarChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target ref for {FLAMES_OF_THE_RAZE_BOAR_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                FlamesOfTheRazeBoarResolveIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                ),
+        return intent_completion(
+            intent=FlamesOfTheRazeBoarResolveIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1368,16 +1285,14 @@ class HomingLightningChoiceHandler:
         prebound = effect.get("target_ref")
         if isinstance(prebound, str) and prebound and prebound in legal_refs:
             cont["target_ref"] = prebound
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_prebound"),
+            return automatic_preparation(
+                reason="target_prebound",
                 continuation_effect=FrozenMap(cont),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target_creature"),
+            return automatic_preparation(
+                reason="no_legal_target_creature",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -1387,7 +1302,6 @@ class HomingLightningChoiceHandler:
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1416,15 +1330,12 @@ class HomingLightningChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         if request is None:
             target_ref = str(effect.get("target_ref") or "")
-            return SemanticChoiceCompletion(
-                intents=(
-                    HomingLightningResolveIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                    ),
+            return intent_completion(
+                intent=HomingLightningResolveIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
                 ),
-                prepend_effects=(),
             )
         legal_refs = tuple(request.choice.legal_refs)
         target_ref = _extract_single_ref(response, "target_ref")
@@ -1432,15 +1343,12 @@ class HomingLightningChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target ref for {HOMING_LIGHTNING_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                HomingLightningResolveIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                ),
+        return intent_completion(
+            intent=HomingLightningResolveIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
             ),
-            prepend_effects=(),
         )
 
 

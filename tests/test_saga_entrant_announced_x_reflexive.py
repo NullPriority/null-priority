@@ -1,5 +1,6 @@
 """Optional printed X retains one creature entry across a separate trigger."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -21,22 +23,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SagaEntrantAnnouncedXReflexiveTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "saga-entrant-announced-x-reflexive.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "reflexive-payment-cards.json",
-            fixtures / "saga-entrant-announced-x-reflexive-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Reflexive entrant", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="saga-entrant-announced-x-reflexive.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "reflexive-payment-cards.json",
+            "saga-entrant-announced-x-reflexive-cards.json",
+        ),
+        deck_name="Reflexive entrant",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_zero_requires_a_real_mana_receipt_and_rejects_untyped_or_missing_values(self):
         from quorune.semantic_choices.completed_choice import _intent_data
@@ -76,9 +73,7 @@ class SagaEntrantAnnouncedXReflexiveTests(InheritedNativeFixture, unittest.TestC
         own = self.add(session.engine, "Reflexive Flash Entrant", zone="hand", ref="jugan-own-entrant")
         foreign = self.add(session.engine, "Reflexive Flash Entrant", zone="hand", seat="B", ref="jugan-foreign-entrant")
         blink = self.add(session.engine, "Cloudshift", zone="hand", ref="jugan-reenter-spell")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 5, "G": 4, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 5, "G": 4, "W": 2})
         self.cast(session, "A", source)
         self.assertIsNone(self.resolve(session))
         token, = (card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield")

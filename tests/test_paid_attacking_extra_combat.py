@@ -1,5 +1,7 @@
 """Native optional attacks, ordinary mana, and immediate extra-combat untap."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -31,27 +33,22 @@ class PaidAttackingExtraCombatTests(InheritedNativeFixture, unittest.TestCase):
     next_attack = retained.DamageTriggeredExtraCombatTests._next_attack
     started_combats = staticmethod(retained.DamageTriggeredExtraCombatTests._started_combats)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "paid-attack-extra-combat.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "paid-attacking-extra-combat-cards.json", "activation-restriction-material-cards.json",
-            "source-attack-alone-cards.json", "static-step-skip-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid attack extra combat", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='paid-attack-extra-combat.sqlite3',
+        sources=(
+            'paid-attacking-extra-combat-cards.json',
+            'activation-restriction-material-cards.json',
+            'source-attack-alone-cards.json',
+            'static-step-skip-cards.json',
+        ),
+        deck_name='Paid attack extra combat',
+    )
 
     def start(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def payment(self, game, pay):
         decision = game.state.pending_decision

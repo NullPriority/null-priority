@@ -17,6 +17,7 @@ from .model import (
     AutoContinue, CastOrDeclineChoice, IntentResultObjects, ScalarChoice, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def bind_linked_copy_choice(host, item, effect):
@@ -70,21 +71,19 @@ def _prepare_copy(effect, context):
     if context.actor != context.stack_controller or resolution.parent_ref != context.stack_ref:
         raise SemanticChoiceError("Only the original resolving controller can choose the linked copies")
     if not links:
-        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No linked card can be copied"))
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No linked card can be copied")
     if effect["op"] == COPY_COMMIT:
-        return SemanticChoicePreparation(
-            None, FrozenMap(effect), preparation_intents=(CommitLinkedCopySet(resolution, links),),
-            auto_continue=AutoContinue(
-                "Create the copies before choosing which to cast", prepend_effects=(_cast_offer(context.actor, ()),),
-                objects_from_result=IntentResultObjects(0, 0),
-            ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=CommitLinkedCopySet(resolution, links),
+            reason="Create the copies before choosing which to cast",
+            prepend_effects=(_cast_offer(context.actor, ()),),
+            objects_from_result=IntentResultObjects(0, 0),
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Copy the linked exiled cards?",
-            choice=ScalarChoice("choice", legal_values=("copy", "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": COPY_CHOICE}),
-        ),
+    return requested_preparation(
+        prompt="Copy the linked exiled cards?",
+        choice=ScalarChoice("choice", legal_values=("copy", "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": COPY_CHOICE}),
         continuation_effect=FrozenMap(effect),
     )
 
@@ -95,13 +94,11 @@ def _prepare_cast(effect, context):
         raise SemanticChoiceError("Only the resolving controller can cast a linked copy")
     options = tuple(context.query.authorized_cast_options())
     if not options:
-        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No remaining copy can be cast"))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose the next linked copy to cast without paying its mana cost.",
-            choice=CastOrDeclineChoice(options, allow_decline=True),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": CAST_OFFER, "cast_options": options}),
-        ),
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No remaining copy can be cast")
+    return requested_preparation(
+        prompt="Choose the next linked copy to cast without paying its mana cost.",
+        choice=CastOrDeclineChoice(options, allow_decline=True),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": CAST_OFFER, "cast_options": options}),
         continuation_effect=FrozenMap({**effect, "_options_fingerprint": discover_options_fingerprint(options)}),
     )
 
@@ -123,8 +120,9 @@ def _complete_cast(continuation, response, query):
                                              refs=refs, options=options, cast=cast, query=query)
     except ValueError as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoiceCompletion(
-        intents=(intent,), prepend_effects=(_cast_offer(actor, remaining),) if remaining else (),
+    return intent_completion(
+        intent=intent,
+        prepend_effects=(_cast_offer(actor, remaining),) if remaining else (),
     )
 
 

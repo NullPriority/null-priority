@@ -1,5 +1,6 @@
 """The original choose-one spell preserves two separate creature target roles."""
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -16,20 +18,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class AirbenderReversalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "airbender-reversal.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "airbender-reversal-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Airbender's Reversal", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="airbender-reversal.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "airbender-reversal-cards.json",
+        ),
+        deck_name="Airbender's Reversal",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def cast_mode(self, session, seat, spell, mode, target, wrong_target):
         self.priority(session, seat)
@@ -49,9 +47,7 @@ class AirbenderReversalTests(InheritedNativeFixture, unittest.TestCase):
         wrong = self.add(session.engine, "Grizzly Bears", seat="C", ref="reversal-wrong-controller")
         for i in range(2):
             self.add(session.engine, "Generic Bound Plains", seat="B", ref=f"reversal-exile-payment-{i}")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 3, "R": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"C": 3, "R": 1, "W": 1})
         self.cast_for(session, "A", borrow, [creature.ref], reserve={"C": 1, "W": 1})
         self.resolve_top(session)
         self.assertEqual("A", session.state.cards[creature.object_id].controller)
@@ -82,9 +78,7 @@ class AirbenderReversalTests(InheritedNativeFixture, unittest.TestCase):
         wrong = self.add(session.engine, "Grizzly Bears", ref="reversal-reserve")
         for i in range(2):
             self.add(session.engine, "Generic Bound Plains", seat="B", ref=f"reversal-cast-payment-{i}")
-        self.assert_closed(session, spell)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell)
         self.attack(session, [(creature, "B")])
         self.cast_mode(session, "B", spell, "mode_1", creature, wrong)
         self.resolve_top(session)

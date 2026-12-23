@@ -40,6 +40,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_07_runtime import (
     MARATH_ACT_CAPABILITY,
     MARATH_ACT_HANDLER_ID,
@@ -144,18 +145,15 @@ class UrgeToFeedChoiceHandler:
         bound_target = effect.get("_target_ref")
         if isinstance(bound_target, str) and bound_target:
             if bound_target not in legal_creatures:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(effect),
-                    preparation_intents=(
-                        UrgeToFeedIntent(
-                            actor=actor,
-                            source_ref=source_ref,
-                            target_ref=bound_target,
-                            vampire_refs=(),
-                        ),
+                    intent=UrgeToFeedIntent(
+                        actor=actor,
+                        source_ref=source_ref,
+                        target_ref=bound_target,
+                        vampire_refs=(),
                     ),
-                    auto_continue=AutoContinue(reason="urge_to_feed_illegal_target"),
+                    reason="urge_to_feed_illegal_target",
                 )
             next_effect = FrozenMap(
                 {
@@ -166,20 +164,16 @@ class UrgeToFeedChoiceHandler:
                     "_target_ref": bound_target,
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="urge_to_feed_target_bound",
-                    prepend_effects=(next_effect,),
-                ),
+                reason="urge_to_feed_target_bound",
+                prepend_effects=(next_effect,),
             )
 
         if not legal_creatures:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="urge_to_feed_no_legal_creatures"),
+                reason="urge_to_feed_no_legal_creatures",
             )
 
         continuation = FrozenMap(
@@ -190,24 +184,19 @@ class UrgeToFeedChoiceHandler:
                 "_legal_creatures": legal_creatures,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{URGE_TO_FEED_NAME}: Choose target creature to get -3/-3 until end of turn.",
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_creatures,
-                    zones=("battlefield",),
-                    visibility="public",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": URGE_TO_FEED_NAME,
-                        "source_ref": source_ref,
-                        "legal_creatures": legal_creatures,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{URGE_TO_FEED_NAME}: Choose target creature to get -3/-3 until end of turn.",
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_creatures,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": URGE_TO_FEED_NAME,
+                    "source_ref": source_ref,
+                    "legal_creatures": legal_creatures,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -290,18 +279,15 @@ class UrgeToFeedTapVampiresChoiceHandler:
 
         legal_vampires = untapped_controlled_vampire_refs(context, actor)
         if not legal_vampires:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(
-                    UrgeToFeedIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        vampire_refs=(),
-                    ),
+                intent=UrgeToFeedIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    vampire_refs=(),
                 ),
-                auto_continue=AutoContinue(reason="urge_to_feed_no_untapped_vampires"),
+                reason="urge_to_feed_no_untapped_vampires",
             )
 
         continuation = FrozenMap(
@@ -313,28 +299,25 @@ class UrgeToFeedTapVampiresChoiceHandler:
                 "_legal_vampires": legal_vampires,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{URGE_TO_FEED_NAME}: You may tap any number of untapped Vampire "
-                    "creatures you control to put a +1/+1 counter on each."
-                ),
-                choice=ObjectChoice(
-                    field_name="vampire_refs",
-                    legal_refs=legal_vampires,
-                    zones=("battlefield",),
-                    visibility="public",
-                    minimum=0,
-                    maximum=len(legal_vampires),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": URGE_TO_FEED_NAME,
-                        "source_ref": source_ref,
-                        "target_ref": target_ref,
-                        "legal_vampires": legal_vampires,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{URGE_TO_FEED_NAME}: You may tap any number of untapped Vampire "
+                "creatures you control to put a +1/+1 counter on each."
+            ),
+            choice=ObjectChoice(
+                field_name="vampire_refs",
+                legal_refs=legal_vampires,
+                zones=("battlefield",),
+                minimum=0,
+                maximum=len(legal_vampires),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": URGE_TO_FEED_NAME,
+                    "source_ref": source_ref,
+                    "target_ref": target_ref,
+                    "legal_vampires": legal_vampires,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -364,8 +347,8 @@ class UrgeToFeedTapVampiresChoiceHandler:
             target_ref=target_ref,
             vampire_refs=chosen_refs,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -421,43 +404,34 @@ class BiogenicUpgradeChoiceHandler:
             if raw_dist is not None:
                 distribution = _parse_distribution_input(raw_dist, target_refs)
                 assert distribution is not None
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(effect),
-                    preparation_intents=(
-                        BiogenicUpgradeIntent(
-                            actor=actor,
-                            source_ref=source_ref,
-                            distribution=distribution,
-                        ),
+                    intent=BiogenicUpgradeIntent(
+                        actor=actor,
+                        source_ref=source_ref,
+                        distribution=distribution,
                     ),
-                    auto_continue=AutoContinue(reason="biogenic_upgrade_bound_distribution"),
+                    reason="biogenic_upgrade_bound_distribution",
                 )
             if len(target_refs) == 1:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(effect),
-                    preparation_intents=(
-                        BiogenicUpgradeIntent(
-                            actor=actor,
-                            source_ref=source_ref,
-                            distribution=((target_refs[0], 3),),
-                        ),
+                    intent=BiogenicUpgradeIntent(
+                        actor=actor,
+                        source_ref=source_ref,
+                        distribution=((target_refs[0], 3),),
                     ),
-                    auto_continue=AutoContinue(reason="biogenic_upgrade_single_target"),
+                    reason="biogenic_upgrade_single_target",
                 )
             if len(target_refs) == 3:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(effect),
-                    preparation_intents=(
-                        BiogenicUpgradeIntent(
-                            actor=actor,
-                            source_ref=source_ref,
-                            distribution=((target_refs[0], 1), (target_refs[1], 1), (target_refs[2], 1)),
-                        ),
+                    intent=BiogenicUpgradeIntent(
+                        actor=actor,
+                        source_ref=source_ref,
+                        distribution=((target_refs[0], 1), (target_refs[1], 1), (target_refs[2], 1)),
                     ),
-                    auto_continue=AutoContinue(reason="biogenic_upgrade_three_targets"),
+                    reason="biogenic_upgrade_three_targets",
                 )
             next_effect = FrozenMap(
                 {
@@ -468,21 +442,17 @@ class BiogenicUpgradeChoiceHandler:
                     "_target_refs": target_refs,
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="biogenic_upgrade_choose_two_target_split",
-                    prepend_effects=(next_effect,),
-                ),
+                reason="biogenic_upgrade_choose_two_target_split",
+                prepend_effects=(next_effect,),
             )
 
         legal_creatures = battlefield_creature_refs(context)
         if not legal_creatures:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="biogenic_upgrade_no_legal_creatures"),
+                reason="biogenic_upgrade_no_legal_creatures",
             )
 
         max_targets = min(3, len(legal_creatures))
@@ -494,28 +464,24 @@ class BiogenicUpgradeChoiceHandler:
                 "_legal_creatures": legal_creatures,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{BIOGENIC_UPGRADE_NAME}: Choose 1, 2, or 3 target creatures "
-                    "to receive and double +1/+1 counters."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_refs",
-                    legal_refs=legal_creatures,
-                    zones=("battlefield",),
-                    visibility="public",
-                    minimum=1,
-                    maximum=max_targets,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": BIOGENIC_UPGRADE_NAME,
-                        "source_ref": source_ref,
-                        "legal_creatures": legal_creatures,
-                        "total_counters": BIOGENIC_TOTAL_COUNTERS,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{BIOGENIC_UPGRADE_NAME}: Choose 1, 2, or 3 target creatures "
+                "to receive and double +1/+1 counters."
+            ),
+            choice=ObjectChoice(
+                field_name="target_refs",
+                legal_refs=legal_creatures,
+                zones=("battlefield",),
+                maximum=max_targets,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": BIOGENIC_UPGRADE_NAME,
+                    "source_ref": source_ref,
+                    "legal_creatures": legal_creatures,
+                    "total_counters": BIOGENIC_TOTAL_COUNTERS,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -546,25 +512,21 @@ class BiogenicUpgradeChoiceHandler:
         if "distribution" in response and response["distribution"] is not None:
             distribution = _parse_distribution_input(response["distribution"], target_refs)
             assert distribution is not None
-            return SemanticChoiceCompletion(
-                intents=(
-                    BiogenicUpgradeIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        distribution=distribution,
-                    ),
+            return intent_completion(
+                intent=BiogenicUpgradeIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    distribution=distribution,
                 ),
             )
 
         if len(target_refs) == 1:
             distribution = ((target_refs[0], 3),)
-            return SemanticChoiceCompletion(
-                intents=(
-                    BiogenicUpgradeIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        distribution=distribution,
-                    ),
+            return intent_completion(
+                intent=BiogenicUpgradeIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    distribution=distribution,
                 ),
             )
         if len(target_refs) == 3:
@@ -573,13 +535,11 @@ class BiogenicUpgradeChoiceHandler:
                 (target_refs[1], 1),
                 (target_refs[2], 1),
             )
-            return SemanticChoiceCompletion(
-                intents=(
-                    BiogenicUpgradeIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        distribution=distribution,
-                    ),
+            return intent_completion(
+                intent=BiogenicUpgradeIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    distribution=distribution,
                 ),
             )
 
@@ -645,24 +605,22 @@ class BiogenicUpgradeDistributionChoiceHandler:
                 "_target_refs": target_refs,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{BIOGENIC_UPGRADE_NAME}: Choose how to distribute three +1/+1 counters "
-                    f"between {target_refs[0]} and {target_refs[1]}."
-                ),
-                choice=ScalarChoice(
-                    field_name="split",
-                    legal_values=BIOGENIC_DIST_OPTIONS,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": BIOGENIC_UPGRADE_NAME,
-                        "source_ref": source_ref,
-                        "target_refs": target_refs,
-                        "options": BIOGENIC_DIST_OPTIONS,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{BIOGENIC_UPGRADE_NAME}: Choose how to distribute three +1/+1 counters "
+                f"between {target_refs[0]} and {target_refs[1]}."
+            ),
+            choice=ScalarChoice(
+                field_name="split",
+                legal_values=BIOGENIC_DIST_OPTIONS,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": BIOGENIC_UPGRADE_NAME,
+                    "source_ref": source_ref,
+                    "target_refs": target_refs,
+                    "options": BIOGENIC_DIST_OPTIONS,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -687,13 +645,11 @@ class BiogenicUpgradeDistributionChoiceHandler:
             )
         actor = str(continuation["_actor"])
         source_ref = str(continuation["_source_ref"])
-        return SemanticChoiceCompletion(
-            intents=(
-                BiogenicUpgradeIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    distribution=distribution,
-                ),
+        return intent_completion(
+            intent=BiogenicUpgradeIntent(
+                actor=actor,
+                source_ref=source_ref,
+                distribution=distribution,
             ),
         )
 
@@ -707,31 +663,7 @@ P2_B4_06_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b4_52_choices ===
-def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
 
 
 def _extract_mode(response: Any) -> str:
@@ -821,8 +753,7 @@ class MarathEtbCountersChoiceHandler:
             mana_spent=mana_spent,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": MARATH_ETB_OP,
@@ -832,11 +763,8 @@ class MarathEtbCountersChoiceHandler:
                     "mana_spent": mana_spent,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="deterministic_etb_counters",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="deterministic_etb_counters",
         )
 
     def complete(
@@ -853,16 +781,13 @@ class MarathEtbCountersChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         mana_spent = _resolve_mana_spent(effect, context, source_ref)
         turn_seq = _current_turn_sequence(context)
-        return SemanticChoiceCompletion(
-            intents=(
-                MarathEtbCountersIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    mana_spent=mana_spent,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=MarathEtbCountersIntent(
+                actor=actor,
+                source_ref=source_ref,
+                mana_spent=mana_spent,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -965,7 +890,6 @@ class MarathActivatedChoiceHandler:
                         "pay_mana_from_pool": pay_mana_from_pool,
                     }
                 ),
-                auto_continue=None,
             )
 
         mode = _extract_mode(raw_mode)
@@ -980,8 +904,7 @@ class MarathActivatedChoiceHandler:
                 pay_mana_from_pool=pay_mana_from_pool,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": MARATH_ACT_OP,
@@ -995,11 +918,8 @@ class MarathActivatedChoiceHandler:
                         "pay_mana_from_pool": pay_mana_from_pool,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="token_mode_no_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="token_mode_no_target",
             )
 
         legal = (
@@ -1023,8 +943,7 @@ class MarathActivatedChoiceHandler:
                 pay_mana_from_pool=pay_mana_from_pool,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": MARATH_ACT_OP,
@@ -1038,11 +957,8 @@ class MarathActivatedChoiceHandler:
                         "pay_mana_from_pool": pay_mana_from_pool,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         prompt = (
@@ -1056,9 +972,6 @@ class MarathActivatedChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",) if mode == "counters" else ("battlefield", "players"),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1085,7 +998,6 @@ class MarathActivatedChoiceHandler:
                     "pay_mana_from_pool": pay_mana_from_pool,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1112,7 +1024,6 @@ class MarathActivatedChoiceHandler:
             target_ref = _extract_optional_ref(response, "target_ref") if mode != "token" else None
             if mode != "token" and target_ref is None:
                 return SemanticChoiceCompletion(
-                    intents=(),
                     prepend_effects=(
                         FrozenMap(
                             {
@@ -1143,20 +1054,17 @@ class MarathActivatedChoiceHandler:
                     f"Illegal target for {MARATH_NAME} ({mode}): {target_ref}"
                 )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                MarathActivatedIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    mode=mode,
-                    x_value=x_value,
-                    target_ref=target_ref,
-                    cost_already_paid=cost_already_paid,
-                    pay_mana_from_pool=pay_mana_from_pool,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=MarathActivatedIntent(
+                actor=actor,
+                source_ref=source_ref,
+                mode=mode,
+                x_value=x_value,
+                target_ref=target_ref,
+                cost_already_paid=cost_already_paid,
+                pay_mana_from_pool=pay_mana_from_pool,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1239,8 +1147,7 @@ class MayaelActivatedChoiceHandler:
                 pay_mana_from_pool=pay_mana_from_pool,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": MAYAEL_OP,
@@ -1253,11 +1160,8 @@ class MayaelActivatedChoiceHandler:
                         "pay_mana_from_pool": pay_mana_from_pool,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_mayael_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_mayael_choice",
             )
 
         if not eligible_refs:
@@ -1270,8 +1174,7 @@ class MayaelActivatedChoiceHandler:
                 pay_mana_from_pool=pay_mana_from_pool,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": MAYAEL_OP,
@@ -1284,11 +1187,8 @@ class MayaelActivatedChoiceHandler:
                         "pay_mana_from_pool": pay_mana_from_pool,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_eligible_power5_creatures",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_eligible_power5_creatures",
             )
 
         request = SemanticChoiceRequest(
@@ -1301,8 +1201,6 @@ class MayaelActivatedChoiceHandler:
                 legal_refs=eligible_refs,
                 zones=("library",),
                 minimum=0,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1327,7 +1225,6 @@ class MayaelActivatedChoiceHandler:
                     "pay_mana_from_pool": pay_mana_from_pool,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1356,19 +1253,16 @@ class MayaelActivatedChoiceHandler:
             if isinstance(raw_bottom, (list, tuple)):
                 bottom_order = tuple(str(x) for x in raw_bottom if x)
         turn_seq = _current_turn_sequence(context)
-        return SemanticChoiceCompletion(
-            intents=(
-                MayaelActivatedIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    chosen_ref=chosen_ref,
-                    bottom_order=bottom_order,
-                    cost_already_paid=cost_already_paid,
-                    pay_mana_from_pool=pay_mana_from_pool,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=MayaelActivatedIntent(
+                actor=actor,
+                source_ref=source_ref,
+                chosen_ref=chosen_ref,
+                bottom_order=bottom_order,
+                cost_already_paid=cost_already_paid,
+                pay_mana_from_pool=pay_mana_from_pool,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 

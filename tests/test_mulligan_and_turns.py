@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
@@ -128,14 +129,13 @@ class MulliganAndTurnTests(unittest.TestCase):
         for seat in "CD":
             packet = session.packet(f"pilot:{seat}")
             card = packet["decision"]["ctx"]["hand"][0]["id"]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "action_id": "bottom",
                     "card_ids": [card],
                 },
             )
-            self.assertTrue(result.ok, result.summary)
 
         self.assertEqual(6, len(session.state.players["C"].zones["hand"]))
         self.assertEqual(6, len(session.state.players["D"].zones["hand"]))
@@ -151,8 +151,7 @@ class MulliganAndTurnTests(unittest.TestCase):
             session.act(f"pilot:{seat}", {"a": "keep"})
         packet = session.packet("pilot:A")
         self.assertTrue(packet["decision"]["ctx"]["signals"]["functional_baseline"])
-        rejected = session.act("pilot:A", {"a": "mulligan"})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"a": "mulligan"})
         self.assertIn("functional baseline", rejected.summary)
         accepted = session.act("pilot:A", {"a": "mulligan", "override_reason": "No access to a commander color and no turn-two plan"})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -285,8 +284,7 @@ class SerumPowderTests(unittest.TestCase):
         )
 
     def _act(self, session, seat, action, **fields):
-        result = session.act("pilot:" + seat, {"action_id": action, **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, {"action_id": action, **fields})
 
     def _assert_replay(self, session):
         from pathlib import Path

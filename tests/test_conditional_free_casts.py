@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -132,8 +133,7 @@ class ConditionalFreeCastRuntimeTests(unittest.TestCase):
 
     def reject(self,s,command,seat='A'):
         before=authoritative_state_hash(s.state)
-        result=s.act('pilot:'+seat,command)
-        self.assertFalse(result.ok,result.summary)
+        result = scenario.rejected_action(self, s.act, 'pilot:'+seat,command)
         self.assertEqual(before,authoritative_state_hash(s.state))
 
     def cast(self,s,card,targets=(),*,seat='A',payment=None,cost_option=None):
@@ -151,8 +151,7 @@ class ConditionalFreeCastRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(option,source.printed_name)
         command={'action_id':row['id'],'cost_option':option['id'],'targets':list(targets),'pay':'auto'}
         self.reject(s,command,'D' if seat!='D' else 'C')
-        accepted=s.act('pilot:'+seat,command)
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:'+seat,command)
 
     def lands(self,s,name,seat='A'):
         own,opponent=LAND_PAIRS[name]
@@ -281,8 +280,7 @@ class ConditionalFreeCastRuntimeTests(unittest.TestCase):
         response=self.add(s.engine,'Boomerang',seat='B',zone='hand')
         other=self.add(s.engine,'Rushwood Legate',zone='hand',ref='offturn-free-legate')
         private=self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s,actor='A',active='B',mana={'C':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='A', active='B', mana={'C':1})
         self.assertFalse(any(r['id']=='cast:'+other.ref for r in self.actions(s)))
         self.prepare(s,mana={'C':1});s.state.players['B'].mana_pool.update({'U':2,'C':1});self.checkpoint(s)
         option=next(r for r in self.offer(s,source)['cost_options'] if r['id'].startswith('plain-alternative-'))

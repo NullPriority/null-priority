@@ -1,5 +1,6 @@
 """Actual movement from an opponent and scoped blocking after a counter placement."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_fixed_one_counter_movement as movement_fixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -32,29 +34,23 @@ class RikkuCounterGuardianTests(InheritedNativeFixture, unittest.TestCase):
     reject = movement_fixture.FixedOneCounterMovementTests.reject
     activate = movement_fixture.FixedOneCounterMovementTests.activate
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "rikku-guardian.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/rikku-counter-guardian-cards.json",
-            ROOT / "tests/fixtures/fixed-one-counter-movement-cards.json",
-            ROOT / "tests/fixtures/counter-placement-event-cards.json",
-            ROOT / "tests/fixtures/attached-counter-prohibition-cards.json",
-            ROOT / "tests/fixtures/fixed-direct-phasing-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Rikku", [DeckEntry(commander, 1, "commander"),
-            DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="rikku-guardian.sqlite3",
+        sources=(
+            "rikku-counter-guardian-cards.json",
+            "fixed-one-counter-movement-cards.json",
+            "counter-placement-event-cards.json",
+            "attached-counter-prohibition-cards.json",
+            "fixed-direct-phasing-cards.json",
+        ),
+        deck_name="Rikku",
+    )
 
     def start(self, game, *cards, active="A"):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active=active)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active=active)
 
     def live(self, game, card):
         return game.state.cards[card.object_id]

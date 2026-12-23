@@ -23,6 +23,7 @@ Covers:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 from pathlib import Path
@@ -276,9 +277,7 @@ class RegisteredDoctorTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Grizzly Bears", seat="A", ref="other")
         angel = self.add(game.engine, "Serra Angel", seat="B", ref="angel")
         plans = [self.add(game.engine, "Contentious Plan", zone="hand", ref=f"plan-{i}") for i in (1, 2)]
-        self.assert_closed(game, saga)
-        self.prepare(game, mana={"C": 4, "G": 1, "W": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, saga, mana={"C": 4, "G": 1, "W": 1, "U": 2})
         self.cast(game, "A", saga)
         for chapter in (1, 2, 3):
             self.assertEqual("semantic.target", self.resolve(game).kind)
@@ -315,9 +314,7 @@ class RegisteredDoctorTests(InheritedNativeFixture, unittest.TestCase):
         idle.tapped = True
         attacker = self.add(game.engine, "Grizzly Bears", ref="attacker")
         attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "U": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "U": 1, "W": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(attacker, "B")])
@@ -340,9 +337,7 @@ class RegisteredDoctorTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Island", zone="library", ref=f"private-draw-{i}")
             legends.append(self.add(game.engine, "Isamaru, Hound of Konda", zone="library", ref=f"legend-{i}"))
         self.add(game.engine, "Forest", zone="library", ref="bottom-me")
-        self.assert_closed(game, saga)
-        self.prepare(game, mana={"C": 6, "U": 3, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, saga, mana={"C": 6, "U": 3, "R": 1, "W": 1})
         self.cast(game, "A", saga)
         for chapter, plan in enumerate(plans, 1):
             self.assertIsNone(self.resolve(game))

@@ -1,3 +1,4 @@
+import native_database_fixture as native_fixture
 import json
 import tempfile
 import unittest
@@ -35,10 +36,7 @@ class BeaconTests(InheritedNativeFixture, unittest.TestCase):
             path.write_text(json.dumps(data), encoding='utf-8')
             paths.append(path)
         build_fixture_database(paths, folder / 'test.db')
-        cls.db = CardDatabase(folder / 'test.db')
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Beacon', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+        native_fixture.finish_native_database(cls, folder / 'test.db', deck_name='Beacon', land='Generic Bound Plains')
 
     def test_closed_pair(self):
         card = self.db.lookup('Arcane Lighthouse', fuzzy=False)

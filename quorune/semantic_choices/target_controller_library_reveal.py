@@ -12,6 +12,7 @@ from ..rules.target_controller_library_reveal import (
 )
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 _FIELDS = {"op", "schema_version", "player", "spell_controller", "target_ref", "target_identity", "target_types"}
 _RULES = ("110.4a", "303.4f", "303.4g", "400.7", "401.4", "608.2b", "608.2c", "608.2h", "609.3", "701.8", "701.20a")
@@ -55,12 +56,12 @@ class TargetControllerLibraryRevealHandler:
         types = _subject_types(effect, context)
         actor = context.actor
         if actor not in context.query.active_seats:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("The player left."))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason="The player left.")
         predicates = tuple(ObjectQuerySpec(zones=("library",), types_all=(kind,), types_any=types)
                            for kind in sorted(PERMANENT_CARD_TYPES)) if types else ()
         rows, selected = read_reveal_until_prefix(context.query, player=actor, predicates=predicates, stop_count=1)
         if not rows:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("The library is empty."))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason="The library is empty.")
         looked = tuple(LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref) for row in rows)
         movement = FrozenMap({
             "op": PARTITION_OPERATION, "schema_version": 1, "player": actor,
@@ -71,9 +72,11 @@ class TargetControllerLibraryRevealHandler:
             actor=actor, player=actor, viewer=actor, refs_top_first=tuple(row.ref for row in looked),
             reason=context.stack_label, public=True, announce_public_prefix=True,
         )
-        return SemanticChoicePreparation(
-            None, FrozenMap(effect), preparation_intents=(reveal,),
-            auto_continue=AutoContinue("Place the matching card and randomly bottom the rest.", prepend_effects=(movement,)),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=reveal,
+            reason="Place the matching card and randomly bottom the rest.",
+            prepend_effects=(movement,),
         )
 
     def complete(self, continuation, response, query):

@@ -19,6 +19,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _blight_count(context) -> int:
@@ -69,23 +70,19 @@ class BlightPunisherDispatchHandler:
             if seat != context.stack_controller and seat in context.query.active_seats
         ]
         if rounds <= 0 or not opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No blight counters or active opponents remain."),
+                reason="No blight counters or active opponents remain.",
             )
         steps = tuple(
             FrozenMap({"op": BLIGHT_PUNISHER_STEP_OP, "schema_version": 1, "player": seat})
             for _ in range(rounds)
             for seat in opponents
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(
-                reason="Resolve blight punisher choices once per blight counter in APNAP order.",
-                prepend_effects=steps,
-            ),
+            reason="Resolve blight punisher choices once per blight counter in APNAP order.",
+            prepend_effects=steps,
         )
 
     def complete(self, continuation, response, query):
@@ -119,10 +116,9 @@ class BlightPunisherOpponentChoiceHandler:
             raise SemanticChoiceError("Blight punisher opponent choice is malformed")
         player = effect["player"]
         if player not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Opponent is no longer active."),
+                reason="Opponent is no longer active.",
             )
         options = ["lose_life"]
         if _nonland_permanents(context.query, player):
@@ -130,25 +126,20 @@ class BlightPunisherOpponentChoiceHandler:
         if _hand_card_refs(context.query, player):
             options.append("discard")
         if len(options) == 1:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="Opponent has no nonland permanent to sacrifice or card to discard; loses 4 life.",
-                    prepend_effects=(FrozenMap({"op": "life", "player": player, "delta": -4}),),
-                ),
+                reason="Opponent has no nonland permanent to sacrifice or card to discard; loses 4 life.",
+                prepend_effects=(FrozenMap({"op": "life", "player": player, "delta": -4}),),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Lose 4 life unless you sacrifice a nonland permanent or discard a card.",
-                choice=ScalarChoice("choice", legal_values=tuple(options)),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "operation": BLIGHT_PUNISHER_STEP_OP,
-                    "player": player,
-                    "options": options,
-                }),
-            ),
+        return requested_preparation(
+            prompt="Lose 4 life unless you sacrifice a nonland permanent or discard a card.",
+            choice=ScalarChoice("choice", legal_values=tuple(options)),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "operation": BLIGHT_PUNISHER_STEP_OP,
+                "player": player,
+                "options": options,
+            }),
             continuation_effect=FrozenMap(effect),
         )
 

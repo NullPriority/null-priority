@@ -26,16 +26,12 @@ def etb_mana_spent_return_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blockers = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=line,
-            span=span,
-            reason="ETB mana-spent graveyard return requires its dedicated capability",
-            blockers=gate.blockers,
-        ),
-    ) if gate.blockers else ()
+    blockers = gate.blocked_residuals(
+        residuals,
+        text=line,
+        span=span,
+        reason="ETB mana-spent graveyard return requires its dedicated capability",
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id,
@@ -53,8 +49,5 @@ def etb_mana_spent_return_node(
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities", "cr-115-targets", "cr-400-7-object-identity"),
         residual_ids=blockers,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

@@ -256,18 +256,12 @@ def fixed_cast_lifecycle_keyword_node(
                 capability_profile=capability_profile,
             )
             residual_ids = (
-                (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=line,
-                        span=span,
-                        reason="Variable Suspend X lacks trusted capability closure",
-                        blockers=gate.blockers,
-                    ),
+                gate.blocked_residuals(
+                    residuals,
+                    text=line,
+                    span=span,
+                    reason="Variable Suspend X lacks trusted capability closure",
                 )
-                if gate.blockers
-                else ()
             )
             return OracleNode(
                 node_id=node_id,
@@ -290,16 +284,7 @@ def fixed_cast_lifecycle_keyword_node(
                 ),
                 mechanics=mechanics,
                 residual_ids=residual_ids,
-                capability_dependencies=gate.capabilities,
-                capability_closure=(
-                    gate.closure.reachable if gate.closure is not None else ()
-                ),
-                capability_profile=(
-                    gate.closure.profile if gate.closure is not None else None
-                ),
-                capability_fingerprint=(
-                    gate.closure.fingerprint if gate.closure is not None else None
-                ),
+                **gate.node_capabilities(closure_is_not_none=True),
             )
     if spec is None:
         return _residual_lifecycle_node(
@@ -375,18 +360,12 @@ def fixed_cast_lifecycle_keyword_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason="Fixed casting lifecycle lacks trusted capability closure",
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason="Fixed casting lifecycle lacks trusted capability closure",
         )
-        if gate.blockers
-        else ()
     )
     coverage = (*_lifecycle_runtime_coverage(spec), CURRENT_ABILITY_FRAGMENT_COVERAGE)
     return OracleNode(
@@ -409,16 +388,7 @@ def fixed_cast_lifecycle_keyword_node(
         runtime_coverage=coverage,
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

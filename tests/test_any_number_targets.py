@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -489,8 +490,7 @@ class SelectedPlayerResultRuntimeTests(unittest.TestCase):
                 bodies = [self.add(session.engine, "Generic Bound Body", seat=seat, ref=f"singularity-{seat}")
                           for seat in "ABD"]
                 tops = self._library(session, "D", 5)
-                self.prepare(session, mana={"C": 3, "U": 1, "B": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 3, "U": 1, "B": 2})
                 self._cast_selected(session, spell, targets)
                 if targets:
                     self._pass_until(session, lambda: session.pending_principals() == ["pilot:C"])
@@ -520,8 +520,7 @@ class SelectedPlayerResultRuntimeTests(unittest.TestCase):
         legend = self.add(session.engine, "Generic Bound Commander", zone="hand", ref="tinybones-legend")
         hidden = self.add(session.engine, "Generic Bound Growth", seat="B", zone="hand",
                           ref="tinybones-private-hand")
-        self.prepare(session, mana={"W": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 1, "B": 1})
         self._cast_selected(session, source, ())
         self.assertEqual("semantic.target", self.resolve(session).kind)
         self.reject(session, {"action_id": "choose", "targets": ["B", "B"]})
@@ -552,8 +551,7 @@ class SelectedPlayerResultRuntimeTests(unittest.TestCase):
     def test_hunters_feast_changes_only_selected_players_and_replays(self):
         session = self.session(729120)
         source = self.add(session.engine, "Hunters' Feast", zone="hand")
-        self.prepare(session, mana={"C": 3, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "G": 1})
         self._cast_selected(session, source, ("B", "D"))
         self.assertIsNone(self.resolve(session))
         self.assertEqual([40, 46, 40, 46], [session.state.players[seat].life for seat in "ABCD"])
@@ -568,8 +566,7 @@ class SelectedPlayerResultRuntimeTests(unittest.TestCase):
         rival.counters["loyalty"] = 4
         response = self.add(session.engine, "Murder", seat="C", zone="hand")
         session.state.players["C"].mana_pool.update({"C": 1, "B": 2})
-        self.prepare(session, mana={"W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 1})
         self._cast_selected(session, source, ("D", "B"))
         self._pass_until(session, lambda: session.pending_principals() == ["pilot:C"])
         self._act(session, "C", {"action_id": f"cast:{response.ref}", "targets": [high.ref], "pay": "auto"})
@@ -587,8 +584,7 @@ class SelectedPlayerResultRuntimeTests(unittest.TestCase):
         for object_id in tuple(session.state.players["D"].zones["hand"])[2:]:
             session.engine.move_card(object_id, "library", reason="Bounded hand fixture", log=False, semantic_events=False)
         hands = {seat: tuple(session.state.players[seat].zones["hand"]) for seat in "BCD"}
-        self.prepare(session, mana={"C": 6, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 6, "B": 1})
         self._cast_selected(session, source, ("D", "B"))
         self.assertEqual("choice.apnap", self.resolve(session).kind)
         self.assertEqual(["pilot:B"], session.pending_principals())
@@ -623,8 +619,7 @@ class SelectedPlayerResultRuntimeTests(unittest.TestCase):
                 session = self.session(730120 + index)
                 source = self.add(session.engine, name, zone="hand")
                 self.add(session.engine, "Frost Lynx", seat="D")
-                self.prepare(session, mana=mana)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana=mana)
                 hand = tuple(session.state.players["D"].zones["hand"])
                 start = len(session.state.events)
                 self._cast_selected(session, source, ("D",))
@@ -638,8 +633,7 @@ class SelectedPlayerResultRuntimeTests(unittest.TestCase):
         session = self.session(730130)
         source = self.add(session.engine, "Jace, Memory Adept")
         source.counters["loyalty"] = 8
-        self.prepare(session, mana={})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={})
         self.assertTrue(self.binding(session, source)["strict_capability_ready"])
         libraries = {seat: len(session.state.players[seat].zones["library"]) for seat in "ABCD"}
         top = session.state.cards[session.state.players["B"].zones["library"][-1]].ref

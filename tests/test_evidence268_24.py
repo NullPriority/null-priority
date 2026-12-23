@@ -1,5 +1,6 @@
 """Resolution and payment boundaries for CR 702.95c, 107a, 108a-b and 110b."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 import test_fixed_counter_keyword_activations as counters
@@ -117,13 +118,11 @@ class KeywordResolutionTests(unittest.TestCase):
             other = f.add(engine, "Generic Bound Body", ref="other-sacrifice")
             identity = other.logical_object_id
             action = f.ready(game, source, {"B": 1, "C": 2})
-            result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
             for _ in range(12):
                 if game.state.cards[source.object_id].zone == "battlefield":
                     break
-                result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
             self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
             trigger, = game.state.stack
             engine._move_cards_simultaneously(
@@ -134,8 +133,7 @@ class KeywordResolutionTests(unittest.TestCase):
             self.assertIn(identity, [e.object_incarnation for e in engine._current_turn_history("permanent_sacrificed")])
             f.checkpoint(game)
             self.assertEqual("semantic.choice", f.resolve(game).kind)
-            result = game.act("pilot:A", {"action_id": "choose", "cards": []})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": []})
             self.assertIsNone(f.resolve(game))
             self.assertFalse(game.state.stack)
             self.assertFalse(any(event.code == "exploit.complete" for event in game.state.events))

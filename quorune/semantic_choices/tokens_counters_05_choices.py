@@ -32,6 +32,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
 from ..semantic_runtime.tokens_counters_01_runtime import (
     CURSE_OF_FENRIC_CH1_HANDLER_ID,
@@ -132,9 +133,10 @@ class XolatoyacFloodChoiceHandler:
             actor=player, stack_ref=context.stack_ref, target_ref=ref,
             expected_logical_object_id=row.logical_object_id, counter=counter, reason=context.stack_label,
         )
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
-            auto_continue=AutoContinue(reason="Apply the flood counter to the announced land."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=intent,
+            reason="Apply the flood counter to the announced land.",
         )
 
     def complete(self, continuation, response, query):
@@ -172,25 +174,22 @@ class BlinkShuffleInvestigateChoiceHandler:
             raise SemanticChoiceError("Blink chapter I/III effect is malformed")
         candidates = _eligible_battlefield_targets(context.query, player, "creature")
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No legal creature target to shuffle into its owner's library."),
+                reason="No legal creature target to shuffle into its owner's library.",
             )
         legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose target creature. Its owner shuffles it into their library, then investigates.",
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({}),
+        return requested_preparation(
+            prompt="Choose target creature. Its owner shuffles it into their library, then investigates.",
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
             ),
+            public_context=FrozenMap({}),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
 
@@ -232,7 +231,7 @@ class BlinkShuffleInvestigateChoiceHandler:
             expected_logical_object_id=expected_logical,
             reason=_reason(continuation, "Blink"),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,12 +263,10 @@ class CrisisOfConscienceModeChoiceHandler:
             or player not in context.query.active_seats
         ):
             raise SemanticChoiceError("Crisis of Conscience effect is malformed")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose one — Destroy all tokens; or destroy all nonland, nontoken permanents.",
-                choice=ScalarChoice("mode", legal_values=CRISIS_MODES),
-                public_context=FrozenMap({"modes": CRISIS_MODES}),
-            ),
+        return requested_preparation(
+            prompt="Choose one — Destroy all tokens; or destroy all nonland, nontoken permanents.",
+            choice=ScalarChoice("mode", legal_values=CRISIS_MODES),
+            public_context=FrozenMap({"modes": CRISIS_MODES}),
             continuation_effect=FrozenMap({
                 "op": CRISIS_MODE_OP,
                 "p2_b2_10_version": 1,
@@ -297,7 +294,7 @@ class CrisisOfConscienceModeChoiceHandler:
             mode=mode,
             reason=_reason(continuation, "Crisis of Conscience"),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B2_10_CHOICE_HANDLERS = (
@@ -356,9 +353,10 @@ class _AnnouncedChapter:
                 **args, mutant_ref=mutant.ref, mutant_logical_object_id=mutant.logical_object_id,
                 fenric_ref=fenric.ref, fenric_logical_object_id=fenric.logical_object_id,
             ),)
-        return SemanticChoicePreparation(
-            None, FrozenMap(effect), preparation_intents=intents,
-            auto_continue=AutoContinue(reason="Resolve the chapter using its announced targets."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason="Resolve the chapter using its announced targets.",
         )
 
     def complete(self, continuation, response, query):
@@ -433,32 +431,28 @@ class DayOfTheDoctorCh4ChoiceHandler:
         step = str(effect.get("_step") or ("doctors" if doctors else "confirm"))
         if step == "confirm":
             chosen = list(effect.get("_chosen_doctors") or ())
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{DAY_OF_DOCTOR_NAME} (IV): You may exile all other creatures. "
-                        f"If you do, {DAY_OF_DOCTOR_NAME} deals 13 damage to you."
-                    ),
-                    choice=ScalarChoice("exile_others", legal_values=("yes", "no")),
-                    public_context=FrozenMap({"chapter": 4, "step": "confirm", "chosen_doctors": len(chosen)}),
+            return requested_preparation(
+                prompt=(
+                    f"{DAY_OF_DOCTOR_NAME} (IV): You may exile all other creatures. "
+                    f"If you do, {DAY_OF_DOCTOR_NAME} deals 13 damage to you."
                 ),
+                choice=ScalarChoice("exile_others", legal_values=("yes", "no")),
+                public_context=FrozenMap({"chapter": 4, "step": "confirm", "chosen_doctors": len(chosen)}),
                 continuation_effect=FrozenMap({**dict(effect), "_step": "confirm", "_chosen_doctors": chosen}),
             )
 
         legal_refs = tuple(sorted(doctors))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{DAY_OF_DOCTOR_NAME} (IV): Choose up to three Doctors.",
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=min(3, len(legal_refs)),
-                    optional=True,
-                ),
-                public_context=FrozenMap({"chapter": 4, "step": "doctors"}),
+        return requested_preparation(
+            prompt=f"{DAY_OF_DOCTOR_NAME} (IV): Choose up to three Doctors.",
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("battlefield",),
+                minimum=0,
+                maximum=min(3, len(legal_refs)),
+                optional=True,
             ),
+            public_context=FrozenMap({"chapter": 4, "step": "doctors"}),
             continuation_effect=FrozenMap({**dict(effect), "_step": "doctors"}),
         )
 
@@ -513,7 +507,7 @@ class DayOfTheDoctorCh4ChoiceHandler:
             source_logical_object_id=str(effect.get("_source_logical_object_id") or ""),
             reason=_label(continuation, DAY_OF_DOCTOR_NAME),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # === p2_b4_57_choices ===
@@ -668,14 +662,10 @@ class AllianceOfArmsChoiceHandler:
                 enforce_mana_pool=enforce_pool,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_join_forces_payments",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_join_forces_payments",
             )
 
         raw_order = effect.get("join_forces_order")
@@ -693,14 +683,10 @@ class AllianceOfArmsChoiceHandler:
                 enforce_mana_pool=enforce_pool,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_in_game_players",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_in_game_players",
             )
 
         idx = int(effect.get("join_forces_index", 0) or 0)
@@ -714,14 +700,10 @@ class AllianceOfArmsChoiceHandler:
                 enforce_mana_pool=enforce_pool,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="join_forces_complete",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="join_forces_complete",
             )
 
         paying_player = order[idx]
@@ -776,8 +758,6 @@ class AllianceOfArmsChoiceHandler:
                     "enforce_mana_pool": enforce_pool,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -818,7 +798,6 @@ class AllianceOfArmsChoiceHandler:
                 }
             )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(next_effect,),
             )
 
@@ -830,9 +809,8 @@ class AllianceOfArmsChoiceHandler:
             enforce_mana_pool=enforce_pool,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -921,14 +899,10 @@ class DeathMutationChoiceHandler:
                 target_object_id=target_oid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_death_mutation_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_death_mutation_target",
             )
 
         legal = legal_targets_for_death_mutation(context, actor)
@@ -941,23 +915,16 @@ class DeathMutationChoiceHandler:
                 target_object_id="",
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_nonblack_creatures",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_nonblack_creatures",
             )
 
         choice = ObjectChoice(
             field_name="target_ref",
             legal_refs=legal,
             zones=("battlefield",),
-            minimum=1,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -985,8 +952,6 @@ class DeathMutationChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -1020,9 +985,8 @@ class DeathMutationChoiceHandler:
             target_object_id=target_oid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

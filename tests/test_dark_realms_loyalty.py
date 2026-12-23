@@ -1,5 +1,7 @@
 """Native subtype search, resolution sign choice and ongoing emblem mana."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import os
@@ -34,19 +36,14 @@ class DarkRealmsLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_DARK_REALMS_TEST_FIXTURE",
                                       ROOT / "tests/fixtures/dark-realms-loyalty-cards.json"))
         build_fixture_database([fixture], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Swamp loyalty", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-                                  [commander])
+        native_fixture.finish_native_database(cls, db, deck_name='Swamp loyalty')
 
     def begin(self, game, source, loyalty, *strict):
         source.counters["loyalty"] = loyalty
         game.state.config.semantic_policy = "trusted_only"
         for card in (source, *strict):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 0})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 0})
 
     def act(self, game, seat, command, *, accepted=True):
         before = authoritative_state_hash(game.state)

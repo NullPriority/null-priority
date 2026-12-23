@@ -36,11 +36,10 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        blocked = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
+        blocked = gate.blocked_residuals(
+            residuals, text=line, span=span,
             reason="ETB discard-two draw-two nonland Elementals requires its trigger capability",
-            blockers=gate.blockers,
-        ),) if gate.blockers else ()
+        )
         closure = gate.closure
         return OracleNode(
             node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -59,11 +58,10 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        blocked = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
+        blocked = gate.blocked_residuals(
+            residuals, text=line, span=span,
             reason="Minus-counter death draw/drain requires its LKI counter trigger capability",
-            blockers=gate.blockers,
-        ),) if gate.blockers else ()
+        )
         closure = gate.closure
         return OracleNode(
             node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -91,10 +89,10 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
     if template is not None:
         gate = explicit_capabilities_gate(dependencies,
             capability_registry=capability_registry, capability_profile=capability_profile)
-        blocked = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
-            reason="The result requires the dying source's last-known power", blockers=gate.blockers,
-        ),) if gate.blockers else ()
+        blocked = gate.blocked_residuals(
+            residuals, text=line, span=span,
+            reason="The result requires the dying source's last-known power",
+        )
         closure = gate.closure
         return OracleNode(
             node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -117,11 +115,10 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Departure counter placement and owner shuffle require their original target and effect owners",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",

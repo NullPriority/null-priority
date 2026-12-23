@@ -19,6 +19,7 @@ from ..semantic_runtime.tokens_counters_11_runtime import (
     is_creature_row,
     is_nonlegendary_creature_row,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -55,6 +56,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_mode_c8f0ab1d as _extract_mode
 from ..semantic_runtime.tokens_counters_nimble_pippin_runtime import (
     NIMBLE_HOBBIT_CAPABILITY,
@@ -196,25 +198,21 @@ class HorusHeresyChapter1ChoiceHandler:
                     "_candidates": tuple((ref, cand_lids[ref]) for ref in cand_refs),
                     "_selections": selections,
                 })
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=(
-                            f"The Horus Heresy (I): Choose up to one nonlegendary creature "
-                            f"controlled by {opp} to gain control of."
-                        ),
-                        choice=ObjectChoice(
-                            field_name="target_ref",
-                            legal_refs=cand_refs,
-                            zones=("battlefield",),
-                            minimum=0,
-                            maximum=1,
-                            visibility="public",
-                        ),
-                        public_context=FrozenMap({
-                            "actor": actor,
-                            "current_opponent": opp,
-                        }),
+                return requested_preparation(
+                    prompt=(
+                        f"The Horus Heresy (I): Choose up to one nonlegendary creature "
+                        f"controlled by {opp} to gain control of."
                     ),
+                    choice=ObjectChoice(
+                        field_name="target_ref",
+                        legal_refs=cand_refs,
+                        zones=("battlefield",),
+                        minimum=0,
+                    ),
+                    public_context=FrozenMap({
+                        "actor": actor,
+                        "current_opponent": opp,
+                    }),
                     continuation_effect=continuation,
                 )
             idx += 1
@@ -228,13 +226,10 @@ class HorusHeresyChapter1ChoiceHandler:
             "_remaining_opponents": (),
             "_selections": selections,
         })
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=final_effect,
-            auto_continue=AutoContinue(
-                reason="no_more_eligible_opponents",
-                prepend_effects=(final_effect,),
-            ),
+            reason="no_more_eligible_opponents",
+            prepend_effects=(final_effect,),
         )
 
     def complete(
@@ -325,24 +320,19 @@ class HorusHeresyChapter3ChoiceHandler:
                 "_candidates": creatures,
                 "_chosen_refs": chosen_refs,
             })
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"The Horus Heresy (III): {current_player}, choose a creature to be destroyed."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="creature_ref",
-                        legal_refs=creatures,
-                        zones=("battlefield",),
-                        minimum=1,
-                        maximum=1,
-                        visibility="public",
-                    ),
-                    public_context=FrozenMap({
-                        "actor": actor,
-                        "current_player": current_player,
-                    }),
+            return requested_preparation(
+                prompt=(
+                    f"The Horus Heresy (III): {current_player}, choose a creature to be destroyed."
                 ),
+                choice=ObjectChoice(
+                    field_name="creature_ref",
+                    legal_refs=creatures,
+                    zones=("battlefield",),
+                ),
+                public_context=FrozenMap({
+                    "actor": actor,
+                    "current_player": current_player,
+                }),
                 continuation_effect=continuation,
             )
 
@@ -354,13 +344,10 @@ class HorusHeresyChapter3ChoiceHandler:
             "_remaining_players": (),
             "_chosen_refs": chosen_refs,
         })
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=final_effect,
-            auto_continue=AutoContinue(
-                reason="all_players_chosen",
-                prepend_effects=(final_effect,),
-            ),
+            reason="all_players_chosen",
+            prepend_effects=(final_effect,),
         )
 
     def complete(
@@ -499,77 +486,66 @@ class LorthosAttacksChoiceHandler:
         target_refs = effect.get("target_refs")
 
         if pay_mana is False:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="declined_pay"),
+            return automatic_preparation(
+                reason="declined_pay",
                 continuation_effect=None,
             )
 
         if pay_mana is None:
             if available_mana_total(context, actor) < LORTHOS_MANA_COST:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="insufficient_mana"),
+                return automatic_preparation(
+                    reason="insufficient_mana",
                     continuation_effect=None,
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{LORTHOS_NAME}: You may pay {{{LORTHOS_MANA_COST}}}.",
-                    choice=ScalarChoice(
-                        field_name="pay_mana",
-                        legal_values=("yes", "no"),
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": LORTHOS_NAME,
-                            "source_ref": source_ref,
-                            "controller": actor,
-                            "mana_cost": LORTHOS_MANA_COST,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{LORTHOS_NAME}: You may pay {{{LORTHOS_MANA_COST}}}.",
+                choice=ScalarChoice(
+                    field_name="pay_mana",
+                    legal_values=("yes", "no"),
                 ),
-                auto_continue=None,
+                public_context=FrozenMap(
+                    {
+                        "card_name": LORTHOS_NAME,
+                        "source_ref": source_ref,
+                        "controller": actor,
+                        "mana_cost": LORTHOS_MANA_COST,
+                    }
+                ),
                 continuation_effect=FrozenMap({**effect, "_actor": actor, "_source_ref": source_ref}),
             )
 
         if pay_mana is True and target_refs is None:
             candidates = legal_permanent_refs(context)
             if not candidates:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_legal_targets"),
+                return automatic_preparation(
+                    reason="no_legal_targets",
                     continuation_effect=None,
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{LORTHOS_NAME}: Tap up to {LORTHOS_MAX_TARGETS} target permanents.",
-                    choice=ObjectChoice(
-                        field_name="target_refs",
-                        legal_refs=candidates,
-                        zones=("battlefield",),
-                        minimum=0,
-                        maximum=min(LORTHOS_MAX_TARGETS, len(candidates)),
-                        optional=True,
-                        distinct=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": LORTHOS_NAME,
-                            "source_ref": source_ref,
-                            "controller": actor,
-                            "pay_mana": True,
-                            "candidate_refs": list(candidates),
-                            "max_targets": LORTHOS_MAX_TARGETS,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=f"{LORTHOS_NAME}: Tap up to {LORTHOS_MAX_TARGETS} target permanents.",
+                choice=ObjectChoice(
+                    field_name="target_refs",
+                    legal_refs=candidates,
+                    zones=("battlefield",),
+                    minimum=0,
+                    maximum=min(LORTHOS_MAX_TARGETS, len(candidates)),
+                    optional=True,
                 ),
-                auto_continue=None,
+                public_context=FrozenMap(
+                    {
+                        "card_name": LORTHOS_NAME,
+                        "source_ref": source_ref,
+                        "controller": actor,
+                        "pay_mana": True,
+                        "candidate_refs": list(candidates),
+                        "max_targets": LORTHOS_MAX_TARGETS,
+                    }
+                ),
                 continuation_effect=FrozenMap({**effect, "_actor": actor, "_source_ref": source_ref, "pay_mana": True}),
             )
 
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="prepared_targets"),
+        return automatic_preparation(
+            reason="prepared_targets",
             continuation_effect=None,
         )
 
@@ -590,15 +566,13 @@ class LorthosAttacksChoiceHandler:
             pay_mana_val = _extract_bool(response)
 
         if not pay_mana_val:
-            return SemanticChoiceCompletion(
-                intents=(
-                    LorthosAttacksIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        pay_mana=False,
-                        target_refs=(),
-                    ),
-                )
+            return intent_completion(
+                intent=LorthosAttacksIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    pay_mana=False,
+                    target_refs=(),
+                ),
             )
 
         if available_mana_total(context, actor) < LORTHOS_MANA_COST:
@@ -613,15 +587,13 @@ class LorthosAttacksChoiceHandler:
             raw_targets = response
         target_refs = _extract_ref_tuple(raw_targets, legal_set)
 
-        return SemanticChoiceCompletion(
-            intents=(
-                LorthosAttacksIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    pay_mana=True,
-                    target_refs=target_refs,
-                ),
-            )
+        return intent_completion(
+            intent=LorthosAttacksIntent(
+                actor=actor,
+                source_ref=source_ref,
+                pay_mana=True,
+                target_refs=target_refs,
+            ),
         )
 
 
@@ -672,29 +644,25 @@ class PromiseOfPowerChoiceHandler:
 
         if entwined or mode in PROMISE_LEGAL_MODES:
             resolved_mode = PROMISE_MODE_BOTH if entwined else str(mode)
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason=f"mode_preselected:{resolved_mode}"),
+            return automatic_preparation(
+                reason=f"mode_preselected:{resolved_mode}",
                 continuation_effect=None,
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{PROMISE_NAME}: Choose one (or both if entwined).",
-                choice=ScalarChoice(
-                    field_name="mode",
-                    legal_values=PROMISE_LEGAL_MODES,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": PROMISE_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "entwined": False,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{PROMISE_NAME}: Choose one (or both if entwined).",
+            choice=ScalarChoice(
+                field_name="mode",
+                legal_values=PROMISE_LEGAL_MODES,
             ),
-            auto_continue=None,
+            public_context=FrozenMap(
+                {
+                    "card_name": PROMISE_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "entwined": False,
+                }
+            ),
             continuation_effect=FrozenMap({**effect, "_actor": actor, "_source_ref": source_ref}),
         )
 
@@ -718,15 +686,13 @@ class PromiseOfPowerChoiceHandler:
         if raw_mode not in PROMISE_LEGAL_MODES:
             raise SemanticChoiceError(f"Illegal mode {raw_mode!r} for {PROMISE_NAME}")
 
-        return SemanticChoiceCompletion(
-            intents=(
-                PromiseOfPowerIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    mode=PROMISE_MODE_BOTH if entwined else raw_mode,
-                    entwined=entwined,
-                ),
-            )
+        return intent_completion(
+            intent=PromiseOfPowerIntent(
+                actor=actor,
+                source_ref=source_ref,
+                mode=PROMISE_MODE_BOTH if entwined else raw_mode,
+                entwined=entwined,
+            ),
         )
 
 
@@ -781,12 +747,10 @@ class NimbleHobbitChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         options = legal_nimble_hobbit_options(host_or_query, controller)
         if len(options) <= 1:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_food_or_mana_to_pay"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_food_or_mana_to_pay",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{NIMBLE_HOBBIT_NAME}: You may sacrifice a Food or pay {{2}}{{W}}.",
             choice=ScalarChoice(
                 field_name="cost_choice",
@@ -800,10 +764,6 @@ class NimbleHobbitChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -821,14 +781,12 @@ class NimbleHobbitChoiceHandler:
         if raw_choice not in legal:
             raise SemanticChoiceError(f"Illegal Nimble Hobbit choice: {raw_choice}")
         if raw_choice == OPTION_DECLINE:
-            return SemanticChoiceCompletion(
-                intents=(
-                    NimbleHobbitCostIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        mode=OPTION_DECLINE,
-                    ),
-                )
+            return intent_completion(
+                intent=NimbleHobbitCostIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    mode=OPTION_DECLINE,
+                ),
             )
         if raw_choice == OPTION_PAY_MANA:
             cost_intent = NimbleHobbitCostIntent(
@@ -851,8 +809,8 @@ class NimbleHobbitChoiceHandler:
                 "source_ref": source_ref,
             }
         )
-        return SemanticChoiceCompletion(
-            intents=(cost_intent,),
+        return intent_completion(
+            intent=cost_intent,
             prepend_effects=(tap_effect,),
         )
 
@@ -876,18 +834,15 @@ class NimbleHobbitTapChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         if not opp_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_opponent_creature"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_opponent_creature",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{NIMBLE_HOBBIT_NAME}: Tap target creature an opponent controls.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=opp_refs,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(opp_refs)),
                 controller_relation="opponent",
             ),
@@ -899,10 +854,6 @@ class NimbleHobbitTapChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -919,14 +870,12 @@ class NimbleHobbitTapChoiceHandler:
         legal = set(legal_opponent_creatures(host_or_query, controller))
         if target_ref not in legal:
             raise SemanticChoiceError(f"Illegal opponent creature target for Nimble Hobbit: {target_ref}")
-        return SemanticChoiceCompletion(
-            intents=(
-                NimbleHobbitTapIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                ),
-            )
+        return intent_completion(
+            intent=NimbleHobbitTapIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+            ),
         )
 
 
@@ -949,20 +898,16 @@ class PippinsBraveryChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_target"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creature_target",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{PIPPINS_BRAVERY_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=creatures,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(1, len(creatures)),
-                controller_relation="any",
             ),
             public_context=FrozenMap(
                 {
@@ -972,10 +917,6 @@ class PippinsBraveryChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -994,16 +935,14 @@ class PippinsBraveryChoiceHandler:
             raise SemanticChoiceError(f"Illegal creature target for Pippin's Bravery: {target_ref}")
         foods = legal_controlled_foods(host_or_query, controller)
         if not foods:
-            return SemanticChoiceCompletion(
-                intents=(
-                    PippinsBraveryIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        food_ref="",
-                        turn_sequence=_current_turn_sequence(host_or_query),
-                    ),
-                )
+            return intent_completion(
+                intent=PippinsBraveryIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    food_ref="",
+                    turn_sequence=_current_turn_sequence(host_or_query),
+                ),
             )
         next_effect = FrozenMap(
             {
@@ -1036,7 +975,7 @@ class PippinsBraveryFoodChoiceHandler:
         target_ref = str(effect.get("target_ref") or "")
         foods = legal_controlled_foods(host_or_query, controller)
         options = (OPTION_DECLINE, *foods)
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{PIPPINS_BRAVERY_NAME}: You may sacrifice a Food for +4/+4 (otherwise +2/+2).",
             choice=ScalarChoice(
                 field_name="food_choice",
@@ -1052,10 +991,6 @@ class PippinsBraveryFoodChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -1070,30 +1005,26 @@ class PippinsBraveryFoodChoiceHandler:
         target_ref = str(effect.get("target_ref") or "")
         raw_choice = _extract_single_value(response, "food_choice")
         if raw_choice == OPTION_DECLINE or raw_choice == "":
-            return SemanticChoiceCompletion(
-                intents=(
-                    PippinsBraveryIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        food_ref="",
-                        turn_sequence=_current_turn_sequence(host_or_query),
-                    ),
-                )
+            return intent_completion(
+                intent=PippinsBraveryIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    food_ref="",
+                    turn_sequence=_current_turn_sequence(host_or_query),
+                ),
             )
         legal_foods = set(legal_controlled_foods(host_or_query, controller))
         if raw_choice not in legal_foods:
             raise SemanticChoiceError(f"Illegal Food sacrifice choice for Pippin's Bravery: {raw_choice}")
-        return SemanticChoiceCompletion(
-            intents=(
-                PippinsBraveryIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    food_ref=raw_choice,
-                    turn_sequence=_current_turn_sequence(host_or_query),
-                ),
-            )
+        return intent_completion(
+            intent=PippinsBraveryIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                food_ref=raw_choice,
+                turn_sequence=_current_turn_sequence(host_or_query),
+            ),
         )
 
 
@@ -1167,22 +1098,19 @@ class KeralKeepDisciplesChoiceHandler:
             cont["source_object_id"] = source_object_id
         if skip_reason is not None:
             cont["skip_reason"] = skip_reason
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason=skip_reason),
+            return automatic_preparation(
+                reason=skip_reason,
                 continuation_effect=FrozenMap(cont),
             )
         opponents = _active_opponent_seats(host_or_query, controller)
         if not opponents:
             cont["skip_reason"] = "no_opponents"
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_opponents"),
+            return automatic_preparation(
+                reason="no_opponents",
                 continuation_effect=FrozenMap(cont),
             )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="triggered_damage_auto_resolve"),
+        return automatic_preparation(
+            reason="triggered_damage_auto_resolve",
             continuation_effect=FrozenMap(cont),
         )
 
@@ -1213,18 +1141,15 @@ class KeralKeepDisciplesChoiceHandler:
             if skip_reason is not None
             else _active_opponent_seats(host_or_query, controller)
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                KeralKeepDisciplesDamageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    opponents=opponents,
-                    damage=KERAL_KEEP_DISCIPLES_DAMAGE,
-                    skip_reason=str(skip_reason) if skip_reason is not None else None,
-                ),
+        return intent_completion(
+            intent=KeralKeepDisciplesDamageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                opponents=opponents,
+                damage=KERAL_KEEP_DISCIPLES_DAMAGE,
+                skip_reason=str(skip_reason) if skip_reason is not None else None,
             ),
-            prepend_effects=(),
         )
 
 
@@ -1261,18 +1186,16 @@ class LilianasScroungerChoiceHandler:
         cont["creature_died_this_turn"] = died
         if not died:
             cont["skip_reason"] = "no_creature_died_this_turn"
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_creature_died_this_turn"),
+            return automatic_preparation(
+                reason="no_creature_died_this_turn",
                 continuation_effect=FrozenMap(cont),
             )
 
         legal_refs = _liliana_planeswalker_refs(host_or_query, controller)
         if not legal_refs:
             cont["skip_reason"] = "no_liliana_planeswalker_controlled"
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_liliana_planeswalker_controlled"),
+            return automatic_preparation(
+                reason="no_liliana_planeswalker_controlled",
                 continuation_effect=FrozenMap(cont),
             )
 
@@ -1322,52 +1245,43 @@ class LilianasScroungerChoiceHandler:
         )
         if request is None:
             reason = str(effect.get("skip_reason") or "no_creature_died_this_turn")
-            return SemanticChoiceCompletion(
-                intents=(
-                    LilianasScroungerCounterIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        target_ref=None,
-                        applied=False,
-                        reason=reason,
-                    ),
+            return intent_completion(
+                intent=LilianasScroungerCounterIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    target_ref=None,
+                    applied=False,
+                    reason=reason,
                 ),
-                prepend_effects=(),
             )
 
         legal_refs = tuple(request.choice.legal_refs)
         chosen = _extract_optional_ref(response, "liliana_ref")
         if chosen is None:
-            return SemanticChoiceCompletion(
-                intents=(
-                    LilianasScroungerCounterIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        source_object_id=source_object_id,
-                        target_ref=None,
-                        applied=False,
-                        reason="declined",
-                    ),
+            return intent_completion(
+                intent=LilianasScroungerCounterIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    source_object_id=source_object_id,
+                    target_ref=None,
+                    applied=False,
+                    reason="declined",
                 ),
-                prepend_effects=(),
             )
         if chosen not in legal_refs:
             raise SemanticChoiceError(
                 f"Illegal Liliana planeswalker ref for {LILIANAS_SCROUNGER_NAME}: {chosen!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                LilianasScroungerCounterIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                    target_ref=chosen,
-                    applied=True,
-                    reason="added_loyalty_counter",
-                ),
+        return intent_completion(
+            intent=LilianasScroungerCounterIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
+                target_ref=chosen,
+                applied=True,
+                reason="added_loyalty_counter",
             ),
-            prepend_effects=(),
         )
 
 

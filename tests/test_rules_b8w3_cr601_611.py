@@ -1,6 +1,8 @@
 """Rules B8-w3 live verification tests for CR 610.4b, 605.1b, and 602.4."""
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -91,12 +93,7 @@ class RulesB8W3Tests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(piece)
         path = folder / "rules-b8w3.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Rules B8-w3", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Rules B8-w3', land='Generic Bound Plains')
 
     @classmethod
     def tearDownClass(cls):
@@ -132,8 +129,7 @@ class RulesB8W3Tests(InheritedNativeFixture, unittest.TestCase):
         for card in (king, source, response, *([warp] if warp is not None else [])):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 6, "U": 4, "B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "U": 4, "B": 3})
         self._activate_moment(game, source, king.ref)
         self.assertEqual(1, len(game.state.stack))
         self.assertEqual("activated_ability", game.state.stack[-1].kind)
@@ -312,8 +308,7 @@ class RulesB8W3Tests(InheritedNativeFixture, unittest.TestCase):
         for c in (sun, barbs):
             self.assert_closed(game, c)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6})
         self.cast(game, "A", sun)
         decision = self.resolve(game)
         choice, = (
@@ -366,8 +361,7 @@ class RulesB8W3Tests(InheritedNativeFixture, unittest.TestCase):
         concentrate = self.add(game.engine, "Concentrate", zone="hand")
         self.assert_closed(game, kaza)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         # Put Think Twice onto the stack paying its full cost ({1}{U} = 2).
         self.cast(game, "A", think_twice)

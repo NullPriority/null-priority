@@ -13,6 +13,7 @@ from ..semantic_runtime.intents import RevealLibraryCardsIntent, ShuffleLibraryI
 from ..semantic_runtime.library_selection_intent import LibrarySelectionIntent
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 REVEAL = "shuffled_nonland_reveal"
@@ -20,9 +21,11 @@ OFFER = "shuffled_nonland_offer"
 
 
 def _automatic(effect, message, intents=(), next_effect=None):
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect), preparation_intents=tuple(intents),
-        auto_continue=AutoContinue(message, prepend_effects=(FrozenMap(next_effect),) if next_effect else ()),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=tuple(intents),
+        reason=message,
+        prepend_effects=(FrozenMap(next_effect),) if next_effect else (),
     )
 
 

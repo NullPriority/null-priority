@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 import test_announced_damage as fixtures
 import json
@@ -30,8 +31,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         game = self.session(60123001)
         source = self.add(game.engine, "Rolling Thunder", zone="hand")
         private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
-        self.prepare(game, mana={"R": 2, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 2, "C": 3})
         action = self.action(game, source)
         command = {
             "action_id": action["id"], "x": 3, "pay": "auto", "targets": ["D", "B"],

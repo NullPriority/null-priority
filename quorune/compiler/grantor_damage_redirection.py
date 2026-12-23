@@ -41,14 +41,11 @@ def grantor_damage_redirection_nodes(*, record, face_id, node_id, line, material
     ability, = abilities
     gate = explicit_capabilities_gate((GRANTOR_REDIRECTION_CAPABILITY, "target.revalidate_resolution"),
         capability_registry=capability_registry, capability_profile=capability_profile)
-    ids = (append_residual(residuals, kind="dependency_contract", text=quoted, span=child_span,
-        reason="Grantor-only redirection requires its free activation authority", blockers=gate.blockers),) if gate.blockers else ()
+    ids = gate.blocked_residuals(residuals, text=quoted, span=child_span,
+        reason="Grantor-only redirection requires its free activation authority",)
     child = OracleNode(node_id=child_id, kind=GRANTED_ACTIVATED_ABILITY_KIND, text=quoted, span=child_span,
         active_zone="battlefield", event="activate", lowerable=True, exact=not gate.blockers,
         template_id="grantor-only-finite-redirection-activation-v1", cost=activated_ability_cost(ability),
         effects=(grantor_redirect_effect(),), target_schema=grantor_redirect_activation_schema(), mechanics=(MECHANIC,),
-        residual_ids=ids, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        residual_ids=ids, **gate.node_capabilities(),)
     return outer, child

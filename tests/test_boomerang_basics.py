@@ -1,5 +1,6 @@
 """Boomerang Basics draws from the committed original controller of its return."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -46,11 +47,7 @@ class BoomerangBasicsTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "boomerang-basics.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(BOOMERANG, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Boomerang Basics', land='Generic Bound Plains')
 
     def test_boomerang_draws_for_a_borrowed_original_and_skips_foreign_or_stale_targets(self):
         for case in ("borrowed", "foreign", "stale"):

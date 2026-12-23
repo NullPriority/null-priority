@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 from tempfile import TemporaryDirectory
@@ -19,18 +21,12 @@ OID = "b48a149c-aead-43b2-a99e-c964d6d28aa0"
 
 
 class CommittedZombieTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "selection.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "precons-finish-cards.json", "source-attack-alone-cards.json", "bound-effect-program-cards.json",
-        )], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(SPELL, [DeckEntry(commander, 1, "commander"),
-                                         DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='selection.sqlite3',
+        sources=('precons-finish-cards.json', 'source-attack-alone-cards.json', 'bound-effect-program-cards.json'),
+        deck_name='Necromantic Selection',
+        land='Generic Bound Plains',
+    )
 
     def test_committed_zombie_withdrawal_and_mutation(self):
         import _quorune_rules_native as native
@@ -63,9 +59,7 @@ class CommittedZombieTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign")
         old = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="old")
         hidden = self.add(game.engine, "Grizzly Bears", seat="C", zone="hand", ref="private-bear")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "B": 3})
         self.cast_for(game, "A", source)
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "semantic.choice")
@@ -93,8 +87,7 @@ class CommittedZombieTests(InheritedNativeFixture, unittest.TestCase):
     def test_committed_zombie_empty_exile(self):
         game = self.session(761400)
         source = self.add(game.engine, SPELL, zone="hand", ref="empty-selection")
-        self.prepare(game, mana={"C": 4, "B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 3})
         self.cast_for(game, "A", source)
         self.settle(game)
         self.assertEqual("exile", game.state.cards[source.object_id].zone)

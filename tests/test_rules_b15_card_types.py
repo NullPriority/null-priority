@@ -1,5 +1,7 @@
 """Focused CR 301-307 card-type casting, resolution, and Equipment attachment tests (B15)."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -29,30 +31,17 @@ class B15CardTypeRulesTests(unittest.TestCase):
     resolve = native.EventSpellCopyNativeTests.resolve
     replay = native.EventSpellCopyNativeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        path = Path(cls.temporary.name) / "b15-card-types.sqlite3"
-        build_fixture_database(
-            [
-                fixtures / "bound-effect-program-cards.json",
-                fixtures / "all-kind-counter-cards.json",
-                fixtures / "ability-kind-cost-modifier-cards.json",
-                fixtures / "event-spell-copy-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "B15 card types",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='b15-card-types.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'all-kind-counter-cards.json',
+            'ability-kind-cost-modifier-cards.json',
+            'event-spell-copy-cards.json',
+        ),
+        deck_name='B15 card types',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -80,8 +69,7 @@ class B15CardTypeRulesTests(unittest.TestCase):
         second = self.add(game.engine, "Sol Ring", zone="hand", ref="second-artifact")
         bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
         game.state.players["B"].mana_pool["R"] = 1
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
 
         # Contrary: non-active player without priority cannot cast artifact.
         self.priority(game, "A")
@@ -113,8 +101,7 @@ class B15CardTypeRulesTests(unittest.TestCase):
         second = self.add(game.engine, "Glorious Anthem", zone="hand", ref="second-enchantment")
         bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
         game.state.players["B"].mana_pool["R"] = 1
-        self.prepare(game, mana={"W": 4, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 4, "C": 4})
 
         # Positive: active player casts enchantment during main phase with empty stack & priority.
         self.priority(game, "A")
@@ -147,8 +134,7 @@ class B15CardTypeRulesTests(unittest.TestCase):
         equip = self.add(engine, "Bonesplitter")
         creature = self.add(engine, "Isamaru, Hound of Konda")
         noncreature = self.add(engine, "Sol Ring")
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         self.priority(game, "A")
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None

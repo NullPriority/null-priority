@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import NAMED_ATTACHED_EQUIPMENT_CAPABILITY
 from quorune.compiler.otherwise_characteristic_templates import composed_public_state_characteristics_handler
@@ -93,23 +95,17 @@ class NamedEquipmentAttachmentNativeTests(InheritedNativeFixture, unittest.TestC
     boosted = ((3, 3), (3, 3))
     private_card = "Generic Bound Growth"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "named-equipment.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json",
-             fixtures / "recipient-control-cards.json",
-             fixtures / "named-equipment-attachment-cards.json"],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attachment scope", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="named-equipment.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "recipient-control-cards.json",
+            "named-equipment-attachment-cards.json",
+        ),
+        deck_name="Attachment scope",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def equip(self, game, equipment, target):
         self.priority(game, "A")
@@ -148,8 +144,7 @@ class NamedEquipmentAttachmentNativeTests(InheritedNativeFixture, unittest.TestC
         for card in (primary, companion, *donations):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 16, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 16, "U": 3})
         self.equip(game, primary, worn)
         self.assert_modifier(game, worn, 0, False)
         self.equip(game, companion, qualified)

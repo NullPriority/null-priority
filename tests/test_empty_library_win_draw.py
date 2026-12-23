@@ -1,5 +1,7 @@
 """Individual empty-library draws may end a match or replace an impossible win."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -34,26 +36,21 @@ WIN_REPLACED = "card.draw.replaced.win_game"
 
 
 class EmptyLibraryWinDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "empty-library-win-draw.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "match-outcome-cards.json",
-            fixtures / "opponent-draw-cards.json",
-            fixtures / "draw-exile-play-cards.json",
-            fixtures / "draw-rules-cards.json",
-            fixtures / "turn-outcome-protection-cards.json",
-            fixtures / "empty-library-win-draw-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Empty-library draw win", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='empty-library-win-draw.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'match-outcome-cards.json',
+            'opponent-draw-cards.json',
+            'draw-exile-play-cards.json',
+            'draw-rules-cards.json',
+            'turn-outcome-protection-cards.json',
+            'empty-library-win-draw-cards.json',
+        ),
+        deck_name='Empty-library draw win',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def source(self, game, *, seat="A", ref=None):
         game.state.config.semantic_policy = "trusted_only"
@@ -140,8 +137,7 @@ class EmptyLibraryWinDrawTests(InheritedNativeFixture, unittest.TestCase):
                 draw = self.add(game.engine, "Divination", zone="hand")
                 self.assert_closed(game, exile_source)
                 self.shorten_library(game, "A")
-                self.prepare(game, mana={"C": 2, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
                 offset = game.state.event_sequence
                 self.cast(game, "A", draw)
                 self.assertEqual("draw.replacement", self.resolve(game).kind)
@@ -176,8 +172,7 @@ class EmptyLibraryWinDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, limiter)
         draw = self.add(game.engine, "Divination", zone="hand")
         self.shorten_library(game, "A", keep=1)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
         offset = game.state.event_sequence
         self.cast(game, "A", draw)
         self.assertIsNone(self.resolve(game))
@@ -191,8 +186,7 @@ class EmptyLibraryWinDrawTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(12106014)
         self.source(game, seat="B")
         self.shorten_library(game, "B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         offset = game.state.event_sequence
         self.until(game, lambda g: g.state.game_over)
         self.assertEqual((True, "B"), self.outcome(game))
@@ -253,8 +247,7 @@ class EmptyLibraryWinDrawTests(InheritedNativeFixture, unittest.TestCase):
         source.counters["loyalty"] = loyalty
         self.assert_closed(game, source)
         self.shorten_library(game, "A", keep=library)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         return source
 
     def activate_jace(self, game, source, delta, targets=()):
@@ -390,8 +383,7 @@ class EmptyLibraryWinDrawTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, JACE, zone="hand")
         self.assert_closed(game, source)
         self.shorten_library(game, "A", keep=4)
-        self.prepare(game, mana={"C": 1, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 3})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(4, game.state.cards[source.object_id].counters["loyalty"])

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 106/605: a mana ability uses its source's retained public color."""
@@ -167,9 +168,7 @@ class ChosenColorManaRuntimeTests(unittest.TestCase):
                 source = self.add(session.engine, 'Sol Grail', zone='hand', ref='chosen-mana-original-grail')
                 spell = self.add(session.engine, 'Generic Chosen Red Spell', zone='hand', ref='chosen-mana-red-payment')
                 private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='chosen-mana-private')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 3})
                 self.cast(session, 'A', source)
                 self.resolve(session)
                 session = self.replay(session, load=True)
@@ -225,9 +224,7 @@ class ChosenColorManaRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Coldsteel Heart', zone='hand', ref='chosen-mana-original-heart')
         untap = self.add(session.engine, 'Generic Chosen Mana Untap', zone='hand', ref='chosen-mana-real-untap')
         bounce = self.add(session.engine, 'Generic Skulk Bounce', zone='hand', ref='chosen-mana-real-bounce')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4})
         self.cast(session, 'A', source)
         self.choose_color(session, 'U')
         self.assertTrue(source.tapped)
@@ -253,9 +250,7 @@ class ChosenColorManaRuntimeTests(unittest.TestCase):
                 session = self.session(414030 + selected)
                 source = self.add(session.engine, 'Generic Chosen Selected Sacrifice' if selected else 'Generic Chosen Source Sacrifice',
                                   zone='hand', ref='chosen-mana-paid-source')
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.cast(session, 'A', source)
                 self.choose_color(session, 'R')
                 action = self.action(session, source, 'ab2')

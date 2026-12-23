@@ -31,6 +31,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -95,16 +96,31 @@ class RageOfPurphorosChoiceHandler:
 
         # If target is already bound and illegal/missing -> fizzle immediately (no scry).
         if target_illegal or not had_target:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="rage_of_purphoros_fizzled"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    RageOfPurphorosIntent(
+            return automatic_preparation(
+                reason="rage_of_purphoros_fizzled",
+                intent=RageOfPurphorosIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    had_target=had_target,
+                    target_illegal=True,
+                    prevented_damage=prevented,
+                    redirected_to_ref=redirected_to_ref,
+                    redirected_to_kind=redirected_to_kind,
+                    scry_put_bottom=None,
+                    turn_sequence=turn_seq,
+                ),
+            )
+
+        if target_ref:
+            if not is_legal_creature_target(host_or_query, target_ref):
+                return automatic_preparation(
+                    reason="rage_of_purphoros_target_illegal",
+                    intent=RageOfPurphorosIntent(
                         controller=controller,
                         source_ref=source_ref,
                         target_ref=target_ref,
-                        had_target=had_target,
+                        had_target=True,
                         target_illegal=True,
                         prevented_damage=prevented,
                         redirected_to_ref=redirected_to_ref,
@@ -112,48 +128,21 @@ class RageOfPurphorosChoiceHandler:
                         scry_put_bottom=None,
                         turn_sequence=turn_seq,
                     ),
-                ),
-            )
-
-        if target_ref:
-            if not is_legal_creature_target(host_or_query, target_ref):
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="rage_of_purphoros_target_illegal"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        RageOfPurphorosIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref=target_ref,
-                            had_target=True,
-                            target_illegal=True,
-                            prevented_damage=prevented,
-                            redirected_to_ref=redirected_to_ref,
-                            redirected_to_kind=redirected_to_kind,
-                            scry_put_bottom=None,
-                            turn_sequence=turn_seq,
-                        ),
-                    ),
                 )
             if scry_put_bottom is not None:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="rage_of_purphoros_fully_bound"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        RageOfPurphorosIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref=target_ref,
-                            had_target=True,
-                            target_illegal=False,
-                            prevented_damage=prevented,
-                            redirected_to_ref=redirected_to_ref,
-                            redirected_to_kind=redirected_to_kind,
-                            scry_put_bottom=scry_put_bottom,
-                            turn_sequence=turn_seq,
-                        ),
+                return automatic_preparation(
+                    reason="rage_of_purphoros_fully_bound",
+                    intent=RageOfPurphorosIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref=target_ref,
+                        had_target=True,
+                        target_illegal=False,
+                        prevented_damage=prevented,
+                        redirected_to_ref=redirected_to_ref,
+                        redirected_to_kind=redirected_to_kind,
+                        scry_put_bottom=scry_put_bottom,
+                        turn_sequence=turn_seq,
                     ),
                 )
             continuation = {
@@ -189,29 +178,23 @@ class RageOfPurphorosChoiceHandler:
             return SemanticChoicePreparation(
                 request=request,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
-                auto_continue=None,
             )
 
         legal_refs = legal_creature_target_refs(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="rage_of_purphoros_no_legal_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    RageOfPurphorosIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        had_target=False,
-                        target_illegal=True,
-                        prevented_damage=prevented,
-                        redirected_to_ref=redirected_to_ref,
-                        redirected_to_kind=redirected_to_kind,
-                        scry_put_bottom=None,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="rage_of_purphoros_no_legal_target",
+                intent=RageOfPurphorosIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    had_target=False,
+                    target_illegal=True,
+                    prevented_damage=prevented,
+                    redirected_to_ref=redirected_to_ref,
+                    redirected_to_kind=redirected_to_kind,
+                    scry_put_bottom=None,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -233,8 +216,6 @@ class RageOfPurphorosChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -247,8 +228,6 @@ class RageOfPurphorosChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -270,20 +249,18 @@ class RageOfPurphorosChoiceHandler:
             target_ref = str(continuation_effect.get("target_ref") or "")
             scry_put_bottom = _extract_scry_choice(response)
             target_illegal = not is_legal_creature_target(host_or_query, target_ref)
-            return SemanticChoiceCompletion(
-                intents=(
-                    RageOfPurphorosIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        had_target=bool(target_ref),
-                        target_illegal=target_illegal,
-                        prevented_damage=prevented,
-                        redirected_to_ref=redirected_to_ref,
-                        redirected_to_kind=redirected_to_kind,
-                        scry_put_bottom=None if target_illegal else scry_put_bottom,
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=RageOfPurphorosIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    had_target=bool(target_ref),
+                    target_illegal=target_illegal,
+                    prevented_damage=prevented,
+                    redirected_to_ref=redirected_to_ref,
+                    redirected_to_kind=redirected_to_kind,
+                    scry_put_bottom=None if target_illegal else scry_put_bottom,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -296,24 +273,21 @@ class RageOfPurphorosChoiceHandler:
         target_illegal = not is_legal_creature_target(host_or_query, chosen)
         scry_raw = continuation_effect.get("scry_put_bottom")
         if target_illegal or isinstance(scry_raw, bool):
-            return SemanticChoiceCompletion(
-                intents=(
-                    RageOfPurphorosIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=chosen,
-                        had_target=True,
-                        target_illegal=target_illegal,
-                        prevented_damage=prevented,
-                        redirected_to_ref=redirected_to_ref,
-                        redirected_to_kind=redirected_to_kind,
-                        scry_put_bottom=scry_raw if isinstance(scry_raw, bool) and not target_illegal else None,
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=RageOfPurphorosIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=chosen,
+                    had_target=True,
+                    target_illegal=target_illegal,
+                    prevented_damage=prevented,
+                    redirected_to_ref=redirected_to_ref,
+                    redirected_to_kind=redirected_to_kind,
+                    scry_put_bottom=scry_raw if isinstance(scry_raw, bool) and not target_illegal else None,
+                    turn_sequence=turn_seq,
                 ),
             )
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 FrozenMap(
                     {
@@ -370,37 +344,29 @@ class HubrisChoiceHandler:
         if target_ref or target_illegal or not had_target:
             if target_ref and not is_legal_creature_target(host_or_query, target_ref):
                 target_illegal = True
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="hubris_target_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    HubrisIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        had_target=had_target,
-                        target_illegal=target_illegal,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="hubris_target_bound",
+                intent=HubrisIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    had_target=had_target,
+                    target_illegal=target_illegal,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         legal_refs = legal_creature_target_refs(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="hubris_no_legal_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    HubrisIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        had_target=False,
-                        target_illegal=True,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="hubris_no_legal_target",
+                intent=HubrisIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    had_target=False,
+                    target_illegal=True,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -417,8 +383,6 @@ class HubrisChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -431,8 +395,6 @@ class HubrisChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -452,16 +414,14 @@ class HubrisChoiceHandler:
                 f"{HUBRIS_NAME}: illegal target_ref {chosen!r}"
             )
         target_illegal = not is_legal_creature_target(host_or_query, chosen)
-        return SemanticChoiceCompletion(
-            intents=(
-                HubrisIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=chosen,
-                    had_target=True,
-                    target_illegal=target_illegal,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=HubrisIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=chosen,
+                had_target=True,
+                target_illegal=target_illegal,
+                turn_sequence=turn_seq,
             ),
         )
 

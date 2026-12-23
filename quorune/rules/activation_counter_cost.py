@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_from_dict as _value_record_from_dict
 
 """Typed fixed named-counter removal costs for activated abilities."""
 
@@ -55,18 +56,11 @@ class SourceCounterRemovalCost:
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "SourceCounterRemovalCost":
-        if not isinstance(value, Mapping) or set(value) != {
-            "schema_version",
-            "counter_name",
-            "amount",
-        }:
-            raise SourceCounterRemovalCostError(
-                "Source counter-removal costs use a closed schema"
-            )
-        return cls(
-            counter_name=value["counter_name"],
-            amount=value["amount"],
-            schema_version=value['schema_version'],
+        return _value_record_from_dict(
+            cls, value, __class__,
+            mapping_type=Mapping,
+            shape_error='Source counter-removal costs use a closed schema',
+            error_type=SourceCounterRemovalCostError,
         )
 
 

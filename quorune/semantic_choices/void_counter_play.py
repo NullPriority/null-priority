@@ -11,6 +11,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 CANDIDATES_FIELD = "_void_counter_play_candidates"
@@ -45,22 +46,20 @@ def prepare_void_counter_play(effect, context):
         raise SemanticChoiceError("Only the resolving ability's controller chooses an exiled card")
     candidates = _candidates(context.query)
     if not candidates:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="No opposing-owned exiled card with a void counter"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No opposing-owned exiled card with a void counter",
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose an opposing-owned exiled card with a void counter.",
-            choice=ObjectChoice(
-                field_name="objects", legal_refs=tuple(candidates), zones=("exile",),
-                visibility="actor_private",
-            ),
-            public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": effect["op"],
-                "objects": [{"id": row.ref, "name": row.printed_name} for row, _ in candidates.values()],
-            }),
+    return requested_preparation(
+        prompt="Choose an opposing-owned exiled card with a void counter.",
+        choice=ObjectChoice(
+            field_name="objects", legal_refs=tuple(candidates), zones=("exile",),
+            visibility="actor_private",
         ),
+        public_context=FrozenMap({
+            "stack": context.stack_ref, "operation": effect["op"],
+            "objects": [{"id": row.ref, "name": row.printed_name} for row, _ in candidates.values()],
+        }),
         continuation_effect=FrozenMap({
             **dict(effect),
             CANDIDATES_FIELD: tuple(identity.to_dict() for _, identity in candidates.values()),

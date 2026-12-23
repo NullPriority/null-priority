@@ -1,5 +1,6 @@
 """Independent CR 506.8 boundary vectors, followed by four-seat command checks."""
 
+import scenario_protocol_fixture as scenario
 import json
 from types import SimpleNamespace
 import unittest
@@ -173,8 +174,7 @@ class CombatWindowCommandTests(InheritedNativeFixture, unittest.TestCase):
         attacker.acquired_control_turn_count = -1
         curtain = self.add(game.engine, controls.CURTAIN, seat="B", zone="hand")
         self._mana_lands(game, "B", "Generic Bound Plains", 2)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [])
         self.until(game, lambda s: s.state.step == "end_combat")
         self.assertEqual("end_empty", game.state.turn_history.first_combat_progress)
@@ -197,8 +197,7 @@ class CombatWindowCommandTests(InheritedNativeFixture, unittest.TestCase):
         beauty = self.add(game.engine, controls.DAZZLING, seat="C", zone="hand")
         curtain = self.add(game.engine, controls.CURTAIN, seat="C", zone="hand")
         self._mana_lands(game, "C", "Generic Bound Plains", 5)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda s: s.state.step == "declare_blockers" and s.state.combat.blockers_declared)
         action = "cast:" + beauty.ref

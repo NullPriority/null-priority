@@ -1,4 +1,5 @@
 """Copy-value semantics preserve historical absence and exact record hashes."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -361,16 +362,13 @@ class TokenCopyValueNativeTests(unittest.TestCase):
         Helpers.checkpoint(self, session)
         for _ in range(4):
             principal, = session.pending_principals()
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
-        target = session.act("pilot:A", {"action_id": "choose", "targets": [aura.ref]})
-        self.assertTrue(target.ok, target.summary)
+        target = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [aura.ref]})
         self.assertEqual([aura.ref], session.state.stack[-1].targets)
         for _ in range(4):
             principal, = session.pending_principals()
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         decision = session.state.pending_decision
         self.assertEqual("aura.entry", decision.kind)
@@ -518,8 +516,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (spell, doubler, bounce):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"U": 1})
-        self.prepare(game, mana={"U": 2, "C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2, "C": 7})
         self.cast(game, "A", spell, ["B"])
         self.cast(game, "B", bounce, [departed.ref])
         game = self.replay(game, load=True)
@@ -544,9 +541,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Clone Legion", zone="hand")
         self.add(game.engine, "Grizzly Bears", seat="C", ref="legion-untargeted-creature")
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"U": 2, "C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"U": 2, "C": 7})
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = (row for row in rows if row["id"] == f"cast:{spell.ref}")
         before = authoritative_state_hash(game.state)
@@ -578,9 +573,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.create_token("A", name="Treasure", characteristics={"type_line": "Token Artifact — Treasure"})
         game.engine.create_token("B", name="Food", characteristics={"type_line": "Token Artifact — Food"})
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"G": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"G": 2, "C": 2})
         previous = {card.object_id for card in self._tokens(game)}
         self.assertEqual(2, len(previous))
         cursor = len(game.state.events)
@@ -598,8 +591,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         choose = {"action_id": "choose", "aura_target": new_host.ref}
         self.assertFalse(game.act("pilot:B", choose).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", choose)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", choose)
         self.assertIsNone(self.resolve(game))
         copies = [card for card in self._tokens(game) if card.object_id not in previous]
         self.assertCountEqual(["Mind Control", "Treasure"], [game.engine.display_name(c.object_id) for c in copies])
@@ -621,9 +613,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.create_token("A", name="Excluded Wolf",
                                  characteristics={"type_line": "Token Creature — Wolf", "power": "2", "toughness": "2"})
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"U": 2, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"U": 2, "C": 5})
         previous = {card.object_id for card in self._tokens(game)}
         cursor = len(game.state.events)
         self.cast(game, "A", spell)
@@ -725,10 +715,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         bear.tapped = True
         bear.counters["+1/+1"] = 2
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.assert_closed(game, doubler)
-        self.prepare(game, mana={"C": 4, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, doubler, mana={"C": 4, "U": 2})
         before = authoritative_state_hash(game.state)
         for targets in ([bear.ref, other_b.ref], [own.ref], [private.ref]):
             denied = game.act("pilot:A", {"action_id": f"cast:{spell.ref}", "targets": targets, "pay": "auto"})
@@ -766,8 +753,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
                 game.state.config.semantic_policy = "trusted_only"
                 for card in (spell, response):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 4, "U": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 2})
                 self.cast(game, "A", spell, [selected.ref, other.ref] if case == "controller" else [selected.ref])
                 if case == "controller":
                     self.priority(game, "C")
@@ -799,9 +785,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(60121103)
         spell = self.add(game.engine, "Elminster's Simulacrum", zone="hand")
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 4, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "U": 2})
         self.cast(game, "A", spell, [])
         self.assertEqual([], game.state.stack[-1].targets)
         cursor = len(game.state.events)
@@ -891,8 +875,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, spell)
                 self.assert_closed(game, shrouded)
                 self.assertIn("shroud", game.engine._combat_keywords(shrouded))
-                self.prepare(game, mana={"U": 1, "C": 6})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"U": 1, "C": 6})
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action, = (row for row in actions if row["id"] == f"cast:{spell.ref}")
                 self.assertEqual({"normal", "overload"}, {row["id"] for row in action["cost_options"]})
@@ -933,12 +916,10 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (spell, copier):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"R": 2})
-        self.prepare(game, mana={"C": 6, "U": 1})
-        self.checkpoint(game)
-        accepted = game.act("pilot:A", {
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "U": 1})
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": f"cast:{spell.ref}", "cost_option": "overload", "targets": [], "pay": "auto",
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         original = game.state.stack[-1]
         self.cast(game, "B", copier, [original.ref])
         self.resolve_top(game)
@@ -1097,8 +1078,7 @@ class ChosenEntryTokenCopyNativeTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("soldier", game.state.cards[source.object_id].annotations["chosen_creature_type"])
 
         self.cast(game, "A", harvest)

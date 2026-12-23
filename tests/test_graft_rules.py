@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -85,8 +86,7 @@ class GraftRuntimeTests(unittest.TestCase):
         wrong = session.act('pilot:B', {'action_id':'choose', 'choice':choice})
         self.assertFalse(wrong.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', {'action_id':'choose', 'choice':choice})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':'choose', 'choice':choice})
         self.resolve(session)
 
     def cast(self, session, card, targets=()):
@@ -136,8 +136,7 @@ class GraftRuntimeTests(unittest.TestCase):
         e.pump()
         self.checkpoint(s)
         action = next(a for a in s.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions'] if a.get('card') == foreign.ref)
-        accepted = s.act('pilot:B', {'action_id':action['id'], 'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:B', {'action_id':action['id'], 'pay':'auto'})
         self.resolve(s)
         self.assertEqual((), tuple(e.state.stack[-1].targets))
         from quorune.session import CommanderSession
@@ -181,8 +180,7 @@ class GraftRuntimeTests(unittest.TestCase):
         self.ready(s, body, {'W':2})
         self.checkpoint(s)
         self.cast(s, body)
-        accepted = s.act('pilot:A', {'action_id':'choose', 'choice':'move'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id':'choose', 'choice':'move'})
         self.assertEqual('replacement.order', e.state.pending_decision.kind)
         self.assertEqual(2, e.state.cards[source.object_id].counters['+1/+1'])
         self.assertFalse(e.state.cards[body.object_id].counters)

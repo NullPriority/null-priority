@@ -1,4 +1,5 @@
 """Direct declarations, CR 508.3 and CR 608.2h."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import json
 import tempfile
@@ -46,9 +47,7 @@ class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
         first, second, other = self.ready_attackers(game, "B", 3)
         walker = self.add(game.engine, "Jace Beleren", seat="C")
         walker.counters["loyalty"] = 3
-        self.assert_closed(game, aura)
-        self.prepare(game, mana={color: 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, aura, mana={color: 1, "C": 2})
         self.cast_for(game, "A", aura, ["C"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("player:C", game.state.cards[aura.object_id].attached_to)

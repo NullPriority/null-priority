@@ -1,4 +1,5 @@
 """Companion setup, deck facts, once-only action, timing, and replay."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -60,8 +61,7 @@ class ActivatedCompanionTests(InheritedNativeFixture,unittest.TestCase):
         oid = game.state.players["A"].stats[ROLE_FIELD]["object_id"]
         card = game.state.cards[oid]
         self.assertEqual("outside", card.zone)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         self.priority(game, "A")
         result = game.act("pilot:A", {"action_id": "companion_to_hand:" + card.ref, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
@@ -275,14 +275,12 @@ class ActivatedCompanionTests(InheritedNativeFixture,unittest.TestCase):
 
     def test_no_off_turn_or_nonempty_stack_offer(self):
         game=self.game(920202);probe=self.add(game.engine,'Companion Timing Probe',zone='hand')
-        self.assert_closed(game,probe)
-        self.prepare(game,active='B',mana={'C':3,'W':1});self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, probe, active='B', mana={'C':3,'W':1})
         self.priority(game,'A');rows=game.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         self.assertFalse(any(row['id'].startswith('companion_to_hand:') for row in rows))
         self.replay(game,load=True)
         own=self.game(920203);spell=self.add(own.engine,'Companion Timing Probe',zone='hand')
-        self.assert_closed(own,spell)
-        self.prepare(own,mana={'C':3,'W':1});self.checkpoint(own)
+        scenario.prepare_checkpoint(self, own, spell, mana={'C':3,'W':1})
         self.cast(own,'A',spell)
         self.priority(own,'A');rows=own.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         self.assertTrue(own.state.stack)

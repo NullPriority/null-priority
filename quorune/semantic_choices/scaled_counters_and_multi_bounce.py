@@ -36,6 +36,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_0afef171 as _extract_selected_refs,
     shared_extract_str_01e289f5 as _extract_str,
@@ -94,31 +95,23 @@ class IncrementalGrowthChoiceHandler:
                 raise SemanticChoiceError(
                     f"{INCREMENTAL_GROWTH_NAME} targets must be distinct"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="incremental_growth_explicit_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    IncrementalGrowthIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=chosen,
-                        amounts=INCREMENTAL_GROWTH_AMOUNTS,
-                    ),
+            return automatic_preparation(
+                reason="incremental_growth_explicit_targets",
+                intent=IncrementalGrowthIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=chosen,
+                    amounts=INCREMENTAL_GROWTH_AMOUNTS,
                 ),
             )
 
         if len(legal_refs) < 3:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="incremental_growth_insufficient_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    IncrementalGrowthIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=(),
-                    ),
+            return automatic_preparation(
+                reason="incremental_growth_insufficient_targets",
+                intent=IncrementalGrowthIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=(),
                 ),
             )
 
@@ -183,14 +176,12 @@ class IncrementalGrowthChoiceHandler:
             raise SemanticChoiceError(
                 f"{INCREMENTAL_GROWTH_NAME} illegal target selection: {chosen!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                IncrementalGrowthIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_refs=chosen,
-                    amounts=INCREMENTAL_GROWTH_AMOUNTS,
-                ),
+        return intent_completion(
+            intent=IncrementalGrowthIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_refs=chosen,
+                amounts=INCREMENTAL_GROWTH_AMOUNTS,
             ),
         )
 
@@ -236,23 +227,18 @@ class RoilingWatersChoiceHandler:
             if len(set(chosen_bounce)) != len(chosen_bounce):
                 raise SemanticChoiceError(f"{ROILING_WATERS_NAME} bounce targets must be distinct")
             if explicit_draw:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="roiling_waters_explicit_targets"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        RoilingWatersIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            bounce_target_refs=chosen_bounce,
-                            draw_target_player=explicit_draw,
-                            draw_count=ROILING_WATERS_DRAW_COUNT,
-                        ),
+                return automatic_preparation(
+                    reason="roiling_waters_explicit_targets",
+                    intent=RoilingWatersIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        bounce_target_refs=chosen_bounce,
+                        draw_target_player=explicit_draw,
+                        draw_count=ROILING_WATERS_DRAW_COUNT,
                     ),
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="roiling_waters_explicit_bounce_select_draw"),
+            return automatic_preparation(
+                reason="roiling_waters_explicit_bounce_select_draw",
                 continuation_effect=FrozenMap(
                     {
                         "op": ROILING_WATERS_DRAW_OP,
@@ -265,18 +251,14 @@ class RoilingWatersChoiceHandler:
 
         if not legal_bounce:
             if explicit_draw:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="roiling_waters_no_bounce_explicit_draw"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        RoilingWatersIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            bounce_target_refs=(),
-                            draw_target_player=explicit_draw,
-                            draw_count=ROILING_WATERS_DRAW_COUNT,
-                        ),
+                return automatic_preparation(
+                    reason="roiling_waters_no_bounce_explicit_draw",
+                    intent=RoilingWatersIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        bounce_target_refs=(),
+                        draw_target_player=explicit_draw,
+                        draw_count=ROILING_WATERS_DRAW_COUNT,
                     ),
                 )
             # Fall through directly to target player selection for drawing 2.
@@ -363,15 +345,13 @@ class RoilingWatersChoiceHandler:
                 raise SemanticChoiceError(
                     f"{ROILING_WATERS_NAME} illegal draw target player: {draw_target!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    RoilingWatersIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        bounce_target_refs=chosen,
-                        draw_target_player=draw_target,
-                        draw_count=ROILING_WATERS_DRAW_COUNT,
-                    ),
+            return intent_completion(
+                intent=RoilingWatersIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    bounce_target_refs=chosen,
+                    draw_target_player=draw_target,
+                    draw_count=ROILING_WATERS_DRAW_COUNT,
                 ),
             )
 
@@ -416,18 +396,14 @@ class RoilingWatersDrawTargetChoiceHandler:
         seats = legal_player_seats(host_or_query)
 
         if not seats:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="roiling_waters_no_legal_players"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    RoilingWatersIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        bounce_target_refs=bounce_refs,
-                        draw_target_player="",
-                        draw_count=ROILING_WATERS_DRAW_COUNT,
-                    ),
+            return automatic_preparation(
+                reason="roiling_waters_no_legal_players",
+                intent=RoilingWatersIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    bounce_target_refs=bounce_refs,
+                    draw_target_player="",
+                    draw_count=ROILING_WATERS_DRAW_COUNT,
                 ),
             )
 
@@ -475,15 +451,13 @@ class RoilingWatersDrawTargetChoiceHandler:
             raise SemanticChoiceError(
                 f"{ROILING_WATERS_NAME} illegal draw target player: {target_player!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                RoilingWatersIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    bounce_target_refs=bounce_refs,
-                    draw_target_player=target_player,
-                    draw_count=ROILING_WATERS_DRAW_COUNT,
-                ),
+        return intent_completion(
+            intent=RoilingWatersIntent(
+                controller=controller,
+                source_ref=source_ref,
+                bounce_target_refs=bounce_refs,
+                draw_target_player=target_player,
+                draw_count=ROILING_WATERS_DRAW_COUNT,
             ),
         )
 

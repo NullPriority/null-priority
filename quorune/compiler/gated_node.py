@@ -34,16 +34,12 @@ def build_gated_triggered_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=line,
-            span=span,
-            reason=reason,
-            blockers=gate.blockers,
-        ),
-    ) if gate.blockers else ()
+    blocked = gate.blocked_residuals(
+        residuals,
+        text=line,
+        span=span,
+        reason=reason,
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id,
@@ -61,10 +57,7 @@ def build_gated_triggered_node(
         runtime_coverage=runtime_coverage,
         mechanics=mechanics,
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
 
 
@@ -100,16 +93,12 @@ def build_gated_spell_face(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=text,
-            span=span,
-            reason=reason,
-            blockers=gate.blockers,
-        ),
-    ) if gate.blockers else ()
+    blocked = gate.blocked_residuals(
+        residuals,
+        text=text,
+        span=span,
+        reason=reason,
+    )
     closure = gate.closure
     node = OracleNode(
         node_id=f"{face_id}:n1",
@@ -125,10 +114,7 @@ def build_gated_spell_face(
         effects=effects_fn(match),
         mechanics=mechanics,
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
     return OracleFaceIR(
         face_id=face_id,

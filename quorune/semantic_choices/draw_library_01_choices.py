@@ -70,6 +70,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_13_choices ===
@@ -147,13 +148,10 @@ class ElvenFarsightResolveHandler:
                 }
             )
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(
-                reason=f"{ELVEN_FARSIGHT_NAME}: schedule scry {scry_count} then optional top-card reveal.",
-                prepend_effects=tuple(followup),
-            ),
+            reason=f"{ELVEN_FARSIGHT_NAME}: schedule scry {scry_count} then optional top-card reveal.",
+            prepend_effects=tuple(followup),
         )
 
     def complete(
@@ -207,20 +205,16 @@ class ElvenFarsightRevealDrawHandler:
         if type(controller) is not str or controller != context.actor:
             raise SemanticChoiceError("Elven Farsight reveal controller mismatch")
         if controller not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Controller is no longer active."),
+                reason="Controller is no longer active.",
             )
 
         top_refs = context.query.library_refs(controller, top_first=True)[:1]
         if not top_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason=f"{ELVEN_FARSIGHT_NAME}: library is empty, nothing to reveal."
-                ),
+                reason=f"{ELVEN_FARSIGHT_NAME}: library is empty, nothing to reveal.",
             )
         top_ref = top_refs[0]
         top_row = context.query.object(top_ref, zones=("library",))
@@ -238,16 +232,14 @@ class ElvenFarsightRevealDrawHandler:
                 "_top_logical_id": top_row.logical_object_id,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{ELVEN_FARSIGHT_NAME}: Reveal the top card of your library? (If it's a creature card, draw a card.)",
-                choice=ScalarChoice(
-                    field_name="reveal",
-                    legal_values=(False, True),
-                    value_type="boolean",
-                ),
-                public_context=FrozenMap({"operation": self.operation}),
+        return requested_preparation(
+            prompt=f"{ELVEN_FARSIGHT_NAME}: Reveal the top card of your library? (If it's a creature card, draw a card.)",
+            choice=ScalarChoice(
+                field_name="reveal",
+                legal_values=(False, True),
+                value_type="boolean",
             ),
+            public_context=FrozenMap({"operation": self.operation}),
             continuation_effect=continuation,
         )
 
@@ -267,17 +259,15 @@ class ElvenFarsightRevealDrawHandler:
             raise SemanticChoiceError("Elven Farsight reveal stack ref mismatch")
 
         reveal = _extract_boolean_answer(response, "reveal")
-        return SemanticChoiceCompletion(
-            intents=(
-                ElvenFarsightRevealAndDrawIntent(
-                    actor=actor,
-                    stack_ref=stack_ref,
-                    reveal=reveal,
-                    expected_top_ref=continuation.effect.get("_top_ref"),
-                    expected_top_logical_id=continuation.effect.get("_top_logical_id"),
-                    reason=ELVEN_FARSIGHT_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=ElvenFarsightRevealAndDrawIntent(
+                actor=actor,
+                stack_ref=stack_ref,
+                reveal=reveal,
+                expected_top_ref=continuation.effect.get("_top_ref"),
+                expected_top_logical_id=continuation.effect.get("_top_logical_id"),
+                reason=ELVEN_FARSIGHT_NAME,
+            ),
         )
 
 
@@ -359,14 +349,11 @@ class ErestorVotingFinishedHandler:
             else ()
         )
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(
-                reason=f"{ERESTOR_NAME}: create {len(matching)} Treasure(s), scry {scry_count}, draw 1.",
-                prepend_effects=tuple(followup),
-            ),
-            preparation_intents=intents,
+            reason=f"{ERESTOR_NAME}: create {len(matching)} Treasure(s), scry {scry_count}, draw 1.",
+            prepend_effects=tuple(followup),
+            intents=intents,
         )
 
     def complete(
@@ -412,16 +399,13 @@ class ErestorDrawCardHandler:
         controller = effect.get("_bound_controller")
         if type(controller) is not str or controller != context.actor:
             raise SemanticChoiceError("Erestor draw controller mismatch")
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason=f"{ERESTOR_NAME}: draw a card."),
-            preparation_intents=(
-                ErestorDrawCardIntent(
-                    actor=controller,
-                    stack_ref=context.stack_ref,
-                    reason=ERESTOR_NAME,
-                ),
+            reason=f"{ERESTOR_NAME}: draw a card.",
+            intent=ErestorDrawCardIntent(
+                actor=controller,
+                stack_ref=context.stack_ref,
+                reason=ERESTOR_NAME,
             ),
         )
 
@@ -524,8 +508,7 @@ class PleaForPowerWillOfTheCouncilChoiceHandler:
         ballots = tuple((str(s), str(v)) for s, v in (effect.get("_ballots") or ()))
 
         if not order or controller not in active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": self.operation,
                     "p2_b3_16_version": 1,
@@ -535,8 +518,8 @@ class PleaForPowerWillOfTheCouncilChoiceHandler:
                     "_order": order,
                     "_ballots": ballots,
                 }),
-                preparation_intents=(PleaForPowerVoteNoopIntent(actor=controller, stack_ref=stack_ref),),
-                auto_continue=AutoContinue(reason="No active voters available for Plea for Power."),
+                intent=PleaForPowerVoteNoopIntent(actor=controller, stack_ref=stack_ref),
+                reason="No active voters available for Plea for Power.",
             )
 
         if len(ballots) >= len(order):
@@ -555,23 +538,21 @@ class PleaForPowerWillOfTheCouncilChoiceHandler:
             "_order": order,
             "_ballots": ballots,
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{PLEA_FOR_POWER_NAME} — Will of the council: vote for time or knowledge.",
-                choice=ScalarChoice(
-                    field_name="vote",
-                    legal_values=PLEA_FOR_POWER_VOTE_OPTIONS,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap({
-                    "card_name": PLEA_FOR_POWER_NAME,
-                    "stack": stack_ref,
-                    "operation": self.operation,
-                    "voter": next_voter,
-                    "ballots": [list(b) for b in ballots],
-                }),
+        return requested_preparation(
+            prompt=f"{PLEA_FOR_POWER_NAME} — Will of the council: vote for time or knowledge.",
+            choice=ScalarChoice(
+                field_name="vote",
+                legal_values=PLEA_FOR_POWER_VOTE_OPTIONS,
+                value_type="string",
+                nonempty=True,
             ),
+            public_context=FrozenMap({
+                "card_name": PLEA_FOR_POWER_NAME,
+                "stack": stack_ref,
+                "operation": self.operation,
+                "voter": next_voter,
+                "ballots": [list(b) for b in ballots],
+            }),
             continuation_effect=continuation,
         )
 
@@ -604,33 +585,29 @@ class PleaForPowerWillOfTheCouncilChoiceHandler:
                 "_order": order,
                 "_ballots": updated_ballots,
             })
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(next_effect,))
+            return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
         counts = tally_plea_votes(updated_ballots)
         if plea_outcome(updated_ballots) == "time":
-            return SemanticChoiceCompletion(
-                intents=(
-                    PleaForPowerExtraTurnIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        time_votes=counts["time"],
-                        knowledge_votes=counts["knowledge"],
-                        ballots=updated_ballots,
-                        reason=PLEA_FOR_POWER_NAME,
-                    ),
-                ),
-            )
-        return SemanticChoiceCompletion(
-            intents=(
-                PleaForPowerDrawIntent(
+            return intent_completion(
+                intent=PleaForPowerExtraTurnIntent(
                     actor=controller,
                     stack_ref=stack_ref,
                     time_votes=counts["time"],
                     knowledge_votes=counts["knowledge"],
                     ballots=updated_ballots,
-                    count=3,
                     reason=PLEA_FOR_POWER_NAME,
                 ),
+            )
+        return intent_completion(
+            intent=PleaForPowerDrawIntent(
+                actor=controller,
+                stack_ref=stack_ref,
+                time_votes=counts["time"],
+                knowledge_votes=counts["knowledge"],
+                ballots=updated_ballots,
+                count=3,
+                reason=PLEA_FOR_POWER_NAME,
             ),
         )
 
@@ -756,39 +733,33 @@ class SailIntoTheWestWillOfTheCouncilChoiceHandler:
                             reason=SAIL_INTO_THE_WEST_NAME,
                         )
                     )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=continuation,
-                    preparation_intents=tuple(prep_intents),
-                    auto_continue=AutoContinue(
-                        reason=f"{seat} has no cards in graveyard to return.",
-                        prepend_effects=prepend,
-                    ),
+                    intents=tuple(prep_intents),
+                    reason=f"{seat} has no cards in graveyard to return.",
+                    prepend_effects=prepend,
                 )
             legal_refs = tuple(sorted(candidates))
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{SAIL_INTO_THE_WEST_NAME}: Return up to two cards "
-                        "from your graveyard to your hand."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="cards",
-                        legal_refs=legal_refs,
-                        zones=("graveyard",),
-                        minimum=0,
-                        maximum=min(2, len(legal_refs)),
-                        optional=True,
-                        visibility="public",
-                    ),
-                    public_context=FrozenMap({
-                        "card_name": SAIL_INTO_THE_WEST_NAME,
-                        "stack": stack_ref,
-                        "stage": "return_choose",
-                        "player": seat,
-                        "ballots": [list(b) for b in ballots],
-                    }),
+            return requested_preparation(
+                prompt=(
+                    f"{SAIL_INTO_THE_WEST_NAME}: Return up to two cards "
+                    "from your graveyard to your hand."
                 ),
+                choice=ObjectChoice(
+                    field_name="cards",
+                    legal_refs=legal_refs,
+                    zones=("graveyard",),
+                    minimum=0,
+                    maximum=min(2, len(legal_refs)),
+                    optional=True,
+                ),
+                public_context=FrozenMap({
+                    "card_name": SAIL_INTO_THE_WEST_NAME,
+                    "stack": stack_ref,
+                    "stage": "return_choose",
+                    "player": seat,
+                    "ballots": [list(b) for b in ballots],
+                }),
                 continuation_effect=continuation,
             )
 
@@ -811,33 +782,30 @@ class SailIntoTheWestWillOfTheCouncilChoiceHandler:
                 "_ballots": ballots,
                 "_index": idx,
             })
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{SAIL_INTO_THE_WEST_NAME}: Discard your hand and draw "
-                        "seven cards (discard_and_draw), or decline?"
-                    ),
-                    choice=ScalarChoice(
-                        field_name="choice",
-                        legal_values=SAIL_EMBARK_CHOICES,
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap({
-                        "card_name": SAIL_INTO_THE_WEST_NAME,
-                        "stack": stack_ref,
-                        "stage": "embark_choose",
-                        "player": seat,
-                        "ballots": [list(b) for b in ballots],
-                    }),
+            return requested_preparation(
+                prompt=(
+                    f"{SAIL_INTO_THE_WEST_NAME}: Discard your hand and draw "
+                    "seven cards (discard_and_draw), or decline?"
                 ),
+                choice=ScalarChoice(
+                    field_name="choice",
+                    legal_values=SAIL_EMBARK_CHOICES,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap({
+                    "card_name": SAIL_INTO_THE_WEST_NAME,
+                    "stack": stack_ref,
+                    "stage": "embark_choose",
+                    "player": seat,
+                    "ballots": [list(b) for b in ballots],
+                }),
                 continuation_effect=continuation,
             )
 
         # Default stage: "vote"
         if not order or controller not in active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": self.operation,
                     "p2_b3_16_version": 1,
@@ -849,8 +817,8 @@ class SailIntoTheWestWillOfTheCouncilChoiceHandler:
                     "_order": order,
                     "_ballots": ballots,
                 }),
-                preparation_intents=(SailVoteNoopIntent(actor=controller, stack_ref=stack_ref),),
-                auto_continue=AutoContinue(reason="No active voters available for Sail into the West."),
+                intent=SailVoteNoopIntent(actor=controller, stack_ref=stack_ref),
+                reason="No active voters available for Sail into the West.",
             )
 
         if len(ballots) >= len(order):
@@ -871,24 +839,22 @@ class SailIntoTheWestWillOfTheCouncilChoiceHandler:
             "_order": order,
             "_ballots": ballots,
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{SAIL_INTO_THE_WEST_NAME} — Will of the council: vote for return or embark.",
-                choice=ScalarChoice(
-                    field_name="vote",
-                    legal_values=SAIL_INTO_THE_WEST_VOTE_OPTIONS,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap({
-                    "card_name": SAIL_INTO_THE_WEST_NAME,
-                    "stack": stack_ref,
-                    "operation": self.operation,
-                    "stage": "vote",
-                    "voter": next_voter,
-                    "ballots": [list(b) for b in ballots],
-                }),
+        return requested_preparation(
+            prompt=f"{SAIL_INTO_THE_WEST_NAME} — Will of the council: vote for return or embark.",
+            choice=ScalarChoice(
+                field_name="vote",
+                legal_values=SAIL_INTO_THE_WEST_VOTE_OPTIONS,
+                value_type="string",
+                nonempty=True,
             ),
+            public_context=FrozenMap({
+                "card_name": SAIL_INTO_THE_WEST_NAME,
+                "stack": stack_ref,
+                "operation": self.operation,
+                "stage": "vote",
+                "voter": next_voter,
+                "ballots": [list(b) for b in ballots],
+            }),
             continuation_effect=continuation,
         )
 
@@ -1022,7 +988,7 @@ class SailIntoTheWestWillOfTheCouncilChoiceHandler:
                 "_order": order,
                 "_ballots": updated_ballots,
             })
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(next_effect,))
+            return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
         next_stage = "return_choose" if sail_outcome(updated_ballots) == "return" else "embark_choose"
         first_actor = order[0]
@@ -1038,7 +1004,7 @@ class SailIntoTheWestWillOfTheCouncilChoiceHandler:
             "_ballots": updated_ballots,
             "_index": 0,
         })
-        return SemanticChoiceCompletion(intents=(), prepend_effects=(next_effect,))
+        return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
 
 P2_B3_16_CHOICE_HANDLERS: tuple[Any, ...] = (

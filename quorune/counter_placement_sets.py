@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Immutable affected-set selection for fixed permanent counter effects."""
 
@@ -406,12 +407,7 @@ class CounterPlacementSetPermanent:
             _nonempty(value, field=f"Counter-set permanent {field}")
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "ref": self.ref,
-            "controller": self.controller,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 @dataclass(frozen=True, slots=True)

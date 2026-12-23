@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 """Converge rulings: actual paid colors, with zero for an uncast spell copy."""
 
 from dataclasses import replace
@@ -64,16 +66,13 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
     action = controls.CompoundDamageRuntimeTests.action
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'mana-spent.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/mana-color-result-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Spent-color witnesses', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='mana-spent.sqlite3',
+        sources=('bound-effect-program-cards.json', 'mana-color-result-cards.json'),
+        deck_name='Spent-color witnesses',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -142,8 +141,7 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
         copy = self.add(session.engine, 'Reverberate', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool['R'] = 2
-        self.prepare(session, mana={'W': 1, 'U': 1, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'U': 1, 'B': 1})
         hand_a = len(session.state.players['A'].zones['hand'])
         hand_b = len(session.state.players['B'].zones['hand'])
         original = self.manual_cast(session, source, {'W': 1, 'U': 1, 'B': 1})
@@ -170,8 +168,7 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
         session = self.session(732050)
         source = self.add(session.engine, 'Kaleidoscorch', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'W': 1, 'U': 2, 'B': 1, 'R': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'U': 2, 'B': 1, 'R': 2, 'G': 1})
         item = self.manual_cast(session, source, {'U': 1, 'R': 1}, targets=['D'])
         self.assertEqual(2, len(item.mana_colors_spent))
         self.assertIsNone(self.resolve(session))
@@ -202,8 +199,7 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
         weak = self.add(session.engine, 'Grizzly Bears', seat='C')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool['R'] = 2
-        self.prepare(session, mana={'W': 1, 'B': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'B': 1, 'R': 1})
         original = self.manual_cast(session, source, {'W': 1, 'B': 1, 'R': 1})
         self.cast(session, 'B', copy, [original.ref])
         pending = self.resolve(session)
@@ -229,8 +225,7 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         self.assertTrue(self.binding(session, scales)['strict_capability_ready'])
         session.state.players['B'].mana_pool['R'] = 2
-        self.prepare(session, mana={'W': 1, 'U': 1, 'B': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'U': 1, 'B': 1, 'G': 1})
         original = self.manual_cast(session, source, {'W': 1, 'U': 1, 'B': 1, 'G': 1}, targets=[target.ref])
         self.cast(session, 'B', copy, [original.ref])
         pending = self.resolve(session)
@@ -255,8 +250,7 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
         bodies = [self.add(session.engine, 'Generic Bound Body', seat=seat, ref='roilmage-' + seat) for seat in 'ABCD']
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool['R'] = 2
-        self.prepare(session, mana={'W': 1, 'U': 1, 'B': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'U': 1, 'B': 1, 'R': 1})
         hand_a = len(session.state.players['A'].zones['hand'])
         hand_b = len(session.state.players['B'].zones['hand'])
         original = self.manual_cast(session, source, {'W': 1, 'U': 1, 'B': 1, 'R': 1})
@@ -285,8 +279,7 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
                         not_before_turn_sequence=None, without_mana_cost=True, source='existing-free-base-seam'),
                     reason='Existing typed free-cost seam; no new free-cast producer claim')
             payment = {} if free else {'W': 1, 'U': 1, 'B': 1, 'R': 1}
-            self.prepare(session, mana=payment)
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana=payment)
             before_hand = len(session.state.players['A'].zones['hand'])
             option = None
             if free:

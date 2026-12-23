@@ -1,4 +1,5 @@
 """Pinned CR 121.2c, 605.1a, 701.20 and 712.8a for public top-card results."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -139,9 +140,7 @@ class RevealedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         b_top = self.add(engine, "Bala Ged Recovery // Bala Ged Sanctuary", seat="B", zone="library")
         a_top = self.add(engine, "Generic Bound Body", zone="library")
         loam = self.add(engine, "Life from the Loam", seat="B", zone="graveyard")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 2, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"C": 2, "W": 1})
         self.cast(session, "A", spell)
         pending = self.resolve(session)
         self.assertIsNotNone(pending)
@@ -192,9 +191,7 @@ class RevealedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(engine, "Generic Bound Growth", seat="B", zone="library", ref="phabine-b-reveal")
         for object_id in list(session.state.players["D"].zones["library"]):
             engine.move_card(object_id, "hand", log=False)
-        self.assert_closed(session, phabine)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, phabine)
         self.until(session, lambda s: any(item.source_object_id == phabine.object_id for item in s.state.stack))
         self.assertIsNone(self.resolve(session))
         citizen, = self._tokens(session, "Citizen Token")
@@ -215,9 +212,7 @@ class RevealedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(engine, "Generic Bound Growth", seat="C", zone="library")
         for card in (woodvine, attacker):
             card.acquired_control_turn_count = -1
-        self.assert_closed(session, woodvine)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, woodvine)
         self.attack(session, [(woodvine, "B"), (attacker, "C")])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(5, engine._numeric_stat(woodvine.object_id, "power"))
@@ -231,9 +226,7 @@ class RevealedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         enforcer = self.add(engine, "Selvala's Enforcer", zone="hand")
         self.add(engine, "Generic Bound Growth", seat="B", zone="library", ref="enforcer-b-reveal")
         self.add(engine, "Generic Bound Body", seat="C", zone="library", ref="enforcer-c-reveal")
-        self.assert_closed(session, enforcer)
-        self.prepare(session, mana={"C": 3, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, enforcer, mana={"C": 3, "G": 1})
         self.cast(session, "A", enforcer)
         self.assertIsNone(self.resolve(session))
         entered = session.state.cards[enforcer.object_id]
@@ -257,9 +250,7 @@ class RevealedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         selvala.acquired_control_turn_count = -1
         self.add(engine, "Generic Bound Body", zone="library", ref="selvala-a-reveal")
         self.add(engine, "Generic Bound Growth", seat="C", zone="library", ref="selvala-c-reveal")
-        self.assert_closed(session, selvala)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, selvala)
         self.assertEqual((), mana_plan_abilities(engine, "A", selvala))
         action = next(row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if row["id"].startswith("activate:" + selvala.ref + ":"))

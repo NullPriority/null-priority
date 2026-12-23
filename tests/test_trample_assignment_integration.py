@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -190,8 +191,7 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
         )
         legal = split(2, 2)
         self.assertEqual(proposal.validate(legal), proposal.validate(legal[::-1]))
-        accepted = session.act("pilot:A", {"a": "dmg", "assignments": legal})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"a": "dmg", "assignments": legal})
         self.assertEqual(39, engine.state.players["B"].life)
         self.assertEqual("outside", engine.state.cards[walker.object_id].zone)
         self.assert_replay(session, "walker-aggregate", 1)
@@ -259,22 +259,20 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
         engine = session.engine
         engine._begin_combat_damage()
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        first = session.act("pilot:A", {"a": "dmg", "assignments": [
+        first = scenario.accepted_action(self, session.act, "pilot:A", {"a": "dmg", "assignments": [
             {"source": source.ref, "target": guard.ref, "amount": 2},
             {"source": source.ref, "target": walker.ref, "amount": 3},
         ]})
-        self.assertTrue(first.ok, first.summary)
         self.assertEqual(1, engine.state.cards[walker.object_id].counters["loyalty"])
         for _ in range(12):
             if engine.state.combat.damage_step_index == 1:
                 break
             pass_current(session)
         self.assertEqual(1, engine.state.combat.damage_step_index)
-        second = session.act("pilot:A", {"a": "dmg", "assignments": [
+        second = scenario.accepted_action(self, session.act, "pilot:A", {"a": "dmg", "assignments": [
             {"source": source.ref, "target": walker.ref, "amount": 1},
             {"source": source.ref, "target": "B", "amount": 4},
         ]})
-        self.assertTrue(second.ok, second.summary)
         self.assertEqual(36, engine.state.players["B"].life)
         self.assert_replay(session, "walker-double", len(session.commands))
 
@@ -321,11 +319,10 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
         engine = session.engine
         engine._begin_combat_damage()
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        accepted = session.act("pilot:A", {"a": "dmg", "assignments": [
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"a": "dmg", "assignments": [
             {"source": source.ref, "target": walker.ref, "amount": 4},
             {"source": source.ref, "target": "B", "amount": 1},
         ]})
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(39, engine.state.players["B"].life)
         self.assertEqual("outside", engine.state.cards[walker.object_id].zone)
         for _ in range(12):
@@ -410,7 +407,7 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
                 session.initial_checkpoint = checkpoint_envelope(session.state)
 
                 before = authoritative_state_hash(session.state)
-                rejected = session.act(
+                rejected = scenario.rejected_action_without_message(self, session.act,
                     "pilot:A",
                     {
                         "a": "dmg",
@@ -428,10 +425,9 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
                         ],
                     },
                 )
-                self.assertFalse(rejected.ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
 
-                accepted = session.act(
+                accepted = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {
                         "a": "dmg",
@@ -449,7 +445,6 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
                         ],
                     },
                 )
-                self.assertTrue(accepted.ok, accepted.summary)
                 current_target = engine._resolve_object(
                     "A", target.ref, zones={"battlefield"}
                 )
@@ -527,7 +522,7 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
         for seat in ("B", "C", "D"):
             self.assertIsNone(session.packet(f"pilot:{seat}", full=True)["decision"])
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -539,8 +534,6 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
                 ],
             },
         )
-
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(37, engine.state.players["B"].life)
         self.assertEqual(39, engine.state.players["C"].life)
         self.assertEqual(40, engine.state.players["D"].life)
@@ -685,7 +678,7 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
         )
         engine._begin_combat_damage()
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -695,8 +688,6 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
                 ],
             },
         )
-
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(
             "outside",
             engine.state.cards[blocker.object_id].zone,

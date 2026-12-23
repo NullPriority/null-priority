@@ -47,6 +47,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -98,13 +99,9 @@ class HyperionsAtomicVisionBeholdChoiceHandler:
     replay_fixture: str = "hyperions_atomic_vision_behold"
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            auto_continue=AutoContinue(
-                reason="behold_hero_additional_cost_cast_time",
-                prepend_effects=(),
-            ),
+            reason="behold_hero_additional_cost_cast_time",
         )
 
     def complete(
@@ -113,7 +110,7 @@ class HyperionsAtomicVisionBeholdChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -187,14 +184,10 @@ class HyperionsAtomicVisionChoiceHandler:
                 scry_amount=scry_amount,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_tapped_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_tapped_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -203,9 +196,6 @@ class HyperionsAtomicVisionChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -221,7 +211,6 @@ class HyperionsAtomicVisionChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=continuation,
-            auto_continue=None,
         )
 
     def complete(
@@ -268,7 +257,7 @@ class HyperionsAtomicVisionChoiceHandler:
             scry_bottom_refs=scry_bottom_refs,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -336,14 +325,10 @@ class MisterImmortalReturnChoiceHandler:
                 "enter_tapped": enter_tapped,
             }
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=continuation,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="self_return_from_graveyard_or_exile_tapped",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="self_return_from_graveyard_or_exile_tapped",
         )
 
     def complete(
@@ -366,7 +351,7 @@ class MisterImmortalReturnChoiceHandler:
             enter_tapped=enter_tapped,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_29_CHOICE_HANDLERS = (

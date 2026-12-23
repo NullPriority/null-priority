@@ -1,5 +1,6 @@
 """Resolve both original split halves and retain private opponent search authority."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import os
@@ -83,9 +84,7 @@ class TargetLibraryExileLifeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (selected, hidden, other):
             card.known_to.clear()
             card.revealed_to.clear()
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"W": 1, "B": 1})
         return game, source, selected, hidden, other
 
     def test_search_shape_and_authority_fail_closed(self):
@@ -178,8 +177,7 @@ class TargetLibraryExileLifeTests(InheritedNativeFixture, unittest.TestCase):
         artifact = self.add(game.engine, "Sol Ring", seat="B")
         self.add(game.engine, "Grizzly Bears", seat="B")
         game.engine.change_control(artifact.object_id, "C", reason="Fixture controller")
-        self.prepare(game, mana={"R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "W": 1})
         self.assert_closed(game, source)
         life = game.state.players["A"].life
         self.cast_half(game, source, "Hide", artifact.ref)

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -241,10 +243,9 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
         offer = self.ready(session, source, {"C": 4, "W": 3, "R": 1})
         self.assertEqual(f"cast:{source.ref}", offer["id"])
         self.checkpoint(session)
-        cast = session.act("pilot:A", {
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": offer["id"], "pay": "auto", "reserve": {"C": 2, "W": 2, "R": 1},
         })
-        self.assertTrue(cast.ok, cast.summary)
         self.assertIsNone(self.resolve(session))
 
         current = engine.state.cards[source.object_id]
@@ -255,8 +256,7 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(engine.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        activated = session.act("pilot:A", command)
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(0, engine.state.stack[-1].context.get("source_transform_count"))
         self.assertFalse(any(engine.state.players["A"].mana_pool.values()))
         self.assertIsNone(self.resolve(session))
@@ -306,8 +306,7 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(action for action in actions if action["id"].startswith(f"play-land:{source.ref}"))
         self.checkpoint(session)
-        played = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         current = engine.state.cards[source.object_id]
         self.assertEqual("battlefield", current.zone)
         self.assertEqual("Bala Ged Sanctuary", current.active_face)
@@ -472,19 +471,17 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
 
 
 class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "triggered-transform.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/activated-self-transform-cards.json",
-            ROOT / "tests/fixtures/ability-label-composition-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Triggered Transform", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='triggered-transform.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'activated-self-transform-cards.json',
+            'ability-label-composition-cards.json',
+        ),
+        deck_name='Triggered Transform',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def set_front_face(self, card):
         card.active_face = str(self.db.by_oracle_id(card.oracle_id).faces[0]["name"])
@@ -505,8 +502,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         if action.get("cost_options"):
             option = next(row for row in action["cost_options"] if not row.get("life_payment"))
             command["cost_option"] = option["id"]
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def faithful_choice(self, session, choice, *, operation, principal="pilot:A"):
         decision = self.resolve(session)
@@ -517,8 +513,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "choice": choice}
         self.assertFalse(session.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act(principal, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, principal, command)
         self.assertIsNone(self.resolve(session))
 
     def faithful_activations(self, session, card, *, seat="A"):
@@ -540,8 +535,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Generic Bound Plains", ref="blink-white")
         source.counters["ki"] = 2
         source.tapped = True
-        self.prepare(session, mana={"G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"G": 1})
         intent = FlipSourcePermanentIntent("A", source.object_id, source.logical_object_id,
                                            source.ref, "repeat original flip")
 
@@ -599,8 +593,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         secret = self.add(session.engine, "Unsummon", seat="D", zone="hand", ref="hidden-flip-control")
         source.counters["ki"] = 2
         source.tapped = True
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.until(session, lambda game: game.state.step == "end_step" and self.trigger_count(game, source) == 1)
         self.faithful_choice(session, "apply", operation="offer_optional_effect")
         for game in (session, self.replay(session, load=True)):
@@ -734,8 +727,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(1, session.state.cards[source.object_id].counters["ki"])
         self.assertIsNone(self.resolve(session))
         session = self.replay(session, load=True)
@@ -762,10 +754,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(session.engine, "Faithful Squire // Kaiso, Memory of Loyalty")
                 source.counters.update({"ki": offset + 1, "charge": 4})
                 hexmage = self.add(session.engine, "Vampire Hexmage", seat="B")
-                self.assert_closed(session, source)
-                self.assert_closed(session, hexmage)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, hexmage)
                 self.until(session, lambda game: game.state.step == "end_step")
                 self.assertEqual(offset, self.trigger_count(session, source))
                 if offset:
@@ -877,8 +866,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(session))
         self.sacrifice(session, altar, body)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
-        result = session.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertIsNone(self.resolve(session))
 
         self.assertEqual("Stonewing Antagonizer", session.state.cards[foreign.object_id].active_face)
@@ -913,8 +901,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         binding = bind_semantic_program_runtime(incomplete, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(binding["strict"])
         self.assertIn("capability:undeclared_runtime_dependency:" + PERMANENT_TRANSFORM_CAPABILITY_ID, binding["blockers"])
-        self.prepare(session, mana={"C": 3, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "G": 1})
 
         self.sacrifice(session, altar, front)
         self.assertFalse(session.state.stack)
@@ -937,9 +924,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_inquisitor_counters_the_sealed_transformed_incarnation(self):
         session = self.session(70127048)
         source = self.add(session.engine, "Norn's Inquisitor", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 3, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 3, "W": 1})
         self.cast(session, "A", source)
         self.assertIsNone(self.resolve(session))
         token, = [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
@@ -997,8 +982,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.set_front_face(source)
         self.assert_closed(session, source)
         session.state.transform_event_characteristics_version = None
-        self.prepare(session, mana={"C": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 6})
         with patch.object(engine, "_dispatch_semantic_event", wraps=engine._dispatch_semantic_event) as dispatch:
             self.transform(session, "A", source)
             self.assertIsNone(self.resolve(session))
@@ -1028,8 +1012,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         binding = bind_semantic_program_runtime(incomplete, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(binding["strict"])
         self.assertTrue(any("runtime_triggered_source_transform" in value for value in binding["blockers"]))
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.sacrifice(session, altar, first)
         self.sacrifice(session, altar, second)
         identity = farmer.logical_object_id
@@ -1054,9 +1037,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 self.set_front_face(sentry)
                 altar = self.add(engine, "Ashnod's Altar")
                 body = self.add(engine, "Generic Bound Body")
-                self.assert_closed(session, sentry)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, sentry)
                 self.sacrifice(session, altar, body)
                 self.assertEqual("semantic.choice", self.resolve(session).kind)
                 self.assertIsNone(session.packet("pilot:D", full=True)["decision"])
@@ -1065,8 +1046,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(session.act("pilot:D", command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
-                accepted = session.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(session))
                 current = session.state.cards[sentry.object_id]
                 self.assertEqual(("Thraben Militia", 1) if choice == "apply" else ("Thraben Sentry", 0),
@@ -1086,9 +1066,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(engine, "Generic Bound Plains", zone="graveyard")
                 response = self.add(engine, "Cremate", seat="B", zone="hand")
                 self.add(engine, "Swamp", seat="B")
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.until(session, lambda game: game.state.active_player == "A"
                     and game.state.step == "end_step" and bool(game.state.stack))
                 item, = session.state.stack

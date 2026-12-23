@@ -1,4 +1,5 @@
 """Linked Borg assimilation keeps original exile and entry identities."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -290,8 +291,7 @@ class BorgCubeTests(InheritedNativeFixture,unittest.TestCase):
                 engine, source=owner.source, ability_pair=owner.ability_pair,
                 objects=tuple(ExiledObjectIdentity(c.object_id, c.ref, c.logical_object_id) for c in cards),
             )
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
         self.attack(game, [(cube, 'B')])
         self.target(game, 'A', [])
         decision = self.resolve(game)

@@ -1,5 +1,7 @@
 """Activation legality and exact grouped phase insertion for a sorcery-timed untap."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -31,22 +33,19 @@ def queued_phases(game):
 class ControlledCreatureCombatActivationTests(InheritedNativeFixture, unittest.TestCase):
     next_attack = combat.DamageTriggeredExtraCombatTests._next_attack
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "controlled-creature-combat.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "next-personal-turn-protection-cards.json", "controlled-creature-combat-cards.json",
-            "static-step-skip-cards.json", "additional-beginning-originals-cards.json",
-            "paid-attacking-extra-combat-cards.json", "damage-triggered-extra-combat-cards.json",
-            "main-phase-trigger-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controlled creature combat activation", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='controlled-creature-combat.sqlite3',
+        sources=(
+            'next-personal-turn-protection-cards.json',
+            'controlled-creature-combat-cards.json',
+            'static-step-skip-cards.json',
+            'additional-beginning-originals-cards.json',
+            'paid-attacking-extra-combat-cards.json',
+            'damage-triggered-extra-combat-cards.json',
+            'main-phase-trigger-cards.json',
+        ),
+        deck_name='Controlled creature combat activation',
+    )
 
     def actions(self, game, seat):
         self.priority(game, seat)
@@ -55,14 +54,12 @@ class ControlledCreatureCombatActivationTests(InheritedNativeFixture, unittest.T
 
     def activate(self, game, source):
         action, = (name for name in self.actions(game, "A") if name.startswith(f"activate:{source.ref}:"))
-        result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         return action
 
     def assert_rejected(self, game, seat, action):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, {"action_id": action, "pay": "auto"})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": action, "pay": "auto"})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_exact_compiler_and_runtime_require_ordinary_sorcery_activation(self):
@@ -112,8 +109,7 @@ class ControlledCreatureCombatActivationTests(InheritedNativeFixture, unittest.T
         game.state.players["B"].mana_pool["R"] = 1
         for card in (source, bolt, survivor):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "R": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "R": 4})
 
         action, = (name for name in self.actions(game, "A") if name.startswith(f"activate:{source.ref}:"))
         self.cast_for(game, "B", bolt, ["D"])
@@ -175,8 +171,7 @@ class ControlledCreatureCombatActivationTests(InheritedNativeFixture, unittest.T
         for card in (source, disenchant):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"W": 1, "C": 1})
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.activate(game, source)
         self.cast_for(game, "B", disenchant, [source.ref])
         self.resolve_top(game)
@@ -201,8 +196,7 @@ class ControlledCreatureCombatActivationTests(InheritedNativeFixture, unittest.T
         mountains = [self.add(game.engine, "Mountain", ref=f"native-combat-payment-{index}") for index in range(7)]
         for card in (assault, charger, moraug):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
 
         self.activate(game, assault)
         self.resolve_top(game)
@@ -213,8 +207,7 @@ class ControlledCreatureCombatActivationTests(InheritedNativeFixture, unittest.T
         self.assertEqual(("main",), queued_phases(game))
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        paid = game.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertTrue(all(game.state.cards[land.object_id].tapped for land in mountains))
         self.assertEqual(1, game.state.extra_combat_phases)
         self.assertEqual(("main",), queued_phases(game))
@@ -229,8 +222,7 @@ class ControlledCreatureCombatActivationTests(InheritedNativeFixture, unittest.T
         self.assertEqual((), queued_phases(game))
         game = self.replay(game, load=True)
         self.priority(game, "A")
-        played = game.act("pilot:A", {"action_id": "play-land:" + landfall.ref})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + landfall.ref})
         self.assertEqual(1, self.trigger_count(game, moraug))
         self.resolve_top(game)
         self.assertEqual(("combat",), queued_phases(game))

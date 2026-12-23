@@ -1,5 +1,6 @@
 """Distinct opponent library supplier and original controller's ordinary play."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -25,17 +27,11 @@ PROFILE = "commander_review"
 class TargetedOpponentLibraryTopExileTests(InheritedNativeFixture, unittest.TestCase):
     reject = movement_fixture.MonarchMovementReplacementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "targeted-opponent-library-top.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/targeted-opponent-library-top-exile-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opponent library top", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="targeted-opponent-library-top.sqlite3",
+        sources=("targeted-opponent-library-top-exile-cards.json",),
+        deck_name="Opponent library top",
+    )
 
     def top(self, game, name, *, seat="B"):
         card = self.add(game.engine, name, seat=seat, zone="library", ref="concealed-opponent-top")
@@ -49,8 +45,7 @@ class TargetedOpponentLibraryTopExileTests(InheritedNativeFixture, unittest.Test
             self.assert_closed(game, card)
         lands = tuple(self.add(game.engine, mana_land, ref=f"exile-budget-{index}") for index in range(mana_count))
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         return lands
 
     def offers(self, game, seat="A"):
@@ -106,8 +101,7 @@ class TargetedOpponentLibraryTopExileTests(InheritedNativeFixture, unittest.Test
             card.known_to = []
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 6, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "B": 2})
         action = self.action(game, "A", source)
         self.reject(game, "A", {"action_id": action["id"], "targets": ["A"], "pay": "auto"})
         self.cast(game, "A", source, ["B"])

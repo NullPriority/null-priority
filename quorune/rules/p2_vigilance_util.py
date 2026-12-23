@@ -13,6 +13,7 @@ Pure, deterministic, fail-closed helpers designed to integrate cleanly with
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -298,12 +299,7 @@ class ParleyRevealEntry:
     drawn: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "player": self.player,
-            "revealed_card_id": self.revealed_card_id,
-            "is_nonland": self.is_nonland,
-            "drawn": self.drawn,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -315,13 +311,7 @@ class ParleyResolution:
     counters_to_add: int
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "controller": self.controller,
-            "source_id": self.source_id,
-            "reveals": [entry.to_dict() for entry in self.reveals],
-            "nonland_count": self.nonland_count,
-            "counters_to_add": self.counters_to_add,
-        }
+        return _value_record_to_dict(self, __class__, convert={'reveals': 'record_list'})
 
 
 def resolve_parley_combat_trigger(
@@ -641,14 +631,7 @@ class TarielReanimationResult:
     put_onto_battlefield: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "controller": self.controller,
-            "target_opponent": self.target_opponent,
-            "chosen_card_id": self.chosen_card_id,
-            "chosen_index": self.chosen_index,
-            "candidate_count": self.candidate_count,
-            "put_onto_battlefield": self.put_onto_battlefield,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_tariel_ability(
@@ -734,15 +717,7 @@ class YennettTriggerResult:
     allow_alternative_cost: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "revealed_card_id": self.revealed_card_id,
-            "mana_value": self.mana_value,
-            "eligible_for_free_cast": self.eligible_for_free_cast,
-            "cast_without_paying": self.cast_without_paying,
-            "drew_card": self.drew_card,
-            "x_value": self.x_value,
-            "allow_alternative_cost": self.allow_alternative_cost,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_yennett_attack_trigger(

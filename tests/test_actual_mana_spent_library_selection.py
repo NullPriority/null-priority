@@ -1,5 +1,6 @@
 """The actual original spell payment fixes the private inspection count."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,16 +24,11 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class ActualManaSpentLibrarySelectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "actual-mana-spent-library-selection.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/actual-mana-spent-library-selection-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Actual paid mana", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="actual-mana-spent-library-selection.sqlite3",
+        sources=("actual-mana-spent-library-selection-cards.json",),
+        deck_name="Actual paid mana",
+    )
 
     def test_complete_original_uses_an_actual_payment_and_keeps_flashback(self):
         admitted, semantics = register_card(self.db, self.registry, "Memory Deluge")
@@ -63,10 +60,9 @@ class ActualManaSpentLibrarySelectionTests(InheritedNativeFixture, unittest.Test
         self.priority(game, "A")
         row = self.action(game, "A", spell)
         option, = (value for value in row["cost_options"] if selector(value["id"]))
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": row["id"], "from": origin, "cost_option": option["id"], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
 
     def inspection(self, game, expected, required):
         pending = self.resolve(game)
@@ -87,8 +83,7 @@ class ActualManaSpentLibrarySelectionTests(InheritedNativeFixture, unittest.Test
 
     def reject(self, game, seat, cards):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, {"action_id": "choose", "cards": cards})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "cards": cards})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def select(self, game, selected, remainder):
@@ -108,8 +103,7 @@ class ActualManaSpentLibrarySelectionTests(InheritedNativeFixture, unittest.Test
         top = self.add_top(game, 6)
         for card in (spell, tax):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 2})
         self.cast_for(game, "A", spell)
         inspected = top[1:][::-1]
         refs = self.inspection(game, inspected, 2)

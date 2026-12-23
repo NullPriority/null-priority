@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT, load_assets
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import GameRuleError, TURN_STEPS
@@ -136,19 +137,14 @@ class ConversionTests(unittest.TestCase):
 
 
 class CombinedRollTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "combined-dice.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures / "event-spell-copy-cards.json",
-                                fixtures / "night-shift-dice-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combined dice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="combined-dice.sqlite3",
+        sources=(
+            "event-spell-copy-cards.json",
+            "night-shift-dice-cards.json",
+        ),
+        deck_name="Combined dice",
+    )
 
     def test_adjustments_cross_the_printed_copy_threshold_once(self):
         for natural, delta, expected in ((12, 1, 15), (13, -1, 14), (20, 1, 23)):

@@ -1,4 +1,5 @@
 """Independent predefined artifact expectations from the November rules."""
+import scenario_protocol_fixture as scenario
 import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
@@ -149,8 +150,7 @@ class MapTimingTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Grizzly Bears", seat="C", ref="map-foreign")
         for ref in ("map-first-land", "map-second-land"):
             self.add(game.engine, "Wastes", seat="B", ref=ref)
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
         self.cast(game, "A", spell, targets=[victim.ref])
         self.assertIsNone(self.resolve(game))
         self.until(game, lambda s: s.state.active_player == "B"
@@ -192,8 +192,7 @@ class HeartwoodPaymentTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(color=color):
                 game = self.session(2230802)
                 source = self.add(game.engine, "Aerid Konstrari", zone="hand")
-                self.prepare(game, mana={"C": 1, "R": 1, "G": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1, "G": 2})
                 self.cast(game, "A", source)
                 self.assertIsNone(self.resolve(game))
                 self.priority(game, "A")
@@ -237,8 +236,7 @@ class SpellCopyReplacementTests(InheritedNativeFixture, unittest.TestCase):
                 if copy_spell:
                     body = self.add(game.engine, "Grizzly Bears", zone="hand")
                     copier = self.add(game.engine, "Double Major", zone="hand")
-                    self.prepare(game, mana={"C": 1, "G": 2, "U": 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 2, "U": 1})
                     self.cast_for(game, "A", body, reserve={"G": 1, "U": 1})
                     self.cast_for(game, "A", copier, [game.state.stack[-1].ref])
                     self.resolve_top(game)
@@ -247,8 +245,7 @@ class SpellCopyReplacementTests(InheritedNativeFixture, unittest.TestCase):
                     expected = 1
                 else:
                     alarm = self.add(game.engine, "Raise the Alarm", zone="hand")
-                    self.prepare(game, mana={"C": 1, "W": 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
                     self.cast(game, "A", alarm)
                     expected = 4
                 self.resolve_top(game)

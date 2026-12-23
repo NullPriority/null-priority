@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 """Declared-X compiler contracts, independently based on CR 107.3 and 608.2h.
 
 An announced spell-cost X is retained on the stack; a closed public definition
@@ -27,7 +29,9 @@ from quorune.query_effect_amount_model import (
 )
 from quorune.semantic_runtime.query_effect_amounts import resolve_public_query_amount, resolve_cast_x_amount
 from common import ROOT
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_bound_effect_programs as helpers
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -41,26 +45,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 def generic_spell(text: str, *, mana_cost: str = "{X}{G}") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000447001",
         name="Generic Declared Amount Fixture",
         mana_cost=mana_cost,
         mana_value=1.0 if "{X}" in mana_cost else 3.0,
         type_line="Sorcery",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -351,17 +344,14 @@ class DeclaredEffectAmountActionTests(unittest.TestCase):
     resolve = helpers.BoundEffectProgramRuntimeTests.resolve
     replay = helpers.BoundEffectProgramRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name)/"declared-amounts.sqlite3"
-        build_fixture_database([helpers.FIXTURE,ROOT/"tests/fixtures/declared-amount-cards.json"],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Generic Declared Amount Deck",[
-            DeckEntry("Generic Bound Commander",1,"commander"),
-            DeckEntry("Generic Bound Plains",99),
-        ],["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='declared-amounts.sqlite3',
+        sources=('bound-effect-program-cards.json', 'declared-amount-cards.json'),
+        deck_name='Generic Declared Amount Deck',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=99,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -381,8 +371,7 @@ class DeclaredEffectAmountActionTests(unittest.TestCase):
         action = self.ready(session,source,{"W":1,"C":6})
         self.checkpoint(session)
         old_hand = set(engine.state.players["A"].zones["hand"])
-        accepted = session.act("pilot:A",{"action_id":action["id"],"x":3,"pay":"auto"})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A",{"action_id":action["id"],"x":3,"pay":"auto"})
         self.assertEqual(3,engine.state.stack[-1].x_value)
         self.assertEqual(0,engine.state.players["A"].mana_pool.get("C",0))
         self.assertEqual(0,engine.state.players["A"].mana_pool.get("W",0))
@@ -411,8 +400,7 @@ class DeclaredEffectAmountActionTests(unittest.TestCase):
         initial_life = engine.state.players["A"].life
         expected_x = initial_hand-1
         self.checkpoint(session)
-        accepted = session.act("pilot:A",{"action_id":action["id"],"pay":"auto"})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A",{"action_id":action["id"],"pay":"auto"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(initial_hand-1+expected_x,len(engine.state.players["A"].zones["hand"]))
         self.assertEqual(initial_life-expected_x,engine.state.players["A"].life)
@@ -463,8 +451,7 @@ class DeclaredEffectAmountActionTests(unittest.TestCase):
         library = len(engine.state.players["A"].zones["library"])
         amount = hand-1
         self.checkpoint(session)
-        accepted = session.act("pilot:A",{"action_id":action["id"],"pay":"auto"})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A",{"action_id":action["id"],"pay":"auto"})
         pending = self.resolve(session)
         self.assertIsNotNone(pending)
         self.assertEqual("draw.replacement",pending.kind)
@@ -475,8 +462,7 @@ class DeclaredEffectAmountActionTests(unittest.TestCase):
         for seat in "BCD":
             self.assertIsNone(session.packet("pilot:"+seat,full=True)["decision"])
         resumed = self.replay(session,load=True)
-        chosen = resumed.act("pilot:A",{"action_id":"choose","choice":dredge.ref})
-        self.assertTrue(chosen.ok,chosen.summary)
+        chosen = scenario.accepted_action(self, resumed.act, "pilot:A",{"action_id":"choose","choice":dredge.ref})
         self.assertIsNone(self.resolve(resumed))
         self.assertEqual(hand-1+amount,len(resumed.state.players["A"].zones["hand"]))
         self.assertEqual(life-amount,resumed.state.players["A"].life)
@@ -500,8 +486,7 @@ class DeclaredEffectAmountActionTests(unittest.TestCase):
                 response = {"action_id":action["id"],"x":0,"pay":"auto"}
                 if name == "Generic Announced Mill":
                     response["targets"] = ["B"]
-                accepted = session.act("pilot:A",response)
-                self.assertTrue(accepted.ok,accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A",response)
                 self.assertIsNone(self.resolve(session))
                 self.assertFalse(engine.state.stack)
                 for seat in "ABCD":
@@ -529,8 +514,7 @@ class DeclaredEffectAmountActionTests(unittest.TestCase):
                 if name == "Generic Announced Damage":
                     self.assertIn(target.ref,action["target_schema"]["legal_refs"])
                     response["targets"] = [target.ref]
-                accepted = session.act("pilot:A",response)
-                self.assertTrue(accepted.ok,accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A",response)
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual(0,engine.state.players["A"].mana_pool.get("W",0))
                 self.assertEqual(0,engine.state.players["A"].mana_pool.get("C",0))
@@ -603,21 +587,16 @@ class DeclaredEffectAmountActionTests(unittest.TestCase):
         self.replay(session,load=True)
 
 class HydroidKrasisCastAmountTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "hydroid-krasis.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "hydroid-krasis-cards.json"], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Sealed cast X",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="hydroid-krasis.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "hydroid-krasis-cards.json",
+        ),
+        deck_name="Sealed cast X",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_rounded_cast_amount_requires_the_exact_original_trigger_and_ordered_leaves(self):
         from quorune.query_effect_amount_model import CAST_X_HALF_LIFE_DRAW_CAPABILITY

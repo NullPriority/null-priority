@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -27,27 +29,20 @@ class UnlockedRoomCountTests(InheritedNativeFixture, unittest.TestCase):
     base_power = 2
     boosted_power = 4
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "unlocked-room-count.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database(
-            [fixtures / name for name in (
-                "bound-effect-program-cards.json",
-                "nonmodal-face-mana-value-cards.json",
-                "expanded-basic-type-setting-cards.json",
-                "attached-occurrence-cards.json",
-                "recipient-control-cards.json",
-                "unlocked-room-count-cards.json",
-            )], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public door count", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='unlocked-room-count.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'nonmodal-face-mana-value-cards.json',
+            'expanded-basic-type-setting-cards.json',
+            'attached-occurrence-cards.json',
+            'recipient-control-cards.json',
+            'unlocked-room-count-cards.json',
+        ),
+        deck_name='Public door count',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def power(self, game, observer):
         return game.engine._numeric_stat(observer.object_id, "power")
@@ -70,8 +65,7 @@ class UnlockedRoomCountTests(InheritedNativeFixture, unittest.TestCase):
         for card in (observer, room, disguise, rescue, donate):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 12, "U": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 12, "U": 3, "G": 2})
         self.assertEqual(self.base_power, self.power(game, observer))
         self.cast_room_half(game, room, "Locker Room", reserve={"U": 2, "G": 2})
         current = game.state.cards[room.object_id]

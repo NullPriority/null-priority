@@ -6,6 +6,7 @@ from dataclasses import replace
 import unittest
 
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.compiler.gift_card_spells import (
     PERMANENT_GIFT_COST_FIELD,
     PERMANENT_GIFT_ETB_CONDITION,
@@ -35,7 +36,7 @@ def _record(
     type_line: str = "Creature — Mouse",
 ) -> CardRecord:
     is_creature = "Creature" in type_line
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"b7w3-{name.casefold().replace(' ', '-')}",
         name=name,
         mana_cost="{2}",
@@ -44,17 +45,8 @@ def _record(
         oracle_text=oracle_text,
         power="2" if is_creature else None,
         toughness="2" if is_creature else None,
-        loyalty=None,
-        defense=None,
         colors=("W",),
         color_identity=("W",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

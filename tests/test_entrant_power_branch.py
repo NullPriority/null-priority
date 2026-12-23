@@ -1,5 +1,6 @@
 """Controlled creature entries compare power during resolution through real actions."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -29,32 +31,22 @@ GREATEST_DRAW_ORACLE_ID = "1d725121-e50c-42f0-9128-56802f07c89e"
 
 
 class EntrantPowerBranchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entrant-power.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/entrant-power-draw-or-counters-cards.json",
-                ROOT / "tests/fixtures/selvala-entrant-power-cards.json",
-                ROOT / "tests/fixtures/source-attack-alone-cards.json",
-                ROOT / "tests/fixtures/counter-replacement-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Entrant power", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="entrant-power.sqlite3",
+        sources=(
+            "entrant-power-draw-or-counters-cards.json",
+            "selvala-entrant-power-cards.json",
+            "source-attack-alone-cards.json",
+            "counter-replacement-cards.json",
+        ),
+        deck_name="Entrant power",
+    )
 
     def start(self, game, *cards, mana=None, actor="A"):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor=actor, active=actor, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=actor, active=actor, mana=mana)
 
     def draw_history(self, game):
         return len(game.state.players["A"].draw_history)
@@ -73,8 +65,7 @@ class EntrantPowerBranchTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:" + unauthorized, command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         self.assertIsNone(self.resolve(game))
         return game
 
@@ -230,8 +221,7 @@ class EntrantPowerBranchTests(InheritedNativeFixture, unittest.TestCase):
         for invalid in ({"R": 4}, {"C": 5}):
             self.assertFalse(game.act("pilot:A", {**command, "mana_output": invalid}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {**command, "mana_output": {"R": 2, "U": 3}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "mana_output": {"R": 2, "U": 3}})
         self.assertFalse(game.state.stack)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         pool = game.state.players["A"].mana_pool
@@ -375,21 +365,16 @@ class EntrantPowerBranchTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class EntrantStatGapLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entrant-stat-gap.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "entrant-stat-gap-life-cards.json"], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Entrant stat difference",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="entrant-stat-gap.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "entrant-stat-gap-life-cards.json",
+        ),
+        deck_name="Entrant stat difference",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_entrant_stat_gap_requires_the_original_opponent_and_creature_entry(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -508,8 +493,7 @@ class EntrantStatGapLifeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(208031103)
         self.add(game.engine, "Jaws of Defeat")
         lions = self.add(game.engine, "Savannah Lions", zone="hand")
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         before = {seat: game.state.players[seat].life for seat in "ACD"}
         self.enter(game, lions)
         self.target(game, "A", ["B"])

@@ -151,6 +151,7 @@ from .model import (
     AutoContinue, DecisionMapChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 OPTIONS = ("add", "remove", "keep")
 
@@ -181,16 +182,14 @@ class TimeTravelHandler:
         subjects = context.query.time_travel_subjects
         refs = tuple(row[0] for row in subjects)
         if not refs:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("No eligible time counters"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No eligible time counters",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Add or remove one time counter, or keep the current number, for each object.",
-                choice=DecisionMapChoice("decisions", refs, len(refs), OPTIONS),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation, "options": refs}),
-            ),
+        return requested_preparation(
+            prompt="Add or remove one time counter, or keep the current number, for each object.",
+            choice=DecisionMapChoice("decisions", refs, len(refs), OPTIONS),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation, "options": refs}),
             continuation_effect=FrozenMap({**effect, "_subjects": subjects, "_source_ref": context.source_ref}),
         )
 
@@ -206,6 +205,8 @@ class TimeTravelHandler:
                 or not isinstance(answers, Mapping) or set(answers) != set(refs)
                 or any(value not in OPTIONS for value in answers.values())):
             raise SemanticChoiceError("Invalid or stale time travel decisions")
-        return SemanticChoiceCompletion(intents=(TimeTravelIntent(
-            actor, continuation.effect["_source_ref"], subjects, tuple(answers[ref] for ref in refs),
-        ),))
+        return intent_completion(
+            intent=TimeTravelIntent(
+                actor, continuation.effect["_source_ref"], subjects, tuple(answers[ref] for ref in refs),
+            ),
+        )

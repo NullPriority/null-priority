@@ -1,4 +1,5 @@
 """Native controller, target-selection and replay proof for any-number phase out."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -70,8 +71,7 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
         invalid = [self.add(session.engine, self.land, ref="chosen-land"),
                    self.add(session.engine, self.creature, seat="B", ref="chosen-opponent")]
         invalid[0].tapped = True
-        self.prepare(session, mana={"C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2})
         bound = self.binding(session, spell)
         self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
         action = self.action(session, spell)
@@ -79,8 +79,7 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
         payment = {"action_id": action["id"], "convoke_cards": [first.ref, second.ref], "pay": "auto"}
         before = authoritative_state_hash(session.state)
         for card in invalid:
-            rejected = session.act("pilot:A", {**payment, "targets": [card.ref]})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, session.act, "pilot:A", {**payment, "targets": [card.ref]})
             self.assertEqual(before, authoritative_state_hash(session.state))
         sent = session.act("pilot:A", {**payment, "targets": [first.ref, second.ref, artifact.ref]})
         self.assertTrue(sent.ok, sent.summary)
@@ -100,8 +99,7 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
         second = self.add(session.engine, self.creature, ref="chosen-entry-second")
         artifact = self.add(session.engine, self.artifact, ref="chosen-entry-artifact")
         foreign = self.add(session.engine, self.creature, seat="B", ref="chosen-entry-opponent")
-        self.prepare(session, actor="A", active="B", mana={"C": 1, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="A", active="B", mana={"C": 1, "W": 2})
         bound = self.binding(session, spell)
         self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
         accepted = session.act("pilot:A", {"action_id": self.action(session, spell)["id"], "pay": "auto"})
@@ -157,8 +155,7 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
 
     def _talon_activate(self, session, source):
         action = self._talon_activation_offer(session, source)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         return session.state.stack[-1]
 
     def _talon_resolve_top(self, session):
@@ -183,10 +180,8 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
                 before_incarnation = creature.logical_object_id
                 bound = self.binding(session, source)
                 self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
-                self.prepare(session, mana={"C": 4})
-                self.checkpoint(session)
-                play = session.act("pilot:A", {"action_id": "play-land:" + basic.ref})
-                self.assertTrue(play.ok, play.summary)
+                scenario.prepare_checkpoint(self, session, mana={"C": 4})
+                play = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "play-land:" + basic.ref})
                 action = self._talon_activation_offer(session, source)
                 self.assertEqual(4, action["cost_summary"]["m"]["GENERIC"])
                 packet = session.packet("pilot:B", full=True)
@@ -215,9 +210,8 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
                 self.assertFalse(invalid.ok, invalid.summary)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
-                result = session.act("pilot:A", {"action_id": "choose",
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose",
                     "targets": [creature.ref] if take_target else []})
-                self.assertTrue(result.ok, result.summary)
                 self.assertIsNone(self.resolve(session))
                 target = session.state.cards[creature.object_id]
                 self.assertEqual((take_target, "battlefield", before_incarnation),
@@ -233,8 +227,7 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
         stifle = self.add(session.engine, "Stifle", seat="B", zone="hand")
         prior = tuple(source.revealed_to)
         session.state.players["B"].mana_pool["U"] = 1
-        self.prepare(session, actor="A", active="B", mana={"C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="A", active="B", mana={"C": 4})
         item = self._talon_activate(session, source)
         self.assertIn("B", session.state.cards[source.object_id].revealed_to)
         SelfPublicZoneRuntimeTests.cast(self, session, "B", stifle, [item.ref])
@@ -253,15 +246,13 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
         self.add(session.engine, self.creature, seat="B", ref="optional-creature")
         original_hand_incarnation = source.logical_object_id
         session.state.players["B"].mana_pool["U"] = 2
-        self.prepare(session, mana={"C": 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 8})
         older = self._talon_activate(session, source)
         newer = self._talon_activate(session, source)
         self.assertNotEqual(older.ref, newer.ref)
         self._talon_resolve_top(session)
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
-        empty = session.act("pilot:A", {"action_id": "choose", "targets": []})
-        self.assertTrue(empty.ok, empty.summary)
+        empty = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": []})
         while session.state.stack[-1].ref != older.ref:
             self._talon_resolve_top(session)
         self.assertEqual("battlefield", session.state.cards[source.object_id].zone)

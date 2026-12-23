@@ -1,4 +1,5 @@
 """CR509.3f/603.7: actual block qualities are captured before responses."""
+import scenario_protocol_fixture as scenario
 import json,tempfile,unittest
 from pathlib import Path
 from common import ROOT
@@ -53,8 +54,7 @@ class QualifiedBlockPairNativeTests(InheritedNativeFixture,unittest.TestCase):
         for attacker in (first, second):
             attacker.acquired_control_turn_count = -1
         self.assert_closed(session, spawn[0])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.attack(session, [(first, 'B'), (second, 'B')])
         self.until(session, lambda game: game.state.pending_decision.kind == 'combat.blockers')
         command = {'action_id': 'block', 'blocks': {blocker.ref: first.ref for blocker in spawn}}

@@ -22,6 +22,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 _ORDER = "revealed_remainder_graveyard_order"
@@ -66,9 +67,11 @@ def _ordered_remainder(continuation, response):
         accepted = orders.submit(actor, response["cards"])
     except ValueError as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoiceCompletion(intents=(_movement(
-        effect, actor, graveyard_orders=accepted, replacement_selections=retained["replacement_selections"],
-    ),))
+    return intent_completion(
+        intent=_movement(
+            effect, actor, graveyard_orders=accepted, replacement_selections=retained["replacement_selections"],
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,21 +100,20 @@ class HostileNegotiationsChoiceHandler:
         pile_2 = tuple(effect.get("pile_2") or ())
 
         if stage in ("to_hand", "to_graveyard"):
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), preparation_intents=(_movement(effect, context.stack_controller),),
-                auto_continue=AutoContinue("Finish moving the pile."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=_movement(effect, context.stack_controller),
+                reason="Finish moving the pile.",
             )
 
         if stage == "start":
             # Library top cards must already be exiled into pile_1 / pile_2 by bind/execute;
             # if not yet exiled, emit auto-continue marker after caller exiles or handle empty library.
             if not pile_1 and not pile_2:
-                return SemanticChoicePreparation(
-                    None, FrozenMap(effect),
-                    auto_continue=AutoContinue(
-                        "Library empty; lose life.",
-                        prepend_effects=((FrozenMap({"op": "life", "player": controller, "delta": -life_loss}),) if life_loss > 0 else ()),
-                    ),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="Library empty; lose life.",
+                    prepend_effects=((FrozenMap({"op": "life", "player": controller, "delta": -life_loss}),) if life_loss > 0 else ()),
                 )
             continuation = FrozenMap({
                 "op": OPERATION, "schema_version": 1, "player": controller, "controller": controller,
@@ -134,18 +136,17 @@ class HostileNegotiationsChoiceHandler:
             face_up = effect["face_up_pile"]
             opps = opponents_list(context.query, controller)
             if not opps:
-                return SemanticChoicePreparation(
-                    None, FrozenMap(effect),
-                    auto_continue=AutoContinue(
-                        "No opponent remains; put face-up pile into hand.",
-                        prepend_effects=_finalize_effects(controller, face_up, pile_1, pile_2, life_loss),
-                    ),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="No opponent remains; put face-up pile into hand.",
+                    prepend_effects=_finalize_effects(controller, face_up, pile_1, pile_2, life_loss),
                 )
             if len(opps) == 1:
                 next_eff = FrozenMap({**effect, "player": opps[0], "opponent": opps[0], "stage": "opponent_pick"})
-                return SemanticChoicePreparation(
-                    None, FrozenMap(effect),
-                    auto_continue=AutoContinue("Only one opponent can choose.", prepend_effects=(next_eff,)),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="Only one opponent can choose.",
+                    prepend_effects=(next_eff,),
                 )
             continuation = FrozenMap({**effect, "player": controller, "stage": "choose_opponent"})
             request = SemanticChoiceRequest(

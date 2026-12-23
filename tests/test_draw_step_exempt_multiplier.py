@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -17,16 +19,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DrawStepExemptMultiplierTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "draw-step-exempt.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/draw-step-exempt-multiplier-cards.json", ROOT / "tests/fixtures/draw-rules-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("First actual draw", [DeckEntry(commander, 1, "commander"),
-                                                       DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='draw-step-exempt.sqlite3',
+        sources=('draw-step-exempt-multiplier-cards.json', 'draw-rules-cards.json'),
+        deck_name='First actual draw',
+    )
 
     def draws(self, game, seat="A", *, during_step=False):
         tracker = "cards_drawn_in_draw_step_by_turn" if during_step else "cards_drawn_by_turn"
@@ -88,8 +85,7 @@ class DrawStepExemptMultiplierTests(InheritedNativeFixture, unittest.TestCase):
                    and current.state.pending_decision.kind == "draw.replacement")
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         self.assertEqual(["draw", dredge.ref], [row["id"] for row in options])
-        result = game.act("pilot:A", {"action_id": "choose", "choice": dredge.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": dredge.ref})
         self.assertEqual("hand", game.state.cards[dredge.object_id].zone)
         self.assertEqual(0, self.draws(game, during_step=True))
         self.followup(game, "A", first)
@@ -132,8 +128,7 @@ class DrawStepExemptMultiplierTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, song, spell):
             self.assert_closed(game, card)
         attach_objects(game.state.cards, song, source, source_timestamp=song.zone_timestamp, players=game.state.players)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
         before = self.draws(game)
         self.followup(game, "A", spell)
         self.assertEqual(before + 1, self.draws(game))
@@ -161,9 +156,7 @@ class DrawStepExemptMultiplierTests(InheritedNativeFixture, unittest.TestCase):
 
     def _open_distinct_opponent_draw(self, game):
         source = self.add(game.engine, "Cut a Deal", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"W": 1, "C": 2})
         self.cast_for(game, "A", source)
         return self.resolve(game)
 
@@ -203,8 +196,7 @@ class DrawStepExemptMultiplierTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(checkpoint, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        answer = game.act("pilot:B", command)
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual((2, 0, 1, 1), tuple(self.draws(game, seat) - before[seat] for seat in "ABCD"))
         self.assertEqual("hand", game.state.cards[dredge.object_id].zone)

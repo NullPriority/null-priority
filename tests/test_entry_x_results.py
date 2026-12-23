@@ -1,4 +1,5 @@
 """Pinned CR107.3m: self-entry X is captured from the resolving spell."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
@@ -180,10 +181,7 @@ class EntryXResultNativeTests(InheritedNativeFixture,unittest.TestCase):
                 source = self.add(game.engine, "Wan Shi Tong, Librarian", zone="hand")
                 bounce = self.add(game.engine, "Unsummon", zone="hand")
                 reserve = self.add(game.engine, "Island", ref="wan-reserve-island")
-                self.assert_closed(game, source)
-                self.assert_closed(game, bounce)
-                self.prepare(game, mana={"C": 5, "U": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, bounce, mana={"C": 5, "U": 3})
                 self.cast_x(game, source, 5)
                 self.resolve_top(game)
                 self.assertEqual(1, self.trigger_count(game, source))
@@ -228,8 +226,7 @@ class EntryXResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual(("semantic.search", ("B",)), (choice.kind, tuple(choice.actors)))
         self.assertEqual(0, self.trigger_count(game, source))
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:B", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "search_cards": []})
         self.assertEqual(1, self.trigger_count(game, source))
         self.assertFalse(any(item.card_object_id == opponent.object_id for item in game.state.stack))
         initial_draws = len(game.state.players["A"].draw_history)
@@ -239,8 +236,7 @@ class EntryXResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.cast_for(game, "A", own)
         choice = self.resolve(game)
         self.assertEqual(("semantic.search", ("A",)), (choice.kind, tuple(choice.actors)))
-        accepted = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertEqual(0, self.trigger_count(game, source))
         with patch.object(game.engine, "_dispatch_semantic_event") as notify:
             dispatch_own_library_search(game.engine, searcher="B", owner="A")
@@ -294,8 +290,7 @@ class EntryXResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         plains = self.add(session.engine, "Plains")
         for card in (cotton, took, blink):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 2, "G": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "G": 1, "W": 1})
 
         self.cast_x(session, cotton, 2)
         self.resolve_top(session)
@@ -326,8 +321,7 @@ class EntryXResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         source=self.add(s.engine,'Zoanthrope',zone='hand');self.add(s.engine,'Hardened Scales')
         bounce=self.add(s.engine,'Unsummon',zone='hand');land=self.add(s.engine,'Island')
         private=self.add(s.engine,'Counterspell',seat='C',zone='hand')
-        self.assert_closed(s,source);self.assert_closed(s,bounce)
-        self.prepare(s,mana={'U':1,'R':1,'C':4});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, bounce, mana={'U':1,'R':1,'C':4})
         hand=len(s.state.players['A'].zones['hand']);self.cast_x(s,source,4)
         self.target(s,'A',['B']);self.assertEqual(5,s.state.cards[source.object_id].counters['+1/+1'])
         s=self.replay(s,load=True);self.priority(s,'A')
@@ -345,8 +339,7 @@ class EntryXResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         s=self.session(107300202)
         observer=self.add(s.engine,'Reflections of Littjara');observer.annotations['chosen_creature_type']='tyranid'
         source=self.add(s.engine,'Zoanthrope',zone='hand')
-        self.assert_closed(s,observer);self.assert_closed(s,source)
-        self.prepare(s,mana={'U':1,'R':1,'C':3});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, observer, source, mana={'U':1,'R':1,'C':3})
         self.cast_x(s,source,3);self.resolve_top(s)
         copies=[item for item in s.state.stack if item.kind=='spell_copy'];self.assertEqual(1,len(copies));self.assertEqual(3,copies[0].x_value)
         self.target(s,'A',['B']);s=self.replay(s,load=True)

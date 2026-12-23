@@ -1,5 +1,7 @@
 """Native source-power counter placement followed by same-incarnation haste."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -30,12 +32,7 @@ class SourcePowerCounterHasteTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_HALANA_TEST_FIXTURE",
                                       ROOT / "tests/fixtures/source-power-counter-haste-cards.json"))
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Source power and haste",
-                                  [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-                                  [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Source power and haste')
 
     def act(self, game, seat, command, *, accepted=True):
         before = authoritative_state_hash(game.state)
@@ -48,8 +45,7 @@ class SourcePowerCounterHasteTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         for card in (source, target, *strict):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 1})
         self.cast(game, "A", target)
         self.assertIsNone(self.resolve(game))
         self.assertNotIn("haste", self.keywords(game, target))

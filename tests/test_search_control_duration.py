@@ -1,5 +1,6 @@
 """CR 724.2. Opposition Agent controls only the actual search instruction."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 import json
 import unittest
@@ -141,8 +142,7 @@ class RegisteredSearchDurationTests(BargainFixture, unittest.TestCase):
         sacrifice = self.add(game.engine, "Sol Ring")
         self.add(game.engine, "Panharmonicon", zone="library")
         self.add(game.engine, "Opposition Agent", seat="B")
-        self.prepare(game, mana={"U": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2, "C": 2})
         self.cast(game, "A", spell)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.assertEqual(["pilot:A"], game.pending_principals())

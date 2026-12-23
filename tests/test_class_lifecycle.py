@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -9,7 +11,9 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import StaticComponentSpec
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.continuous_effect_state import commit_continuous_effect
@@ -59,26 +63,17 @@ def class_record(
     type_line: str = "Enchantment — Class",
     keywords: tuple[str, ...] = ("Hexproof", "Lifelink", "Vigilance"),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"fixture:{name.casefold().replace(' ', '-')}",
         name=name,
         mana_cost="{1}{W}",
         mana_value=2.0,
         type_line=type_line,
         oracle_text=oracle_text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("W",),
         color_identity=("W",),
         keywords=keywords,
-        produced_mana=(),
         layout=layout,
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -461,8 +456,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
     def activate(self, session, source: CardInstance, level: int):
         ability = self.class_abilities(session.engine, source)[level]
         action_id = f"activate:{source.ref}:{ability.ability_id}"
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         return action_id
 
     def test_printed_counter_replacement_and_class_ward_require_their_current_owners(self):
@@ -566,8 +560,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
                     self.assertTrue(passed.ok,passed.summary)
                 self.assertEqual("semantic.choice",session.state.pending_decision.kind)
                 refs=[own.ref,artifact.ref,foreign.ref,"A","B"]
-                placed=session.act("pilot:A",{"action_id":"choose","objects":refs})
-                self.assertTrue(placed.ok,placed.summary)
+                placed = scenario.accepted_action(self, session.act, "pilot:A",{"action_id":"choose","objects":refs})
                 self.assertEqual("replacement.order",session.state.pending_decision.kind)
                 self.assertEqual(1,own.counters["+1/+1"])
                 self.assertEqual(1,session.state.players["A"].poison)
@@ -603,8 +596,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
         self.assertNotIn(level_3, self.action_ids(session))
         self.assertIsNone(source.class_level)
 
-        result = session.act("pilot:A", {"action_id": level_2})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": level_2})
         self.assertIsNone(source.class_level)
         self.assertEqual(1, len(session.state.stack))
         self.resolve_top(session.engine)
@@ -633,8 +625,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
         self.assertIn(stale_action, self.action_ids(stale))
         pool = dict(stale.state.players["A"].mana_pool)
         stale_source.class_level = 2
-        result = stale.act("pilot:A", {"action_id": stale_action})
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, stale.act, "pilot:A", {"action_id": stale_action})
         self.assertEqual(pool, dict(stale.state.players["A"].mana_pool))
         self.assertFalse(stale.state.stack)
 
@@ -680,8 +671,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
             ),
         )
         pool = dict(removed.state.players["A"].mana_pool)
-        result = removed.act("pilot:A", {"action_id": removed_action})
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, removed.act, "pilot:A", {"action_id": removed_action})
         self.assertEqual(pool, dict(removed.state.players["A"].mana_pool))
         self.assertFalse(removed.state.stack)
 
@@ -793,8 +783,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
 
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary) / "class-lifecycle-record"
@@ -1053,13 +1042,10 @@ class ClericClassReanimationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "targets": [foreign.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def setup_return(self, game, source, target, foreign):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 7, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 7, "W": 2})
         self.pay_level(game, source, 2)
         self.assertFalse(game.state.stack)
         self.pay_level(game, source, 3)
@@ -1168,21 +1154,16 @@ class ClericClassReanimationTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class ArtistsTalentDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "artists-talent.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "artists-talent-cards.json"], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Class damage replacement",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="artists-talent.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "artists-talent-cards.json",
+        ),
+        deck_name="Class damage replacement",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_exact_class_damage_descriptor_must_be_in_the_third_scope(self):
         from dataclasses import replace
@@ -1220,8 +1201,7 @@ class ArtistsTalentDamageTests(InheritedNativeFixture, unittest.TestCase):
         offer = f"activate:{talent.ref}:{ability.ability_id}"
         pool = game.state.players["A"].mana_pool
         available = sum(pool.values())
-        result = game.act("pilot:A", {"action_id": offer})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer})
         self.assertEqual(available - 3, sum(game.state.players["A"].mana_pool.values()))
         self.assertEqual(level - 1, game.state.cards[talent.object_id].class_level or 1)
         self.resolve_top(game)
@@ -1235,8 +1215,7 @@ class ArtistsTalentDamageTests(InheritedNativeFixture, unittest.TestCase):
         if card is not None:
             self.assertEqual("semantic.choice", game.state.pending_decision.kind)
             self.assertEqual("hand", game.state.cards[card.object_id].zone)
-            result = game.act("pilot:A", {"action_id": "choose", "cards": [card.ref]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [card.ref]})
 
     def life_totals(self, game):
         return [game.state.players[seat].life for seat in "ABCD"]
@@ -1295,8 +1274,7 @@ class ArtistsTalentDamageTests(InheritedNativeFixture, unittest.TestCase):
         before = game.state.players["B"].life
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
-        result = game.act("pilot:B", {"action_id": "block", "blocks": {}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {}})
         self.until(game, lambda s: s.state.players["B"].life < before)
         self.assertEqual(before - 2, game.state.players["B"].life)
         self.replay(game, load=True)
@@ -1311,25 +1289,22 @@ class ArtistsTalentDamageTests(InheritedNativeFixture, unittest.TestCase):
                 recipient = self.add(game.engine, "Giant Spider", seat="B")
                 healer = self.add(game.engine, "Samite Healer", seat="B")
                 healer.acquired_control_turn_count = -1
-                self.prepare(game, mana={"R": 6})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"R": 6})
                 self.level(game, talent, 2)
                 self.level(game, talent, 3)
 
                 self.priority(game, "A")
                 ability, = game.engine._activated_abilities(game.state.cards[source.object_id])
-                result = game.act("pilot:A", {
+                result = scenario.accepted_action(self, game.act, "pilot:A", {
                     "action_id": f"activate:{source.ref}:{ability.ability_id}", "targets": [recipient.ref],
                 })
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
                 self.assertEqual("B", game.state.cards[source.object_id].controller)
                 self.priority(game, "B")
                 ability, = game.engine._activated_abilities(game.state.cards[healer.object_id])
-                result = game.act("pilot:B", {
+                result = scenario.accepted_action(self, game.act, "pilot:B", {
                     "action_id": f"activate:{healer.ref}:{ability.ability_id}", "targets": [recipient.ref],
                 })
-                self.assertTrue(result.ok, result.summary)
                 self.resolve_top(game)
                 self.assertEqual("replacement.order", self.resolve(game).kind)
                 self.assertEqual(["pilot:B"], game.pending_principals())
@@ -1339,11 +1314,10 @@ class ArtistsTalentDamageTests(InheritedNativeFixture, unittest.TestCase):
                 options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
                 additive, = (option["id"] for option in options if "replacement.damage.quantity.v2" in option["id"])
                 prevention, = (option["id"] for option in options if option["id"] != additive)
-                result = game.act("pilot:B", {
+                result = scenario.accepted_action(self, game.act, "pilot:B", {
                     "action_id": "choose",
                     "choices": {"replacement": additive if add_first else prevention},
                 })
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual(2 if add_first else 0, game.state.cards[recipient.object_id].marked_damage)
                 self.assertEqual([], game.state.stack)
                 self.replay(game, load=True)
@@ -1365,11 +1339,7 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
         original = path.parent / "gullbank-tribute.json"
         original.write_text(json.dumps({**document, "cards": [watcher], "rulings": []}), encoding="utf-8")
         build_fixture_database([existing, original], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Treasure mana Class", [
-            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Sliver Hivelord"])
+        native_fixture.finish_native_database(cls, path, deck_name='Treasure mana Class', commander='Sliver Hivelord')
 
     def levels(self, game, source, level, paid):
         self.priority(game, "A")
@@ -1378,8 +1348,7 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": f"activate:{source.ref}:{ability.ability_id}"}
         before = sum(game.state.players["A"].mana_pool.values())
         self.reject(game, "B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(before - paid, sum(game.state.players["A"].mana_pool.values()))
         self.assertEqual(level - 1, game.state.cards[source.object_id].class_level or 1)
         self.resolve_top(game)
@@ -1399,11 +1368,10 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
         selected, = (ability for ability in choices
             if any(sum(mode.bundle.values()) == (2 if doubled else 1)
                 for mode in game.engine._mana_modes_for_ability(seat, game.state.cards[source.object_id], ability)))
-        result = game.act("pilot:" + seat, {
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {
             "action_id": f"activate:{source.ref}:{selected.ability_id}",
             "mana_output": {color: 2 if doubled else 1},
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(source.object_id not in game.state.cards or game.state.cards[source.object_id].zone != "battlefield")
 
     def treasure(self, game, *, gold=False, seat="A"):
@@ -1436,8 +1404,7 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
             command["x"] = x
         if allocation is not None:
             command.update(pay="manual", mana_pool_payment=allocation)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def assert_treasure_trigger(self, game, talent, value, paid):
         from quorune.rules.spell_cast_events import SpellCastEvent
@@ -1519,8 +1486,7 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(game.engine, "Humble", seat="D", zone="hand", ref="hidden-pool-payment")
         mountain = self.add(game.engine, "Mountain")
         treasure, gold = self.treasure(game), self.treasure(game, gold=True)
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
         self.spend_source(game, treasure, "R", doubled=False)
         self.spend_source(game, gold, "R", doubled=False)
 
@@ -1528,13 +1494,11 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         tap, = (action["id"] for action in actions if action.get("source") == mountain.ref
                 and action.get("mana_ability") is True)
-        tapped = game.act("pilot:A", {"action_id": tap})
-        self.assertTrue(tapped.ok, tapped.summary)
+        tapped = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": tap})
         self.assertTrue(game.state.cards[mountain.object_id].tapped)
         undo = {"action_id": f"undo-mana:{mountain.ref}"}
         self.reject(game, "B", undo)
-        undone = game.act("pilot:A", undo)
-        self.assertTrue(undone.ok, undone.summary)
+        undone = scenario.accepted_action(self, game.act, "pilot:A", undo)
         self.assertFalse(game.state.cards[mountain.object_id].tapped)
 
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["mana_pool_rows"]
@@ -1569,8 +1533,7 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
         spell, = game.state.stack
         self.cast_paid(game, copy_spell, targets=(spell.ref,), allocation={PoolManaUnit("U").key: 2})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        selected = game.act("pilot:A", {"action_id": "choose"})
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose"})
         self.assertEqual(["spell", "spell_copy"], [item.kind for item in game.state.stack])
         self.assertEqual(0, self.trigger_count(game, talent))
         self.resolve_top(game)
@@ -1584,8 +1547,7 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
         talent.class_level = 3
         ballista = self.add(game.engine, "Walking Ballista", zone="hand")
         source = self.treasure(game)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_paid(game, ballista, x=1)
         self.assert_treasure_trigger(game, talent, 2, 2)
         self.assertTrue(source.object_id not in game.state.cards or game.state.cards[source.object_id].zone != "battlefield")
@@ -1659,8 +1621,7 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
         old_game = self.session(71606025)
         source = self.treasure(old_game)
         old_game.state.treasure_mana_origin_version = None
-        self.prepare(old_game)
-        self.checkpoint(old_game)
+        scenario.prepare_checkpoint(self, old_game)
         self.spend_source(old_game, source, "R", doubled=False)
         self.assertEqual(1, old_game.state.players["A"].mana_pool["R"])
         self.assertEqual((), mana_provenance_lots(old_game.state.players["A"]))
@@ -1684,9 +1645,7 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
         marked = self.add(game.engine, "Lightning Bolt", zone="hand", ref="test-marked-mana-cast")
         gold = self.treasure(game, gold=True)
         treasure = self.treasure(game)
-        self.assert_closed(game, watcher)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, watcher)
         self.spend_source(game, gold, "R", doubled=False)
         self.spend_source(game, treasure, "R", doubled=False)
         self.cast_paid(game, ordinary, targets=("B",), allocation={PoolManaUnit("R").key: 1})

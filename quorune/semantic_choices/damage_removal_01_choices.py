@@ -78,22 +78,11 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b5_42_choices ===
-def _extract_str_tuple(response: Any, *field_names: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x is not None and str(x))
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                return _extract_str_tuple(response[key], *field_names)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
 
 
 def _extract_optional_str(response: Any, *field_names: str) -> str | None:
@@ -227,8 +216,7 @@ class TurtleTracksChoiceHandler:
                 target_players=ordered,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TURTLE_TRACKS_OP,
@@ -238,11 +226,9 @@ class TurtleTracksChoiceHandler:
                         "target_players": ordered,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target_players",
-                    prepend_effects=prepend,
-                ),
+                intent=intent,
+                reason="presupplied_target_players",
+                prepend_effects=prepend,
             )
 
         request = SemanticChoiceRequest(
@@ -274,7 +260,6 @@ class TurtleTracksChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -306,7 +291,7 @@ class TurtleTracksChoiceHandler:
             target_players=ordered,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=prepend)
+        return intent_completion(intent=intent, prepend_effects=prepend)
 
 
 # ---------------------------------------------------------------------------
@@ -368,8 +353,7 @@ class TurtleTracksSearchChoiceHandler:
                 shuffle=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TURTLE_TRACKS_SEARCH_OP,
@@ -381,8 +365,8 @@ class TurtleTracksSearchChoiceHandler:
                         "decline": True,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="declined_search", prepend_effects=()),
+                intent=intent,
+                reason="declined_search",
             )
 
         if "card_ref" in effect:
@@ -400,8 +384,7 @@ class TurtleTracksSearchChoiceHandler:
                 shuffle=True,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TURTLE_TRACKS_SEARCH_OP,
@@ -413,8 +396,8 @@ class TurtleTracksSearchChoiceHandler:
                         "card_ref": card_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="presupplied_card", prepend_effects=()),
+                intent=intent,
+                reason="presupplied_card",
             )
 
         if not legal:
@@ -427,8 +410,7 @@ class TurtleTracksSearchChoiceHandler:
                 shuffle=True,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TURTLE_TRACKS_SEARCH_OP,
@@ -440,8 +422,8 @@ class TurtleTracksSearchChoiceHandler:
                         "card_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="no_basic_lands", prepend_effects=()),
+                intent=intent,
+                reason="no_basic_lands",
             )
 
         request = SemanticChoiceRequest(
@@ -454,9 +436,7 @@ class TurtleTracksSearchChoiceHandler:
                 legal_refs=legal,
                 zones=("library",),
                 minimum=0,
-                maximum=1,
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -478,7 +458,6 @@ class TurtleTracksSearchChoiceHandler:
                     "player": actor,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -508,7 +487,7 @@ class TurtleTracksSearchChoiceHandler:
                 shuffle=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+            return intent_completion(intent=intent)
 
         card_ref = _extract_optional_str(response, "card_ref", "selected_ref", "ref")
         if card_ref is not None and card_ref not in legal:
@@ -524,7 +503,7 @@ class TurtleTracksSearchChoiceHandler:
             shuffle=True,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -589,8 +568,7 @@ class HeartlessActChoiceHandler:
                 mode=mode,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": HEARTLESS_ACT_OP,
@@ -600,11 +578,9 @@ class HeartlessActChoiceHandler:
                         "mode": mode,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_mode",
-                    prepend_effects=(followup,),
-                ),
+                intent=intent,
+                reason="presupplied_mode",
+                prepend_effects=(followup,),
             )
 
         request = SemanticChoiceRequest(
@@ -615,7 +591,6 @@ class HeartlessActChoiceHandler:
             choice=ScalarChoice(
                 field_name="mode",
                 legal_values=HEARTLESS_ACT_MODES,
-                optional=False,
             ),
             public_context=FrozenMap(
                 {
@@ -636,7 +611,6 @@ class HeartlessActChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -672,7 +646,7 @@ class HeartlessActChoiceHandler:
             mode=mode,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(followup,))
+        return intent_completion(intent=intent, prepend_effects=(followup,))
 
 
 # ---------------------------------------------------------------------------
@@ -733,8 +707,7 @@ class HeartlessActDestroyChoiceHandler:
                 target_ref=target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": HEARTLESS_ACT_DESTROY_OP,
@@ -744,8 +717,8 @@ class HeartlessActDestroyChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="presupplied_target", prepend_effects=()),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -755,8 +728,7 @@ class HeartlessActDestroyChoiceHandler:
                 target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": HEARTLESS_ACT_DESTROY_OP,
@@ -766,8 +738,8 @@ class HeartlessActDestroyChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="no_legal_targets", prepend_effects=()),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -776,10 +748,6 @@ class HeartlessActDestroyChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -800,7 +768,6 @@ class HeartlessActDestroyChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -829,7 +796,7 @@ class HeartlessActDestroyChoiceHandler:
             target_ref=target_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -910,11 +877,10 @@ class HeartlessActRemoveCountersChoiceHandler:
             }
             if counters_payload is not None:
                 cont["counters"] = counters_payload
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(cont),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="presupplied_target", prepend_effects=()),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -925,8 +891,7 @@ class HeartlessActRemoveCountersChoiceHandler:
                 counters=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": HEARTLESS_ACT_REMOVE_OP,
@@ -936,8 +901,8 @@ class HeartlessActRemoveCountersChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="no_legal_targets", prepend_effects=()),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -949,10 +914,6 @@ class HeartlessActRemoveCountersChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -974,7 +935,6 @@ class HeartlessActRemoveCountersChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1013,7 +973,7 @@ class HeartlessActRemoveCountersChoiceHandler:
             counters=counters_tuple,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_42_CHOICE_HANDLERS = (
@@ -1100,18 +1060,14 @@ class BurningTreeShamanChoiceHandler:
             reason = "burning_tree_shaman_missing_activating_player"
         else:
             reason = "burning_tree_shaman_deal_1_damage"
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason=reason),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                BurningTreeShamanDamageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    activating_player=activating_player,
-                    is_mana_ability=not non_mana,
-                    damage_amount=1,
-                ),
+        return automatic_preparation(
+            reason=reason,
+            intent=BurningTreeShamanDamageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                activating_player=activating_player,
+                is_mana_ability=not non_mana,
+                damage_amount=1,
             ),
         )
 
@@ -1153,47 +1109,35 @@ class JaggedPoppetDealtDamageChoiceHandler:
         hand_refs = player_hand_refs(host_or_query, controller)
 
         if damage_amount <= 0:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="jagged_poppet_no_damage"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    JaggedPoppetDealtDamageDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damage_amount=damage_amount,
-                        discard_refs=(),
-                    ),
+            return automatic_preparation(
+                reason="jagged_poppet_no_damage",
+                intent=JaggedPoppetDealtDamageDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damage_amount=damage_amount,
+                    discard_refs=(),
                 ),
             )
 
         if not hand_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="jagged_poppet_hand_empty"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    JaggedPoppetDealtDamageDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damage_amount=damage_amount,
-                        discard_refs=(),
-                    ),
+            return automatic_preparation(
+                reason="jagged_poppet_hand_empty",
+                intent=JaggedPoppetDealtDamageDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damage_amount=damage_amount,
+                    discard_refs=(),
                 ),
             )
 
         if len(hand_refs) <= damage_amount:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="jagged_poppet_discard_entire_hand"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    JaggedPoppetDealtDamageDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damage_amount=damage_amount,
-                        discard_refs=hand_refs,
-                    ),
+            return automatic_preparation(
+                reason="jagged_poppet_discard_entire_hand",
+                intent=JaggedPoppetDealtDamageDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damage_amount=damage_amount,
+                    discard_refs=hand_refs,
                 ),
             )
 
@@ -1251,14 +1195,12 @@ class JaggedPoppetDealtDamageChoiceHandler:
             required,
             JAGGED_POPPET_NAME,
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                JaggedPoppetDealtDamageDiscardIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    damage_amount=damage_amount,
-                    discard_refs=selected,
-                ),
+        return intent_completion(
+            intent=JaggedPoppetDealtDamageDiscardIntent(
+                controller=controller,
+                source_ref=source_ref,
+                damage_amount=damage_amount,
+                discard_refs=selected,
             ),
         )
 
@@ -1290,19 +1232,15 @@ class JaggedPoppetHellbentChoiceHandler:
         is_combat_damage = bool(effect.get("is_combat_damage", True))
 
         if not is_combat_damage:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="jagged_poppet_hellbent_not_combat_damage"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    JaggedPoppetHellbentDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damaged_player=damaged_player,
-                        damage_amount=damage_amount,
-                        discard_refs=(),
-                        is_combat_damage=False,
-                    ),
+            return automatic_preparation(
+                reason="jagged_poppet_hellbent_not_combat_damage",
+                intent=JaggedPoppetHellbentDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damaged_player=damaged_player,
+                    damage_amount=damage_amount,
+                    discard_refs=(),
+                    is_combat_damage=False,
                 ),
             )
 
@@ -1313,54 +1251,42 @@ class JaggedPoppetHellbentChoiceHandler:
                 reason = "jagged_poppet_hellbent_no_damage"
             else:
                 reason = "jagged_poppet_hellbent_not_met"
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason=reason),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    JaggedPoppetHellbentDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damaged_player=damaged_player,
-                        damage_amount=damage_amount,
-                        discard_refs=(),
-                        is_combat_damage=is_combat_damage,
-                    ),
+            return automatic_preparation(
+                reason=reason,
+                intent=JaggedPoppetHellbentDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damaged_player=damaged_player,
+                    damage_amount=damage_amount,
+                    discard_refs=(),
+                    is_combat_damage=is_combat_damage,
                 ),
             )
 
         target_hand_refs = player_hand_refs(host_or_query, damaged_player)
         if not target_hand_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="jagged_poppet_hellbent_target_hand_empty"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    JaggedPoppetHellbentDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damaged_player=damaged_player,
-                        damage_amount=damage_amount,
-                        discard_refs=(),
-                        is_combat_damage=is_combat_damage,
-                    ),
+            return automatic_preparation(
+                reason="jagged_poppet_hellbent_target_hand_empty",
+                intent=JaggedPoppetHellbentDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damaged_player=damaged_player,
+                    damage_amount=damage_amount,
+                    discard_refs=(),
+                    is_combat_damage=is_combat_damage,
                 ),
             )
 
         if len(target_hand_refs) <= damage_amount:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="jagged_poppet_hellbent_discard_entire_hand"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    JaggedPoppetHellbentDiscardIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        damaged_player=damaged_player,
-                        damage_amount=damage_amount,
-                        discard_refs=target_hand_refs,
-                        is_combat_damage=is_combat_damage,
-                    ),
+            return automatic_preparation(
+                reason="jagged_poppet_hellbent_discard_entire_hand",
+                intent=JaggedPoppetHellbentDiscardIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    damaged_player=damaged_player,
+                    damage_amount=damage_amount,
+                    discard_refs=target_hand_refs,
+                    is_combat_damage=is_combat_damage,
                 ),
             )
 
@@ -1426,16 +1352,14 @@ class JaggedPoppetHellbentChoiceHandler:
             required,
             f"{JAGGED_POPPET_NAME} (Hellbent)",
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                JaggedPoppetHellbentDiscardIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    damaged_player=damaged_player,
-                    damage_amount=damage_amount,
-                    discard_refs=selected,
-                    is_combat_damage=is_combat_damage,
-                ),
+        return intent_completion(
+            intent=JaggedPoppetHellbentDiscardIntent(
+                controller=controller,
+                source_ref=source_ref,
+                damaged_player=damaged_player,
+                damage_amount=damage_amount,
+                discard_refs=selected,
+                is_combat_damage=is_combat_damage,
             ),
         )
 

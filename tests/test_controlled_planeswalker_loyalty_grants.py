@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,17 +27,11 @@ PROFILE = "commander_review"
 
 
 class ControlledPlaneswalkerLoyaltyGrantTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "controlled-loyalty.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-planeswalker-loyalty-grant-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Controlled walkers", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="controlled-loyalty.sqlite3",
+        sources=("controlled-planeswalker-loyalty-grant-cards.json",),
+        deck_name="Controlled walkers",
+    )
 
     def act(self, game, seat, command, *, accepted=True):
         before = authoritative_state_hash(game.state)

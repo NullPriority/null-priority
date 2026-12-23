@@ -1,4 +1,5 @@
 """Native announced-X reanimation with an exact own-graveyard target."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -129,8 +130,7 @@ class OwnGraveyardManaValueTests(unittest.TestCase):
         stone = self.add(engine, "Mind Stone", zone="graveyard", ref="departure-return-two")
         powerstone = self.add(engine, "Worn Powerstone", zone="graveyard", ref="departure-return-three")
         destroy = self.add(engine, "Creeping Corrosion", zone="hand", ref="departure-sweep")
-        self.prepare(game, mana={"C": 5, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 2})
         for source in (trawler, steel, destroy):
             bound = self.binding(game, source)
             self.assertTrue(bound["strict_capability_ready"], bound)
@@ -202,8 +202,7 @@ class OwnGraveyardManaValueTests(unittest.TestCase):
         artifact = self.add(session.engine, self.artifact, zone="graveyard", ref="grave-x-artifact")
         foreign = self.add(session.engine, self.eligible, seat="B", zone="graveyard", ref="grave-x-foreign")
         hidden = self.add(session.engine, self.eligible, seat="C", zone="hand", ref="grave-x-hidden")
-        self.prepare(session, mana={"B": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 1, "C": 2})
         binding = self.binding(session, spell)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
         action = self.offer(session, spell)
@@ -214,13 +213,11 @@ class OwnGraveyardManaValueTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         for target in (eligible, expensive, artifact, foreign, hidden):
             x = 1 if target is eligible else 2
-            denied = session.act("pilot:A", {"action_id": action["id"], "x": x,
+            denied = scenario.rejected_action(self, session.act, "pilot:A", {"action_id": action["id"], "x": x,
                                             "targets": [target.ref], "pay": "auto"})
-            self.assertFalse(denied.ok, denied.summary)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        paid = session.act("pilot:A", {"action_id": action["id"], "x": 2,
+        paid = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "x": 2,
             "targets": [eligible.ref], "pay": "manual", "payment": {"B": 1, "C": 2}})
-        self.assertTrue(paid.ok, paid.summary)
         item = session.state.stack[-1]
         self.assertEqual(2, item.x_value)
         self.assertEqual(2, item.context["target_schema_override"]["mana_value_max"])
@@ -237,14 +234,12 @@ class OwnGraveyardManaValueTests(unittest.TestCase):
         spell = self.add(session.engine, self.spell, zone="hand")
         free = self.add(session.engine, self.zero, zone="graveyard", ref="return-zero")
         costly = self.add(session.engine, self.eligible, zone="graveyard", ref="return-nonzero")
-        self.prepare(session, mana={"B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 1})
         offered = self.offer(session, spell)
         self.assertEqual({free.ref: {"minimum": 0, "maximum": 0}},
                          offered["target_schema"]["x_bounds_by_ref"])
-        paid = session.act("pilot:A", {"action_id": offered["id"], "x": 0,
+        paid = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"], "x": 0,
                                         "targets": [free.ref], "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
         self.assertEqual(0, session.state.stack[-1].context["target_schema_override"]["mana_value_max"])
         self.assertIsNone(self.resolve(session))
         self.assertEqual("battlefield", session.state.cards[free.object_id].zone)
@@ -259,8 +254,7 @@ class OwnGraveyardManaValueTests(unittest.TestCase):
         second = self.add(session.engine, self.eligible, zone="graveyard", ref="copy-grave-second")
         expensive = self.add(session.engine, self.expensive, zone="graveyard", ref="copy-grave-too-much")
         foreign = self.add(session.engine, self.eligible, seat="B", zone="graveyard", ref="copy-grave-foreign")
-        self.prepare(session, mana={"B": 1, "C": 2, "R": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 1, "C": 2, "R": 2})
         sent = session.act("pilot:A", {"action_id": self.offer(session, spell)["id"], "x": 2,
                 "targets": [first.ref], "pay": "manual", "payment": {"B": 1, "C": 2}})
         self.assertTrue(sent.ok, sent.summary)

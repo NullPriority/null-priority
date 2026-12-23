@@ -40,6 +40,8 @@ from quorune.rules.p2_b35 import (
     resolve_kaalia_trigger,
     resolve_keen_duelist_upkeep,
 )
+from p2_wire_compiler_assertions import assert_wire_card_complete
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -94,45 +96,26 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["603.2", "608.2", "614.1"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=["603.2", "608.2", "614.1"],
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune.compiler.p2_wire_b35",
                     "quorune.rules.p2_b35",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated p2-b35 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical p2-b35 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_b35_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_b35_fail_closed_without_caps_or_none"],
-                "interaction_tests": [
+                summary=f"Dedicated p2-b35 lowering for {card_name}.",
+                inputs=["oracle text matching canonical p2-b35 clause"],
+                positive_tests=["test_p2_wire_b35_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_b35_fail_closed_without_caps_or_none"],
+                interaction_tests=[
                     "test_p2_wire_b35_preserves_exact_nodes_and_marks_wired_non_lowerable"
                 ],
-                "multiplayer_tests": ["test_p2_wire_b35_ruling_offerings_and_incite_rebellion"],
-                "privacy_tests": ["test_p2_wire_b35_ruling_intet_and_ixidron_privacy"],
-                "replay_tests": ["test_p2_wire_b35_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_b35.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                multiplayer_tests=["test_p2_wire_b35_ruling_offerings_and_incite_rebellion"],
+                privacy_tests=["test_p2_wire_b35_ruling_intet_and_ixidron_privacy"],
+                replay_tests=["test_p2_wire_b35_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b35.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
@@ -172,34 +155,9 @@ class P2WireB35CompilerTests(unittest.TestCase):
         for card_name in FAMILY_CARDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                assert_wire_card_complete(
+                    self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertIsInstance(programs, list)
-                for prog in programs:
-                    self.assertTrue(prog.key)
-                    self.assertTrue(prog.label)
-                    self.assertTrue(prog.oracle_id)
-                    self.assertTrue(prog.ability_id)
-                    self.assertTrue(prog.active_zone)
-                    self.assertTrue(prog.event)
-                for face in ir.faces:
-                    for node in face.nodes:
-                        self.assertTrue(node.exact)
-                        self.assertEqual(
-                            node.capability_dependencies,
-                            tuple(sorted(node.capability_dependencies)),
-                        )
 
     def test_p2_wire_b35_preserves_exact_nodes_and_marks_wired_non_lowerable(self) -> None:
         intet_ir = compile_oracle_card(

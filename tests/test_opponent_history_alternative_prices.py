@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -249,9 +250,7 @@ class OpponentHistoryAlternativePriceTests(InheritedNativeFixture, unittest.Test
     def test_actual_printed_price_remains_available_without_the_history_condition(self):
         game = self.session(77119004)
         trap = self.add(game.engine, "Runeflare Trap", zone="hand")
-        self.assert_closed(game, trap)
-        self.prepare(game, mana={"C": 4, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, trap, mana={"C": 4, "R": 2})
         action = next(row for row in self._actions(game, "A") if row["id"] == "cast:" + trap.ref)
         option, = action["cost_options"]
         self.assertEqual("mana", option["kind"])

@@ -10,6 +10,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.source_self_effect_templates import normalized_source_event_line
 from quorune.oracle_ir import _source_self_zone_trigger_match, compile_oracle_card, generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
+from compiler_contract_fixture import assert_compiled_programs_strict
 from common import resolve_pinned_card_db
 
 PINNED_DB = resolve_pinned_card_db()
@@ -24,23 +25,11 @@ class Batch13Wave3CardTests(unittest.TestCase):
 
     def _compile_and_bind_strict(self, name: str, expected_programs: int):
         record = self.db.lookup(name, fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        return assert_compiled_programs_strict(
+            self, record, name, expected_programs,
+            lambda: compile_oracle_card, lambda: generated_programs,
+            lambda: bind_semantic_program_runtime,
         )
-        self.assertEqual(ir.status, "exact", f"{name}: {[r.text for f in ir.faces for r in f.residuals]}")
-        for face in ir.faces:
-            self.assertEqual(face.residuals, ())
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), expected_programs)
-        for prog in programs:
-            bound = bind_semantic_program_runtime(
-                prog, capability_registry=self.registry, profile="commander_review",
-            )
-            self.assertTrue(bound["strict"], f"{name}: {bound}")
-            self.assertEqual(bound["blockers"], [])
-        return record, ir, programs
 
     def test_b13w3_the_duras_sisters_plural_die_exact_and_strict(self) -> None:
         record, _ir, programs = self._compile_and_bind_strict("The Duras Sisters", 1)

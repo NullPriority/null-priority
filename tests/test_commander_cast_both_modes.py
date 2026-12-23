@@ -1,4 +1,6 @@
 """Native cast-time commander authority, live opponent count, and impulse access."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -32,19 +34,11 @@ CAST_COST = {"C": 2, "R": 1}
 
 
 class CommanderCastBothModesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        source = Path(cls.temporary.name) / "commander-cast-both.sqlite3"
-        build_fixture_database([FIXTURE], source)
-        cls.db = CardDatabase(source)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Commander mode limits",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='commander-cast-both.sqlite3',
+        sources=('commander-cast-both-modes-cards.json',),
+        deck_name='Commander mode limits',
+    )
 
     def compile(self, record=None, *, registry=None):
         return compile_oracle_card(
@@ -106,16 +100,13 @@ class CommanderCastBothModesTests(InheritedNativeFixture, unittest.TestCase):
         lands = tuple(self.add(game.engine, "Plains", zone="graveyard", ref=f"sultai-land-{index}")
                       for index in range(2))
         commander = self.commander(game, "A")
-        self.assert_closed(game, subject)
-        self.prepare(game, mana={"W": 1, "U": 1, "B": 1, "G": 1, "C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, subject, mana={"W": 1, "U": 1, "B": 1, "G": 1, "C": 6})
         self.cast(game, "A", commander)
         self.assertIsNone(self.resolve(game))
         before = len(game.state.players["B"].zones["library"])
         offer = self.offer(game, subject)
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto",
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto",
                                       "modes": ["mode_1", "mode_2"], "targets": ["B", commander.ref]})
-        self.assertTrue(result.ok, result.summary)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         for land in lands:
@@ -248,11 +239,10 @@ class CommanderCastBothModesTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "B")
         option = self.action(game, "B", self.card(game, response))
         mana_only, = (item for item in option["cost_options"] if not item.get("additional_life"))
-        cast_response = game.act("pilot:B", {
+        cast_response = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": option["id"], "cost_option": mana_only["id"], "pay": "auto",
             "targets": [self.card(game, commander).ref],
         })
-        self.assertTrue(cast_response.ok, cast_response.summary)
         game = self.replay(game, load=True)
         self.resolve_top(game)
 
@@ -276,8 +266,7 @@ class CommanderCastBothModesTests(InheritedNativeFixture, unittest.TestCase):
         land_id = "play-land:" + self.card(game, land).ref
         spell_id = "cast:" + self.card(game, playable).ref
         self.assertTrue({land_id, spell_id} <= {action["id"] for action in self.actions(game)})
-        played = game.act("pilot:A", {"action_id": land_id})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land_id})
         self.assertEqual("battlefield", self.card(game, land).zone)
         self.assertNotIn("play-land:" + self.card(game, remaining).ref,
                          {action["id"] for action in self.actions(game)})
@@ -392,11 +381,7 @@ class JeskaiWillNativeTests(InheritedNativeFixture, unittest.TestCase):
             parts.append(file)
         database = folder / "will-of-the-jeskai.sqlite3"
         build_fixture_database(parts, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Will of the Jeskai", [DeckEntry(commander, 1, "commander"),
-            DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Will of the Jeskai')
 
     actions = CommanderCastBothModesTests.actions
     commander = staticmethod(CommanderCastBothModesTests.commander)
@@ -420,8 +405,7 @@ class JeskaiWillNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
 
     def accept(self, game, actor, command):
-        result = game.act(f"pilot:{actor}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{actor}", command)
 
     def reject(self, game, actor, command):
         from quorune.projection import StateProjector
@@ -430,8 +414,7 @@ class JeskaiWillNativeTests(InheritedNativeFixture, unittest.TestCase):
         def views():
             return {seat: StateProjector(self.db, game.state)._snapshot(f"pilot:{seat}") for seat in "ABCD"}
         original = views()
-        result = game.act(f"pilot:{actor}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{actor}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(original, views())
 

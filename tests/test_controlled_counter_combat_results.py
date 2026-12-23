@@ -1,5 +1,6 @@
 """Native proof for an optional counter move and the countered combat result."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -28,24 +30,18 @@ PROFILE = "commander_review"
 
 
 class ControlledCounterCombatResultsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-counter-combat.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-counter-combat-results-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Counter combat", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Forest", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="controlled-counter-combat.sqlite3",
+        sources=("controlled-counter-combat-results-cards.json",),
+        deck_name="Counter combat",
+        land="Forest",
+    )
 
     def ready(self, game, source, *companions):
         game.state.config.semantic_policy = "trusted_only"
         for card in (source, *companions):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1, "W": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "W": 1, "U": 1})
         self.cast(game, "A", source)
         self.resolve_top(game)
 

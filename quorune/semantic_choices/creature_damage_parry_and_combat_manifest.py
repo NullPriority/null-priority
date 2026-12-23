@@ -30,6 +30,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_0afef171 as _extract_selected_refs,
 )
@@ -83,16 +84,12 @@ class SoulParryChoiceHandler:
                     f"{SOUL_PARRY_NAME} requires {SOUL_PARRY_MIN_TARGETS} or "
                     f"{SOUL_PARRY_MAX_TARGETS} target creatures, got {len(refs)}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="soul_parry_explicit_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SoulParryIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=refs,
-                    ),
+            return automatic_preparation(
+                reason="soul_parry_explicit_targets",
+                intent=SoulParryIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=refs,
                 ),
             )
 
@@ -102,16 +99,12 @@ class SoulParryChoiceHandler:
             source_ref=source_ref,
         )
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="soul_parry_no_legal_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    SoulParryIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=(),
-                    ),
+            return automatic_preparation(
+                reason="soul_parry_no_legal_targets",
+                intent=SoulParryIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=(),
                 ),
             )
 
@@ -180,13 +173,11 @@ class SoulParryChoiceHandler:
             raise SemanticChoiceError(
                 f"{SOUL_PARRY_NAME} illegal target creature selection(s): {illegal!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                SoulParryIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_refs=chosen,
-                ),
+        return intent_completion(
+            intent=SoulParryIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_refs=chosen,
             ),
         )
 
@@ -229,18 +220,14 @@ class ArashinWarBeastChoiceHandler:
             blocking_refs = ()
             combat_damage_dealt = bool(effect.get("combat_damage_dealt", True))
 
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="arashin_war_beast_manifest_trigger"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                ArashinWarBeastManifestIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    combat_damage_step_id=step_id,
-                    blocking_creature_refs=blocking_refs,
-                    combat_damage_dealt=combat_damage_dealt,
-                ),
+        return automatic_preparation(
+            reason="arashin_war_beast_manifest_trigger",
+            intent=ArashinWarBeastManifestIntent(
+                controller=controller,
+                source_ref=source_ref,
+                combat_damage_step_id=step_id,
+                blocking_creature_refs=blocking_refs,
+                combat_damage_dealt=combat_damage_dealt,
             ),
         )
 
@@ -263,15 +250,13 @@ class ArashinWarBeastChoiceHandler:
             else ()
         )
         combat_damage_dealt = bool(effect.get("combat_damage_dealt", True))
-        return SemanticChoiceCompletion(
-            intents=(
-                ArashinWarBeastManifestIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    combat_damage_step_id=step_id,
-                    blocking_creature_refs=blocking_refs,
-                    combat_damage_dealt=combat_damage_dealt,
-                ),
+        return intent_completion(
+            intent=ArashinWarBeastManifestIntent(
+                controller=controller,
+                source_ref=source_ref,
+                combat_damage_step_id=step_id,
+                blocking_creature_refs=blocking_refs,
+                combat_damage_dealt=combat_damage_dealt,
             ),
         )
 

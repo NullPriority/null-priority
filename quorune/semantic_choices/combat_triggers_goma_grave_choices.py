@@ -41,6 +41,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_selected_ref(response: Any) -> str:
@@ -132,9 +133,8 @@ class GomaFadaVanguardChoiceHandler:
                     "legal_refs": legal_refs,
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="preselected_target"),
+            return automatic_preparation(
+                reason="preselected_target",
                 continuation_effect=continuation,
             )
 
@@ -152,9 +152,8 @@ class GomaFadaVanguardChoiceHandler:
                     "legal_refs": (),
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=continuation,
             )
 
@@ -180,7 +179,6 @@ class GomaFadaVanguardChoiceHandler:
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -196,7 +194,6 @@ class GomaFadaVanguardChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=continuation,
         )
 
@@ -237,7 +234,7 @@ class GomaFadaVanguardChoiceHandler:
             stack_ref=stack_ref,
             instruction_pointer=instruction_pointer,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -305,9 +302,8 @@ class GraveStrengthChoiceHandler:
                     "legal_refs": legal_refs,
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="preselected_target"),
+            return automatic_preparation(
+                reason="preselected_target",
                 continuation_effect=continuation,
             )
 
@@ -324,9 +320,8 @@ class GraveStrengthChoiceHandler:
                     "legal_refs": (),
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
+            return automatic_preparation(
+                reason="no_legal_targets",
                 continuation_effect=continuation,
             )
 
@@ -348,7 +343,6 @@ class GraveStrengthChoiceHandler:
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -363,7 +357,6 @@ class GraveStrengthChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=continuation,
         )
 
@@ -407,7 +400,7 @@ class GraveStrengthChoiceHandler:
             stack_ref=stack_ref,
             instruction_pointer=instruction_pointer,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B6_06_CHOICE_HANDLERS: tuple[Any, ...] = (

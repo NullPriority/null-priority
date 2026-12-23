@@ -205,9 +205,8 @@ def _temporary_grant_outer_node(*, node_id, line, span, paid, template, cost, ef
                                 capability_profile, residuals):
     gate = explicit_capabilities_gate(dependencies,
         capability_registry=capability_registry, capability_profile=capability_profile)
-    ids = (append_residual(residuals, kind='dependency_contract', text=line, span=span,
-        reason='Temporary quoted grant requires its complete independent ability and duration owners.',
-        blockers=gate.blockers),) if gate.blockers else ()
+    ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason='Temporary quoted grant requires its complete independent ability and duration owners.',)
     outer = OracleNode(node_id=node_id, kind='activated_ability' if paid else 'spell_ability',
         text=line, span=span, active_zone='battlefield' if paid else 'stack',
         event='activate' if paid else 'resolve', lowerable=True, exact=not gate.blockers,
@@ -215,10 +214,7 @@ def _temporary_grant_outer_node(*, node_id, line, span, paid, template, cost, ef
         cost=cost, effects=effects,
         target_schema=schema, mechanics=mechanics, residual_ids=ids,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        **gate.node_capabilities(),)
     return outer
 
 

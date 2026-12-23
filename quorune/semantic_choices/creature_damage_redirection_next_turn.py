@@ -18,6 +18,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _eligible_creatures(query, actor: str):
@@ -54,29 +55,26 @@ class CreatureDamageRedirectionNextTurnChoiceHandler:
             raise SemanticChoiceError("Only the resolving controller chooses the creature")
         rows = _eligible_creatures(context.query, context.actor)
         if not rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="Controller controls no creatures to redirect damage to."),
+                reason="Controller controls no creatures to redirect damage to.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose a creature you control to receive redirected damage until your next turn.",
-                choice=ObjectChoice(
-                    "permanent",
-                    tuple(row.ref for row in rows),
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    visibility="public",
-                ),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref,
-                    "operation": REDIRECTION_OP,
-                    "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
-                }),
+        return requested_preparation(
+            prompt="Choose a creature you control to receive redirected damage until your next turn.",
+            choice=ObjectChoice(
+                "permanent",
+                tuple(row.ref for row in rows),
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="public",
             ),
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "operation": REDIRECTION_OP,
+                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
+            }),
             continuation_effect=FrozenMap(effect),
         )
 

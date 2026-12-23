@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -129,8 +130,7 @@ class ActivationTargetViewEquivalenceTests(unittest.TestCase):
         foreign_spell = self.add(s.engine,'Unsummon',seat='B',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
         s.state.players['B'].mana_pool['U'] = 1
-        self.prepare(s,mana={'G':1,'R':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'G':1,'R':1})
         self.cast(s,source,payment={'G':1}); self.assertIsNone(self.resolve(s))
         for target in (foreign,artifact):
             self.reject(s,self.activation_command(s,source,costs=[lands[0]],targets=[target.ref]))
@@ -172,8 +172,7 @@ class ActivationTargetViewEquivalenceTests(unittest.TestCase):
         bounce = self.add(s.engine,'Unsummon',seat='B',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
         s.state.players['B'].mana_pool.update({'C':2,'U':3})
-        self.prepare(s,mana={'G':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'G':1})
         self.cast(s,source,payment={'G':1}); self.assertIsNone(self.resolve(s))
         self.activate(s,source,costs=[prices[0]],targets=[bodies[0].ref])
         self.cast(s,steal,[bodies[0].ref],seat='B',payment={'C':2,'U':2})
@@ -209,8 +208,7 @@ class ActivationTargetViewEquivalenceTests(unittest.TestCase):
         steal = self.add(s.engine,'Act of Treason',seat='B',zone='hand')
         blue = self.add(s.engine,'Unsummon',seat='B',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.advance(s,lambda x:x.state.active_player == 'B' and x.state.phase == 'precombat_main' and x.state.priority_player == 'B')
         for permanent in [elf,*b_mana]:
             self.activate(s,permanent,seat='B')

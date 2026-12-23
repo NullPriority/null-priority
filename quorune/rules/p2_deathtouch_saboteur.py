@@ -43,6 +43,7 @@ registries, or conformance reviews):
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -158,14 +159,7 @@ class DamiaUpkeepDecision:
     skip_draw_step: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "should_trigger": self.should_trigger,
-            "hand_size_at_check": self.hand_size_at_check,
-            "limit": self.limit,
-            "cards_to_draw": self.cards_to_draw,
-            "draw_multiplier": self.draw_multiplier,
-            "skip_draw_step": self.skip_draw_step,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def damia_skips_draw_step(permanent_on_battlefield: bool) -> bool:
@@ -228,14 +222,7 @@ class ReaverTriggerResult:
     token_tapped: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "source_object_id": self.source_object_id,
-            "controller": self.controller,
-            "damaged_player": self.damaged_player,
-            "discarded_card_id": self.discarded_card_id,
-            "created_token_profile": self.created_token_profile,
-            "token_tapped": self.token_tapped,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_reaver_combat_damage_trigger(
@@ -400,16 +387,7 @@ class SilasCastPermission:
     changes_timing: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "source_object_id": self.source_object_id,
-            "controller": self.controller,
-            "target_object_id": self.target_object_id,
-            "target_incarnation_id": self.target_incarnation_id,
-            "expires_turn": self.expires_turn,
-            "consumed": self.consumed,
-            "persists_after_source_leaves": self.persists_after_source_leaves,
-            "changes_timing": self.changes_timing,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def silas_target_candidates(
@@ -516,16 +494,10 @@ class AnheloCasualtyResult:
     new_targets: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "qualifies": self.qualifies,
-            "casualty_spec": self.casualty_spec.to_dict(),
-            "paid_casualty": self.paid_casualty,
-            "sacrificed_object_id": self.sacrificed_object_id,
-            "copy_count": self.copy_count,
-            "resolves_before_original": self.resolves_before_original,
-            "copy_is_cast": self.copy_is_cast,
-            "new_targets": list(self.new_targets),
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'casualty_spec': 'record', 'new_targets': 'list'},
+        )
 
 
 def anhelo_spell_qualifies_for_casualty(
@@ -626,14 +598,7 @@ class AshnodCopyResult:
     new_targets: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "triggered": self.triggered,
-            "accepted_copy": self.accepted_copy,
-            "copy_count": self.copy_count,
-            "resolves_before_original": self.resolves_before_original,
-            "original_ability_id": self.original_ability_id,
-            "new_targets": list(self.new_targets),
-        }
+        return _value_record_to_dict(self, __class__, convert={'new_targets': 'list'})
 
 
 def ashnod_trigger_qualifies(

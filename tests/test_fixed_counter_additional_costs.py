@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -270,21 +272,13 @@ class CounterCostReplacementChainTests(unittest.TestCase):
     resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
     replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "counter-replacement-chain.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/counter-prohibition-cards.json",
-            ROOT / "tests/fixtures/counter-replacement-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Counter replacement chain", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='counter-replacement-chain.sqlite3',
+        sources=('bound-effect-program-cards.json', 'counter-prohibition-cards.json', 'counter-replacement-cards.json'),
+        deck_name='Counter replacement chain',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -333,8 +327,7 @@ class CounterCostReplacementChainTests(unittest.TestCase):
         self.checkpoint(session)
         command = {"action_id": offered["id"], "cost_option": price["id"], "targets": [target.ref],
                    "counter_cost_card": payer.ref, "pay": "auto"}
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assert_unpaid(session, spell, payer, target)
         first = self.replacement_options(session)
         self.assertEqual(2, len(first))
@@ -547,7 +540,7 @@ class FixedCounterAdditionalCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "cast",
@@ -555,7 +548,6 @@ class FixedCounterAdditionalCostRuntimeTests(unittest.TestCase):
                 "counter_cost_card": creature.ref,
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         spell = engine.state.cards[spell.object_id]
         creature = engine.state.cards[creature.object_id]
@@ -601,11 +593,10 @@ class FixedCounterAdditionalCostRuntimeTests(unittest.TestCase):
                 )
             restarted_selection = restarted_packet["ctx"]["options"][0]["id"]
             self.assertEqual(selected, restarted_selection)
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A",
                 {"a": "choose", "replacement": restarted_selection},
             )
-            self.assertTrue(result.ok, result.summary)
             current_creature = restarted.engine.state.cards[
                 creature.object_id
             ]

@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from common import keep_all, load_assets, make_session, find_fixture_card
+from common import minimal_card_record
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardRecord
 from quorune.model import CardInstance, StackItem
@@ -278,7 +279,7 @@ class LoyaltyAbilityRuleTests(unittest.TestCase):
             controller="A",
             log=False,
         )
-        record = CardRecord(
+        record = minimal_card_record(
             oracle_id="00000000-0000-4000-8000-000000606005",
             name="Typed Loyalty Cost Modifier",
             mana_cost="{2}{B}{G}",
@@ -290,17 +291,8 @@ class LoyaltyAbilityRuleTests(unittest.TestCase):
             ),
             power="3",
             toughness="3",
-            loyalty=None,
-            defense=None,
             colors=("B", "G"),
             color_identity=("B", "G"),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         record = self.db.add_record(record)
         source = CardInstance(
@@ -402,7 +394,7 @@ class LoyaltyAbilityRuleTests(unittest.TestCase):
 
         if not isinstance(self.db, RuntimeCardFixture):
             self.db = RuntimeCardFixture.fork(self, self.db)
-        record = CardRecord(
+        record = minimal_card_record(
             oracle_id=f"00000000-0000-4000-8000-00000060650{suffix}",
             name=f"Typed Loyalty Cost Modifier {suffix}",
             mana_cost="{2}{B}{G}",
@@ -414,17 +406,8 @@ class LoyaltyAbilityRuleTests(unittest.TestCase):
             ),
             power="3",
             toughness="3",
-            loyalty=None,
-            defense=None,
             colors=("B", "G"),
             color_identity=("B", "G"),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         record = self.db.add_record(record)
         source = CardInstance(

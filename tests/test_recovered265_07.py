@@ -1,5 +1,6 @@
 """CR 713. Validate physical Hanweir identities across entry and departure."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import unittest
@@ -499,8 +500,7 @@ class MeldIntegrityTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(["Ward {2}"] if method == "cloak" else [], data["keywords"])
                     self.assertEqual((2, 2), tuple(game.engine._numeric_stat(card.object_id, stat)
                                                    for stat in ("power", "toughness")))
-                self.prepare(game, mana={"R": 1, "C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"R": 1, "C": 2})
                 game = self.replay(game, load=True)
                 hidden = game.state.cards[creature.object_id]
                 hidden_land = game.state.cards[land.object_id]

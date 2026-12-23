@@ -20,6 +20,7 @@ No locked engine/compiler/registry files are modified by this module.
 """
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -104,12 +105,7 @@ class FightForTheThroneDelayedTrigger:
     expires_at_end_of_turn: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "controller": self.controller,
-            "watched_object_id": self.watched_object_id,
-            "watched_zone_timestamp": self.watched_zone_timestamp,
-            "expires_at_end_of_turn": self.expires_at_end_of_turn,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,13 +232,7 @@ class FirstFamilyResult:
     life_gained: int
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "controller": self.controller,
-            "colors_present": list(self.colors_present),
-            "color_count": self.color_count,
-            "cards_drawn": self.cards_drawn,
-            "life_gained": self.life_gained,
-        }
+        return _value_record_to_dict(self, __class__, convert={'colors_present': 'list'})
 
 
 def collect_wubrg_colors(
@@ -312,12 +302,7 @@ class FlameOnResult:
     duration: str
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "target_object_id": self.target_object_id,
-            "counters_added": self.counters_added,
-            "granted_keyword": self.granted_keyword,
-            "duration": self.duration,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def resolve_flame_on(
@@ -388,12 +373,7 @@ class GalactusAttackRequirement:
     max_opponent_life: int | None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "active": self.active,
-            "required_opponents": list(self.required_opponents),
-            "suppressed_by_silver_surfer": self.suppressed_by_silver_surfer,
-            "max_opponent_life": self.max_opponent_life,
-        }
+        return _value_record_to_dict(self, __class__, convert={'required_opponents': 'list'})
 
 
 def compute_galactus_attack_requirement(

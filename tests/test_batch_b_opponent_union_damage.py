@@ -1,4 +1,5 @@
 """Original opponent/creature/planeswalker target-domain and loyalty witnesses."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -64,9 +65,7 @@ class OpponentUnionDamageWitnesses(InheritedNativeFixture, unittest.TestCase):
         artifact = self.add(game.engine, "Umbral Marker", seat="D", ref="ARTIFACT")
         source.counters["loyalty"] = 7
         opposing_walker.counters["loyalty"] = 9
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row["id"].startswith("activate:" + source.ref + ":")
                       and (row.get("cost_summary") or {}).get("loyalty") == -4)

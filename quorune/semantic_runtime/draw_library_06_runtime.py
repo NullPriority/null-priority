@@ -20,6 +20,8 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_e07b1332 as _card_by_ref
 from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by_oid
 from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_db_entry
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_13_runtime ===
@@ -203,14 +205,9 @@ def execute_paladin_danse_indestructible_intent(
     from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
     from ..continuous_effect_state import ResolutionEffectSource, create_resolution_continuous_effect
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Paladin Danse requires its current resolving stack ability")
+    item = _require_current_resolving_item(
+        sink, intent, 'Paladin Danse requires its current resolving stack ability'
+    )
 
     targets = []
     for card in sink.state.cards.values():
@@ -329,14 +326,9 @@ def execute_tangletrove_kelp_animate_intent(
         create_resolution_continuous_effect_components,
     )
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Tangletrove Kelp requires its current resolving stack trigger")
+    item = _require_current_resolving_item(
+        sink, intent, 'Tangletrove Kelp requires its current resolving stack trigger'
+    )
 
     fallback_oid, fallback_lid = _stack_source_ids(sink, item)
     src_oid = intent.source_object_id or fallback_oid
@@ -501,14 +493,9 @@ def execute_dusk_legion_sergeant_persist_intent(
     from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
     from ..continuous_effect_state import ResolutionEffectSource, create_resolution_continuous_effect
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Dusk Legion Sergeant requires its current resolving stack ability")
+    item = _require_current_resolving_item(
+        sink, intent, 'Dusk Legion Sergeant requires its current resolving stack ability'
+    )
 
     targets = []
     for card in sink.state.cards.values():
@@ -1288,20 +1275,7 @@ def bind_p2_b7_37_effect(
     op = raw_effect.get("op")
     if op not in P2_B7_37_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    source_object_id = str(
-        raw_effect.get("source_object_id")
-        or getattr(item, "source_object_id", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
-    if source_object_id:
-        bound["source_object_id"] = source_object_id
+    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
 
     if op in (MOMIR_VIG_GREEN_OP, MOMIR_VIG_BLUE_OP):
         spell_ref = _resolve_spell_ref(raw_effect, item)

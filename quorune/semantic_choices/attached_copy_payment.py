@@ -7,6 +7,7 @@ from ..rules.attached_copy_payment import (
 )
 from .fixed_effect_payment import complete_fixed_payment_cost, prepare_fixed_payment_cost
 from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 _FIELDS = {"op", "schema_version", "player", "source", "payment", "cost", "effects", "declined_effects"}
 _LOCAL_FIELDS = {"_choice_actor", "_stack_label", "_legal_objects"}
@@ -36,8 +37,11 @@ def prepare_attached_copy_payment(effect, context):
     payment, _, fallback = _bound_parts(effect, context.actor)
     prepared = prepare_fixed_payment_cost(payment, effect, context)
     if not prepared.request.public_context["payable"]:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("The attached copy cost cannot be paid", (fallback,)))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The attached copy cost cannot be paid",
+            prepend_effects=(fallback,),
+        )
     return prepared
 
 

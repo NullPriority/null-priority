@@ -53,6 +53,7 @@ from quorune.rules.p2_b41 import (
     reyhan_entry_counters,
     RoseRoomTurnState,
 )
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -129,45 +130,27 @@ def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegist
             if status != "trusted":
                 by_id[cap_id]["status"] = status
             continue
-        entry: dict[str, object] = {
-            "id": cap_id,
-            "version": 1,
-            "status": status,
-            "official_rules": ["603.2", "608.2", "613.1"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "dependencies": list(deps),
-            "implementation_components": [
-                "quorune.compiler.p2_wire_b41",
-                "quorune.rules.p2_b41",
-            ],
-            "applicability": {
-                "summary": f"Dedicated p2-b41 lowering for {card_name}.",
-                "inputs": ["oracle text matching canonical p2-b41 clause"],
-                "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                "exclusions": ["non-matching oracle text or untrusted capability"],
-            },
-            "required_evidence": [
-                "positive",
-                "negative",
-                "interaction",
-                "multiplayer",
-                "privacy",
-                "replay",
-            ],
-            "positive_tests": ["test_p2_wire_b41_all_cards_exact_with_caps"],
-            "negative_tests": ["test_p2_wire_b41_fail_closed_without_caps_or_none"],
-            "interaction_tests": [
-                "test_p2_wire_b41_preserves_reyhan_exact_nodes_and_marks_wired_non_lowerable"
-            ],
-            "multiplayer_tests": ["test_p2_wire_b41_ruling_scrap_mastery_sequential_and_replacement"],
-            "privacy_tests": ["test_p2_wire_b41_all_cards_exact_with_caps"],
-            "replay_tests": ["test_p2_wire_b41_all_cards_exact_with_caps"],
-            "blockers": [],
-            "dependency_fail_closed_status": "passed",
-            "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_b41.",
-            "implementation_mutation_status": "killed",
-            "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-        }
+        entry: dict[str, object] = wire_capability_entry(
+                                       cap_id=cap_id,
+                                       status=status,
+                                       official_rules=["603.2", "608.2", "613.1"],
+                                       dependencies=list(deps),
+                                       implementation_components=[
+                                           "quorune.compiler.p2_wire_b41",
+                                           "quorune.rules.p2_b41",
+                                       ],
+                                       summary=f"Dedicated p2-b41 lowering for {card_name}.",
+                                       inputs=["oracle text matching canonical p2-b41 clause"],
+                                       positive_tests=["test_p2_wire_b41_all_cards_exact_with_caps"],
+                                       negative_tests=["test_p2_wire_b41_fail_closed_without_caps_or_none"],
+                                       interaction_tests=[
+                                           "test_p2_wire_b41_preserves_reyhan_exact_nodes_and_marks_wired_non_lowerable"
+                                       ],
+                                       multiplayer_tests=["test_p2_wire_b41_ruling_scrap_mastery_sequential_and_replacement"],
+                                       privacy_tests=["test_p2_wire_b41_all_cards_exact_with_caps"],
+                                       replay_tests=["test_p2_wire_b41_all_cards_exact_with_caps"],
+                                       dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b41.",
+                                   )
         caps.append(entry)
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)

@@ -56,16 +56,12 @@ def compile_balor_faces(faces, *, material_line_for, capability_registry, capabi
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        blocked = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason="Balor requires distinct-opponent modal attacks-or-dies trigger authority.",
-                blockers=gate.blockers,
-            ),
-        ) if gate.blockers else ()
+        blocked = gate.blocked_residuals(
+            residuals,
+            text=text,
+            span=span,
+            reason="Balor requires distinct-opponent modal attacks-or-dies trigger authority.",
+        )
         closure = gate.closure
         schema = target_schema()
         mechanics = (

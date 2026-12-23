@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -58,8 +59,7 @@ class CreatureAbilityActivationTests(InheritedNativeFixture, unittest.TestCase):
         response = {"action_id": offer["id"], "pay": "auto", **extra}
         if targets is not None:
             response["targets"] = list(targets)
-        result = game.act(f"pilot:{seat}", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", response)
         return offer
 
     def draws(self, game, elrond):
@@ -100,9 +100,7 @@ class CreatureAbilityActivationTests(InheritedNativeFixture, unittest.TestCase):
         elrond = self.add(game.engine, SOURCE)
         sailmonger = self.add(game.engine, "Sailmonger", seat="B")
         target = self.add(game.engine, "Llanowar Elves", seat="C")
-        self.assert_closed(game, elrond)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, elrond, mana={"C": 4})
         hand = set(game.state.players["A"].zones["hand"])
         self.activate(game, "A", sailmonger, targets=[target.ref])
         self.assertEqual("B", game.state.cards[sailmonger.object_id].controller)
@@ -131,9 +129,7 @@ class CreatureAbilityActivationTests(InheritedNativeFixture, unittest.TestCase):
                 elrond = self.add(game.engine, SOURCE)
                 source = self.add(game.engine, mana_source)
                 source.acquired_control_turn_count = -1
-                self.assert_closed(game, elrond)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, elrond)
                 incarnation = source.logical_object_id
                 opts = {"mana_output": {color: 1}} if mana_source == "Wild Cantor" else {}
                 self.activate(game, "A", source, **opts)
@@ -152,9 +148,7 @@ class CreatureAbilityActivationTests(InheritedNativeFixture, unittest.TestCase):
         cantor = self.add(game.engine, "Wild Cantor")
         target = self.add(game.engine, "Llanowar Elves", seat="B")
         spell = self.add(game.engine, "Unsummon", zone="hand")
-        self.assert_closed(game, elrond)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, elrond)
         offer = self.action(game, "A", spell)
         command = {"action_id": offer["id"], "targets": [target.ref], "pay": "auto"}
         before = authoritative_state_hash(game.state)
@@ -167,8 +161,7 @@ class CreatureAbilityActivationTests(InheritedNativeFixture, unittest.TestCase):
             return observed
 
         with patch("quorune.mana_activation.publish_creature_ability_activation", side_effect=fail_after_publish) as called:
-            result = game.act("pilot:A", command)
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:A", command)
             self.assertIn("Late payment failure fixture", result.summary)
             called.assert_called_once()
         self.assertEqual(before, authoritative_state_hash(game.state))
@@ -214,9 +207,7 @@ class CreatureAbilityActivationTests(InheritedNativeFixture, unittest.TestCase):
         hydra.counters["+1/+1"] = 1
         copier = self.add(game.engine, "Lithoform Engine")
         timing = self.add(game.engine, "Vedalken Orrery")
-        self.assert_closed(game, timing)
-        self.prepare(game, mana={"C": 11, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, timing, mana={"C": 11, "U": 1})
         self.activate(game, "A", hydra)
         causing_activation, = game.state.stack
         self.cast_for(game, "A", elrond)
@@ -240,9 +231,7 @@ class CreatureAbilityActivationTests(InheritedNativeFixture, unittest.TestCase):
         elrond = self.add(game.engine, SOURCE)
         legal = self.add(game.engine, "Llanowar Elves")
         land = self.add(game.engine, "Plains")
-        self.assert_closed(game, elrond)
-        self.prepare(game, mana={"U": 2, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, elrond, mana={"U": 2, "C": 5})
         current, = [row for row in self.actions(game, "A") if row["id"].startswith(f"activate:{elrond.ref}:")]
         refs = current["target_schema"]["legal_refs"]
         self.assertIn(legal.ref, refs)
@@ -263,9 +252,7 @@ class CreatureAbilityActivationTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Minds Aglow", zone="hand")
         elrond = self.add(game.engine, SOURCE, seat="B")
         cantor = self.add(game.engine, "Wild Cantor", seat="B")
-        self.assert_closed(game, elrond)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, elrond, mana={"U": 1})
         self.cast_for(game, "A", spell)
 
         def contribute(session, actor, amount):
@@ -279,8 +266,7 @@ class CreatureAbilityActivationTests(InheritedNativeFixture, unittest.TestCase):
         candidate, = [item for item in payload["legal_actions"]
                       if item["id"].startswith("mana-contribution:mana:") and "{U}" in item["label"]]
         incarnation = cantor.logical_object_id
-        result = game.act("pilot:B", {"action_id": candidate["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": candidate["id"]})
         self.assertEqual("graveyard", game.state.cards[cantor.object_id].zone)
         self.assertEqual(1, game.state.players["B"].mana_pool["U"])
         self.assertEqual(before, len(game.state.players["B"].zones["hand"]))

@@ -17,6 +17,7 @@ from .model import (
     AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation
 
 
 TREASURE_SELECTED = "_committed_graveyard_treasure_selected"
@@ -74,11 +75,11 @@ def prepare_legendary_treasure_commit(effect, context):
             intent = replace(intent, graveyard_orders=orders, replacement_selections=selections)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoicePreparation(
-        None, FrozenMap(effect), preparation_intents=(intent,),
-        auto_continue=AutoContinue(
-            reason="Create Treasure from the actual graveyard arrivals.", committed_effects_from_result=0,
-        ),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intent=intent,
+        reason="Create Treasure from the actual graveyard arrivals.",
+        committed_effects_from_result=0,
     )
 
 

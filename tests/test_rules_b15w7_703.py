@@ -14,10 +14,12 @@ and 514.2 respectively.
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import add_fixture_permanent, keep_all, load_assets, make_session
 from quorune import CommanderEngine, GameConfig
 from quorune.engine import TURN_STEPS
@@ -41,15 +43,7 @@ class RulesB15w7TurnBasedActionTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _assert_replay_ok(self, session, label: str, *, min_commands: int = 1):
         with tempfile.TemporaryDirectory() as temporary:
@@ -159,11 +153,10 @@ class RulesB15w7TurnBasedActionTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         before_hash = authoritative_state_hash(session.state)
         # Attempt to attack self (invalid defending player).
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {bear.ref: "A"}},
         )
-        self.assertFalse(result.ok)
         restored = session.state
         self.assertEqual(before_hash, authoritative_state_hash(restored))
         self.assertFalse(restored.cards[bear.object_id].tapped)
@@ -205,8 +198,7 @@ class RulesB15w7TurnBasedActionTests(unittest.TestCase):
         engine._enter_step()
         self.assertEqual("combat.attackers", state.pending_decision.kind)
 
-        res_atk = session.act("pilot:A", {"a": "attack", "atk": {attacker.ref: "B"}})
-        self.assertTrue(res_atk.ok, res_atk.summary)
+        res_atk = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {attacker.ref: "B"}})
         for seat in ("A", "B"):
             self.assertTrue(session.act(f"pilot:{seat}", {"a": "pass"}).ok)
 
@@ -215,11 +207,10 @@ class RulesB15w7TurnBasedActionTests(unittest.TestCase):
 
         before_hash = authoritative_state_hash(session.state)
         # Attempt to block with a nonexistent ref.
-        res_blk = session.act(
+        res_blk = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {"missing-blocker": attacker.ref}},
         )
-        self.assertFalse(res_blk.ok)
         restored = session.state
         self.assertEqual(before_hash, authoritative_state_hash(restored))
         self.assertFalse(restored.combat.blockers_declared)
@@ -255,8 +246,7 @@ class RulesB15w7TurnBasedActionTests(unittest.TestCase):
 
         choice = decision.payload_by_actor["A"]["hand"][0]["id"]
         session.initial_checkpoint = checkpoint_envelope(state)
-        result = session.act("pilot:A", {"a": "discard", "cards": [choice]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "discard", "cards": [choice]})
 
         self.assertEqual(0, creature.marked_damage)
         self.assertNotIn("until_end_of_turn", creature.annotations)

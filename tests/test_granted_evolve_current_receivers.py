@@ -1,5 +1,6 @@
 """Two complete originals grant ordinary Evolve to their current recipients."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -95,8 +96,7 @@ class GrantedEvolveCurrentReceiversTests(InheritedNativeFixture, unittest.TestCa
         packet = game.packet("pilot:A", full=True)
         order = [item["id"] for item in packet["decision"]["ctx"]["triggers"]]
         self.assertEqual(len(expected_sources), len(order))
-        accepted = game.act("pilot:A", {"action_id": "order", "order": order})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "order": order})
         self.assertEqual({card.object_id for card in expected_sources},
                          {item.source_object_id for item in game.state.stack})
 
@@ -160,8 +160,7 @@ class GrantedEvolveCurrentReceiversTests(InheritedNativeFixture, unittest.TestCa
             command["reserve"] = reserve
         if mana_output is not None:
             command["mana_output"] = mana_output
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_drone_creates_evolving_spawn_and_preserves_its_intrinsic_mana(self):
         game = self.session(702100703)
@@ -169,9 +168,7 @@ class GrantedEvolveCurrentReceiversTests(InheritedNativeFixture, unittest.TestCa
         drone = self.add(engine, DRONE, zone="hand")
         elf = self.add(engine, "Llanowar Elves")
         entrant = self.add(engine, "Grizzly Bears", zone="hand")
-        self.assert_closed(game, drone)
-        self.prepare(game, mana={"C": 5, "G": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, drone, mana={"C": 5, "G": 3})
         self.cast_for(game, "A", drone, reserve={"C": 4, "G": 2})
         self.assertIsNone(self.resolve(game))
         self.assertFalse(game.engine._effective_card_data(game.state.cards[drone.object_id])["colors"])

@@ -1,4 +1,5 @@
 """P1 Fire Lord Ozai attack trigger: optional sacrifice another creature -> combat-retained red mana."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -54,8 +55,7 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
             if dec is None:
                 game.engine.pump()
                 continue
-            res = game.act(f"pilot:{dec.actors[0]}", {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, f"pilot:{dec.actors[0]}", {"action_id": "pass"})
         self.fail("Did not reach combat.attackers")
 
     def _step_until(self, game, predicate, *, limit=80):
@@ -72,8 +72,7 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
                 continue
             if dec.kind == "semantic.choice":
                 return
-            res = game.act(f"pilot:{dec.actors[0]}", {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, f"pilot:{dec.actors[0]}", {"action_id": "pass"})
         self.fail(f"Did not satisfy predicate (at {game.state.phase}/{game.state.step})")
 
     def test_fam_tail_p1_fire_lord_ozai_attack_compiles_exact_and_reduces_residuals(self):
@@ -125,9 +124,7 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
             c.entered_battlefield_turn_sequence = -1
             c.acquired_control_turn_count = -1
             c.tapped = False
-        self.assert_closed(game, witness)
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, witness, actor="A", active="A")
 
         self._advance_to_combat_attackers(game)
         self.assertTrue(game.act("pilot:A", {"action_id": "attack", "attackers": {witness.ref: "B"}}).ok)
@@ -138,8 +135,7 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
         # Negative: cannot sacrifice the attacking source itself.
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": [witness.ref]}).ok)
         # Positive: sacrifice Hill Giant (power 3) -> +3 {R} retained until end of combat.
-        res = game.act("pilot:A", {"action_id": "choose", "cards": [giant.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [giant.ref]})
         self.assertEqual("graveyard", game.state.cards[giant.object_id].zone)
         self.assertEqual(3, game.state.players["A"].mana_pool["R"])
 
@@ -160,8 +156,7 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
             c.entered_battlefield_turn_sequence = -1
             c.acquired_control_turn_count = -1
             c.tapped = False
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
 
         self._advance_to_combat_attackers(game)
         self.assertTrue(game.act("pilot:A", {"action_id": "attack", "attackers": {witness.ref: "B"}}).ok)
@@ -169,8 +164,7 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
         dec = game.state.pending_decision
         self.assertIsNotNone(dec)
         self.assertEqual("semantic.choice", dec.kind)
-        res = game.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": []})
         self.assertEqual("battlefield", game.state.cards[giant.object_id].zone)
         self.assertEqual(0, game.state.players["A"].mana_pool["R"])
         self.replay(game, load=True)

@@ -38,6 +38,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -127,32 +128,24 @@ class MarkForDeathChoiceHandler:
                 explicit_target = str(targets[0])
 
         if explicit_target:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="mark_for_death_explicit_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MarkForDeathIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=explicit_target,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="mark_for_death_explicit_target",
+                intent=MarkForDeathIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=explicit_target,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="mark_for_death_no_legal_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MarkForDeathIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="mark_for_death_no_legal_targets",
+                intent=MarkForDeathIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -173,9 +166,6 @@ class MarkForDeathChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
             ),
             public_context=FrozenMap(
                 {
@@ -187,9 +177,7 @@ class MarkForDeathChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -212,14 +200,12 @@ class MarkForDeathChoiceHandler:
                 f"{MARK_FOR_DEATH_NAME}: illegal target creature {chosen!r}"
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                MarkForDeathIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=chosen,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=MarkForDeathIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=chosen,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -305,9 +291,7 @@ class StructuralCollapseChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # Stage 2: target player is known; determine sacrifice plan per Ruling 70306.
@@ -332,59 +316,47 @@ class StructuralCollapseChoiceHandler:
                     f"(artifact_ref={explicit_artifact!r}, land_ref={explicit_land!r}) "
                     f"for plan={plan!r}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="structural_collapse_explicit_sacrifices"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    StructuralCollapseIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        artifact_ref=explicit_artifact,
-                        land_ref=explicit_land,
-                        damage_amount=damage_amount,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="structural_collapse_explicit_sacrifices",
+                intent=StructuralCollapseIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    artifact_ref=explicit_artifact,
+                    land_ref=explicit_land,
+                    damage_amount=damage_amount,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         # Ruling 70305: controls neither artifact nor land -> still deals 2 damage.
         if plan == "none":
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="structural_collapse_no_permanents"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    StructuralCollapseIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        artifact_ref="",
-                        land_ref="",
-                        damage_amount=damage_amount,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="structural_collapse_no_permanents",
+                intent=StructuralCollapseIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    artifact_ref="",
+                    land_ref="",
+                    damage_amount=damage_amount,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         # Ruling 70306: single artifact land is the only artifact AND the only land.
         if plan == "single_shared":
             only_ref = next(iter(set(artifact_refs) & set(land_refs)))
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="structural_collapse_single_artifact_land"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    StructuralCollapseIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        artifact_ref=only_ref,
-                        land_ref="",
-                        damage_amount=damage_amount,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="structural_collapse_single_artifact_land",
+                intent=StructuralCollapseIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    artifact_ref=only_ref,
+                    land_ref="",
+                    damage_amount=damage_amount,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -395,20 +367,16 @@ class StructuralCollapseChoiceHandler:
                     raise SemanticChoiceError(
                         f"{STRUCTURAL_COLLAPSE_NAME}: illegal artifact {explicit_artifact!r}"
                     )
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="structural_collapse_explicit_artifact"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        StructuralCollapseIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_player=target_player,
-                            artifact_ref=explicit_artifact,
-                            land_ref="",
-                            damage_amount=damage_amount,
-                            turn_sequence=turn_seq,
-                        ),
+                return automatic_preparation(
+                    reason="structural_collapse_explicit_artifact",
+                    intent=StructuralCollapseIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_player=target_player,
+                        artifact_ref=explicit_artifact,
+                        land_ref="",
+                        damage_amount=damage_amount,
+                        turn_sequence=turn_seq,
                     ),
                 )
             continuation = {
@@ -427,9 +395,6 @@ class StructuralCollapseChoiceHandler:
                     field_name="artifact_ref",
                     legal_refs=artifact_refs,
                     zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
                 ),
                 public_context=FrozenMap(
                     {
@@ -442,9 +407,7 @@ class StructuralCollapseChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # Only lands controlled (no artifacts).
@@ -454,20 +417,16 @@ class StructuralCollapseChoiceHandler:
                     raise SemanticChoiceError(
                         f"{STRUCTURAL_COLLAPSE_NAME}: illegal land {explicit_land!r}"
                     )
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="structural_collapse_explicit_land"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        StructuralCollapseIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_player=target_player,
-                            artifact_ref="",
-                            land_ref=explicit_land,
-                            damage_amount=damage_amount,
-                            turn_sequence=turn_seq,
-                        ),
+                return automatic_preparation(
+                    reason="structural_collapse_explicit_land",
+                    intent=StructuralCollapseIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_player=target_player,
+                        artifact_ref="",
+                        land_ref=explicit_land,
+                        damage_amount=damage_amount,
+                        turn_sequence=turn_seq,
                     ),
                 )
             continuation = {
@@ -486,9 +445,6 @@ class StructuralCollapseChoiceHandler:
                     field_name="land_ref",
                     legal_refs=land_refs,
                     zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
                 ),
                 public_context=FrozenMap(
                     {
@@ -501,9 +457,7 @@ class StructuralCollapseChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # plan == "distinct_pair": enforce distinct choices even with artifact lands.
@@ -534,9 +488,6 @@ class StructuralCollapseChoiceHandler:
                     field_name="land_ref",
                     legal_refs=legal_lands,
                     zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    visibility="public",
                 ),
                 public_context=FrozenMap(
                     {
@@ -550,9 +501,7 @@ class StructuralCollapseChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(continuation),
-                preparation_intents=(),
             )
 
         # Default substage for distinct_pair: choose an artifact that leaves >= 1 distinct land.
@@ -582,9 +531,6 @@ class StructuralCollapseChoiceHandler:
                 field_name="artifact_ref",
                 legal_refs=eligible_artifacts,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
             ),
             public_context=FrozenMap(
                 {
@@ -597,9 +543,7 @@ class StructuralCollapseChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -637,7 +581,6 @@ class StructuralCollapseChoiceHandler:
                 }
             )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(next_effect,),
             )
 
@@ -652,17 +595,15 @@ class StructuralCollapseChoiceHandler:
                 raise SemanticChoiceError(
                     f"{STRUCTURAL_COLLAPSE_NAME}: illegal artifact choice {chosen_artifact!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    StructuralCollapseIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        artifact_ref=chosen_artifact,
-                        land_ref="",
-                        damage_amount=damage_amount,
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=StructuralCollapseIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    artifact_ref=chosen_artifact,
+                    land_ref="",
+                    damage_amount=damage_amount,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -672,17 +613,15 @@ class StructuralCollapseChoiceHandler:
                 raise SemanticChoiceError(
                     f"{STRUCTURAL_COLLAPSE_NAME}: illegal land choice {chosen_land!r}"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    StructuralCollapseIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        artifact_ref="",
-                        land_ref=chosen_land,
-                        damage_amount=damage_amount,
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=StructuralCollapseIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    artifact_ref="",
+                    land_ref=chosen_land,
+                    damage_amount=damage_amount,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -705,7 +644,6 @@ class StructuralCollapseChoiceHandler:
                 }
             )
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(next_effect,),
             )
 
@@ -721,17 +659,15 @@ class StructuralCollapseChoiceHandler:
                     f"{STRUCTURAL_COLLAPSE_NAME}: illegal land choice {chosen_land!r} "
                     f"(must be distinct from artifact {chosen_artifact!r})"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    StructuralCollapseIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        artifact_ref=chosen_artifact,
-                        land_ref=chosen_land,
-                        damage_amount=damage_amount,
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=StructuralCollapseIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    artifact_ref=chosen_artifact,
+                    land_ref=chosen_land,
+                    damage_amount=damage_amount,
+                    turn_sequence=turn_seq,
                 ),
             )
 

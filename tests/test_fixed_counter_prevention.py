@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -122,8 +123,7 @@ class FixedCounterPreventionRuntimeTests(unittest.TestCase):
         first = self.add(session.engine, 'Shock', zone='hand', ref='counter-shock-one')
         second = self.add(session.engine, 'Shock', zone='hand', ref='counter-shock-two')
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, mana={'R': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 2})
         self.cast_shock(session, first, body)
         current = session.state.cards[body.object_id]
         self.assertEqual(2, current.counters['+1/+1'])
@@ -175,8 +175,7 @@ class FixedCounterPreventionRuntimeTests(unittest.TestCase):
         body = self.entrant(session, 'Phantom Tiger', 0, seat='A')
         shock = self.add(session.engine, 'Shock', zone='hand', ref='phantom-zero-shock')
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, mana={'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 1})
         self.cast_shock(session, shock, body)
         current = session.state.cards[body.object_id]
         self.assertEqual('battlefield', current.zone)
@@ -398,8 +397,7 @@ class FixedCounterPreventionRuntimeTests(unittest.TestCase):
         body = self.entrant(session, 'Phantom Tiger', 3)
         self.add(session.engine, 'Humility', ref='phantom-humility')
         spell = self.add(session.engine, 'Shock', zone='hand', ref='phantom-humility-shock')
-        self.prepare(session, mana={'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 1})
         self.cast_shock(session, spell, body)
         current = session.state.cards[body.object_id]
         self.assertEqual(3, current.counters['+1/+1'])
@@ -411,8 +409,7 @@ class FixedCounterPreventionRuntimeTests(unittest.TestCase):
         original = self.entrant(session, 'Phantom Tiger', 5, seat='A')
         spell = self.add(session.engine, 'Generic Entry One Copy', zone='hand', ref='phantom-copy')
         shock = self.add(session.engine, 'Shock', zone='hand', ref='phantom-copy-shock')
-        self.prepare(session, mana={'W': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'R': 1})
         accepted = session.act('pilot:A', {'action_id': 'cast:'+spell.ref, 'targets': [original.ref], 'pay': 'auto'})
         self.assertTrue(accepted.ok, accepted.summary)
         self.assertIsNone(self.resolve(session))
@@ -441,8 +438,7 @@ class FixedCounterPreventionRuntimeTests(unittest.TestCase):
         library = session.state.players['A'].zones['library']
         library.remove(body.object_id)
         library.append(body.object_id)
-        self.prepare(session, mana={'W': 1, 'R': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'R': 2})
         accepted = session.act('pilot:A', {'action_id': 'cast:'+manifest.ref, 'pay': 'auto'})
         self.assertTrue(accepted.ok, accepted.summary)
         self.assertIsNone(self.resolve(session))

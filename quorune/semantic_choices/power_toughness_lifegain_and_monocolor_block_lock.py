@@ -29,6 +29,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -88,32 +89,24 @@ class PredatorsRapportChoiceHandler:
             had_target = (
                 had_target_override if had_target_override is not None else bool(explicit_target)
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="predators_rapport_explicit_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    PredatorsRapportIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=explicit_target,
-                        had_target=had_target,
-                    ),
+            return automatic_preparation(
+                reason="predators_rapport_explicit_target",
+                intent=PredatorsRapportIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=explicit_target,
+                    had_target=had_target,
                 ),
             )
 
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="predators_rapport_no_legal_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    PredatorsRapportIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        had_target=False,
-                    ),
+            return automatic_preparation(
+                reason="predators_rapport_no_legal_target",
+                intent=PredatorsRapportIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    had_target=False,
                 ),
             )
 
@@ -131,8 +124,6 @@ class PredatorsRapportChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -143,9 +134,7 @@ class PredatorsRapportChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -166,14 +155,12 @@ class PredatorsRapportChoiceHandler:
                 f"{PREDATORS_RAPPORT_NAME}: illegal target ref {chosen!r} "
                 "(must be a creature you control on the battlefield)"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                PredatorsRapportIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=chosen,
-                    had_target=True,
-                ),
+        return intent_completion(
+            intent=PredatorsRapportIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=chosen,
+                had_target=True,
             ),
         )
 
@@ -213,16 +200,12 @@ class AweForTheGuildsChoiceHandler:
             if isinstance(turn_seq_raw, int) and not isinstance(turn_seq_raw, bool)
             else None
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="awe_for_the_guilds_no_choice"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                AweForTheGuildsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return automatic_preparation(
+            reason="awe_for_the_guilds_no_choice",
+            intent=AweForTheGuildsIntent(
+                controller=controller,
+                source_ref=source_ref,
+                turn_sequence=turn_seq,
             ),
         )
 

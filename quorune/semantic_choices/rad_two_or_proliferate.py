@@ -16,6 +16,7 @@ from ..rad_counter_model import (
 )
 from ..replacement.immutable import FrozenMap
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 _PROLIFERATE_ONCE = FrozenMap({"op": "proliferate", PROLIFERATE_ORDER_VERSION_FIELD: 1})
@@ -48,13 +49,9 @@ class RadTwoOrProliferateHandler:
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         if player not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="Damaged player is no longer in the game.",
-                    prepend_effects=(),
-                ),
+                reason="Damaged player is no longer in the game.",
             )
         current_rad = int(context.query.player_counters(player).get(RAD_COUNTER, 0))
         if current_rad <= 0:
@@ -69,21 +66,15 @@ class RadTwoOrProliferateHandler:
                     RAD_PRODUCER_FIELD: RAD_TRIGGER_VERSION,
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason=f"Player {player} has no rad counters; give {amount} rad counters.",
-                    prepend_effects=(add_rad,),
-                ),
+                reason=f"Player {player} has no rad counters; give {amount} rad counters.",
+                prepend_effects=(add_rad,),
             )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(
-                reason=f"Player {player} already has {current_rad} rad counter(s); proliferate.",
-                prepend_effects=(_PROLIFERATE_ONCE,),
-            ),
+            reason=f"Player {player} already has {current_rad} rad counter(s); proliferate.",
+            prepend_effects=(_PROLIFERATE_ONCE,),
         )
 
     def complete(self, continuation, response, query):

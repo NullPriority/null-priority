@@ -38,6 +38,7 @@ from ..semantic_runtime.damage_removal_band_time_runtime import (
     legal_opponent_creatures,
     legal_own_creatures,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -46,30 +47,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "creature_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -116,20 +97,16 @@ class BandTogetherChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target_creature"),
+            return automatic_preparation(
+                reason="no_legal_target_creature",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BAND_TOGETHER_NAME}: Choose target creature to be dealt damage.",
             choice=ObjectChoice(
                 field_name="target_creature_ref",
                 legal_refs=creatures,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                controller_relation="any",
             ),
             public_context=FrozenMap(
                 {
@@ -139,10 +116,6 @@ class BandTogetherChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -190,12 +163,11 @@ class BandTogetherAttackersChoiceHandler:
         target_ref = str(effect.get("target_creature_ref") or "")
         own_refs = legal_own_creatures(host_or_query, controller, exclude_ref=target_ref)
         if not own_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_other_controlled_creatures"),
+            return automatic_preparation(
+                reason="no_other_controlled_creatures",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BAND_TOGETHER_NAME}: Choose up to two other target creatures you control.",
             choice=ObjectChoice(
                 field_name="attacker_refs",
@@ -214,10 +186,6 @@ class BandTogetherAttackersChoiceHandler:
                     "target_creature_ref": target_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -254,7 +222,7 @@ class BandTogetherAttackersChoiceHandler:
             target_creature_ref=target_ref,
             attacker_refs=selected,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -277,19 +245,16 @@ class TimeToFeedChoiceHandler:
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         own_refs = legal_own_creatures(host_or_query, controller)
         if not opp_refs or not own_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="missing_legal_fight_targets"),
+            return automatic_preparation(
+                reason="missing_legal_fight_targets",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TIME_TO_FEED_NAME}: Choose target creature an opponent controls.",
             choice=ObjectChoice(
                 field_name="opponent_creature_ref",
                 legal_refs=opp_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
                 controller_relation="opponent",
             ),
             public_context=FrozenMap(
@@ -300,10 +265,6 @@ class TimeToFeedChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -353,19 +314,16 @@ class TimeToFeedFighterChoiceHandler:
         opp_ref = str(effect.get("opponent_creature_ref") or "")
         own_refs = legal_own_creatures(host_or_query, controller)
         if not own_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_own_creature"),
+            return automatic_preparation(
+                reason="no_legal_own_creature",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TIME_TO_FEED_NAME}: Choose target creature you control to fight.",
             choice=ObjectChoice(
                 field_name="own_creature_ref",
                 legal_refs=own_refs,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
                 controller_relation="self",
             ),
             public_context=FrozenMap(
@@ -377,10 +335,6 @@ class TimeToFeedFighterChoiceHandler:
                     "opponent_creature_ref": opp_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -407,7 +361,7 @@ class TimeToFeedFighterChoiceHandler:
             own_creature_ref=own_ref,
             turn_sequence=_current_turn_sequence(host_or_query),
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B5_60_CHOICE_HANDLERS: tuple[Any, ...] = (

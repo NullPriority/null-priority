@@ -1,4 +1,5 @@
 """Complete pinned originals, including their independent companion abilities."""
+import scenario_protocol_fixture as scenario
 import unittest
 import source_counter_pronoun_fixture as fixtures
 from pathlib import Path
@@ -6,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -133,25 +135,20 @@ class SourceCounterPronounNativeTests(fixtures.SourceCounterPronounFixture, unit
         self.private(s);self.replay(s, load=True)
 
 class QuestingDruidCastCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "questing-druid.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/source-counter-pronoun-cards.json",
-            ROOT / "tests/fixtures/fixed-stack-spell-copy-cards.json",
-            ROOT / "tests/fixtures/fixed-resolution-mana-cards.json",
-            ROOT / "tests/fixtures/closed-effect-program-cards.json",
-            ROOT / "tests/fixtures/life-gain-prohibition-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Spell color trigger witness",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_database_setup(
+        filename="questing-druid.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "source-counter-pronoun-cards.json",
+            "fixed-stack-spell-copy-cards.json",
+            "fixed-resolution-mana-cards.json",
+            "closed-effect-program-cards.json",
+            "life-gain-prohibition-cards.json",
+        ),
+        deck_name="Spell color trigger witness",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -206,10 +203,9 @@ class QuestingDruidCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.priority(game, "A")
         offer = self.action(game, "A", colorless)
-        chosen = game.act("pilot:A", {
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "pay": "manual", "payment": {"U": 1}, "targets": [],
         })
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertFalse(self.druid_triggers(game, druid))
         self.assertIsNone(self.resolve(game))
         self.cast(game, "B", foreign, ["D"])
@@ -229,10 +225,9 @@ class QuestingDruidCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
         self.checkpoint(game)
         offer = self.action(game, "A", druid)
-        chosen = game.act("pilot:A", {
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "pay": "manual", "payment": {"C": 1, "G": 1}, "targets": [],
         })
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[druid.object_id].zone)
         self.assertEqual(2, game.state.players["A"].mana_pool.get("R", 0))
@@ -264,15 +259,13 @@ class QuestingDruidCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         shock = self.add(game.engine, "Shock", zone="library", ref="questing-impulse-instant")
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 4, "R": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 3, "G": 2})
 
         def legal():
             return game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
 
         def accepted(request):
-            result = game.act("pilot:A", request)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", request)
 
         adventure, = (row for row in legal() if row.get("face") == "Seek the Beast")
         accepted({"action_id": adventure["id"], "face": "Seek the Beast", "pay": "auto"})

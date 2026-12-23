@@ -22,9 +22,8 @@ def opponent_land_prefix_node(*, node_id, line, material_line, span, card_name="
     if native.matches_opponent_land_prefix_trigger(material_line):
         gate = explicit_capabilities_gate(rules.DEPENDENCIES, capability_registry=capability_registry,
                                          capability_profile=capability_profile)
-        blockers = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-            reason="All opponent prefixes require their complete public reveal and simultaneous movement authority",
-            blockers=gate.blockers),) if gate.blockers else ()
+        blockers = gate.blocked_residuals(residuals, text=line, span=span,
+            reason="All opponent prefixes require their complete public reveal and simultaneous movement authority",)
         closure = gate.closure
         return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
             event="spell.cast", event_condition=rules.condition(), effects=(rules.effect(),), lowerable=True,
@@ -42,9 +41,8 @@ def opponent_land_prefix_node(*, node_id, line, material_line, span, card_name="
         return None
     gate = explicit_capabilities_gate(rules.TARGET_DEPENDENCIES, capability_registry=capability_registry,
                                       capability_profile=capability_profile)
-    blockers = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Combat target land prefix requires complete public reveal and simultaneous movement authority",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blockers = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Combat target land prefix requires complete public reveal and simultaneous movement authority",)
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="damage.dealt.self", event_condition=rules.target_condition(),

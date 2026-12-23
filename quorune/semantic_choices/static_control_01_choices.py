@@ -59,6 +59,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_host_from_context_29cd3880 as _host_from_context
 from ..connive import CONNIVE_CAPABILITY
 from ..semantic_runtime.static_control_06_runtime import (
@@ -127,34 +128,29 @@ class OverencumberedCombatTaxChoiceHandler:
         can_pay = bool(effect.get("can_pay", False))
 
         if not can_pay:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason=(
-                        f"{player} cannot pay {{{artifact_count}}} for Overencumbered; "
-                        f"creatures can't attack this combat."
-                    ),
-                    prepend_effects=(
-                        FrozenMap({
-                            "op": OVERENCUMBERED_NO_ATTACKS_OP,
-                            "player": player,
-                            "artifact_count": artifact_count,
-                        }),
-                    ),
+                reason=(
+                    f"{player} cannot pay {{{artifact_count}}} for Overencumbered; "
+                    f"creatures can't attack this combat."
+                ),
+                prepend_effects=(
+                    FrozenMap({
+                        "op": OVERENCUMBERED_NO_ATTACKS_OP,
+                        "player": player,
+                        "artifact_count": artifact_count,
+                    }),
                 ),
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Pay {{{artifact_count}}} for Overencumbered "
-                    f"({artifact_count} artifact(s) controlled)? If you don't, "
-                    f"creatures can't attack this combat."
-                ),
-                choice=ScalarChoice("pay", ("yes", "no")),
-                public_context=FrozenMap({"artifact_count": artifact_count, "player": player}),
+        return requested_preparation(
+            prompt=(
+                f"Pay {{{artifact_count}}} for Overencumbered "
+                f"({artifact_count} artifact(s) controlled)? If you don't, "
+                f"creatures can't attack this combat."
             ),
+            choice=ScalarChoice("pay", ("yes", "no")),
+            public_context=FrozenMap({"artifact_count": artifact_count, "player": player}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -182,7 +178,7 @@ class OverencumberedCombatTaxChoiceHandler:
             artifact_count=artifact_count,
             reason="Overencumbered",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,15 +208,13 @@ class BiggerOnTheInsideColorChoiceHandler:
         if type(player) is not str or player not in context.query.active_seats:
             raise SemanticChoiceError("Bigger on the Inside effect requires an active target player")
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose a color to add two mana of that color. "
-                    "The next spell you cast this turn has cascade."
-                ),
-                choice=ScalarChoice("color", BIGGER_MANA_COLORS),
-                public_context=FrozenMap({"player": player}),
+        return requested_preparation(
+            prompt=(
+                "Choose a color to add two mana of that color. "
+                "The next spell you cast this turn has cascade."
             ),
+            choice=ScalarChoice("color", BIGGER_MANA_COLORS),
+            public_context=FrozenMap({"player": player}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -247,7 +241,7 @@ class BiggerOnTheInsideColorChoiceHandler:
             amount=2,
             reason="Bigger on the Inside",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B1_16_CHOICE_HANDLERS = (
@@ -325,11 +319,10 @@ class GwafaHazidBribeChoiceHandler:
                 target_ref=preset_target,
                 no_target=False,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="gwafa_hazid_target_preset"),
+            return automatic_preparation(
+                reason="gwafa_hazid_target_preset",
                 continuation_effect=None,
-                preparation_intents=(intent,),
+                intent=intent,
             )
 
         if not legal_targets:
@@ -340,11 +333,10 @@ class GwafaHazidBribeChoiceHandler:
                 target_ref=None,
                 no_target=True,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="gwafa_hazid_no_legal_target"),
+            return automatic_preparation(
+                reason="gwafa_hazid_no_legal_target",
                 continuation_effect=None,
-                preparation_intents=(intent,),
+                intent=intent,
             )
 
         continuation = FrozenMap(
@@ -354,23 +346,18 @@ class GwafaHazidBribeChoiceHandler:
                 "_actor": controller,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{GWAFA_HAZID_NAME}: Choose target creature you don't control.",
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_targets,
-                    zones=("battlefield",),
-                    visibility="public",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": GWAFA_HAZID_NAME,
-                        "legal_refs": legal_targets,
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{GWAFA_HAZID_NAME}: Choose target creature you don't control.",
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_targets,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": GWAFA_HAZID_NAME,
+                    "legal_refs": legal_targets,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -400,7 +387,7 @@ class GwafaHazidBribeChoiceHandler:
             target_ref=target_ref,
             no_target=False,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -442,11 +429,10 @@ class GwafaHazidRestrictionChoiceHandler:
             source_object_id=str(effect.get("_source_object_id") or "") or None,
             affected_refs=affected,
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="gwafa_hazid_restriction_recorded"),
+        return automatic_preparation(
+            reason="gwafa_hazid_restriction_recorded",
             continuation_effect=None,
-            preparation_intents=(intent,),
+            intent=intent,
         )
 
     def complete(
@@ -546,11 +532,10 @@ class OathOfDruidsChoiceHandler:
                     do_reveal=False,
                     no_target=True,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="oath_of_druids_no_legal_target"),
+                return automatic_preparation(
+                    reason="oath_of_druids_no_legal_target",
                     continuation_effect=None,
-                    preparation_intents=(intent,),
+                    intent=intent,
                 )
 
             continuation = FrozenMap(
@@ -562,26 +547,24 @@ class OathOfDruidsChoiceHandler:
                     "_phase": "target",
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{OATH_OF_DRUIDS_NAME}: Choose target opponent who controls "
-                        "more creatures than you."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="target_player",
-                        legal_values=legal_targets,
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": OATH_OF_DRUIDS_NAME,
-                            "phase": "target",
-                            "upkeep_player": first_player,
-                            "legal_targets": legal_targets,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{OATH_OF_DRUIDS_NAME}: Choose target opponent who controls "
+                    "more creatures than you."
+                ),
+                choice=ScalarChoice(
+                    field_name="target_player",
+                    legal_values=legal_targets,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": OATH_OF_DRUIDS_NAME,
+                        "phase": "target",
+                        "upkeep_player": first_player,
+                        "legal_targets": legal_targets,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -601,11 +584,10 @@ class OathOfDruidsChoiceHandler:
                     do_reveal=False,
                     no_target=False,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="oath_of_druids_target_illegal_on_resolution"),
+                return automatic_preparation(
+                    reason="oath_of_druids_target_illegal_on_resolution",
                     continuation_effect=None,
-                    preparation_intents=(intent,),
+                    intent=intent,
                 )
 
             continuation = FrozenMap(
@@ -618,27 +600,25 @@ class OathOfDruidsChoiceHandler:
                     "_phase": "may_reveal",
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{OATH_OF_DRUIDS_NAME}: Reveal cards from the top of your library "
-                        "until you reveal a creature card?"
-                    ),
-                    choice=ScalarChoice(
-                        field_name="decision",
-                        legal_values=OATH_OF_DRUIDS_REVEAL_CHOICES,
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": OATH_OF_DRUIDS_NAME,
-                            "phase": "may_reveal",
-                            "upkeep_player": first_player,
-                            "target_player": target_player,
-                            "options": OATH_OF_DRUIDS_REVEAL_CHOICES,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{OATH_OF_DRUIDS_NAME}: Reveal cards from the top of your library "
+                    "until you reveal a creature card?"
+                ),
+                choice=ScalarChoice(
+                    field_name="decision",
+                    legal_values=OATH_OF_DRUIDS_REVEAL_CHOICES,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": OATH_OF_DRUIDS_NAME,
+                        "phase": "may_reveal",
+                        "upkeep_player": first_player,
+                        "target_player": target_player,
+                        "options": OATH_OF_DRUIDS_REVEAL_CHOICES,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -707,7 +687,7 @@ class OathOfDruidsChoiceHandler:
                 do_reveal=(decision == "reveal"),
                 no_target=False,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         raise SemanticChoiceError(f"Unknown Oath of Druids phase: {phase!r}")
 
@@ -847,8 +827,7 @@ class UnstableExperimentChoiceHandler:
                 discard_ref=discard_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": UNSTABLE_EXPERIMENT_OP,
@@ -860,11 +839,8 @@ class UnstableExperimentChoiceHandler:
                         "discard_ref": discard_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target_player",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target_player",
             )
 
         if not legal_players:
@@ -876,8 +852,7 @@ class UnstableExperimentChoiceHandler:
                 discard_ref=discard_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": UNSTABLE_EXPERIMENT_OP,
@@ -889,11 +864,8 @@ class UnstableExperimentChoiceHandler:
                         "discard_ref": discard_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_players",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_players",
             )
 
         request = SemanticChoiceRequest(
@@ -924,7 +896,6 @@ class UnstableExperimentChoiceHandler:
                     "discard_ref": discard_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -972,7 +943,7 @@ class UnstableExperimentChoiceHandler:
             discard_ref=discard_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1031,8 +1002,7 @@ class WeSayTheeNayTeamworkChoiceHandler:
                 tap_refs=tap_refs,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": WE_SAY_THEE_NAY_TEAMWORK_OP,
@@ -1043,11 +1013,8 @@ class WeSayTheeNayTeamworkChoiceHandler:
                         "tap_refs": tap_refs,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_teamwork_declaration",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_teamwork_declaration",
             )
 
         request = SemanticChoiceRequest(
@@ -1078,7 +1045,6 @@ class WeSayTheeNayTeamworkChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1103,7 +1069,7 @@ class WeSayTheeNayTeamworkChoiceHandler:
             tap_refs=tap_refs,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1175,8 +1141,7 @@ class WeSayTheeNayChoiceHandler:
                 tax_paid=tax_paid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": WE_SAY_THEE_NAY_OP,
@@ -1188,11 +1153,8 @@ class WeSayTheeNayChoiceHandler:
                         "tax_paid": tax_paid,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_spell_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_spell_target",
             )
 
         if not legal_spells:
@@ -1204,8 +1166,7 @@ class WeSayTheeNayChoiceHandler:
                 tax_paid=tax_paid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": WE_SAY_THEE_NAY_OP,
@@ -1217,11 +1178,8 @@ class WeSayTheeNayChoiceHandler:
                         "tax_paid": tax_paid,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_spell_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_spell_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1230,9 +1188,6 @@ class WeSayTheeNayChoiceHandler:
                 field_name="target_spell_ref",
                 legal_refs=legal_spells,
                 zones=("stack",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1257,7 +1212,6 @@ class WeSayTheeNayChoiceHandler:
                     "tax_paid": tax_paid,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1298,7 +1252,7 @@ class WeSayTheeNayChoiceHandler:
             tax_paid=tax_paid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1364,8 +1318,7 @@ class WeSayTheeNayTaxChoiceHandler:
                 tax_paid=tax_paid,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": WE_SAY_THEE_NAY_TAX_OP,
@@ -1377,11 +1330,8 @@ class WeSayTheeNayTaxChoiceHandler:
                         "tax_paid": tax_paid,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_tax_decision",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_tax_decision",
             )
 
         request = SemanticChoiceRequest(
@@ -1413,7 +1363,6 @@ class WeSayTheeNayTaxChoiceHandler:
                     "used_teamwork": used_teamwork,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1440,7 +1389,7 @@ class WeSayTheeNayTaxChoiceHandler:
             tax_paid=tax_paid,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_18_CHOICE_HANDLERS = (

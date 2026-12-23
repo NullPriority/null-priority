@@ -40,8 +40,5 @@ def printed_phasing_keyword_node(
         exact=ordinary and not residual_ids, template_id="printed-untap-phasing-v1" if ordinary else None,
         handlers=({"handler_id": PHASING_HANDLER_ID, "schema_version": 1, "event": PHASING_EVENT},) if ordinary else (),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "typed_untap_phasing") if ordinary else (),
-        mechanics=mechanics, residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=closure.fingerprint if closure is not None else None,
+        mechanics=mechanics, residual_ids=residual_ids, **gate.node_capabilities(closure_is_not_none=True),
     )

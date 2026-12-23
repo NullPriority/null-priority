@@ -6,6 +6,7 @@ from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -13,21 +14,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CreatureAndForestKeywordSetTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "creature-and-forest-keyword-set.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "creature-and-forest-keyword-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Treefolk and Forests", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="creature-and-forest-keyword-set.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "creature-and-forest-keyword-cards.json",
+        ),
+        deck_name="Treefolk and Forests",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def is_indestructible(self, game, card):
         current = game.state.cards[card.object_id]

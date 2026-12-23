@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -172,16 +174,13 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
     native_until = hand.HandEntryFollowupNativeTests.native_until
     until = hand.HandEntryFollowupNativeTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attacking-entry.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/attacking-card-entry-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attacking entry witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='attacking-entry.sqlite3',
+        sources=('bound-effect-program-cards.json', 'attacking-card-entry-cards.json'),
+        deck_name='Attacking entry witness',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -205,12 +204,10 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
         return attackers
 
     def choose(self, session, option):
-        result = session.act("pilot:A", {"action_id": "choose", "choice": option})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": option})
 
     def pay_for_return(self, session, *, pay):
-        result = session.act("pilot:A", {"action_id": "choose", "pay": pay})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": pay})
 
     def resolve_top(self, session):
         stack_id = session.state.stack[-1].stack_id
@@ -226,9 +223,7 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
                 chosen = self.add(game.engine, "Generic Bound Body", zone="hand", ref="ilharg-private-creature")
                 response = self.add(game.engine, "Cloudshift", zone="hand")
                 self.add(game.engine, "Generic Bound Plains")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack_player(game, source, "B")
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 self.assertNotIn(chosen.ref, json.dumps(game.packet("pilot:D", full=True)))
@@ -236,8 +231,7 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:D", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                selected = game.act("pilot:A", command)
-                self.assertTrue(selected.ok, selected.summary)
+                selected = scenario.accepted_action(self, game.act, "pilot:A", command)
                 game = self.replay(game, load=True)
                 self.choose(game, "C")
                 self.assertIsNone(self.resolve(game))
@@ -261,10 +255,7 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
         captain.acquired_control_turn_count = -1
         soldier = self.add(engine, "Vicious Conquistador", zone="hand", ref="private-entering-soldier")
         human = self.add(engine, "Generic Bound Body", zone="hand", ref="private-nonsoldier")
-        self.assert_closed(session, captain)
-        self.assert_closed(session, soldier)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, captain, soldier)
         self.attack_player(session, captain, "B")
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         offers = session.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
@@ -273,8 +264,7 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:D", {"action_id": "choose", "card": soldier.ref}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": "choose", "card": soldier.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "card": soldier.ref})
         self.assertEqual("hand", session.state.cards[soldier.object_id].zone)
         self.assertNotIn(soldier.ref, json.dumps(session.packet("pilot:D", full=True)))
         session = self.replay(session, load=True)
@@ -312,9 +302,7 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
         copy_source = self.add(engine, "Generic Bound Body", seat="D", ref="copy-source")
         defender = self.add(engine, "Jace Beleren", seat="C")
         defender.counters["loyalty"] = 3
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.attack_player(session, source, "B")
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
         before = authoritative_state_hash(session.state)
@@ -357,9 +345,7 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
                 attackers = self.attack_with(session, *("Generic Bound Body",) * count)
                 lands = [self.add(session.engine, "Mountain", ref=f"payment-land-{i}")
                     for i in range(2 if counters == 1 else 3)]
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.declare_attackers(session, {attacker.ref: "B" for attacker in attackers})
                 self.assertFalse(any(item.source_object_id == off_zone.object_id for item in session.state.stack))
                 if counters is None:
@@ -410,9 +396,7 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
                     "Generic Bound Body", "Generic Bound Body")
                 attackers = self.attack_with(session, *names)
                 lands = [self.add(session.engine, "Swamp", ref=f"interceptor-land-{i}") for i in range(3)]
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.declare_attackers(session, {card.ref: seat for card, seat in zip(attackers, "BC")})
                 if qualified:
                     trigger, = session.state.stack
@@ -436,9 +420,7 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
                 lands = [self.add(session.engine, "Swamp", ref=f"threshold-land-{i}") for i in range(3)]
                 exile = self.add(session.engine, "Cremate", seat="B", zone="hand")
                 self.add(session.engine, "Swamp", seat="B", ref="response-black")
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.attack_player(session, rat, "B")
                 if count == 6:
                     self.assertFalse(session.state.stack)
@@ -473,8 +455,7 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
         self.add(session.engine, "Generic Bound Plains", seat="B")
         self.assert_closed(session, source)
         initial_identity = source.logical_object_id
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.declare_attackers(session, {attacker.ref: "B" for attacker in attackers})
         item, = session.state.stack
         self.assertEqual(initial_identity, item.context["source_logical_object_id"])

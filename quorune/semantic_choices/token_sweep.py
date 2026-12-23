@@ -15,6 +15,7 @@ from .model import (
     AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _choice(group):
@@ -27,12 +28,10 @@ def _offer(effect, orders, selections):
     saved = FrozenMap({**effect, "player": group.owner, TOKEN_SWEEP_ORDER_FIELD: {
         "orders": orders.to_dict(), "replacement_selections": selections,
     }})
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Order the cards entering your graveyard from bottom to top.",
-            choice=_choice(group),
-            public_context=FrozenMap({"operation": effect["op"], "stack": effect[TOKEN_SWEEP_RESULT_FIELD]["stack_ref"]}),
-        ),
+    return requested_preparation(
+        prompt="Order the cards entering your graveyard from bottom to top.",
+        choice=_choice(group),
+        public_context=FrozenMap({"operation": effect["op"], "stack": effect[TOKEN_SWEEP_RESULT_FIELD]["stack_ref"]}),
         continuation_effect=saved,
     )
 
@@ -59,15 +58,18 @@ def prepare_token_sweep(effect, context):
         followup = DestructionFollowup.owned_creature_return() if gift and data["return_one"] else None
         if data["schema_version"] == 3:
             followup = DestructionFollowup.zombie_return()
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="finish the ordered destruction" if gift else "finish the committed token sweep",
-                                      committed_effects_from_result=0 if followup is not None else None), preparation_intents=(DestroyPermanentSetIntent(
-            actor=data["controller"], reason="gift_ordered_destruction" if gift else "cast_x_token_sweep",
-            source_ref=data["stack_ref"], followup=followup,
-            spec=AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))),
-            replacement_selections=selections,
-            ordered_exclusion=OrderedIncarnationExclusion(data["protected"], orders),
-        ),))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="finish the ordered destruction" if gift else "finish the committed token sweep",
+            committed_effects_from_result=0 if followup is not None else None,
+            intent=DestroyPermanentSetIntent(
+actor=data["controller"], reason="gift_ordered_destruction" if gift else "cast_x_token_sweep",
+source_ref=data["stack_ref"], followup=followup,
+spec=AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))),
+replacement_selections=selections,
+ordered_exclusion=OrderedIncarnationExclusion(data["protected"], orders),
+),
+        )
     except (TypeError, KeyError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
 

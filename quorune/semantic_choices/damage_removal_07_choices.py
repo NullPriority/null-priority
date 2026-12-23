@@ -31,6 +31,7 @@ from ..semantic_runtime.damage_removal_enter_explosion_runtime import (
     EnterTheGodEternalsIntent,
     is_army_row,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -69,6 +70,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_09_runtime import (
     KAMIS_FLARE_CAPABILITY,
     KAMIS_FLARE_HANDLER_ID,
@@ -145,27 +147,25 @@ class EnterTheGodEternalsChoiceHandler:
                     "_army_candidates": army_candidates,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{ENTER_THE_GOD_ETERNALS_NAME}: Choose an Army you control "
-                        f"to put {ENTER_THE_GOD_ETERNALS_AMASS_COUNT} +1/+1 counters on."
-                    ),
-                    choice=ObjectChoice(
-                        "army",
-                        army_candidates,
-                        ("battlefield",),
-                        minimum=1,
-                        maximum=1,
-                        optional=False,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": ENTER_THE_GOD_ETERNALS_NAME,
-                            "target_creature_ref": target_creature_ref,
-                            "target_player": target_player,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{ENTER_THE_GOD_ETERNALS_NAME}: Choose an Army you control "
+                    f"to put {ENTER_THE_GOD_ETERNALS_AMASS_COUNT} +1/+1 counters on."
+                ),
+                choice=ObjectChoice(
+                    "army",
+                    army_candidates,
+                    ("battlefield",),
+                    minimum=1,
+                    maximum=1,
+                    optional=False,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": ENTER_THE_GOD_ETERNALS_NAME,
+                        "target_creature_ref": target_creature_ref,
+                        "target_player": target_player,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -184,16 +184,13 @@ class EnterTheGodEternalsChoiceHandler:
             amass_count=ENTER_THE_GOD_ETERNALS_AMASS_COUNT,
             reason=ENTER_THE_GOD_ETERNALS_NAME,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=(
-                    f"{ENTER_THE_GOD_ETERNALS_NAME}: deal 4 damage to target creature, "
-                    "gain life equal to damage dealt, target player mills four cards, "
-                    "and amass Zombies 4."
-                ),
+            intent=intent,
+            reason=(
+                f"{ENTER_THE_GOD_ETERNALS_NAME}: deal 4 damage to target creature, "
+                "gain life equal to damage dealt, target player mills four cards, "
+                "and amass Zombies 4."
             ),
         )
 
@@ -223,22 +220,20 @@ class EnterTheGodEternalsChoiceHandler:
         if type(selected) is not str or selected not in candidates:
             raise SemanticChoiceError(f"Object {selected!r} is not an eligible Army you control")
 
-        return SemanticChoiceCompletion(
-            intents=(
-                EnterTheGodEternalsIntent(
-                    actor=actor,
-                    target_creature_ref=effect.get("_target_creature_ref"),
-                    expected_creature_logical_id=effect.get("_target_creature_logical_id"),
-                    target_player=effect.get("_target_player"),
-                    chosen_army_ref=selected,
-                    source_object_id=effect.get("_source_object_id"),
-                    source_logical_object_id=effect.get("_source_logical_object_id"),
-                    damage_amount=ENTER_THE_GOD_ETERNALS_DAMAGE_AMOUNT,
-                    mill_count=ENTER_THE_GOD_ETERNALS_MILL_COUNT,
-                    amass_count=ENTER_THE_GOD_ETERNALS_AMASS_COUNT,
-                    reason=ENTER_THE_GOD_ETERNALS_NAME,
-                ),
-            )
+        return intent_completion(
+            intent=EnterTheGodEternalsIntent(
+                actor=actor,
+                target_creature_ref=effect.get("_target_creature_ref"),
+                expected_creature_logical_id=effect.get("_target_creature_logical_id"),
+                target_player=effect.get("_target_player"),
+                chosen_army_ref=selected,
+                source_object_id=effect.get("_source_object_id"),
+                source_logical_object_id=effect.get("_source_logical_object_id"),
+                damage_amount=ENTER_THE_GOD_ETERNALS_DAMAGE_AMOUNT,
+                mill_count=ENTER_THE_GOD_ETERNALS_MILL_COUNT,
+                amass_count=ENTER_THE_GOD_ETERNALS_AMASS_COUNT,
+                reason=ENTER_THE_GOD_ETERNALS_NAME,
+            ),
         )
 
 
@@ -374,13 +369,10 @@ class ExplosionOfRichesChoiceHandler:
                     }
                 ),
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason=f"{EXPLOSION_OF_RICHES_NAME}: controller draws a card.",
-                    prepend_effects=prepend,
-                ),
+                reason=f"{EXPLOSION_OF_RICHES_NAME}: controller draws a card.",
+                prepend_effects=prepend,
             )
 
         if next_opponent is None:
@@ -403,14 +395,11 @@ class ExplosionOfRichesChoiceHandler:
                     }
                 ),
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(rec,),
-                auto_continue=AutoContinue(
-                    reason=f"{EXPLOSION_OF_RICHES_NAME} resolves opponent draws and triggers.",
-                    prepend_effects=prepend,
-                ),
+                intent=rec,
+                reason=f"{EXPLOSION_OF_RICHES_NAME} resolves opponent draws and triggers.",
+                prepend_effects=prepend,
             )
 
         continuation = FrozenMap(
@@ -424,24 +413,22 @@ class ExplosionOfRichesChoiceHandler:
                 "_decisions": decisions,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{EXPLOSION_OF_RICHES_NAME}: You may draw a card. "
-                    "Whenever a card is drawn this way, it deals 5 damage to an "
-                    "opponent chosen at random."
-                ),
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=EXPLOSION_OF_RICHES_CHOICES,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "responder": next_opponent,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{EXPLOSION_OF_RICHES_NAME}: You may draw a card. "
+                "Whenever a card is drawn this way, it deals 5 damage to an "
+                "opponent chosen at random."
+            ),
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=EXPLOSION_OF_RICHES_CHOICES,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "responder": next_opponent,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -466,7 +453,6 @@ class ExplosionOfRichesChoiceHandler:
         following = next((seat for seat in order if seat in active and seat not in seen), None)
         if following is not None:
             return SemanticChoiceCompletion(
-                intents=(),
                 prepend_effects=(
                     FrozenMap(
                         {
@@ -501,8 +487,8 @@ class ExplosionOfRichesChoiceHandler:
                 }
             ),
         )
-        return SemanticChoiceCompletion(
-            intents=(rec,),
+        return intent_completion(
+            intent=rec,
             prepend_effects=prepend,
         )
 
@@ -551,12 +537,9 @@ class ExplosionOfRichesTriggerChoiceHandler:
         ):
             raise SemanticChoiceError("Explosion of Riches trigger effect is malformed")
         if chosen_opponent is None or chosen_opponent not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No active opponent available for Explosion of Riches trigger.",
-                ),
+                reason="No active opponent available for Explosion of Riches trigger.",
             )
         chosen_intent = RecordChoiceIntent(
             actor=player,
@@ -589,14 +572,11 @@ class ExplosionOfRichesTriggerChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(chosen_intent,),
-            auto_continue=AutoContinue(
-                reason=f"{EXPLOSION_OF_RICHES_NAME} deals {damage_amount} damage to {chosen_opponent}.",
-                prepend_effects=prepend,
-            ),
+            intent=chosen_intent,
+            reason=f"{EXPLOSION_OF_RICHES_NAME} deals {damage_amount} damage to {chosen_opponent}.",
+            prepend_effects=prepend,
         )
 
     def complete(
@@ -716,8 +696,7 @@ class ChanneledForceAdditionalCostChoiceHandler:
                 discard_refs=preset_refs,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CHANNELED_FORCE_COST_OP,
@@ -728,11 +707,8 @@ class ChanneledForceAdditionalCostChoiceHandler:
                         "discard_refs": preset_refs,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{CHANNELED_FORCE_NAME}: discards pre-selected",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason=f"{CHANNELED_FORCE_NAME}: discards pre-selected",
             )
 
         x_raw = effect.get("x_value")
@@ -746,8 +722,7 @@ class ChanneledForceAdditionalCostChoiceHandler:
                     discard_refs=(),
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(
                         {
                             "op": CHANNELED_FORCE_COST_OP,
@@ -758,11 +733,8 @@ class ChanneledForceAdditionalCostChoiceHandler:
                             "discard_refs": (),
                         }
                     ),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason=f"{CHANNELED_FORCE_NAME}: X is 0 (no discards)",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason=f"{CHANNELED_FORCE_NAME}: X is 0 (no discards)",
                 )
             minimum = min(x_val, len(hand_refs))
             maximum = min(x_val, len(hand_refs))
@@ -775,8 +747,7 @@ class ChanneledForceAdditionalCostChoiceHandler:
                     discard_refs=(),
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(
                         {
                             "op": CHANNELED_FORCE_COST_OP,
@@ -787,11 +758,8 @@ class ChanneledForceAdditionalCostChoiceHandler:
                             "discard_refs": (),
                         }
                     ),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason=f"{CHANNELED_FORCE_NAME}: hand empty (X=0)",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason=f"{CHANNELED_FORCE_NAME}: hand empty (X=0)",
                 )
             minimum = 0
             maximum = len(hand_refs)
@@ -803,7 +771,6 @@ class ChanneledForceAdditionalCostChoiceHandler:
             zones=("hand",),
             minimum=minimum,
             maximum=maximum,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Discard {minimum} to {maximum} card(s) for {CHANNELED_FORCE_NAME}",
@@ -829,7 +796,6 @@ class ChanneledForceAdditionalCostChoiceHandler:
                     "x_value": x_val,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -867,9 +833,8 @@ class ChanneledForceAdditionalCostChoiceHandler:
             discard_refs=tuple(valid_unique),
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -969,8 +934,7 @@ class ChanneledForceResolveChoiceHandler:
                 damage_target_ref=None if skip_damage else damage_target_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CHANNELED_FORCE_RESOLVE_OP,
@@ -982,11 +946,8 @@ class ChanneledForceResolveChoiceHandler:
                         "damage_target_ref": None if skip_damage else damage_target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{CHANNELED_FORCE_NAME}: resolving draw X and optional damage",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason=f"{CHANNELED_FORCE_NAME}: resolving draw X and optional damage",
             )
 
         choice = ObjectChoice(
@@ -994,8 +955,6 @@ class ChanneledForceResolveChoiceHandler:
             legal_refs=candidate_refs,
             zones=("battlefield",),
             minimum=0,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -1026,7 +985,6 @@ class ChanneledForceResolveChoiceHandler:
                     "target_player": target_player,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1066,9 +1024,8 @@ class ChanneledForceResolveChoiceHandler:
             damage_target_ref=chosen_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1132,8 +1089,7 @@ class CrystallineResonanceCycleCopyChoiceHandler:
                 should_copy=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRYSTALLINE_RESONANCE_OP,
@@ -1143,11 +1099,8 @@ class CrystallineResonanceCycleCopyChoiceHandler:
                         "should_copy": False,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{CRYSTALLINE_RESONANCE_NAME}: controller declined copy",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason=f"{CRYSTALLINE_RESONANCE_NAME}: controller declined copy",
             )
 
         preset_target = effect.get("target_ref") or effect.get("copy_target_ref")
@@ -1160,8 +1113,7 @@ class CrystallineResonanceCycleCopyChoiceHandler:
                 should_copy=True,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRYSTALLINE_RESONANCE_OP,
@@ -1172,11 +1124,8 @@ class CrystallineResonanceCycleCopyChoiceHandler:
                         "should_copy": True,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{CRYSTALLINE_RESONANCE_NAME}: target pre-selected",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason=f"{CRYSTALLINE_RESONANCE_NAME}: target pre-selected",
             )
 
         candidates = legal_other_permanents(context, source_ref)
@@ -1189,8 +1138,7 @@ class CrystallineResonanceCycleCopyChoiceHandler:
                 should_copy=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRYSTALLINE_RESONANCE_OP,
@@ -1200,11 +1148,8 @@ class CrystallineResonanceCycleCopyChoiceHandler:
                         "should_copy": False,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason=f"{CRYSTALLINE_RESONANCE_NAME}: no other permanents to copy",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason=f"{CRYSTALLINE_RESONANCE_NAME}: no other permanents to copy",
             )
 
         choice = ObjectChoice(
@@ -1212,8 +1157,6 @@ class CrystallineResonanceCycleCopyChoiceHandler:
             legal_refs=candidate_refs,
             zones=("battlefield",),
             minimum=0,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -1240,7 +1183,6 @@ class CrystallineResonanceCycleCopyChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1267,9 +1209,8 @@ class CrystallineResonanceCycleCopyChoiceHandler:
                 should_copy=False,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoiceCompletion(
-                intents=(intent,),
-                prepend_effects=(),
+            return intent_completion(
+                intent=intent,
             )
 
         selected = _extract_selected_refs(response, "target_ref")
@@ -1287,9 +1228,8 @@ class CrystallineResonanceCycleCopyChoiceHandler:
             should_copy=chosen_ref is not None,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1319,18 +1259,15 @@ class KamisFlareChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = _legal_kamis_flare_target_refs(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_target",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{KAMIS_FLARE_NAME}: choose target creature or planeswalker.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1341,10 +1278,6 @@ class KamisFlareChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1363,13 +1296,11 @@ class KamisFlareChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target for {KAMIS_FLARE_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                KamisFlareResolveIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                ),
+        return intent_completion(
+            intent=KamisFlareResolveIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
             ),
         )
 
@@ -1395,16 +1326,12 @@ class OldRutsteinChoiceHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="no_choice_required"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                OldRutsteinMillIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                ),
+        return automatic_preparation(
+            reason="no_choice_required",
+            intent=OldRutsteinMillIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
             ),
         )
 
@@ -1423,13 +1350,11 @@ class OldRutsteinChoiceHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        return SemanticChoiceCompletion(
-            intents=(
-                OldRutsteinMillIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_object_id=source_object_id,
-                ),
+        return intent_completion(
+            intent=OldRutsteinMillIntent(
+                controller=controller,
+                source_ref=source_ref,
+                source_object_id=source_object_id,
             ),
         )
 

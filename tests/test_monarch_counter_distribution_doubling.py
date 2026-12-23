@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -28,17 +29,11 @@ class MonarchCounterDistributionDoublingTests(InheritedNativeFixture, unittest.T
     transfer = movement_fixture.MonarchMovementReplacementTests.transfer
     reject = movement_fixture.MonarchMovementReplacementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "monarch-counter-distribution.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/monarch-counter-distribution-doubling-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Court of Garenbrig", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="monarch-counter-distribution.sqlite3",
+        sources=("monarch-counter-distribution-doubling-cards.json",),
+        deck_name="Court of Garenbrig",
+    )
 
     def start(self, seed, *, scales=False, bounce=False, title=False):
         game = self.session(seed)

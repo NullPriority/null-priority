@@ -1,5 +1,6 @@
 """A controlled creature's actual combat damage to a creature offers one quest counter."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -100,8 +101,7 @@ class ControlledCreatureCombatOptionalSourceQuestCounterTests(InheritedNativeFix
         self.assertTrue(attack.ok, attack.summary)
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
         assignments = {b.ref: a.ref for a, b in zip(attackers, blockers, strict=True)} if block else {}
-        chosen = game.act("pilot:B", {"action_id": "block", "blocks": assignments})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": assignments})
 
     def combat_fixture(self, seed, count):
         game = self.session(seed)
@@ -117,8 +117,7 @@ class ControlledCreatureCombatOptionalSourceQuestCounterTests(InheritedNativeFix
         game, quest, attackers, blockers = self.combat_fixture(120460613, 2)
         survivor = self.add(game.engine, "Grizzly Bears", ref="quest-surviving-target")
         private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="gemblades-private")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.before_combat_damage(game, attackers, blockers, block=True)
         self.until(game, lambda s: s.state.pending_decision.kind == "trigger.order")
         self.assertEqual(["A"], list(game.state.pending_decision.actors))
@@ -138,8 +137,7 @@ class ControlledCreatureCombatOptionalSourceQuestCounterTests(InheritedNativeFix
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:B", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            result = game.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, game.state.cards[quest.object_id].counters.get("quest", 0))
         self.priority(game, "A")
@@ -156,8 +154,7 @@ class ControlledCreatureCombatOptionalSourceQuestCounterTests(InheritedNativeFix
 
     def test_actual_player_damage_fight_and_prevented_combat_do_not_offer_quest(self):
         game, quest, attackers, blockers = self.combat_fixture(120460614, 1)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.before_combat_damage(game, attackers, blockers, block=False)
         self.until(game, lambda s: s.state.step == "combat_damage" and s.state.pending_decision.kind == "priority")
         self.assertEqual(38, game.state.players["B"].life)
@@ -166,8 +163,7 @@ class ControlledCreatureCombatOptionalSourceQuestCounterTests(InheritedNativeFix
 
         game, quest, attackers, blockers = self.combat_fixture(120460615, 1)
         fight = self.add(game.engine, "Prey Upon", zone="hand")
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         self.cast_for(game, "A", fight, [attackers[0].ref, blockers[0].ref])
         self.assertIsNone(self.resolve(game))
         self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in (*attackers, *blockers)))
@@ -177,8 +173,7 @@ class ControlledCreatureCombatOptionalSourceQuestCounterTests(InheritedNativeFix
         game, quest, attackers, blockers = self.combat_fixture(120460616, 1)
         fog = self.add(game.engine, "Fog", seat="B", zone="hand")
         self.add(game.engine, "Forest", seat="B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.before_combat_damage(game, attackers, blockers, block=True)
         self.cast_for(game, "B", fog)
         self.resolve_top(game)

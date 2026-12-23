@@ -4,6 +4,7 @@
 - Skycoach Waypoint (#159)
 """
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -303,8 +304,7 @@ class ThreeP1RedDeathPurseSkycoachRuntimeReplayTests(unittest.TestCase):
         rd = self.add(session.engine, "Red Death, Shipwrecker")
         own_bear = self.add(session.engine, "Grizzly Bears", seat="A", ref="rd-own")
         opp_bear = self.add(session.engine, "Grizzly Bears", seat="B", ref="rd-opp")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         rd_binding = self.binding(session, rd)
         self.assertTrue(rd_binding["strict_capability_ready"], rd_binding)
 
@@ -329,8 +329,7 @@ class ThreeP1RedDeathPurseSkycoachRuntimeReplayTests(unittest.TestCase):
     def test_fameff_p1_bucknards_purse_rolls_d4_treasures_passes_right_and_replays(self) -> None:
         session = self.session(740064)
         purse = self.add(session.engine, "Bucknard's Everfull Purse")
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         purse_binding = self.binding(session, purse)
         self.assertTrue(purse_binding["strict_capability_ready"], purse_binding)
 
@@ -370,8 +369,7 @@ class ThreeP1RedDeathPurseSkycoachRuntimeReplayTests(unittest.TestCase):
         )
         # Ensure prep_creature is currently unprepared (remove any prepared state from direct add)
         prep_creature.annotations.pop(PREPARED_FIELD, None)
-        self.prepare(session, mana={"C": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 6})
         wp_binding = self.binding(session, waypoint)
         self.assertTrue(wp_binding["strict_capability_ready"], wp_binding)
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -199,11 +201,10 @@ class StormCibTests(unittest.TestCase):
         starting_life = engine.state.players["A"].life
         session.initial_checkpoint = checkpoint_envelope(engine.state)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"cast:{card.ref}", "pay": "auto"},
         )
-        self.assertTrue(result.ok, result.summary)
 
         # Two simultaneous Storm triggers from the same controller require trigger ordering before stacking.
         decision = engine.state.pending_decision
@@ -211,11 +212,10 @@ class StormCibTests(unittest.TestCase):
         self.assertEqual("trigger.order", decision.kind)
         order_ids = [row["id"] for row in decision.payload_by_actor["A"]["triggers"]]
         self.assertEqual(2, len(order_ids))
-        order_res = session.act(
+        order_res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "order", "order": order_ids},
         )
-        self.assertTrue(order_res.ok, order_res.summary)
 
         storm_triggers = [
             item
@@ -239,8 +239,7 @@ class StormCibTests(unittest.TestCase):
         while engine.state.stack and steps < 200:
             if engine.state.pending_decision is not None:
                 actor = engine.state.pending_decision.actors[0]
-                act_res = session.act(f"pilot:{actor}", {"action_id": "pass"})
-                self.assertTrue(act_res.ok, act_res.summary)
+                act_res = scenario.accepted_action(self, session.act, f"pilot:{actor}", {"action_id": "pass"})
             else:
                 engine.permissions.invalidate_current()
                 engine.state.priority_player = None
@@ -263,11 +262,10 @@ class StormCibTests(unittest.TestCase):
             "Storm Span Test", seed="cib-storm-lock"
         )
         self._record_prior_spells(engine, 1)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"cast:{card.ref}", "pay": "auto"},
         )
-        self.assertTrue(result.ok, result.summary)
         storm_triggers = [
             item
             for item in engine.state.stack
@@ -405,8 +403,7 @@ class StationCibTests(unittest.TestCase):
             for row in hints["actions"]
             if row["id"].startswith(f"activate:{source.ref}:")
         )
-        res = session.act("pilot:A", {"action_id": action, "cost_cards": [worker.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action, "cost_cards": [worker.ref]})
         return session, engine, source, worker, warden, engine.state.stack[-1]
 
     def test_cib_station_phased_out_cost_creature_uses_pinned_lki_or_fails_closed(self):
@@ -507,9 +504,7 @@ class WardCibTests(unittest.TestCase):
         )
         db_path = Path(cls.tmp.name) / "ward-cib.sqlite3"
         build_fixture_database(fixture, db_path)
-        cls.db = CardDatabase(db_path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
+        native_fixture.finish_native_database(cls, db_path, cleanup_database=True)
 
     def _setup_game(self, target_name: str, *, caster: str = "A", owner: str = "B", mana: int = 5):
         target_rec = self.db.lookup(target_name)
@@ -572,8 +567,7 @@ class WardCibTests(unittest.TestCase):
                 return
             actors = list(session.pending_principals())
             self.assertTrue(actors, f"No pending actor while advancing: {session.state.stack}")
-            res = session.act(actors[0], {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, actors[0], {"action_id": "pass"})
         self.fail("Did not reach target state while advancing")
 
     def test_cib_ward_generic_triggers_for_opponent_only(self):
@@ -590,8 +584,7 @@ class WardCibTests(unittest.TestCase):
         self.assertEqual(2, len(opp_engine.state.stack))
         self.assertEqual("builtin:ward", opp_engine.state.stack[-1].semantic_key)
         self._advance(opp_session, lambda s: s.pending_decision.kind == "semantic.choice")
-        res = opp_session.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, opp_session.act, "pilot:A", {"action_id": "choose", "pay": False})
         self._advance(opp_session, lambda s: not s.stack)
         self.assertEqual("battlefield", opp_engine.state.cards["warded"].zone)
         self.assertEqual("graveyard", opp_engine.state.cards["spell"].zone)

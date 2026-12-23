@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Pre-entry current creature values through the native as-enters owner."""
@@ -46,8 +47,7 @@ class EntryCreatureValueTests(InheritedNativeFixture, unittest.TestCase):
 
     def start(self, game, payment):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=payment)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=payment)
 
     def placed(self, game, card):
         return game.state.cards[card.object_id].counters.get("+1/+1", 0)

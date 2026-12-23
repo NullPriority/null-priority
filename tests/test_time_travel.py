@@ -1,5 +1,6 @@
 """CR 701.56a and 702.62b, host resolution without adding a card permission."""
 
+import native_database_fixture as native_fixture
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,20 +22,13 @@ from quorune.trigger_processing import begin_pending_trigger_batch
 
 
 class TimeTravelTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "time-travel.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/suspend-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Time travel", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='time-travel.sqlite3',
+        sources=('bound-effect-program-cards.json', 'suspend-cards.json'),
+        deck_name='Time travel',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def scene(self):
         host = self.session(7015601).engine

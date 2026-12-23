@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.157: repeated fees, sealed count, simultaneous token entries."""
@@ -177,8 +178,7 @@ class SquadRuntimeTests(unittest.TestCase):
     def test_securitron_two_copies_enter_together_and_each_gets_three_counters(self):
         session = self.session(422010)
         source = self.add(session.engine, 'Securitron Squadron', zone='hand', ref='squad-securitron')
-        self.prepare(session, mana={'C': 7, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 7, 'W': 1})
         self.squad_cast(session, source, 2)
         session = self.replay(session, load=True)
         self.drain(session)
@@ -191,9 +191,7 @@ class SquadRuntimeTests(unittest.TestCase):
     def test_squad_invalid_unaffordable_and_unpaid_count_submissions_roll_back(self):
         session = self.session(422020)
         source = self.add(session.engine, 'Sicarian Infiltrator', zone='hand', ref='squad-invalid')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 6, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 6, 'U': 1})
         action = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             if row.get('card') == source.ref and row['id'].startswith('cast:'))
         paid = next(row for row in action['cost_options'] if '+squad:' in row['id'])
@@ -220,8 +218,7 @@ class SquadRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Sicarian Infiltrator', zone='hand', ref='squad-pending-source')
         blink = self.add(session.engine, 'Generic Paid Entry Blink', zone='hand', ref='squad-pending-blink')
         self.add(session.engine, 'Generic Paid Entry Reduction')
-        self.prepare(session, mana={'C': 2, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1})
         library = len(session.state.players['A'].zones['library'])
         hand = set(session.state.players['A'].zones['hand'])
         self.squad_cast(session, source, 2)

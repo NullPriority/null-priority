@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import gzip
 import json
 import tempfile
@@ -1517,8 +1518,7 @@ class GameRecordV3Tests(unittest.TestCase):
                 side_effect=AssertionError("unused CardProgram catalog"),
             ),
         ):
-            result = session.act(principal, {"action_id": "keep"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "keep"})
             self.assertEqual(1, len(session.commands))
             self.assertNotIn("programs_used", session.commands[0])
             recorded = session.commands[0]["semantics"]
@@ -1610,7 +1610,7 @@ class GameRecordV3Tests(unittest.TestCase):
         principal = session.pending_principals()[0]
         packet = session.packet(principal, full=True)
         raw_token = packet["decision"]["cap"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             principal,
             {
                 "action_id": "keep",
@@ -1620,7 +1620,6 @@ class GameRecordV3Tests(unittest.TestCase):
                 "model_id": "test-pilot",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         seat_log = session.decisions[0]
         self.assertTrue(
             all(
@@ -1830,14 +1829,13 @@ class GameRecordV3Tests(unittest.TestCase):
         principal = session.pending_principals()[0]
         session.decisions = SealedJournal(session.decisions)
         session.packet(principal, full=True)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             principal,
             {
                 "action_id": "cast:not-a-real-object",
                 "reason": "Intentional invalid-action regression.",
             },
         )
-        self.assertFalse(result.ok)
         self.assertEqual(len(session.commands), 0)
         self.assertEqual(len(session.decisions), 1)
         self.assertFalse(session.decisions[0]["accepted"])

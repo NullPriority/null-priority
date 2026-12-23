@@ -1,5 +1,6 @@
 """One use of a filtered mana alternative and a targeted doubling chapter."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.next_spell_cost_model import next_eligible_free_spell_effect, validate_next_spell_cost_instruction
@@ -19,22 +21,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SagaNextEligibleFreeCastTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "saga-next-eligible-free-cast.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "reflexive-payment-cards.json",
-            fixtures / "saga-next-eligible-free-cast-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Saga filtered free cast", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="saga-next-eligible-free-cast.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "reflexive-payment-cards.json",
+            "saga-next-eligible-free-cast-cards.json",
+        ),
+        deck_name="Saga filtered free cast",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_exact_mana_window_and_trample_doubling_reject_open_shapes(self):
         model = next_eligible_free_spell_effect()
@@ -81,9 +78,7 @@ class SagaNextEligibleFreeCastTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(session.engine, "Generic Bound Body", seat="B", ref="foreign-stats")
         second = self.add(session.engine, "Generic Reflexive Lore", zone="hand", ref="hulk-second-lore")
         final = self.add(session.engine, "Generic Reflexive Lore", zone="hand", ref="hulk-final-lore")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 12, "G": 6, "R": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 12, "G": 6, "R": 3})
         self.cast(session, "A", source)
         self.assertIsNone(self.resolve(session))
 

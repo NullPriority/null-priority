@@ -53,9 +53,7 @@ def blocked_damage_grant_nodes(*, record, face_id, node_id, line, material_line,
         active_zone="battlefield", event="damage.dealt.self", event_condition=damage_condition(),
         effects=(result,), template_id=TRIGGER_TEMPLATE, lowerable=True, exact=True,
         mechanics=("fixed-library-selection", "trigger-event-normalized-damage", "cr-603-handling-triggered-abilities"),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
     plan = attached_granted_ability_plan(
         node=child, quoted_text=quoted, oracle_id=record.oracle_id, face_id=face_id, source_line=span.line,

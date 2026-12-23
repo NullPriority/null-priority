@@ -1,5 +1,6 @@
 """Native evidence for one player target and one shared creature snapshot."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,20 +26,15 @@ GUARDIAN = "Great Oak Guardian"
 class TargetPlayerStatsThenUntapTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-player-stats-then-untap.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/target-player-stats-then-untap-cards.json",
-            ROOT / "tests/fixtures/changeling-characteristics-cards.json",
-            ROOT / "tests/fixtures/scryfall-exact-lists.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Target player stats and untap", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="target-player-stats-then-untap.sqlite3",
+        sources=(
+            "target-player-stats-then-untap-cards.json",
+            "changeling-characteristics-cards.json",
+            "scryfall-exact-lists.json",
+        ),
+        deck_name="Target player stats and untap",
+    )
 
     def stats(self, game, card):
         return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
@@ -66,8 +63,7 @@ class TargetPlayerStatsThenUntapTests(InheritedNativeFixture, unittest.TestCase)
         own.tapped = True
         shrouded.tapped = True
         land.tapped = True
-        self.prepare(game, actor="A", active="B", mana={"C": 5, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="B", mana={"C": 5, "G": 1})
         self.assertEqual("B", game.state.active_player)
         self.enter(game, guardian)
         self.assertIn("shroud", self.keywords(game, shrouded))
@@ -112,8 +108,7 @@ class TargetPlayerStatsThenUntapTests(InheritedNativeFixture, unittest.TestCase)
         own = self.add(game.engine, "Grizzly Bears")
         self.assert_closed(game, guardian)
         own.tapped = True
-        self.prepare(game, actor="A", active="A", mana={"C": 5, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 5, "G": 1})
         self.enter(game, guardian)
         self.target(game, "A", ["B"])
         self.assertIsNone(self.resolve(game))
@@ -271,9 +266,7 @@ class ControllerCreatureStatUntapNativeTests(InheritedNativeFixture, unittest.Te
                 foreign = self.add(game.engine, self.BODY, ref="foreign", seat="B")
                 late = self.add(game.engine, self.BODY, ref="late", zone="hand")
                 foreign.tapped = early.tapped = True
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": cost, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": cost, "W": 1})
                 self.cast(game, "A", spell)
                 self.assertIsNone(self.resolve(game))
                 self.cast(game, "A", late)
@@ -295,9 +288,7 @@ class ControllerCreatureStatUntapNativeTests(InheritedNativeFixture, unittest.Te
         their_spell = self.add(game.engine, self.SIGNAL, seat="B", zone="hand", ref="opponent-signal")
         for card in (creature, opponent, land):
             card.tapped = True
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.cast(game, "B", their_spell)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(creature.tapped)

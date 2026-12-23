@@ -31,6 +31,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
@@ -79,41 +80,33 @@ class IncinerateChoiceHandler:
             target_kind = classify_any_target(host_or_query, target_ref) if target_ref else ""
             if target_ref and not target_kind:
                 target_illegal = True
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="incinerate_target_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    IncinerateIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        target_kind=target_kind,
-                        had_target=had_target,
-                        target_illegal=target_illegal,
-                        prevented_damage=prevented,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="incinerate_target_bound",
+                intent=IncinerateIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    target_kind=target_kind,
+                    had_target=had_target,
+                    target_illegal=target_illegal,
+                    prevented_damage=prevented,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         legal_refs = legal_any_target_refs(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="incinerate_no_legal_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    IncinerateIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        target_kind="",
-                        had_target=False,
-                        target_illegal=True,
-                        prevented_damage=prevented,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="incinerate_no_legal_target",
+                intent=IncinerateIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    target_kind="",
+                    had_target=False,
+                    target_illegal=True,
+                    prevented_damage=prevented,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -131,8 +124,6 @@ class IncinerateChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal_refs,
                 zones=("battlefield", "players"),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -145,8 +136,6 @@ class IncinerateChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -173,18 +162,16 @@ class IncinerateChoiceHandler:
             )
         target_kind = classify_any_target(host_or_query, chosen)
         target_illegal = not bool(target_kind)
-        return SemanticChoiceCompletion(
-            intents=(
-                IncinerateIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=chosen,
-                    target_kind=target_kind,
-                    had_target=True,
-                    target_illegal=target_illegal,
-                    prevented_damage=prevented,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=IncinerateIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=chosen,
+                target_kind=target_kind,
+                had_target=True,
+                target_illegal=target_illegal,
+                prevented_damage=prevented,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -227,19 +214,15 @@ class OphidianChoiceHandler:
         )
 
         if "draw_card" in effect and isinstance(effect.get("draw_card"), bool):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="ophidian_choice_bound"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    OphidianIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        draw_card=bool(effect["draw_card"]),
-                        turn_sequence=turn_seq,
-                        phase=phase,
-                        step=step,
-                    ),
+            return automatic_preparation(
+                reason="ophidian_choice_bound",
+                intent=OphidianIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    draw_card=bool(effect["draw_card"]),
+                    turn_sequence=turn_seq,
+                    phase=phase,
+                    step=step,
                 ),
             )
 
@@ -272,8 +255,6 @@ class OphidianChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -302,16 +283,14 @@ class OphidianChoiceHandler:
                     f"{OPHIDIAN_NAME}: expected 'yes' or 'no' for draw_card, got {raw!r}"
                 )
             draw_card = raw == "yes"
-        return SemanticChoiceCompletion(
-            intents=(
-                OphidianIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    draw_card=draw_card,
-                    turn_sequence=turn_seq,
-                    phase=phase,
-                    step=step,
-                ),
+        return intent_completion(
+            intent=OphidianIntent(
+                controller=controller,
+                source_ref=source_ref,
+                draw_card=draw_card,
+                turn_sequence=turn_seq,
+                phase=phase,
+                step=step,
             ),
         )
 

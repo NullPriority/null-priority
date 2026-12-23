@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -55,9 +56,7 @@ class HavenTests(InheritedNativeFixture, unittest.TestCase):
         own = self.add(game.engine, dragon, zone="graveyard")
         other = self.add(game.engine, dragon, zone="graveyard", seat="B", ref="other-dragon")
         bear = self.add(game.engine, "Grizzly Bears", zone="graveyard")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (r for r in rows if r["id"].startswith(f"activate:{source.ref}:")
                   and r.get("target_schema"))

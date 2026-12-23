@@ -44,19 +44,15 @@ def great_unclean_one_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blocked = (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=line,
-            span=span,
-            reason=(
-                "Creating tokens per opponent with less life than you requires comparative "
-                "player-life quantity authority."
-            ),
-            blockers=gate.blockers,
+    blocked = gate.blocked_residuals(
+        residuals,
+        text=line,
+        span=span,
+        reason=(
+            "Creating tokens per opponent with less life than you requires comparative "
+            "player-life quantity authority."
         ),
-    ) if gate.blockers else ()
+    )
     closure = gate.closure
     condition = {
         "all": [
@@ -88,8 +84,5 @@ def great_unclean_one_node(
         mechanics=(MECHANIC, "cr-111-tokens", "cr-119-life"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

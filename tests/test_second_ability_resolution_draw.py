@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -163,8 +164,7 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
         for card in (source, resonator, recipient, wilds):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         played = game.act("pilot:A", {"action_id": "play-land:" + first_land.ref})
         self.assertTrue(played.ok, played.summary)
         self.target(game, "A", [recipient.ref])
@@ -220,8 +220,7 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
         envoy = self.add(game.engine, ENVOY, zone="hand")
         for card in (first, second, resonator, envoy):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
         self.cast(game, "A", envoy)
         self.resolve_top(game)
         self._order(game)
@@ -250,8 +249,7 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
         self.add(game.engine, "Island", seat="B")
         for card in (host, victim, rabbits, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "W": 2})
         self.cast(game, "A", host)
         self.resolve_top(game)
         self.target(game, "A", [victim.ref])
@@ -292,8 +290,7 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
         second_basic = self.add(game.engine, "Forest", zone="library", ref="tannuk-next-turn-basic")
         for card in (source, first_land, spare_land):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         result = game.act("pilot:A", {"action_id": "play-land:" + first_land.ref})
         self.assertTrue(result.ok, result.summary)
         before = self._hand(game)

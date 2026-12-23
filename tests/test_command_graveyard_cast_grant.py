@@ -1,4 +1,5 @@
 """Native evidence for one complete command-zone graveyard casting grant."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -221,8 +222,7 @@ class CommandGraveyardCastGrantTests(InheritedNativeFixture, unittest.TestCase):
         counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
         for index in range(2):
             self.add(game.engine, "Island", seat="B", ref=f"jaya-counter-mana-{index}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._activate_emblem(game, creator)
         self.assertIsNone(self.resolve(game))
         emblem = self._emblem(game)

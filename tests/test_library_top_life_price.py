@@ -1,4 +1,5 @@
 """Exercise the selected cost through the ordinary four-seat action path."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -69,9 +70,7 @@ class LibraryTopLifePriceNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(session.engine, self.source)
         later = self.add_top(session, "Lightning Bolt", "hidden-following-top")
         top = self.add_top(session, "Grizzly Bears", "current-life-priced-spell")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.assertEqual([top.ref], self.known_top(session))
         for seat in ("B", "C", "D"):
             self.assertEqual([], self.known_top(session, seat))
@@ -96,8 +95,7 @@ class LibraryTopLifePriceNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(session, ordinary)
         self.add(session.engine, "Forest", ref="first-payment-forest")
         self.add(session.engine, "Forest", ref="second-payment-forest")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action, life = self.life_option(session, top, 2)
         mana, = (row for row in action["cost_options"] if row["id"] != life["id"])
         self.assertEqual(0, mana.get("additional_life", 0))
@@ -110,9 +108,7 @@ class LibraryTopLifePriceNativeTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(40150603)
         source = self.add(session.engine, self.source)
         spell = self.add_top(session, "Blaze")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         action, option = self.life_option(session, spell, 1)
         command = {"action_id": action["id"], "cost_option": option["id"], "targets": ["B"], "pay": "auto"}
         before = authoritative_state_hash(session.state)
@@ -139,17 +135,13 @@ class LibraryTopLifePriceNativeTests(InheritedNativeFixture, unittest.TestCase):
         creature = self.add(session.engine, "Grizzly Bears")
         opposing = self.add(session.engine, "Grizzly Bears", seat="B", ref="opposing-bear")
         spell = self.add_top(session, "Village Rites")
-        self.assert_closed(session, source)
-        self.assert_closed(session, spell)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, spell)
         action, option = self.life_option(session, spell, 1)
         command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:A", {**command, "cost_cards": [opposing.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {**command, "cost_cards": [creature.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "cost_cards": [creature.ref]})
         self.assertEqual(39, session.state.players["A"].life)
         self.assertEqual("graveyard", session.state.cards[creature.object_id].zone)
         self.assertEqual("battlefield", session.state.cards[opposing.object_id].zone)
@@ -166,8 +158,7 @@ class LibraryTopLifePriceNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(session, tax)
         self.assert_closed(session, top)
         session.state.players["B"].mana_pool["C"] = 1
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action, option = self.life_option(session, top, 4)
         self.assertEqual(["B"], option["choice_schema"]["assist_helper"]["legal_values"])
         self.take(session, action, cost_option=option["id"], targets=[target.ref], pay="auto", assist_helper="B")
@@ -181,12 +172,10 @@ class LibraryTopLifePriceNativeTests(InheritedNativeFixture, unittest.TestCase):
             ("A", {"action_id": "assist:finish-mana"}),
             ("B", {"action_id": "assist:contribute", "assist_amount": 1}),
         ):
-            result = session.act("pilot:" + seat, response)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:" + seat, response)
             self.assertEqual([top.ref], self.known_top(session))
             self.assertEqual([], self.known_top(session, "B"))
-        paid = session.act("pilot:A", {"action_id": "assist:pay"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "assist:pay"})
         self.assertEqual(36, session.state.players["A"].life)
         self.assertEqual(0, session.state.players["B"].mana_pool["C"])
         self.assertEqual([later.ref], self.known_top(session))
@@ -200,9 +189,7 @@ class LibraryTopLifePriceNativeTests(InheritedNativeFixture, unittest.TestCase):
         fodder = [self.add(session.engine, "Grizzly Bears", ref=f"sacrifice-{number}") for number in range(9)]
         second = self.add_top(session, "Forest", "second-quota-land")
         first = self.add_top(session, "Forest", "first-quota-land")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.take(session, self.offer(session, first, "play_land"))
         self.assertEqual([second.ref], self.known_top(session))
         self.assertIsNone(self.offer(session, second, "play_land"))
@@ -368,10 +355,7 @@ class MysticForgeNativeTests(InheritedNativeFixture, unittest.TestCase):
         following = self.add_top(game, "Mountain", "forge-following-top")
         exile = self.add_top(game, "Grizzly Bears", "forge-resolution-top")
         opening = self.add_top(game, "Island", "forge-announcement-top")
-        self.assert_closed(game, forge)
-        self.assert_closed(game, response)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, forge, response, mana={"U": 1})
         self.assertEqual([opening.ref], self.known_top(game))
         self.assertEqual([], self.known_top(game, "B"))
         action = self.activation(game, forge)
@@ -413,9 +397,7 @@ class MysticForgeNativeTests(InheritedNativeFixture, unittest.TestCase):
         stifle = self.add(countered.engine, "Stifle", seat="B", zone="hand")
         self.add(countered.engine, "Island", seat="B")
         top = self.add_top(countered, "Grizzly Bears", "forge-countered-top")
-        self.assert_closed(countered, stifle)
-        self.prepare(countered)
-        self.checkpoint(countered)
+        scenario.prepare_checkpoint(self, countered, stifle)
         self.take(countered, self.activation(countered, source), pay="auto")
         activation = countered.state.stack[-1]
         self.cast(countered, "B", stifle, [activation.ref])
@@ -430,8 +412,7 @@ class MysticForgeNativeTests(InheritedNativeFixture, unittest.TestCase):
         empty_source = self.add(empty.engine, self.forge)
         for object_id in tuple(empty.state.players["A"].zones["library"]):
             empty.engine.move_card(object_id, "outside", log=False)
-        self.prepare(empty)
-        self.checkpoint(empty)
+        scenario.prepare_checkpoint(self, empty)
         self.take(empty, self.activation(empty, empty_source), pay="auto")
         self.resolve_top(empty)
         self.assertFalse(empty.state.stack)
@@ -459,8 +440,7 @@ class MysticForgeNativeTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(40150705 + number)
                 self.add(game.engine, self.forge)
                 top = self.add_top(game, name, "forge-static-top")
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 self.assertEqual([top.ref], self.known_top(game))
                 self.assertIsNone(self.offer(game, top, "play_land"))
                 if name == "Whip-Spine Drake":

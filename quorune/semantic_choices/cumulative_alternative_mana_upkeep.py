@@ -9,6 +9,7 @@ from ..replacement.immutable import FrozenMap
 from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count, upkeep_source
 from .source_maintenance import _declined_source_sacrifice
 from .model import AutoContinue,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import automatic_preparation, requested_preparation
 
 _PHASE={'stage','upkeep_age','color_counts'}
 _PRIVATE={'_choice_actor','_stack_label','_source_logical_object_id'}
@@ -30,7 +31,7 @@ def prepare_cumulative_alternative_mana_upkeep(effect,context):
     if set(effect)&_PRIVATE:raise SemanticChoiceError('Alternative upkeep has completion-only fields')
     spec, raw = _spec(effect, context.actor)
     source = upkeep_source(effect, context)
-    if source is None:return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),auto_continue=AutoContinue('Original upkeep permanent has left'))
+    if source is None:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Original upkeep permanent has left')
     if 'stage' not in effect:
         return place_upkeep_age(
             effect, context, price_effect={**raw, 'stage': 'price'},
@@ -41,12 +42,12 @@ def prepare_cumulative_alternative_mana_upkeep(effect,context):
     if age>0 and total==age:
         payment=FixedEffectPaymentSpec('mana',requirements=FrozenMap(spec.requirements(age,counts)))
         resolved=SourceMaintenanceSpec(payment).effect();resolved.update(player=context.actor,source=source.ref)
-        return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),auto_continue=AutoContinue('The whole declared price is ready for ordinary payment',prepend_effects=(FrozenMap(resolved),)))
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason='The whole declared price is ready for ordinary payment', prepend_effects=(FrozenMap(resolved),))
     stored={**raw,'stage':'declare','upkeep_age':age,'color_counts':dict(counts),'_choice_actor':context.actor,'_stack_label':context.stack_label,'_source_logical_object_id':context.source_logical_object_id}
     choice=ScalarChoice(field_name='pay',legal_values=(True,False)) if age==0 else ScalarChoice(field_name='choice',legal_values=(*spec.colors,'decline'))
     prompt='Pay the empty upkeep cost or sacrifice the permanent.' if age==0 else f'Choose a color for upkeep cost {total+1} of {age}, or decline.'
     options=[{'id':color,'label':'Declare {'+color+'}'} for color in spec.colors]+[{'id':'decline','label':'Decline upkeep'}]
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt=prompt,choice=choice,public_context=FrozenMap({'payment_kind':'alternative_color_mana','age_counters':age,'declared_costs':total,'options':options if age else []})),continuation_effect=FrozenMap(stored))
+    return requested_preparation(prompt=prompt, choice=choice, public_context=FrozenMap({'payment_kind':'alternative_color_mana','age_counters':age,'declared_costs':total,'options':options if age else []}), continuation_effect=FrozenMap(stored))
 
 
 def complete_cumulative_alternative_mana_upkeep(continuation,response,query):

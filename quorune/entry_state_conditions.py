@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Closed fixed metrics for conditional battlefield entry tap state."""
 
@@ -118,12 +119,7 @@ class FixedEntryCondition:
         return "creature" if self.metric is FixedEntryMetric.CONTROLLER_IS_ACTIVE else "land"
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "metric": self.metric.value,
-            "minimum": self.minimum,
-            "maximum": self.maximum,
-            "tapped_when_met": self.tapped_when_met,
-        }
+        return _value_record_to_dict(self, __class__, convert={'metric': 'enum_value'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "FixedEntryCondition":

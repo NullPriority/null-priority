@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_02 import (
     shared_is_creature_on_battlefield_4c77e470 as _is_creature_on_battlefield,
     shared_logical_incarnation_613ac2d5 as _logical_incarnation,
 )
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -584,13 +585,7 @@ def bind_no_regen_burn_and_unblocked_draw_effect(
     op = raw_effect.get("op")
     if op not in NO_REGEN_BURN_AND_UNBLOCKED_DRAW_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
     if op == INCINERATE_OP:

@@ -1,4 +1,5 @@
 """Paper name-sticker setup and normal Goblin trigger witnesses."""
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -155,9 +156,7 @@ class SourceNameStickerTests(InheritedNativeFixture, unittest.TestCase):
 
     def cast_source(self, game):
         source = self.add(game.engine, SOURCE, zone="hand", ref="sticker-goblin")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "R": 3})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         return source
@@ -196,9 +195,7 @@ class SourceNameStickerTests(InheritedNativeFixture, unittest.TestCase):
         control = self.add(engine, "Word of Seizing", seat="B", zone="hand")
         for index in range(5):
             self.add(engine, "Mountain", seat="B", ref=f"sticker-mana-{index}")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "R": 3})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.cast_for(game, "B", control, [source.ref])

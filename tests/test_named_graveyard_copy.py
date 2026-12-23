@@ -1,5 +1,6 @@
 """CR 614.12 and 707.9. An optional named copy uses only the entering controller's arrivals."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import resolve_pinned_card_db
@@ -31,9 +32,7 @@ class NamedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
         old = self.add(engine, "Grizzly Bears", zone="graveyard", ref="old")
         spells = [self.add(engine, "Murder", zone="hand", ref="kill-" + n) for n in ("one", "two")]
         source = self.add(engine, "Ezri Dax, Newly Joined", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 10, "B": 4, "U": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 10, "B": 4, "U": 2, "W": 2})
         for spell, target in zip(spells, (own, other)):
             self.cast(game, "A", spell, [target.ref])
             self.assertIsNone(self.resolve(game))

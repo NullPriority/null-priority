@@ -1,5 +1,6 @@
 """Original restricted combination, committed payment and replay witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -77,9 +78,7 @@ class PaidVariableManaWitnesses(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(session.engine, "Furnace Draft", zone="hand")
                 paid = self.add(session.engine, name, ref="FURNACE-PAID")
                 foreign = self.add(session.engine, name, ref="FURNACE-FOREIGN", seat="C")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 1})
                 action = self.action(session, "A", source)
                 command = {"action_id": action["id"], "sacrifice_cards": [paid.ref], "pay": "auto"}
                 before = authoritative_state_hash(session.state)

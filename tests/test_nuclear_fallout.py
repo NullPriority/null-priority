@@ -1,5 +1,6 @@
 """One spell X drives both doubled stat loss and one simultaneous rad result."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from dataclasses import replace
@@ -41,12 +42,7 @@ class NuclearFalloutTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "nuclear-fallout.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(FALLOUT, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Nuclear Fallout', land='Generic Bound Plains')
 
     def test_nuclear_fallout_doubles_stat_loss_but_gives_each_player_only_x_rad(self):
         for x in (0, 2):

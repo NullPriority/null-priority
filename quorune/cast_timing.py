@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -191,11 +192,7 @@ class CastTimingPermission:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "timing": self.timing,
-            "scope": self.scope,
-        }
+        return _value_record_to_dict(self, __class__, order=('schema_version', 'timing', 'scope'))
 
     @classmethod
     def from_dict(

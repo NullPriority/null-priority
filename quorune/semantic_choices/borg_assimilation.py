@@ -9,6 +9,7 @@ from ..rules.borg_assimilation import (
 )
 from ..semantic_runtime.borg_return_intent import BorgReturnIntent, assimilation_counter
 from .model import AutoContinue,ObjectChoice,SemanticChoiceRequest,SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceError
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 def _row(query, identity, subject):
     row = query.object(identity.ref, zones=('exile',))
@@ -97,17 +98,20 @@ class BorgAssimilationChoiceHandler:
         if route==0:
             fallback={'op':LINKED_EXILE_RETURN_OPERATION,'phase':'exile','binding_id':effect['binding_id'],
                 'cards':list(targets),'spec':LinkedExileReturnSpec(schema_version=3,timing=LINKED_ABILITY_TIMING).to_dict()}
-            return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('No linked creature card can be assimilated.',prepend_effects=(FrozenMap(fallback),)))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No linked creature card can be assimilated.', prepend_effects=(FrozenMap(fallback),))
         if route==1:
             intent = assimilation_return(context.actor, rows[0], link, context.stack_ref,
                                          subject=subject)
-            return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=(intent,),auto_continue=AutoContinue('Assimilate the linked creature card.'))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), intent=intent, reason='Assimilate the linked creature card.')
         # Never add a newly revealed or newly eligible row while resuming.
         sealed = FrozenMap({**effect, '_eligible': [identity.to_dict() for identity, _ in offered]})
         refs=tuple(row.ref for row in rows)
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt='Choose a creature card exiled with this ability to assimilate.',
+        return requested_preparation(
+            prompt='Choose a creature card exiled with this ability to assimilate.',
             choice=ObjectChoice('card',refs,('exile',),minimum=1,maximum=1,optional=False,visibility='public'),
-            public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,'objects':[{'id':r.ref,'name':r.printed_name} for r in rows]})),continuation_effect=sealed)
+            public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,'objects':[{'id':r.ref,'name':r.printed_name} for r in rows]}),
+            continuation_effect=sealed,
+        )
     def complete(self,continuation,response,query):
         effect = continuation.effect
         actor = continuation.semantic_frame.controller
@@ -128,4 +132,4 @@ class BorgAssimilationChoiceHandler:
         if row is None:raise SemanticChoiceError('Choose one current original linked creature card')
         source_ref=continuation.stack_ref
         intent = assimilation_return(actor, row, link, source_ref, subject=subject)
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)

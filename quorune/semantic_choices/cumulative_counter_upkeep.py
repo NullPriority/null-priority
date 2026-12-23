@@ -7,6 +7,7 @@ from ..semantic_runtime.intents import PlaceCountersIntent
 from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count, upkeep_source
 from .source_maintenance import _declined_source_sacrifice
 from .model import AutoContinue,ObjectChoice,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _PHASE={'stage','counter_required','counter_chosen'}
 _PRIVATE={'_choice_actor','_stack_label','_source_logical_object_id','_legal_objects'}
@@ -49,7 +50,7 @@ def prepare_cumulative_counter_upkeep(effect,context):
     if set(effect)&_PRIVATE:raise SemanticChoiceError('Counter upkeep preparation has completion-only fields')
     spec, _raw = _spec(effect, context.actor)
     source = upkeep_source(effect, context)
-    if source is None:return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),auto_continue=AutoContinue('Original upkeep permanent has left'))
+    if source is None:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Original upkeep permanent has left')
     if 'stage' not in effect:
         return place_upkeep_age(effect, context, reason='Commit the age counter before pricing')
     if effect['stage']=='pay':
@@ -66,7 +67,7 @@ def _offer(spec,effect,context,required,chosen):
     else:
         choice=ObjectChoice(field_name='cards',legal_refs=tuple(r.ref for r in candidates),zones=('battlefield',),minimum=0,maximum=1 if payable else 0,optional=True)
     stored={**dict(effect),'stage':'select','counter_required':required,'counter_chosen':list(chosen),'_choice_actor':context.actor,'_stack_label':context.stack_label,'_source_logical_object_id':context.source_logical_object_id,'_legal_objects':[{'ref':r.ref,'logical_object_id':r.logical_object_id} for r in candidates]}
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt='Pay the full counter upkeep cost or sacrifice the permanent.',choice=choice,public_context=FrozenMap({'payment_kind':'counter_placement','counter':spec.cost.counter_name,'age_counters':required,'chosen_costs':len(chosen),'payable':payable})),continuation_effect=FrozenMap(stored))
+    return requested_preparation(prompt='Pay the full counter upkeep cost or sacrifice the permanent.', choice=choice, public_context=FrozenMap({'payment_kind':'counter_placement','counter':spec.cost.counter_name,'age_counters':required,'chosen_costs':len(chosen),'payable':payable}), continuation_effect=FrozenMap(stored))
 
 
 def _validate_completion(continuation,query):
@@ -87,7 +88,7 @@ def _pay(spec,effect,actor,refs,seals,query):
         if not _eligible(row,spec.cost,actor,effect['source'],query) or seals.get(ref)!=row.logical_object_id:
             raise SemanticChoiceError('Counter upkeep selected a stale or prohibited recipient')
     if not refs:return SemanticChoiceCompletion()
-    return SemanticChoiceCompletion(intents=(PlaceCountersIntent(actor=actor,object_refs=tuple(refs),counter_name=spec.cost.counter_name,amount=1,reason=effect['_stack_label'],source_ref=effect['source'],effect_generated=False,ordered_cost_version=2),))
+    return intent_completion(intent=PlaceCountersIntent(actor=actor,object_refs=tuple(refs),counter_name=spec.cost.counter_name,amount=1,reason=effect['_stack_label'],source_ref=effect['source'],effect_generated=False,ordered_cost_version=2))
 
 
 def complete_cumulative_counter_upkeep(continuation,response,query):

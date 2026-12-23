@@ -1,5 +1,6 @@
 """Native evidence for a life total that defines both source statistics in every zone."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import (
     CharacteristicFragmentError, CharacteristicQuantitySpec, PowerToughnessCalculation,
@@ -23,17 +25,11 @@ ORIGINALS = ("Serra Avatar", "Soul of Eternity")
 
 
 class LifeTotalDefiningPowerToughnessTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "life-total-defining-power-toughness.sqlite3"
-        fixture = ROOT / "tests/fixtures/life-total-defining-power-toughness-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("All-zone life statistics", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="life-total-defining-power-toughness.sqlite3",
+        sources=("life-total-defining-power-toughness-cards.json",),
+        deck_name="All-zone life statistics",
+    )
 
     def program(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -125,8 +121,7 @@ class LifeTotalDefiningPowerToughnessTests(InheritedNativeFixture, unittest.Test
         for card in (source, gain):
             self.assert_closed(game, card)
         game.state.players["A"].life = 14
-        self.prepare(game, mana={"C": 8, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "W": 3})
         self.assertEqual((14, 14), self.stats(game, source))
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row["id"] for row in rows if row["id"].startswith("activate:" + source.ref + ":")]

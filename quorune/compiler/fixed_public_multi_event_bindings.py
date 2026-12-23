@@ -88,21 +88,17 @@ def owned_commander_monarch_node(*, node_id, line, material_line, span, card_nam
     gate = explicit_capabilities_gate(
         required, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blockers = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blockers = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="The trigger requires a sealed commander entry",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event=ENTRY_EVENT, event_condition=owned_commander_entry_condition(), lowerable=True, exact=not blockers,
         template_id=ENTRY_MONARCH_TEMPLATE, effects=effects, mechanics=ENTRY_MONARCH_MECHANICS,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blockers, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=blockers, **gate.node_capabilities(),
     )
 
 
@@ -160,20 +156,16 @@ def _commander_entry_or_attack_node(*, node_id, line, span, capability_registry,
         required,
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blockers = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blockers = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="The trigger requires a sealed commander entry or individual attack",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event=ENTRY_EVENT, event_condition=condition, lowerable=True, exact=not blockers,
         template_id=template, effects=effects, mechanics=mechanics, runtime_coverage=COVERAGE,
-        residual_ids=blockers, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=blockers, **gate.node_capabilities(),
     )
 
 

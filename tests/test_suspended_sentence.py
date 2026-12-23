@@ -1,5 +1,6 @@
 """A legal opposing target loses life before the physical spell suspends."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -64,19 +65,13 @@ class SuspendedSentenceCompilerTests(unittest.TestCase):
 
 
 class SuspendedSentenceNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "suspended-sentence.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "suspended-sentence-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            CARD, [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [COMMANDER],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='suspended-sentence.sqlite3',
+        sources=('bound-effect-program-cards.json', 'suspended-sentence-cards.json'),
+        deck_name='Suspended Sentence',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def _scene(self, seed, victim_name, *, bounce=False):
         game = self.session(seed)

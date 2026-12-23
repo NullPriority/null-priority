@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -46,8 +47,7 @@ class ThresholdDestructionTests(unittest.TestCase):
                     self.add(session.engine, "Generic Bound Plains", zone="graveyard", ref=f"dead{i}")
                 victims = [self.add(session.engine, "Grizzly Bears", seat=s, ref="bear" + s)
                            for s in ("A", "B")]
-                self.prepare(session, mana={"W": 6})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"W": 6})
                 self.cast(session, "A", spell)
                 self.assertIsNone(self.resolve(session))
                 for victim in victims:

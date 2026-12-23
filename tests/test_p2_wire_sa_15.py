@@ -39,6 +39,7 @@ from quorune.rules.p2_sa_15 import (
     resolve_venser_mode_copy_spell,
     should_trigger_plan_first_noncreature,
 )
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -91,43 +92,25 @@ def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegist
                 by_id[cap_id]["status"] = status
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": status,
-                "official_rules": list(official_rules),
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                status=status,
+                official_rules=list(official_rules),
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune.compiler.p2_wire_sa_15",
                     "quorune.rules.p2_sa_15",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated p2-sa-15 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical p2-sa-15 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_15_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_15_preserves_omnath_and_venser_flash"],
-                "multiplayer_tests": ["test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller"],
-                "privacy_tests": ["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                "replay_tests": ["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_15.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated p2-sa-15 lowering for {card_name}.",
+                inputs=["oracle text matching canonical p2-sa-15 clause"],
+                positive_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_15_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_sa_15_preserves_omnath_and_venser_flash"],
+                multiplayer_tests=["test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller"],
+                privacy_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
+                replay_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_15.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
@@ -143,43 +126,24 @@ def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
         if cid == cap_id or cid in existing_ids:
             continue
         caps.append(
-            {
-                "id": cid,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": list(official_rules),
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cid,
+                official_rules=list(official_rules),
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune.compiler.p2_wire_sa_15",
                     "quorune.rules.p2_sa_15",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated p2-sa-15 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical p2-sa-15 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_15_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_15_preserves_omnath_and_venser_flash"],
-                "multiplayer_tests": ["test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller"],
-                "privacy_tests": ["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                "replay_tests": ["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_15.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated p2-sa-15 lowering for {card_name}.",
+                inputs=["oracle text matching canonical p2-sa-15 clause"],
+                positive_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_15_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_sa_15_preserves_omnath_and_venser_flash"],
+                multiplayer_tests=["test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller"],
+                privacy_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
+                replay_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_15.",
+            )
         )
     removed = {cap_id}
     changed = True

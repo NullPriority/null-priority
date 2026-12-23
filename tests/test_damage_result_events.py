@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -1509,7 +1510,7 @@ class DamageResultEventTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -1529,7 +1530,6 @@ class DamageResultEventTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(6, engine.state.players["B"].poison)
         self.assertEqual(39, engine.state.players["B"].life)
         self.assertEqual(44, engine.state.players["A"].life)
@@ -1589,8 +1589,7 @@ class DamageResultEventTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
 
         projector = StateProjector(self.db, engine.state)
@@ -1608,14 +1607,13 @@ class DamageResultEventTests(unittest.TestCase):
         self.assertNotIn(source.object_id, serialized)
 
         selected = projected_a["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(32, engine.state.players["A"].life)
         expected_hash = authoritative_state_hash(engine.state)
 

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -110,8 +111,7 @@ class StackTargetChangePaymentTests(InheritedNativeFixture, unittest.TestCase):
         return result
 
     def _choose(self, game, seat, fields):
-        result = game.act("pilot:" + seat, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **fields})
 
     def _decision_for(self, game, seat):
         decision = self.resolve(game)
@@ -153,8 +153,7 @@ class StackTargetChangePaymentTests(InheritedNativeFixture, unittest.TestCase):
                 self.cast(game, "B", divert, [subject.ref])
                 self._price(game, "A", payable=True)
                 original_state = authoritative_state_hash(game.state)
-                rejected = game.act("pilot:B", {"action_id": "choose", "pay": True})
-                self.assertFalse(rejected.ok, rejected.summary)
+                rejected = scenario.rejected_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": True})
                 self.assertEqual(original_state, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
                 self._choose(game, "A", {"pay": pay})
@@ -195,8 +194,7 @@ class StackTargetChangePaymentTests(InheritedNativeFixture, unittest.TestCase):
         self._choose(game, "C", {"pay": False})
         self._new_target(game, "B", "A")
         unchanged = authoritative_state_hash(game.state)
-        invalid = game.act("pilot:C", {"action_id": "choose", "targets": ["A"]})
-        self.assertFalse(invalid.ok, invalid.summary)
+        invalid = scenario.rejected_action(self, game.act, "pilot:C", {"action_id": "choose", "targets": ["A"]})
         self.assertEqual(unchanged, authoritative_state_hash(game.state))
         self._choose(game, "B", {"targets": ["A"]})
         item = self._spell(game, shock)
@@ -218,8 +216,7 @@ class StackTargetChangePaymentTests(InheritedNativeFixture, unittest.TestCase):
         self.cast(game, "B", divert, [self._spell(game, shock).ref])
         self._price(game, "A", payable=False)
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertEqual(before, authoritative_state_hash(game.state))
         self._choose(game, "A", {"pay": False})
         self._new_target(game, "B", "D")

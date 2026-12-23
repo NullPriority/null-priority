@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -49,8 +50,7 @@ class ExileSpellCopyGrantTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, impulse, exiled, hidden
 
     def exile_by_cast(self, game, source, impulse, cards):
-        self.prepare(game, mana={"C": 7, "R": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "R": 3, "G": 2})
         self.cast(game, "A", impulse)
         self.assertEqual(0, self.trigger_count(game, source))
         self.assertIsNone(self.resolve(game))

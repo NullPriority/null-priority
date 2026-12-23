@@ -1,5 +1,6 @@
 """Pin the declared-source and exact no-duration printed result grammar."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.source_block_defender import source_block_defender_result
@@ -79,20 +81,16 @@ class SourceBlockDefenderCompilerTests(unittest.TestCase):
 class SourceBlockDefenderNativeTests(InheritedNativeFixture, unittest.TestCase):
     finish_turn = OptionalResultFollowupFixture.finish_turn
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "source-block.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/source-block-defender-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Source blocks", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="source-block.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "source-block-defender-cards.json",
+        ),
+        deck_name="Source blocks",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def scene(self, seed, *, elder=False, blink=False):
         game = self.session(seed)
@@ -107,9 +105,7 @@ class SourceBlockDefenderNativeTests(InheritedNativeFixture, unittest.TestCase):
             spell = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
             self.add(game.engine, "Generic Bound Plains", seat="B", ref="block-blink-plains")
             self.assert_closed(game, spell)
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.assertIn("defender", self.keywords(game, source))
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda current: current.state.pending_decision is not None

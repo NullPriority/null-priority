@@ -8,6 +8,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _source_identity(instruction, query):
@@ -38,16 +39,14 @@ def prepare_land_exile_source_return(effect, context, rows):
     source = _source_identity(effect["instruction"], context.query)
     if (source is None or source.logical_object_id != context.source_logical_object_id
             or not _public_land(rows, context.query)):
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("The public exile result does not permit the original source to return."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The public exile result does not permit the original source to return.",
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Return the ability source to its owner's hand?",
-            choice=ScalarChoice("choice", ("return", "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], "source": source.ref}),
-        ),
+    return requested_preparation(
+        prompt="Return the ability source to its owner's hand?",
+        choice=ScalarChoice("choice", ("return", "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], "source": source.ref}),
         continuation_effect=FrozenMap({
             **effect, "_stack_ref": context.stack_ref, "_options_fingerprint": _source_fingerprint(source),
         }),
@@ -61,8 +60,10 @@ def complete_land_exile_source_return(effect, response, query, fingerprint):
     source = _source_identity(effect["instruction"], query)
     if choice != "return" or source is None or _source_fingerprint(source) != fingerprint:
         raise SemanticChoiceError("The original ability source is no longer available for this return")
-    return SemanticChoiceCompletion(intents=(ZoneMoveIntent(
-        actor=effect["instruction"]["player"], object_ref=source.ref, expected_zones=("battlefield",),
-        destination="hand", reason="Return the original ability source.",
-        expected_zone_change_counter=discover_zone_counter(source),
-    ),))
+    return intent_completion(
+        intent=ZoneMoveIntent(
+            actor=effect["instruction"]["player"], object_ref=source.ref, expected_zones=("battlefield",),
+            destination="hand", reason="Return the original ability source.",
+            expected_zone_change_counter=discover_zone_counter(source),
+        ),
+    )

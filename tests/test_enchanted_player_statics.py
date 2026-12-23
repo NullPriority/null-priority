@@ -1,4 +1,5 @@
 """Pinned player Aura rulings: current scope, layered characteristics and attack rules."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -223,8 +224,7 @@ class EnchantedPlayerStaticNativeTests(unittest.TestCase):
     def test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger(self):
         session=self.session(303622035);aura=self.add(session.engine,'Overwhelming Splendor',zone='hand')
         body=self.add(session.engine,'Doomed Traveler',seat='B');sweep=self.add(session.engine,'Planar Cleansing',zone='hand')
-        self.assert_closed(session,aura);self.assert_closed(session,body);self.assert_closed(session,sweep)
-        self.prepare(session,mana={'C':9,'W':5});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, body, sweep, mana={'C':9,'W':5})
         self.cast_for(session,'A',aura,['B'],reserve={'C':3,'W':3});self.assertIsNone(self.resolve(session))
         self.cast(session,'A',sweep);self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard',session.state.cards[aura.object_id].zone);self.assertEqual('graveyard',session.state.cards[body.object_id].zone)

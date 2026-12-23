@@ -6,6 +6,7 @@ from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.token_attack_play import CAPABILITY,GRANT,OPERATION
 from ..semantic_runtime.intents import ZoneMoveIntent
 from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True,slots=True)
@@ -27,7 +28,7 @@ class TokenAttackExileHandler:
                 or effect['player']!=context.actor or context.actor!=context.stack_controller):
             raise SemanticChoiceError('Token attack exile lost its resolving controller')
         refs=context.query.library_refs(context.actor,top_first=True)
-        if not refs:return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('No library top to exile.'))
+        if not refs:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No library top to exile.')
         row=context.query.object(refs[0],zones=('library',))
         if row is None or row.owner!=context.actor or not row.physical_card:
             raise SemanticChoiceError('Token attack exile lost its exact owned library top')
@@ -36,7 +37,11 @@ class TokenAttackExileHandler:
             expected_zone_change_counter=discover_zone_counter(identity))
         follow=FrozenMap({'op':'grant_cast_permission','player':context.actor,GRANT:{'stack':context.stack_ref,
                            'identity':identity.to_dict()}})
-        return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=(move,),
-            auto_continue=AutoContinue('Grant the original exiled card its conditional play.',prepend_effects=(follow,)))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=move,
+            reason='Grant the original exiled card its conditional play.',
+            prepend_effects=(follow,),
+        )
     def complete(self,continuation,response,query):
         raise SemanticChoiceError('Token attack exile requires no choice')

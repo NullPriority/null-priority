@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_card_return import OPPONENT_DEATH_EXILE_COUNTER_CAPABILITY
@@ -22,21 +23,16 @@ from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class OpponentDeathExileCountersTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-death-exile-counters.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "opponent-death-exile-counter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opposing death and counters", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="opponent-death-exile-counters.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "opponent-death-exile-counter-cards.json",
+        ),
+        deck_name="Opposing death and counters",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_patron_exiles_the_original_death_and_still_counters_after_a_token_dies(self):
         game = self.session(60368060)

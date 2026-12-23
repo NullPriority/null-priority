@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -14,20 +15,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class MoltenPsycheTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "molten-psyche.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "molten-psyche-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Molten Psyche", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="molten-psyche.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "molten-psyche-cards.json",
+        ),
+        deck_name="Molten Psyche",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_redraw_commits_before_independent_draw_damage_counts(self):
         for metalcraft in (False, True):

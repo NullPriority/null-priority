@@ -59,6 +59,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.static_control_02_runtime import (
     RESTORATIVE_CAPABILITY,
     RESTORATIVE_HANDLER_ID,
@@ -115,23 +116,18 @@ class MedKitModeChoiceHandler:
             raise SemanticChoiceError("Survivor's Med Kit effect is malformed")
         legal = tuple(m for m in unchosen if isinstance(m, str) and m in MED_KIT_MODES)
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason=f"All modes of {MED_KIT_NAME} have already been chosen.",
-                ),
+                reason=f"All modes of {MED_KIT_NAME} have already been chosen.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{MED_KIT_NAME}: Choose one mode that hasn't been chosen.",
-                choice=ScalarChoice("mode", legal_values=legal),
-                public_context=FrozenMap(
-                    {
-                        "unchosen_modes": list(legal),
-                        "labels": {m: MED_KIT_MODE_LABELS[m] for m in legal},
-                    }
-                ),
+        return requested_preparation(
+            prompt=f"{MED_KIT_NAME}: Choose one mode that hasn't been chosen.",
+            choice=ScalarChoice("mode", legal_values=legal),
+            public_context=FrozenMap(
+                {
+                    "unchosen_modes": list(legal),
+                    "labels": {m: MED_KIT_MODE_LABELS[m] for m in legal},
+                }
             ),
             continuation_effect=FrozenMap(dict(effect)),
         )
@@ -175,7 +171,7 @@ class MedKitModeChoiceHandler:
             target_player=None,
             reason=MED_KIT_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,16 +202,13 @@ class MedKitRadAwayTargetChoiceHandler:
             raise SemanticChoiceError("RadAway target effect is malformed")
         legal_players = tuple(sorted(context.query.active_seats))
         if not legal_players:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No active player to target with RadAway."),
+                reason="No active player to target with RadAway.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="RadAway: Choose target player to lose all rad counters.",
-                choice=ScalarChoice("target_player", legal_values=legal_players),
-            ),
+        return requested_preparation(
+            prompt="RadAway: Choose target player to lose all rad counters.",
+            choice=ScalarChoice("target_player", legal_values=legal_players),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -241,7 +234,7 @@ class MedKitRadAwayTargetChoiceHandler:
             target_player=target_player,
             reason=f"{MED_KIT_NAME} — RadAway",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,25 +278,22 @@ class ThreeDogAttackChoiceHandler:
                 if not candidates
                 else "Cannot pay {2} for Three Dog, Galaxy News DJ."
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason=reason),
+                reason=reason,
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{THREE_DOG_NAME}: You may pay {{2}} and sacrifice an Aura attached to Three Dog. "
-                    "When you do, create a token copy attached to each other attacking creature you control."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    tuple(sorted(candidates)),
-                    ("battlefield",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{THREE_DOG_NAME}: You may pay {{2}} and sacrifice an Aura attached to Three Dog. "
+                "When you do, create a token copy attached to each other attacking creature you control."
+            ),
+            choice=ObjectChoice(
+                "cards",
+                tuple(sorted(candidates)),
+                ("battlefield",),
+                minimum=0,
+                maximum=1,
+                optional=True,
             ),
             continuation_effect=FrozenMap(dict(effect)),
         )
@@ -337,7 +327,7 @@ class ThreeDogAttackChoiceHandler:
             three_dog_logical_object_id=str(effect.get("_three_dog_logical_object_id") or ""),
             reason=THREE_DOG_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B2_02_CHOICE_HANDLERS = (
@@ -456,29 +446,24 @@ class KrarksThumbFlipReplacementChoiceHandler:
                 flips=flips,
                 kept_index=0,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="All coin flip outcomes match; no meaningful choice required.",
-                ),
+                intent=intent,
+                reason="All coin flip outcomes match; no meaningful choice required.",
             )
 
         legal_indices = tuple(str(i) for i in range(len(flips)))
         summary = ", ".join(
             f"{i}: {'win' if won else 'lose'}" for i, won in enumerate(flips)
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{KRARKS_THUMB_NAME}: You flipped {len(flips)} coins "
-                    f"({summary}). Choose which coin index to keep."
-                ),
-                choice=ScalarChoice(
-                    field_name="kept_index",
-                    legal_values=legal_indices,
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{KRARKS_THUMB_NAME}: You flipped {len(flips)} coins "
+                f"({summary}). Choose which coin index to keep."
+            ),
+            choice=ScalarChoice(
+                field_name="kept_index",
+                legal_values=legal_indices,
             ),
             continuation_effect=continuation,
         )
@@ -516,7 +501,7 @@ class KrarksThumbFlipReplacementChoiceHandler:
             flips=flips,
             kept_index=kept_index,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -590,13 +575,10 @@ class MirrorMarchEtbTriggerChoiceHandler:
                     thumb_count=0,
                     reason="Mirror March skipped (not a nontoken creature you control)",
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="Entering permanent is not a nontoken creature you control.",
-                    ),
+                    intent=intent,
+                    reason="Entering permanent is not a nontoken creature you control.",
                 )
             chars_dict = snapshot_creature_characteristics(context, target)
             chars_tuple = tuple(sorted(chars_dict.items()))
@@ -641,17 +623,15 @@ class MirrorMarchEtbTriggerChoiceHandler:
                         "_token_characteristics": chars_tuple,
                     }
                 )
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(
-                        prompt=(
-                            f"{MIRROR_MARCH_NAME} ({KRARKS_THUMB_NAME}): "
-                            f"Flip #{flip_index + 1} produced mixed outcomes. "
-                            "Choose whether to keep a win or a lose."
-                        ),
-                        choice=ScalarChoice(
-                            field_name="keep_outcome",
-                            legal_values=("win", "lose"),
-                        ),
+                return requested_preparation(
+                    prompt=(
+                        f"{MIRROR_MARCH_NAME} ({KRARKS_THUMB_NAME}): "
+                        f"Flip #{flip_index + 1} produced mixed outcomes. "
+                        "Choose whether to keep a win or a lose."
+                    ),
+                    choice=ScalarChoice(
+                        field_name="keep_outcome",
+                        legal_values=("win", "lose"),
                     ),
                     continuation_effect=continuation,
                 )
@@ -688,8 +668,7 @@ class MirrorMarchEtbTriggerChoiceHandler:
             instruction_key=instruction_key,
             thumb_count=thumb_count,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
@@ -704,10 +683,8 @@ class MirrorMarchEtbTriggerChoiceHandler:
                     "_token_characteristics": chars_tuple,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"Mirror March resolved {won_count} won flip(s).",
-            ),
+            intent=intent,
+            reason=f"Mirror March resolved {won_count} won flip(s).",
         )
 
     def complete(
@@ -778,7 +755,7 @@ class MirrorMarchEtbTriggerChoiceHandler:
             instruction_key=instruction_key,
             thumb_count=thumb_count,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B3_56_CHOICE_HANDLERS = (
@@ -932,14 +909,10 @@ class RestorativeTechniqueChoiceHandler:
                     fail_to_find=True,
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=None,
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="no_legal_players",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="no_legal_players",
                 )
             choice = ScalarChoice(
                 field_name="target_player",
@@ -968,7 +941,6 @@ class RestorativeTechniqueChoiceHandler:
                         "_source_ref": source_ref,
                     }
                 ),
-                auto_continue=None,
             )
 
         if target_player not in legal_players:
@@ -986,8 +958,6 @@ class RestorativeTechniqueChoiceHandler:
                     legal_refs=legal_creatures,
                     zones=("battlefield",),
                     minimum=0,
-                    maximum=1,
-                    distinct=True,
                 )
                 request = SemanticChoiceRequest(
                     prompt=f"Choose up to one target creature for {RESTORATIVE_NAME} (+1/+1 counter).",
@@ -1014,7 +984,6 @@ class RestorativeTechniqueChoiceHandler:
                             "_creature_step_done": True,
                         }
                     ),
-                    auto_continue=None,
                 )
 
         if target_creature_ref and target_creature_ref not in legal_creatures:
@@ -1035,8 +1004,6 @@ class RestorativeTechniqueChoiceHandler:
                     legal_refs=legal_lands,
                     zones=("library",),
                     minimum=0,
-                    maximum=1,
-                    distinct=True,
                 )
                 request = SemanticChoiceRequest(
                     prompt=f"{target_player} may choose a basic land card for {RESTORATIVE_NAME}.",
@@ -1065,7 +1032,6 @@ class RestorativeTechniqueChoiceHandler:
                             "_search_done": True,
                         }
                     ),
-                    auto_continue=None,
                 )
 
         if chosen_land_ref and chosen_land_ref not in legal_lands:
@@ -1082,14 +1048,10 @@ class RestorativeTechniqueChoiceHandler:
             fail_to_find=fail_to_find,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="all_targets_and_search_bound",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="all_targets_and_search_bound",
         )
 
     def complete(
@@ -1167,7 +1129,7 @@ class RestorativeTechniqueChoiceHandler:
             fail_to_find=bool(fail_to_find or not chosen_land_ref),
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1244,22 +1206,16 @@ class TerrificTeamUpChoiceHandler:
                     defender_ref="",
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=None,
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="no_legal_attackers",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="no_legal_attackers",
                 )
             choice = ObjectChoice(
                 field_name="attacker_refs",
                 legal_refs=legal_attackers,
                 zones=("battlefield",),
-                minimum=1,
                 maximum=min(2, len(legal_attackers)),
-                distinct=True,
             )
             request = SemanticChoiceRequest(
                 prompt=f"Choose one or two target creatures you control for {TEAM_UP_NAME}.",
@@ -1285,7 +1241,6 @@ class TerrificTeamUpChoiceHandler:
                         "defender_ref": defender_ref,
                     }
                 ),
-                auto_continue=None,
             )
 
         if len(attacker_refs) > 2:
@@ -1307,22 +1262,15 @@ class TerrificTeamUpChoiceHandler:
                     defender_ref="",
                     turn_sequence=turn_seq,
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=None,
-                    preparation_intents=(intent,),
-                    auto_continue=AutoContinue(
-                        reason="no_legal_defenders",
-                        prepend_effects=(),
-                    ),
+                    intent=intent,
+                    reason="no_legal_defenders",
                 )
             choice = ObjectChoice(
                 field_name="defender_ref",
                 legal_refs=legal_defenders,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             )
             request = SemanticChoiceRequest(
                 prompt=f"Choose target creature an opponent controls for {TEAM_UP_NAME}.",
@@ -1348,7 +1296,6 @@ class TerrificTeamUpChoiceHandler:
                         "attacker_refs": attacker_refs,
                     }
                 ),
-                auto_continue=None,
             )
 
         if defender_ref not in legal_defenders:
@@ -1363,14 +1310,10 @@ class TerrificTeamUpChoiceHandler:
             defender_ref=defender_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="all_targets_bound",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="all_targets_bound",
         )
 
     def complete(
@@ -1427,7 +1370,7 @@ class TerrificTeamUpChoiceHandler:
             defender_ref=defender_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_23_CHOICE_HANDLERS = (

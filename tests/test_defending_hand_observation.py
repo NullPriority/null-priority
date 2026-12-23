@@ -1,4 +1,6 @@
 """Pinned CR 509.3c and 701.20e: one blocked attacker and one private look."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -47,11 +49,7 @@ class DefendingHandObservationTests(InheritedNativeFixture, unittest.TestCase):
         base.write_text(json.dumps(base_cards), encoding="utf-8")
         db_path = folder / "defending-hand-observation.sqlite3"
         build_fixture_database([base, SOURCE_CARDS], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Defending hand", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, db_path, deck_name='Defending hand', land='Generic Bound Plains')
 
     def program(self):
         record = self.db.lookup(NAME, fuzzy=False)
@@ -127,8 +125,7 @@ class DefendingHandObservationTests(InheritedNativeFixture, unittest.TestCase):
             creature.acquired_control_turn_count = -1
         for card in (source, draw, bounce):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, walker.ref), (other, "C")])
         self.until(game, lambda session: session.state.pending_decision.kind == "combat.blockers")
         for seat, assignments in (
@@ -174,12 +171,10 @@ class DefendingHandObservationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
 
         resumed = self.replay(game, load=True)
-        declined = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assert_private(game, private_refs, unrelated.ref, accepted=False)
         self.replay(game)
-        accepted = resumed.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, resumed.act, "pilot:A", command)
         self.assertEqual(hand, tuple(resumed.state.players["B"].zones["hand"]))
         self.assert_private(resumed, private_refs, unrelated.ref, accepted=True)
         restored = self.replay(resumed, load=True)

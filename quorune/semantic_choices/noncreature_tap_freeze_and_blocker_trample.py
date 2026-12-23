@@ -33,6 +33,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
@@ -94,30 +95,28 @@ class QuietContemplationChoiceHandler:
             host_or_query, controller, QUIET_CONTEMPLATION_PAYMENT_COST
         )
         legal_values = ("pay", "decline") if affordable else ("decline",)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{QUIET_CONTEMPLATION_NAME}: You may pay {{1}}. "
-                    f"If you do, tap {target_ref} and it doesn't untap during "
-                    "its controller's next untap step."
-                ),
-                choice=ScalarChoice(
-                    field_name="pay_mana",
-                    legal_values=legal_values,
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card": QUIET_CONTEMPLATION_NAME,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                        "target_ref": target_ref,
-                        "stage": "pay_optional_cost",
-                        "cost": "{1}",
-                    }
-                ),
-                simultaneous_actors=(controller,),
+        return requested_preparation(
+            prompt=(
+                f"{QUIET_CONTEMPLATION_NAME}: You may pay {{1}}. "
+                f"If you do, tap {target_ref} and it doesn't untap during "
+                "its controller's next untap step."
             ),
+            choice=ScalarChoice(
+                field_name="pay_mana",
+                legal_values=legal_values,
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card": QUIET_CONTEMPLATION_NAME,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "target_ref": target_ref,
+                    "stage": "pay_optional_cost",
+                    "cost": "{1}",
+                }
+            ),
+            simultaneous_actors=(controller,),
             continuation_effect=FrozenMap(
                 {
                     "op": QUIET_CONTEMPLATION_OP,
@@ -127,8 +126,6 @@ class QuietContemplationChoiceHandler:
                     "stage": "pay_optional_cost",
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def prepare(
@@ -146,18 +143,14 @@ class QuietContemplationChoiceHandler:
             target_ref = str(effect.get("target_ref") or "")
             pay_mana = bool(effect.get("pay_mana"))
             if not target_ref:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="quiet_contemplation_no_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        QuietContemplationIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref="",
-                            pay_mana=False,
-                            fizzled=True,
-                        ),
+                return automatic_preparation(
+                    reason="quiet_contemplation_no_target",
+                    intent=QuietContemplationIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        target_ref="",
+                        pay_mana=False,
+                        fizzled=True,
                     ),
                 )
             self._validate_target(target_ref, legal_refs)
@@ -167,18 +160,14 @@ class QuietContemplationChoiceHandler:
                 raise SemanticChoiceError(
                     f"{QUIET_CONTEMPLATION_NAME}: cannot pay {{1}} — insufficient mana"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="quiet_contemplation_explicit_resolution"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    QuietContemplationIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        pay_mana=pay_mana,
-                        fizzled=False,
-                    ),
+            return automatic_preparation(
+                reason="quiet_contemplation_explicit_resolution",
+                intent=QuietContemplationIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    pay_mana=pay_mana,
+                    fizzled=False,
                 ),
             )
 
@@ -189,43 +178,35 @@ class QuietContemplationChoiceHandler:
 
         # No legal opponent creatures on battlefield -> fizzle cleanly.
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="quiet_contemplation_no_legal_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    QuietContemplationIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                        pay_mana=False,
-                        fizzled=True,
-                    ),
+            return automatic_preparation(
+                reason="quiet_contemplation_no_legal_targets",
+                intent=QuietContemplationIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    pay_mana=False,
+                    fizzled=True,
                 ),
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{QUIET_CONTEMPLATION_NAME}: Choose target creature an opponent controls."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card": QUIET_CONTEMPLATION_NAME,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                        "stage": "choose_target",
-                    }
-                ),
-                simultaneous_actors=(controller,),
+        return requested_preparation(
+            prompt=(
+                f"{QUIET_CONTEMPLATION_NAME}: Choose target creature an opponent controls."
             ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "card": QUIET_CONTEMPLATION_NAME,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "stage": "choose_target",
+                }
+            ),
+            simultaneous_actors=(controller,),
             continuation_effect=FrozenMap(
                 {
                     "op": QUIET_CONTEMPLATION_OP,
@@ -234,8 +215,6 @@ class QuietContemplationChoiceHandler:
                     "stage": "choose_target",
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -268,25 +247,20 @@ class QuietContemplationChoiceHandler:
                 raise SemanticChoiceError(
                     f"{QUIET_CONTEMPLATION_NAME}: cannot pay {{1}} — insufficient mana"
                 )
-            return SemanticChoiceCompletion(
-                intents=(
-                    QuietContemplationIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        pay_mana=pay_mana,
-                        fizzled=False,
-                    ),
+            return intent_completion(
+                intent=QuietContemplationIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    pay_mana=pay_mana,
+                    fizzled=False,
                 ),
-                prepend_effects=(),
-                repeat_effect=None,
             )
 
         # Stage: choose_target -> prepend payment decision effect for resolution.
         target_ref = _extract_single_ref(response, "target_ref")
         self._validate_target(target_ref, legal_refs)
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 FrozenMap(
                     {
@@ -298,7 +272,6 @@ class QuietContemplationChoiceHandler:
                     }
                 ),
             ),
-            repeat_effect=None,
         )
 
 
@@ -346,68 +319,52 @@ class RideDownChoiceHandler:
         if "target_ref" in effect:
             target_ref = str(effect.get("target_ref") or "")
             if not target_ref:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="ride_down_no_target"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        RideDownIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            target_ref="",
-                            fizzled=True,
-                        ),
-                    ),
-                )
-            self._validate_target(target_ref, legal_refs)
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="ride_down_explicit_target"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    RideDownIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        fizzled=False,
-                    ),
-                ),
-            )
-
-        if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="ride_down_no_legal_blockers"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    RideDownIntent(
+                return automatic_preparation(
+                    reason="ride_down_no_target",
+                    intent=RideDownIntent(
                         controller=controller,
                         source_ref=source_ref,
                         target_ref="",
                         fizzled=True,
                     ),
+                )
+            self._validate_target(target_ref, legal_refs)
+            return automatic_preparation(
+                reason="ride_down_explicit_target",
+                intent=RideDownIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    fizzled=False,
                 ),
             )
 
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"{RIDE_DOWN_NAME}: Choose target blocking creature to destroy.",
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
+        if not legal_refs:
+            return automatic_preparation(
+                reason="ride_down_no_legal_blockers",
+                intent=RideDownIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                    fizzled=True,
                 ),
-                public_context=FrozenMap(
-                    {
-                        "card": RIDE_DOWN_NAME,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                    }
-                ),
-                simultaneous_actors=(controller,),
+            )
+
+        return requested_preparation(
+            prompt=f"{RIDE_DOWN_NAME}: Choose target blocking creature to destroy.",
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
             ),
+            public_context=FrozenMap(
+                {
+                    "card": RIDE_DOWN_NAME,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                }
+            ),
+            simultaneous_actors=(controller,),
             continuation_effect=FrozenMap(
                 {
                     "op": RIDE_DOWN_OP,
@@ -415,8 +372,6 @@ class RideDownChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -435,17 +390,13 @@ class RideDownChoiceHandler:
         legal_refs = legal_blocking_creature_refs(host_or_query)
         target_ref = _extract_single_ref(response, "target_ref")
         self._validate_target(target_ref, legal_refs)
-        return SemanticChoiceCompletion(
-            intents=(
-                RideDownIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    fizzled=False,
-                ),
+        return intent_completion(
+            intent=RideDownIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                fizzled=False,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 

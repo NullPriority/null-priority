@@ -1,5 +1,7 @@
 """CR 106.4b, 117.3d and 500.11 at live turn boundaries."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -68,22 +70,18 @@ class LivePassTests(unittest.TestCase):
 class DrawBoundaryTests(InheritedNativeFixture, unittest.TestCase):
     until = history.QualifiedPublicHistoryNativeTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "draw-boundary.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures" / name for name in (
-                "bound-effect-program-cards.json", "scheduled-turn-skip-cards.json",
-                "additional-draw-step-cards.json",
-            )
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Draw boundary", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                              DeckEntry("Generic Bound Plains", 32)], ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='draw-boundary.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'scheduled-turn-skip-cards.json',
+            'additional-draw-step-cards.json',
+        ),
+        deck_name='Draw boundary',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+        land_count=32,
+    )
 
     def test_fatigue_suppresses_mine_only_for_the_skipped_draw(self):
         game = self.session(50011062)
@@ -91,8 +89,7 @@ class DrawBoundaryTests(InheritedNativeFixture, unittest.TestCase):
         fatigue = self.add(game.engine, "Fatigue", zone="hand")
         for card in (mine, fatigue):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
         self.cast(game, "A", fatigue, ["B"])
         self.assertIsNone(self.resolve(game))
         start = game.state.event_sequence

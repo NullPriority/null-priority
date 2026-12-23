@@ -1,5 +1,6 @@
 """One announced creature receives temporary control and a separate goad duration."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,16 +25,11 @@ BESMIRCH = "Besmirch"
 class TargetedControlUntapGoadTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "targeted-control-untap-goad.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/targeted-control-untap-goad-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Targeted control and goad", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="targeted-control-untap-goad.sqlite3",
+        sources=("targeted-control-untap-goad-cards.json",),
+        deck_name="Targeted control and goad",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -59,8 +56,7 @@ class TargetedControlUntapGoadTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, spell)
         creature.tapped = True
         origin = (creature.logical_object_id, creature.zone_timestamp)
-        self.prepare(game, actor="A", active="A", mana={"C": 1, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 1, "R": 2})
         self.cast_for(game, "A", spell, [creature.ref])
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import os
@@ -314,8 +315,7 @@ class P1NeedsOfTheManyTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-bear")
         card = self.add(game.engine, name, zone="hand")
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
-        self.prepare(game, mana={"W": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2, "R": 1})
         before = authoritative_state_hash(game.state)
         self.assertNotIn(card.ref, json.dumps(game.packet("pilot:B", full=True)))
         command = {"action_id": self.action(game, "A", card)["id"], "pay": "auto"}

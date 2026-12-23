@@ -39,6 +39,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -145,8 +146,7 @@ class GraveExchangeChoiceHandler:
 
         # Both targets illegal -> fizzle (no prompt).
         if not card_legal and not player_legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GRAVE_EXCHANGE_OP,
@@ -159,27 +159,22 @@ class GraveExchangeChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(
-                    GraveExchangeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        graveyard_card_ref=gy_ref,
-                        target_player=target_player,
-                        sacrifice_ref="",
-                        card_legal=False,
-                        player_legal=False,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=GraveExchangeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    graveyard_card_ref=gy_ref,
+                    target_player=target_player,
+                    sacrifice_ref="",
+                    card_legal=False,
+                    player_legal=False,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="both_targets_illegal_fizzle",
-                ),
+                reason="both_targets_illegal_fizzle",
             )
 
         # Target player illegal -> only return graveyard card (no prompt).
         if not player_legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GRAVE_EXCHANGE_OP,
@@ -192,28 +187,23 @@ class GraveExchangeChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(
-                    GraveExchangeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        graveyard_card_ref=gy_ref,
-                        target_player=target_player,
-                        sacrifice_ref="",
-                        card_legal=True,
-                        player_legal=False,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=GraveExchangeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    graveyard_card_ref=gy_ref,
+                    target_player=target_player,
+                    sacrifice_ref="",
+                    card_legal=True,
+                    player_legal=False,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="target_player_illegal_regrow_only",
-                ),
+                reason="target_player_illegal_regrow_only",
             )
 
         legal_creatures = legal_player_creature_refs(host_or_query, target_player)
         # Target player controls no creatures -> auto-continue with empty sacrifice.
         if not legal_creatures:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": GRAVE_EXCHANGE_OP,
@@ -226,21 +216,17 @@ class GraveExchangeChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(
-                    GraveExchangeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        graveyard_card_ref=gy_ref,
-                        target_player=target_player,
-                        sacrifice_ref="",
-                        card_legal=card_legal,
-                        player_legal=True,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=GraveExchangeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    graveyard_card_ref=gy_ref,
+                    target_player=target_player,
+                    sacrifice_ref="",
+                    card_legal=card_legal,
+                    player_legal=True,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason="target_player_controls_no_creatures",
-                ),
+                reason="target_player_controls_no_creatures",
             )
 
         request = SemanticChoiceRequest(
@@ -249,9 +235,6 @@ class GraveExchangeChoiceHandler:
                 field_name="sacrifice_ref",
                 legal_refs=legal_creatures,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
             ),
             public_context=FrozenMap(
                 {
@@ -317,18 +300,16 @@ class GraveExchangeChoiceHandler:
                 f"{GRAVE_EXCHANGE_NAME}: illegal sacrifice choice {chosen_ref!r}"
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                GraveExchangeIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    graveyard_card_ref=gy_ref,
-                    target_player=target_player,
-                    sacrifice_ref=chosen_ref,
-                    card_legal=card_legal,
-                    player_legal=player_legal,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=GraveExchangeIntent(
+                controller=controller,
+                source_ref=source_ref,
+                graveyard_card_ref=gy_ref,
+                target_player=target_player,
+                sacrifice_ref=chosen_ref,
+                card_legal=card_legal,
+                player_legal=player_legal,
+                turn_sequence=turn_seq,
             ),
         )
 
@@ -387,8 +368,7 @@ class JointAssaultChoiceHandler:
             if target_card is not None:
                 partner_ref = paired_partner_ref(host_or_query, target_card)
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": JOINT_ASSAULT_OP,
@@ -402,21 +382,17 @@ class JointAssaultChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-            preparation_intents=(
-                JointAssaultIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    partner_ref=partner_ref,
-                    power_delta=power_delta,
-                    toughness_delta=toughness_delta,
-                    target_legal=target_legal,
-                    turn_sequence=turn_seq,
-                ),
+            intent=JointAssaultIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                partner_ref=partner_ref,
+                power_delta=power_delta,
+                toughness_delta=toughness_delta,
+                target_legal=target_legal,
+                turn_sequence=turn_seq,
             ),
-            auto_continue=AutoContinue(
-                reason="joint_assault_no_choice_required",
-            ),
+            reason="joint_assault_no_choice_required",
         )
 
     def complete(

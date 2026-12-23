@@ -17,6 +17,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations_dict
+from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b2_01_runtime ===
@@ -179,14 +180,9 @@ def execute_mr_house_roll_trigger_intent(
     from ..fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
     from ..token_creation import create_tokens
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Mr. House roll trigger requires its current resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'Mr. House roll trigger requires its current resolving stack item'
+    )
 
     if intent.die_result < 4:
         return ()
@@ -307,14 +303,9 @@ def execute_mr_house_roll_dice_intent(
     """Roll ``dice_count`` d6s using the engine's deterministic die-roll pipeline."""
     from ..rules.retained_die_roll import plan_replaced_game_die, publish_replaced_game_die
 
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != intent.stack_ref
-        or item.controller != intent.actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("Mr. House die-roll ability requires its current resolving stack item")
+    item = _require_current_resolving_item(
+        sink, intent, 'Mr. House die-roll ability requires its current resolving stack item'
+    )
 
     occurrence = plan_replaced_game_die(
         sink,

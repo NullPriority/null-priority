@@ -322,18 +322,12 @@ def fixed_mana_echo_node(
             capability_profile=capability_profile,
         )
         residual_ids = (
-            (
-                append_residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=line,
-                    span=span,
-                    reason="variable Echo lacks a trusted capability closure",
-                    blockers=gate.blockers,
-                ),
+            gate.blocked_residuals(
+                residuals,
+                text=line,
+                span=span,
+                reason="variable Echo lacks a trusted capability closure",
             )
-            if gate.blockers
-            else ()
         )
         is_closed = not residual_ids
         return OracleNode(
@@ -351,16 +345,7 @@ def fixed_mana_echo_node(
             runtime_coverage=("intervening_condition",),
             mechanics=mechanics,
             residual_ids=residual_ids,
-            capability_dependencies=gate.capabilities,
-            capability_closure=(
-                gate.closure.reachable if gate.closure is not None else ()
-            ),
-            capability_profile=(
-                gate.closure.profile if gate.closure is not None else None
-            ),
-            capability_fingerprint=(
-                gate.closure.fingerprint if gate.closure is not None else None
-            ),
+            **gate.node_capabilities(closure_is_not_none=True),
         )
     if spec is None and discard is None:
         residual_id = append_residual(
@@ -393,19 +378,13 @@ def fixed_mana_echo_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=("discard Echo lacks a trusted capability closure" if discard is not None
-                        else "fixed-mana Echo lacks a trusted capability closure"),
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason=("discard Echo lacks a trusted capability closure" if discard is not None
+                    else "fixed-mana Echo lacks a trusted capability closure"),
         )
-        if gate.blockers
-        else ()
     )
     return OracleNode(
         node_id=node_id,
@@ -422,16 +401,7 @@ def fixed_mana_echo_node(
         runtime_coverage=("intervening_condition",),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

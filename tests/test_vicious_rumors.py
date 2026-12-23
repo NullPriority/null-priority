@@ -1,5 +1,7 @@
 """Vicious Rumors resolves its damage, private discards, mills, and life gain in order."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,21 +23,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class ViciousRumorsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "vicious-rumors.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "vicious-rumors-cards.json"], database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Vicious Rumors",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='vicious-rumors.sqlite3',
+        sources=('bound-effect-program-cards.json', 'vicious-rumors-cards.json'),
+        deck_name='Vicious Rumors',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -58,8 +52,7 @@ class ViciousRumorsTests(InheritedNativeFixture, unittest.TestCase):
             library.remove(top.object_id)
             library.append(top.object_id)
             libraries[seat] = top
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1})
         self.cast(game, "A", spell)
         decision = self.resolve(game)
         self.assertEqual([40, 39, 39, 39], [game.state.players[seat].life for seat in "ABCD"])

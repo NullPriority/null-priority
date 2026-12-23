@@ -36,10 +36,7 @@ def mirran_phyrexian_face_compiler(fallback, source):
             effects=rules.effects(choice), target_schema=rules.target(choice),
             lowerable=True, exact=not residual, template_id=f"entry-faction-{choice.casefold()}-v1",
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), mechanics=("cr-603-handling-triggered-abilities",),
-            residual_ids=residual, capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            residual_ids=residual, **gate.node_capabilities(),
         )
 
     return compile_ability

@@ -1,5 +1,7 @@
 """The source continuously gains flying and an additive type at its +1/+1 threshold."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,18 +20,13 @@ NAME = "Skyknight Squire"
 
 
 class SkyknightSquireTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-counter-continuous.sqlite3"
-        files = ROOT / "tests" / "fixtures"
-        build_fixture_database([files / "skyknight-squire-cards.json", files / "bound-effect-program-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source counter threshold", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-counter-continuous.sqlite3',
+        sources=('skyknight-squire-cards.json', 'bound-effect-program-cards.json'),
+        deck_name='Source counter threshold',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_compiler_uses_the_original_threshold_and_two_additions(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -65,9 +62,7 @@ class SkyknightSquireTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(2071923)
         source = self.add(game.engine, NAME, zone="hand")
         own = [self.add(game.engine, "Generic Bound Body", zone="hand", ref=f"own-creature-{i}") for i in range(3)]
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"W": 5})
 
         def assert_source(current_game, count):
             current = current_game.state.cards[source.object_id]

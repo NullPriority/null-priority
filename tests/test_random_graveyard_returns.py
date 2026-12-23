@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR608.2h/101.3: random return reads the current own eligible graveyard."""
@@ -136,8 +137,7 @@ class RandomGraveyardReturnTests(unittest.TestCase):
         foreign=self.add(game.engine,"Lightning Bolt",seat="B",zone="graveyard",ref="storm-foreign")
         self.assertTrue(self.binding(game,source)["strict_capability_ready"])
         game.state.config.semantic_policy="trusted_only"
-        self.prepare(game,mana={"R":4,"C":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R":4,"C":2})
         self.cast(game,"A",prior,["C"],{"R":1})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard",game.state.cards[prior.object_id].zone)

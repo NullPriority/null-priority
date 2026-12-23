@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import base64
 import copy
 from collections import Counter
@@ -200,16 +201,14 @@ class ApplicationProtocolTests(unittest.TestCase):
             ("forged-ability", {"pass_turn_sequence": turn, "ignored_activation_ids": ["activate:missing:ab1"]}),
             ("missing-scope", {"ignored_activation_ids": []}),
         ):
-            rejected = service.command(self.envelope(
+            rejected = scenario.rejected_action(self, service.command, self.envelope(
                 session, principal=principal, command_id=key, action_id="pass", choices=choices,
             ), principal=principal)
-            self.assertFalse(rejected.ok, rejected.summary)
             self.assertEqual(baseline, authoritative_state_hash(session.state))
-        accepted = service.command(self.envelope(
+        accepted = scenario.accepted_action(self, service.command, self.envelope(
             session, principal=principal, command_id="turn-pass", action_id="pass",
             choices={"pass_turn_sequence": turn},
         ), principal=principal)
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(turn, session.commands[-1]["payload"]["pass_turn_sequence"])
 
     def test_fast_priority_preserves_only_the_selected_empty_hold_and_replays_it(self):
@@ -225,11 +224,10 @@ class ApplicationProtocolTests(unittest.TestCase):
         }
         for seat in "ABCD":
             principal = f"pilot:{seat}"
-            result = service.command(
+            result = scenario.accepted_action(self, service.command,
                 self.envelope(session, principal=principal, command_id=f"keep-with-hold-{seat}"),
                 principal=principal, priority_window_holds=holds,
             )
-            self.assertTrue(result.ok, result.summary)
 
         self.assertEqual("upkeep", session.state.step)
         self.assertEqual(["pilot:B"], session.pending_principals())
@@ -240,11 +238,10 @@ class ApplicationProtocolTests(unittest.TestCase):
         }, session.commands[-1]["priority_window_holds"])
         self.assertEqual({}, session.engine.turn_priority.window_holds)
 
-        receipt = service.command(
+        receipt = scenario.accepted_action(self, service.command,
             self.envelope(session, principal="pilot:B", command_id="resume-upkeep", action_id="pass"),
             principal="pilot:B", priority_window_holds=holds,
         )
-        self.assertTrue(receipt.ok, receipt.summary)
         self.assertEqual("precombat_main", session.state.phase)
         self.assertEqual(["pilot:A"], session.pending_principals())
         self.assertEqual({"D": ["upkeep"]}, session.commands[-1]["priority_window_holds"]["C"]["seat_steps"])
@@ -302,12 +299,11 @@ class ApplicationProtocolTests(unittest.TestCase):
                         submitted_passes[boundary] += 1
                         if decision["ctx"].get("manual_main_priority"):
                             reserved[boundary] += 1
-                receipt = service.command(
+                receipt = scenario.accepted_action(self, service.command,
                     self.envelope(session, principal=principal, command_id=f"priority-comparison-{index}",
                                   action_id=action_id, choices=choices),
                     principal=principal, priority_window_holds=holds,
                 )
-                self.assertTrue(receipt.ok, receipt.summary)
             else:
                 self.fail("The priority comparison did not reach turn 3.")
 
@@ -378,12 +374,11 @@ class ApplicationProtocolTests(unittest.TestCase):
             else:
                 self.assertEqual("priority", decision.kind)
                 action, choices = "pass", {}
-            result = service.command(
+            result = scenario.accepted_action(self, service.command,
                 self.envelope(session, principal=principal, command_id=f"defer-concession-{index}",
                               action_id=action, choices=choices),
                 principal=principal, priority_window_holds=holds,
             )
-            self.assertTrue(result.ok, result.summary)
         self.assertFalse(session.state.players["B"].in_game)
         departures = [event for event in session.state.events if event.code == "player.eliminated"]
         departure, = departures
@@ -423,7 +418,7 @@ class ApplicationProtocolTests(unittest.TestCase):
             "override_reason", mulligan["form"]["fields"][0]["name"]
         )
 
-        result = service.command(
+        result = scenario.accepted_action(self, service.command,
             self.envelope(
                 session,
                 command_id="form-mulligan-1",
@@ -432,7 +427,6 @@ class ApplicationProtocolTests(unittest.TestCase):
             ),
             principal="pilot:A",
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_capability_uses_256_bits_of_randomness(self):
         session, _ = self.make_service(31003)
@@ -451,8 +445,7 @@ class ApplicationProtocolTests(unittest.TestCase):
         )
         capability = session.engine.permissions.capability_for("pilot:A")
         before_revision = session.state.revision
-        result = service.command(envelope, principal="pilot:A")
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, service.command, envelope, principal="pilot:A")
         self.assertEqual("stale_view", result.code)
         self.assertEqual(before_revision, session.state.revision)
         self.assertFalse(capability.consumed)
@@ -464,8 +457,7 @@ class ApplicationProtocolTests(unittest.TestCase):
             choices={"seat": "B", "semantic_key": "forged"},
         )
         capability = session.engine.permissions.capability_for("pilot:A")
-        result = service.command(envelope, principal="pilot:A")
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, service.command, envelope, principal="pilot:A")
         self.assertEqual("invalid_choices", result.code)
         self.assertFalse(capability.consumed)
         self.assertFalse(session.commands)
@@ -494,8 +486,7 @@ class ApplicationProtocolTests(unittest.TestCase):
     def test_reusing_command_id_for_another_request_conflicts(self):
         session, service = self.make_service(31007)
         envelope = self.envelope(session, command_id="same-id")
-        accepted = service.command(envelope, principal="pilot:A")
-        self.assertTrue(accepted.ok)
+        accepted = scenario.accepted_action_without_message(self, service.command, envelope, principal="pilot:A")
         changed = CommandEnvelope(
             protocol_version=envelope.protocol_version,
             game_id=envelope.game_id,
@@ -506,16 +497,14 @@ class ApplicationProtocolTests(unittest.TestCase):
             expected_view_revision=envelope.expected_view_revision,
             choices={},
         )
-        conflict = service.command(changed, principal="pilot:A")
-        self.assertFalse(conflict.ok)
+        conflict = scenario.rejected_action_without_message(self, service.command, changed, principal="pilot:A")
         self.assertEqual("idempotency_conflict", conflict.code)
         self.assertEqual(1, len(session.commands))
 
     def test_wrong_principal_cannot_use_another_seat_capability(self):
         session, service = self.make_service(31008)
         envelope = self.envelope(session)
-        result = service.command(envelope, principal="pilot:B")
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, service.command, envelope, principal="pilot:B")
         self.assertEqual("unauthorized_capability", result.code)
         self.assertFalse(
             session.engine.permissions.capability_for("pilot:A").consumed

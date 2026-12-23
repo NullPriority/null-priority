@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -344,14 +345,11 @@ class DeclarationPaymentStep:
             raise ValueError("Declaration payment step optional flag must be boolean")
 
     def to_dict(self) -> dict[str, object]:
-        return {
-            "id": self.payment_id,
-            "kind": self.kind,
-            "payer": self.payer,
-            "optional": self.optional,
-            "source": self.source,
-            "label": self.label,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            order=('id', 'kind', 'payer', 'optional', 'source', 'label'),
+            rename={'id': 'payment_id'},
+        )
 
 
 @dataclass(frozen=True, slots=True)

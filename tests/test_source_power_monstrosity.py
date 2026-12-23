@@ -1,5 +1,7 @@
 """Exercise one exact targeted source-power trigger and a live Monstrosity amount."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -106,29 +108,22 @@ class SourcePowerMonstrosityNativeTests(InheritedNativeFixture, TestCase):
     green_land_name = "Generic Counter Forest"
     blue_land_name = "Generic Counter Island"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "source-power-monstrosity.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "source-power-monstrosity-witness-cards.json",
-            fixtures / "counter-replacement-cards.json",
-        ], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Counter quantity witnesses", [
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-power-monstrosity.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'source-power-monstrosity-witness-cards.json',
+            'counter-replacement-cards.json',
+        ),
+        deck_name='Counter quantity witnesses',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def begin(self, game, source, *, mana=None):
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def submit(self, game, seat, command):
         result = game.act("pilot:" + seat, command)

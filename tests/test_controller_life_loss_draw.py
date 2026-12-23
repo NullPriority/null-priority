@@ -1,5 +1,6 @@
 """Vilis draws for the retained controller from actual committed life loss."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,16 +25,11 @@ ORIGINAL = "Vilis, Broker of Blood"
 
 
 class ControllerLifeLossDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controller-life-loss-draw.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controller-life-loss-draw-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Draw only from committed own loss", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controller-life-loss-draw.sqlite3",
+        sources=("controller-life-loss-draw-cards.json",),
+        deck_name="Draw only from committed own loss",
+    )
 
     def test_complete_original_preserves_flying_paid_activation_and_exact_draw_scope(self):
         admitted, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -90,8 +87,7 @@ class ControllerLifeLossDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Forest", zone="library", ref="vilis-private-draw-identity")
         for card in (source, response):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "B": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 4})
         self.cast_for(game, "A", source, reserve={"B": 1})
         self.resolve_top(game)
         source_data = game.engine._effective_card_data(game.state.cards[source.object_id])
@@ -133,8 +129,7 @@ class ControllerLifeLossDrawTests(InheritedNativeFixture, unittest.TestCase):
                  for index in range(2)]
         for card in (source, *bolts):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B", mana={"R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"R": 2})
         life_a, life_c = (game.state.players[seat].life for seat in ("A", "C"))
         hand = len(game.state.players["A"].zones["hand"])
         self.cast_for(game, "B", bolts[0], ["C"], reserve={"R": 1})
@@ -157,8 +152,7 @@ class ControllerLifeLossDrawTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Night's Whisper", zone="hand")
         for card in (source, spell):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 1})
         self.cast_for(game, "A", spell)
         hand = len(game.state.players["A"].zones["hand"])
         life = game.state.players["A"].life

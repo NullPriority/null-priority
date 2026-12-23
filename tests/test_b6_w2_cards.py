@@ -1,4 +1,5 @@
 """Batch 6 Wave 2: The Flux, Spellbreaker Behemoth, Steel-Plume Marshal, and Shuri."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -6,8 +7,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_resolution_mana import fixed_resolution_mana_effect_template
 from quorune.compiler.program_generation import generated_programs
@@ -26,19 +29,11 @@ from scripts.build_test_database import build_fixture_database
 
 
 class Batch6Wave2Tests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b6-w2.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/b6-w2-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Batch 6 Wave 2 fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="b6-w2.sqlite3",
+        sources=("b6-w2-cards.json",),
+        deck_name="Batch 6 Wave 2 fixture",
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -52,18 +47,10 @@ class Batch6Wave2Tests(InheritedNativeFixture, unittest.TestCase):
 
     def _assert_requires_status_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        ir = compile_oracle_card(
-            record,
-            capability_registry=demoted,
-            capability_profile="commander_review",
+        assert_demoted_capability_blocks_card(
+            self, raw, record, capability_id,
+            lambda: CapabilityRegistry, lambda: compile_oracle_card,
         )
-        self.assertNotEqual("exact", ir.status, f"{record.name} should fail closed without {capability_id}")
-        self.assertTrue(ir.material_residuals)
 
     def test_b6_w2_cards_compile_exact_and_trusted_and_fail_closed(self):
         cases = (
@@ -211,8 +198,7 @@ class Batch6Wave2Tests(InheritedNativeFixture, unittest.TestCase):
         for creature in (marshal, atk_crow, idle_crow, atk_bear):
             creature.entered_battlefield_turn_sequence = -1
             creature.acquired_control_turn_count = -1
-        self.prepare(game, actor="A", active="A", mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={})
 
         self.attack(game, [(marshal, "B"), (atk_crow, "B"), (atk_bear, "B")])
         self.until(game, lambda g: self.trigger_count(g, marshal) == 1)

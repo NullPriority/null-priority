@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
@@ -30,17 +31,11 @@ from scripts.update_capability_evidence import build_index, discover_tests
 class OrderedIndependentExtraTurnTests(InheritedNativeFixture, unittest.TestCase):
     name = "Rise of the Eldrazi"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "ordered-independent-extra-turn.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/ordered-independent-extra-turn-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Ordered independent targets", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="ordered-independent-extra-turn.sqlite3",
+        sources=("ordered-independent-extra-turn-cards.json",),
+        deck_name="Ordered independent targets",
+    )
 
     def scene(self, seed, *, target_owner="D", permanent="Grizzly Bears"):
         game = self.session(seed)

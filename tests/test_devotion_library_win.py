@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -19,21 +21,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DevotionLibraryWinNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "devotion-library-win.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/public-zone-quantity-cards.json",
-            ROOT / "tests/fixtures/match-outcome-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Devotion library witness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="devotion-library-win.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "public-zone-quantity-cards.json",
+            "match-outcome-cards.json",
+        ),
+        deck_name="Devotion library witness",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def start(self, seed, size, *, blue_sources=0, prevent=False, remove=False):
         game = self.session(seed)
@@ -54,8 +52,7 @@ class DevotionLibraryWinNativeTests(InheritedNativeFixture, unittest.TestCase):
         if removal is not None:
             self.assert_closed(game, removal)
             game.state.players["B"].mana_pool["R"] = 1
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.assertEqual("triggered_ability", game.state.stack[-1].kind)

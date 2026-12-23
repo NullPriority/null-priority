@@ -32,6 +32,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -70,37 +71,29 @@ class FloodtideSerpentAttackCostChoiceHandler:
         declined = bool(effect.get("declined", False))
 
         if declined:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="floodtide_serpent_declined"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    FloodtideSerpentAttackCostIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        enchantment_ref="",
-                        declined=True,
-                        turn_sequence=turn_seq,
-                        combat_index=combat_idx,
-                    ),
+            return automatic_preparation(
+                reason="floodtide_serpent_declined",
+                intent=FloodtideSerpentAttackCostIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    enchantment_ref="",
+                    declined=True,
+                    turn_sequence=turn_seq,
+                    combat_index=combat_idx,
                 ),
             )
 
         legal_refs = controlled_enchantment_refs_for(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="floodtide_serpent_no_enchantment"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    FloodtideSerpentAttackCostIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        enchantment_ref="",
-                        declined=True,
-                        turn_sequence=turn_seq,
-                        combat_index=combat_idx,
-                    ),
+            return automatic_preparation(
+                reason="floodtide_serpent_no_enchantment",
+                intent=FloodtideSerpentAttackCostIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    enchantment_ref="",
+                    declined=True,
+                    turn_sequence=turn_seq,
+                    combat_index=combat_idx,
                 ),
             )
 
@@ -108,19 +101,15 @@ class FloodtideSerpentAttackCostChoiceHandler:
         if explicit_ref is not None:
             ref_str = str(explicit_ref).strip()
             if not ref_str:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="floodtide_serpent_declined"),
-                    continuation_effect=FrozenMap({}),
-                    preparation_intents=(
-                        FloodtideSerpentAttackCostIntent(
-                            controller=controller,
-                            source_ref=source_ref,
-                            enchantment_ref="",
-                            declined=True,
-                            turn_sequence=turn_seq,
-                            combat_index=combat_idx,
-                        ),
+                return automatic_preparation(
+                    reason="floodtide_serpent_declined",
+                    intent=FloodtideSerpentAttackCostIntent(
+                        controller=controller,
+                        source_ref=source_ref,
+                        enchantment_ref="",
+                        declined=True,
+                        turn_sequence=turn_seq,
+                        combat_index=combat_idx,
                     ),
                 )
             if ref_str not in legal_refs:
@@ -128,19 +117,15 @@ class FloodtideSerpentAttackCostChoiceHandler:
                     f"{FLOODTIDE_SERPENT_NAME}: {ref_str!r} is not a legal "
                     f"enchantment controlled by {controller!r}"
                 )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="floodtide_serpent_explicit_enchantment"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    FloodtideSerpentAttackCostIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        enchantment_ref=ref_str,
-                        declined=False,
-                        turn_sequence=turn_seq,
-                        combat_index=combat_idx,
-                    ),
+            return automatic_preparation(
+                reason="floodtide_serpent_explicit_enchantment",
+                intent=FloodtideSerpentAttackCostIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    enchantment_ref=ref_str,
+                    declined=False,
+                    turn_sequence=turn_seq,
+                    combat_index=combat_idx,
                 ),
             )
 
@@ -152,33 +137,26 @@ class FloodtideSerpentAttackCostChoiceHandler:
             "combat_index": combat_idx,
             "legal_refs": legal_refs,
         }
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{FLOODTIDE_SERPENT_NAME}: return an enchantment you control "
-                    "to its owner's hand to attack this combat."
-                ),
-                choice=ObjectChoice(
-                    field_name="enchantment_ref",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "source_name": FLOODTIDE_SERPENT_NAME,
-                        "source_ref": source_ref,
-                        "controller": controller,
-                        "turn_sequence": turn_seq,
-                        "combat_index": combat_idx,
-                    }
-                ),
-                simultaneous_actors=(),
+        return requested_preparation(
+            prompt=(
+                f"{FLOODTIDE_SERPENT_NAME}: return an enchantment you control "
+                "to its owner's hand to attack this combat."
+            ),
+            choice=ObjectChoice(
+                field_name="enchantment_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "source_name": FLOODTIDE_SERPENT_NAME,
+                    "source_ref": source_ref,
+                    "controller": controller,
+                    "turn_sequence": turn_seq,
+                    "combat_index": combat_idx,
+                }
             ),
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -207,19 +185,15 @@ class FloodtideSerpentAttackCostChoiceHandler:
             raise SemanticChoiceError(
                 f"{FLOODTIDE_SERPENT_NAME}: {chosen_ref!r} is not a legal enchantment choice"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                FloodtideSerpentAttackCostIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    enchantment_ref=chosen_ref,
-                    declined=False,
-                    turn_sequence=turn_seq,
-                    combat_index=combat_idx,
-                ),
+        return intent_completion(
+            intent=FloodtideSerpentAttackCostIntent(
+                controller=controller,
+                source_ref=source_ref,
+                enchantment_ref=chosen_ref,
+                declined=False,
+                turn_sequence=turn_seq,
+                combat_index=combat_idx,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 
@@ -256,37 +230,29 @@ class AnthousaHeroicChoiceHandler:
         targets_changed = bool(effect.get("targets_changed", False))
 
         if is_copy or targets_changed:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="anthousa_heroic_non_cast_ignored"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    AnthousaHeroicIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=(),
-                        spell_ref=spell_ref,
-                        turn_sequence=turn_seq,
-                        is_copy=is_copy,
-                        targets_changed=targets_changed,
-                    ),
+            return automatic_preparation(
+                reason="anthousa_heroic_non_cast_ignored",
+                intent=AnthousaHeroicIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=(),
+                    spell_ref=spell_ref,
+                    turn_sequence=turn_seq,
+                    is_copy=is_copy,
+                    targets_changed=targets_changed,
                 ),
             )
 
         legal_refs = legal_anthousa_land_refs_for(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="anthousa_no_legal_lands"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    AnthousaHeroicIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=(),
-                        spell_ref=spell_ref,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="anthousa_no_legal_lands",
+                intent=AnthousaHeroicIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=(),
+                    spell_ref=spell_ref,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -308,18 +274,14 @@ class AnthousaHeroicChoiceHandler:
                         f"{ANTHOUSA_NAME}: {ref!r} is not a legal land target "
                         f"controlled by {controller!r}"
                     )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="anthousa_explicit_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    AnthousaHeroicIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_refs=chosen,
-                        spell_ref=spell_ref,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="anthousa_explicit_targets",
+                intent=AnthousaHeroicIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_refs=chosen,
+                    spell_ref=spell_ref,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -333,33 +295,28 @@ class AnthousaHeroicChoiceHandler:
             "legal_refs": legal_refs,
             "max_targets": max_choose,
         }
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{ANTHOUSA_NAME}: choose up to {max_choose} target land(s) "
-                    "you control to become 2/2 Warrior creatures until end of turn."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_refs",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    minimum=0,
-                    maximum=max_choose,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "source_name": ANTHOUSA_NAME,
-                        "source_ref": source_ref,
-                        "controller": controller,
-                        "spell_ref": spell_ref,
-                        "turn_sequence": turn_seq,
-                    }
-                ),
-                simultaneous_actors=(),
+        return requested_preparation(
+            prompt=(
+                f"{ANTHOUSA_NAME}: choose up to {max_choose} target land(s) "
+                "you control to become 2/2 Warrior creatures until end of turn."
+            ),
+            choice=ObjectChoice(
+                field_name="target_refs",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                minimum=0,
+                maximum=max_choose,
+            ),
+            public_context=FrozenMap(
+                {
+                    "source_name": ANTHOUSA_NAME,
+                    "source_ref": source_ref,
+                    "controller": controller,
+                    "spell_ref": spell_ref,
+                    "turn_sequence": turn_seq,
+                }
             ),
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -397,18 +354,14 @@ class AnthousaHeroicChoiceHandler:
                 raise SemanticChoiceError(
                     f"{ANTHOUSA_NAME}: {ref!r} is not a legal target land"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                AnthousaHeroicIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_refs=chosen,
-                    spell_ref=spell_ref,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=AnthousaHeroicIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_refs=chosen,
+                spell_ref=spell_ref,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 

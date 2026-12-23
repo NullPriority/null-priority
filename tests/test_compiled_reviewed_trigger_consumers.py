@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -29,20 +31,13 @@ class CompiledReviewedTriggerConsumerTests(unittest.TestCase):
     cast = native.CompiledReviewedSpellConsumerTests.cast
     advance = journeys.AbilityLabelCompositionTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "compiled-reviewed-triggers.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/compiled-reviewed-trigger-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Compiled reviewed triggers", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='compiled-reviewed-triggers.sqlite3',
+        sources=('bound-effect-program-cards.json', 'compiled-reviewed-trigger-cards.json'),
+        deck_name='Compiled reviewed triggers',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -51,22 +46,19 @@ class CompiledReviewedTriggerConsumerTests(unittest.TestCase):
 
     def ready(self, session, mana):
         session.state.players["A"].land_plays_remaining = 1
-        self.prepare(session, mana=mana)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana=mana)
 
     def choose(self, session, *, seat="A", **fields):
         command = {"action_id": "choose", **fields}
         self.reject(session, command, seat="D" if seat != "D" else "C")
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def play_land(self, session, card):
         self.priority(session, "A")
         row = next(row for row in self.actions(session)
                    if row["id"].startswith("play-land:") and row.get("card") == card.ref)
         self.reject(session, {"action_id": row["id"]}, seat="D")
-        result = session.act("pilot:A", {"action_id": row["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": row["id"]})
 
     @staticmethod
     def tokens(session, name=None):
@@ -220,8 +212,7 @@ class CompiledReviewedTriggerConsumerTests(unittest.TestCase):
         row = next(row for row in self.actions(session) if row["id"].startswith("activate:" + source.ref + ":"))
         command = {"action_id": row["id"], "mana_choice": "G"}
         self.reject(session, command, seat="D")
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(1, session.state.players["A"].mana_pool["G"])
         self.advance(session, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
         current = session.state.cards[target.object_id]
@@ -251,8 +242,7 @@ class CompiledReviewedTriggerConsumerTests(unittest.TestCase):
         self.advance(session, lambda s: getattr(s.state.pending_decision, "kind", None) == "combat.attackers")
         command = {"action_id": "attack", "atk": {token.ref: "B"}}
         self.reject(session, command, seat="D")
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("semantic.choice", self.settle(session).kind)
         before = len(session.state.players["A"].zones["library"])
         session = self.replay(session, load=True)

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -71,9 +72,7 @@ class OtherAttackerPowerTests(RecipientResultFixture, unittest.TestCase):
                 source.counters["+1/+1"] = 2
                 ally = self.add(game.engine, "Attacking Probe")
                 bench = self.add(game.engine, "Attacking Probe", ref="BENCH")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(source, "B"), (ally, "C")])
                 self.assertEqual(1, self.trigger_count(game, source))
                 self.until(game, lambda s: s.state.pending_decision is not None

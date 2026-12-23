@@ -1,5 +1,6 @@
 """Exact mana X and simultaneous per-model copy testing with original objects."""
 
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -52,8 +53,7 @@ class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.Test
         offboard = self.add(game.engine, "Stone Owl", seat="D", zone="graveyard", ref="OFFBOARD")
         for card in (spell, artifact, creature, offboard):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "C": 4})
         return game, spell, artifact, creature, offboard
 
     def _submit(self, game, spell, x, refs):
@@ -67,8 +67,7 @@ class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.Test
             with self.subTest(x=x, refs=refs):
                 self.assertFalse(self._submit(game, spell, x, refs).ok)
                 self.assertEqual(original, authoritative_state_hash(game.state))
-        result = self._submit(game, spell, 2, [artifact.ref, creature.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._submit, game, spell, 2, [artifact.ref, creature.ref])
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         copies = [card.printed_name for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
@@ -77,8 +76,7 @@ class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.Test
 
     def test_invalidated_original_target_cannot_create_copies_and_zero_remains_legal(self):
         game, spell, artifact, creature, _ = self._scene(904111)
-        result = self._submit(game, spell, 2, [artifact.ref, creature.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._submit, game, spell, 2, [artifact.ref, creature.ref])
         game.engine.move_card(artifact.object_id, "graveyard", reason="Invalidate one of the original selected slots")
         self.checkpoint(game)
         self.assertIsNone(self.resolve(game))
@@ -87,8 +85,7 @@ class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.Test
         self.replay(game, load=True)
 
         game, spell, *_ = self._scene(905111)
-        result = self._submit(game, spell, 0, [])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._submit, game, spell, 0, [])
         self.assertIsNone(self.resolve(game))
         self.assertFalse(any(card.is_token for card in game.state.cards.values()))
 

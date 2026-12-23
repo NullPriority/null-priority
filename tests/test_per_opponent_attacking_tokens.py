@@ -1,4 +1,5 @@
 """CR508.4: a specified opponent restricts each token's destination."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from dataclasses import FrozenInstanceError
@@ -423,10 +424,7 @@ class PerOpponentTokenNativeTests(PerOpponentTokenNativeFixture,unittest.TestCas
         replacement = self.add(s.engine, "Divine Visitation", zone="hand")
         bearer = self.add(s.engine, "Grizzly Bears")
         bearer.acquired_control_turn_count = -1
-        self.assert_closed(s, source)
-        self.assert_closed(s, replacement)
-        self.prepare(s, mana={"C": 3, "W": 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, replacement, mana={"C": 3, "W": 2})
         self.cast(s, "A", replacement)
         self.assertIsNone(self.resolve(s))
         self.attack(s, [(bearer, "B")])
@@ -723,8 +721,7 @@ class AinokStrikeLeaderNativeTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, private
 
     def prepare_main(self, game):
-        self.prepare(game, mana={"C": 10, "W": 5, "R": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 10, "W": 5, "R": 2, "U": 1})
 
     def current(self, game, card):
         return game.state.cards[card.object_id]

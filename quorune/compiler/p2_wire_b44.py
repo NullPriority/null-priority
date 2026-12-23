@@ -75,18 +75,12 @@ def _make_gated_node(
         else face.oracle_text[span.start : span.end]
     )
     blocked = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text,
-                span=span,
-                reason=reason,
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=text,
+            span=span,
+            reason=reason,
         )
-        if gate.blockers
-        else ()
     )
     return OracleNode(
         node_id=node.node_id,
@@ -102,10 +96,7 @@ def _make_gated_node(
         effects=(effect,),
         mechanics=mechanics,
         residual_ids=blocked,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
 
 

@@ -10,6 +10,7 @@ from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _window(effect, actor, query):
@@ -55,8 +56,11 @@ def prepare(effect, context):
     if len(options) == 1:
         if rows:
             intents += (_intent(actor, context.stack_ref, context.stack_label, looked, (0, 0)),)
-        return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=intents,
-                                        auto_continue=AutoContinue("No eligible cards"))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason="No eligible cards",
+        )
     request = SemanticChoiceRequest(
         prompt=("Choose a tapped land and a card for your hand (0 skips either). " +
                 ", ".join(f"{i}. {row.printed_name}" for i, row in enumerate(rows, 1))),
@@ -81,6 +85,8 @@ def complete(continuation, response, query):
             or saved.get("_window") != tuple(FrozenMap(row.to_dict()) for row in looked)
             or type(choice) is not str or choice not in options or choice not in saved.get("_choices", ())):
         raise SemanticChoiceError("Choose two distinct eligible cards from the original reveal")
-    return SemanticChoiceCompletion(intents=(_intent(
-        actor, continuation.stack_ref, continuation.note or "Revealed library selection", looked, options[choice],
-    ),))
+    return intent_completion(
+        intent=_intent(
+            actor, continuation.stack_ref, continuation.note or "Revealed library selection", looked, options[choice],
+        ),
+    )

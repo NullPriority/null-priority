@@ -54,6 +54,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_28_choices ===
@@ -131,8 +132,7 @@ class EverAfterChoiceHandler:
         )
         if preset_targets:
             capped = preset_targets[:2]
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": EVER_AFTER_OP,
@@ -142,25 +142,19 @@ class EverAfterChoiceHandler:
                         "target_refs": capped,
                     }
                 ),
-                preparation_intents=(
-                    EverAfterIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_refs=capped,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=EverAfterIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_refs=capped,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{EVER_AFTER_NAME}: targets pre-selected on cast",
-                    prepend_effects=(),
-                ),
+                reason=f"{EVER_AFTER_NAME}: targets pre-selected on cast",
             )
 
         candidates = legal_ever_after_targets(context, actor)
         candidate_refs = tuple(str(c.ref) for c in candidates)
         if not candidate_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": EVER_AFTER_OP,
@@ -170,18 +164,13 @@ class EverAfterChoiceHandler:
                         "target_refs": (),
                     }
                 ),
-                preparation_intents=(
-                    EverAfterIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_refs=(),
-                        turn_sequence=turn_seq,
-                    ),
+                intent=EverAfterIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_refs=(),
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{EVER_AFTER_NAME}: no creature cards in graveyard",
-                    prepend_effects=(),
-                ),
+                reason=f"{EVER_AFTER_NAME}: no creature cards in graveyard",
             )
 
         max_select = min(2, len(candidate_refs))
@@ -191,7 +180,6 @@ class EverAfterChoiceHandler:
             zones=("graveyard",),
             minimum=0,
             maximum=max_select,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=f"Choose up to {max_select} target creature card(s) in your graveyard for {EVER_AFTER_NAME}",
@@ -215,7 +203,6 @@ class EverAfterChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -242,16 +229,13 @@ class EverAfterChoiceHandler:
                 valid_unique.append(ref)
         valid_unique = valid_unique[:2]
 
-        return SemanticChoiceCompletion(
-            intents=(
-                EverAfterIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_refs=tuple(valid_unique),
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=EverAfterIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_refs=tuple(valid_unique),
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -313,8 +297,7 @@ class NascentMetamorphChoiceHandler:
         preset_opponent = str(effect.get("target_opponent") or "").strip()
         if preset_opponent:
             chosen = preset_opponent if preset_opponent in opponents else ""
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": NASCENT_METAMORPH_OP,
@@ -324,23 +307,17 @@ class NascentMetamorphChoiceHandler:
                         "target_opponent": chosen,
                     }
                 ),
-                preparation_intents=(
-                    NascentMetamorphIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_opponent=chosen,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=NascentMetamorphIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_opponent=chosen,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{NASCENT_METAMORPH_NAME}: target opponent pre-selected",
-                    prepend_effects=(),
-                ),
+                reason=f"{NASCENT_METAMORPH_NAME}: target opponent pre-selected",
             )
 
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": NASCENT_METAMORPH_OP,
@@ -350,18 +327,13 @@ class NascentMetamorphChoiceHandler:
                         "target_opponent": "",
                     }
                 ),
-                preparation_intents=(
-                    NascentMetamorphIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_opponent="",
-                        turn_sequence=turn_seq,
-                    ),
+                intent=NascentMetamorphIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_opponent="",
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(
-                    reason=f"{NASCENT_METAMORPH_NAME}: no legal opponents",
-                    prepend_effects=(),
-                ),
+                reason=f"{NASCENT_METAMORPH_NAME}: no legal opponents",
             )
 
         choice = ScalarChoice(
@@ -391,7 +363,6 @@ class NascentMetamorphChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -415,16 +386,13 @@ class NascentMetamorphChoiceHandler:
                 f"Illegal target opponent {selected!r} for {NASCENT_METAMORPH_NAME}"
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                NascentMetamorphIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_opponent=selected,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=NascentMetamorphIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_opponent=selected,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
         )
 
 
@@ -483,25 +451,20 @@ class HexgoldSlashChoiceHandler:
         target_ref = str(effect.get("target_ref") or "")
 
         if target_ref:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_prebound"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="target_prebound",
             )
 
         legal_refs = legal_battlefield_creatures(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_creatures",
             )
 
         choice = ObjectChoice(
             field_name="target",
             zones=("battlefield",),
             legal_refs=legal_refs,
-            minimum=1,
             maximum=min(1, len(legal_refs)),
         )
         request = SemanticChoiceRequest(
@@ -519,7 +482,6 @@ class HexgoldSlashChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap({}),
         )
 
@@ -552,9 +514,8 @@ class HexgoldSlashChoiceHandler:
             target_ref=target_ref,
             stack_ref=stack_ref,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -577,10 +538,8 @@ class ChandrasPyrelingChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="triggered_effect_no_choice"),
-            continuation_effect=FrozenMap({}),
+        return automatic_preparation(
+            reason="triggered_effect_no_choice",
         )
 
     def complete(
@@ -608,9 +567,8 @@ class ChandrasPyrelingChoiceHandler:
             damage_amount=damage_amount,
             is_combat=bool(effect.get("is_combat", False)),
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

@@ -92,18 +92,12 @@ def compile_umaro_faces(
             "no legal target exists)."
         )
         blocked = (
-            (
-                append_residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=text,
-                    span=span,
-                    reason=reason,
-                    blockers=gate.blockers,
-                ),
+            gate.blocked_residuals(
+                residuals,
+                text=text,
+                span=span,
+                reason=reason,
             )
-            if gate.blockers
-            else ()
         )
         new_node = OracleNode(
             node_id=target_slice[0].node_id,
@@ -150,10 +144,7 @@ def compile_umaro_faces(
                 "cr-700-2a-modal-spells-and-abilities",
             ),
             residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
         updated.append(
             OracleFaceIR(

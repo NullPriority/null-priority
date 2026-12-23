@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -34,6 +35,7 @@ from quorune.rules.p2_sa_01 import (
     resolve_belanna_torres_activation,
     state_replay_hash,
 )
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -83,43 +85,24 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": list(official_rules),
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=list(official_rules),
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_01",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated sa-01 lowering for {_card_name}.",
-                    "inputs": ["oracle text matching canonical sa-01 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_01_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry"],
-                "interaction_tests": ["test_p2_wire_sa_01_preserves_already_exact_nodes"],
-                "multiplayer_tests": ["test_p2_wire_sa_01_alexander_x_mana_value_and_draw_ruling"],
-                "privacy_tests": ["test_p2_wire_sa_01_belanna_torres_already_revealed_ruling"],
-                "replay_tests": ["test_p2_wire_sa_01_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated sa-01 lowering for {_card_name}.",
+                inputs=["oracle text matching canonical sa-01 clause"],
+                positive_tests=["test_p2_wire_sa_01_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_01_fail_closed_missing_cap_and_none_registry"],
+                interaction_tests=["test_p2_wire_sa_01_preserves_already_exact_nodes"],
+                multiplayer_tests=["test_p2_wire_sa_01_alexander_x_mana_value_and_draw_ruling"],
+                privacy_tests=["test_p2_wire_sa_01_belanna_torres_already_revealed_ruling"],
+                replay_tests=["test_p2_wire_sa_01_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
@@ -263,8 +246,7 @@ class RevealedMaximumDamageTests(InheritedNativeFixture, unittest.TestCase):
                 for seat in "ABCD":
                     name = fourth if seat == "D" else "Banefire" if seat == "C" and maximum else "Plains"
                     tops[seat] = self.add(game.engine, name, seat=seat, ref="top-" + seat, zone="library")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.priority(game, "A")
                 packet = game.packet("pilot:A", full=True)
                 action, = [row for row in packet["decision"]["legal_actions"]

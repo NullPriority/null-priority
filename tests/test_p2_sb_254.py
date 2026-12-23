@@ -7,6 +7,7 @@ Covers:
 
 from __future__ import annotations
 
+from fixture_event_log import append_numbered_main_phase_event
 import json
 import unittest
 from pathlib import Path
@@ -51,20 +52,8 @@ class _FakeSink:
         self.state = state
 
     def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        event_id = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=event_id,
-                revision=event_id,
-                turn_sequence=self.state.turn_sequence,
-                active_player="p1",
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
+        append_numbered_main_phase_event(
+            self, actor, code, summary, details, lambda: Event,
         )
 
 

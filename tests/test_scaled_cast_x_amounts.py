@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Bounded scalar multiples of announced X: CR 107.3, 608.2c, 707.10."""
@@ -114,16 +116,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ScaledCastXNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name)/'scaled-cast-x.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/scaled-cast-x-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Scaled X', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 14)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='scaled-cast-x.sqlite3',
+        sources=('bound-effect-program-cards.json', 'scaled-cast-x-cards.json'),
+        deck_name='Scaled X',
+        land='Generic Bound Plains',
+        land_count=14,
+    )
 
     def reject(self, s, seat, command):
         before = authoritative_state_hash(s.state)
@@ -145,9 +144,7 @@ class ScaledCastXNativeTests(InheritedNativeFixture, unittest.TestCase):
                 spell = self.add(s.engine, 'Debt to the Deathless', zone='hand')
                 pride = self.add(s.engine, "Ajani's Pridemate")
                 private = self.add(s.engine, 'Counterspell', seat='C', zone='hand')
-                self.assert_closed(s, spell)
-                self.prepare(s, mana={'W': 2, 'B': 2, 'C': 3})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, spell, mana={'W': 2, 'B': 2, 'C': 3})
                 self.reject(s, 'A', {'action_id': 'cast:'+spell.ref, 'x': -1, 'pay': 'auto'})
                 self.cast_x(s, spell, x)
                 self.assertEqual(3-x, sum(s.state.players['A'].mana_pool.values()))
@@ -165,10 +162,7 @@ class ScaledCastXNativeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(s.engine, 'Debt to the Deathless', zone='hand')
         copy = self.add(s.engine, 'Reverberate', seat='B', zone='hand')
         s.state.players['B'].mana_pool.update({'R': 2})
-        self.assert_closed(s, spell)
-        self.assert_closed(s, copy)
-        self.prepare(s, mana={'W': 2, 'B': 2, 'C': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, spell, copy, mana={'W': 2, 'B': 2, 'C': 3})
         self.cast_x(s, spell, 3)
         self.cast(s, 'B', copy, [s.state.stack[-1].ref])
         self.resolve_top(s)
@@ -187,9 +181,7 @@ class ScaledCastXNativeTests(InheritedNativeFixture, unittest.TestCase):
                 s = self.session(119700630+x)
                 spell = self.add(s.engine, 'Procrastinate', zone='hand')
                 target = self.add(s.engine, 'Stone Golem', seat='B')
-                self.assert_closed(s, spell)
-                self.prepare(s, mana={'U': 1, 'C': 3})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, spell, mana={'U': 1, 'C': 3})
                 self.reject(s, 'A', {'action_id': 'cast:'+spell.ref, 'x': x, 'targets': [], 'pay': 'auto'})
                 self.cast_x(s, spell, x, [target.ref])
                 self.assertEqual(3-x, sum(s.state.players['A'].mana_pool.values()))

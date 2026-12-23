@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.cast_event_amounts import CAST_LOCKED_AMOUNT_FIELD
 from quorune.deck import DeckDefinition, DeckEntry
@@ -16,20 +18,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SnowManaSearchLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "snow-mana-search-life.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/snow-mana-search-life-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Search and life from committed snow payment", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="snow-mana-search-life.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "snow-mana-search-life-cards.json",
+        ),
+        deck_name="Search and life from committed snow payment",
+        land="Generic Bound Plains",
+    )
 
     def test_original_needs_native_search_life_recognition_and_fixed_order(self):
         record = self.db.lookup("Search for Glory", fuzzy=False)
@@ -64,9 +61,7 @@ class SnowManaSearchLifeTests(InheritedNativeFixture, unittest.TestCase):
         legendary = self.add(game.engine, "Isamaru, Hound of Konda", zone="library", ref="glory-legendary-found")
         saga = self.add(game.engine, "The Eldest Reborn", zone="library", ref="glory-saga-found")
         wrong = self.add(game.engine, "Frost Bite", zone="library", ref="glory-snow-nonpermanent")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         life = {seat: game.state.players[seat].life for seat in "ABCD"}
         shuffles = game.state.players["A"].stats.get("shuffle_count", 0)
 

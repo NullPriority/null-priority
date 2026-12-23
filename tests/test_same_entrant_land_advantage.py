@@ -1,5 +1,6 @@
 """A land arrival compares its original opponent against the trigger controller."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,24 +28,18 @@ PROFILE = "commander_review"
 
 
 class SameEntrantLandAdvantageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "same-entrant-land-advantage.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/same-entrant-land-advantage-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Same entering opponent", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Forest", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="same-entrant-land-advantage.sqlite3",
+        sources=("same-entrant-land-advantage-cards.json",),
+        deck_name="Same entering opponent",
+        land="Forest",
+    )
 
     def ready(self, game, source, *companions, active="B", mana=None):
         game.state.config.semantic_policy = "trusted_only"
         for card in (source, *companions):
             self.assert_closed(game, card)
-        self.prepare(game, active=active, actor=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, actor=active, mana=mana)
 
     def act(self, game, seat, command):
         result = game.act("pilot:" + seat, command)

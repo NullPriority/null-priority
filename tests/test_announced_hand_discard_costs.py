@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.3a/601.2b-h: one declared X links hand price and target count."""
@@ -336,8 +337,7 @@ class PaidDiscardDamageTests(InheritedNativeFixture, unittest.TestCase):
         game, source = self._prize(750791)
         land = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="grab-actual-land")
         other = self.add(game.engine, "Grizzly Bears", seat="C", zone="hand", ref="grab-private-foreign")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         receipt = self._pay_discard(game, source, land, other)
         self.assertTrue(receipt.is_land)
         self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
@@ -355,8 +355,7 @@ class PaidDiscardDamageTests(InheritedNativeFixture, unittest.TestCase):
         price = self.add(game.engine, "Grizzly Bears", zone="hand", ref="grab-nonland-exile")
         self.add(game.engine, "Rest in Peace", seat="D")
         self.add(game.engine, "Notion Thief", seat="B")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         receipt = self._pay_discard(game, source, price)
         self.assertFalse(receipt.is_land)
         self.assertEqual("exile", game.state.cards[price.object_id].zone)
@@ -400,9 +399,7 @@ class PaidDiscardDamageTests(InheritedNativeFixture, unittest.TestCase):
     def test_grab_the_prize_uses_actual_reveal_for_a_discard_shuffled_into_a_hidden_zone(self):
         game, source = self._prize(750794)
         price = self.add(game.engine, "Darksteel Colossus", zone="hand", ref="grab-revealed-library-discard")
-        self.assert_closed(game, price)
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, price, mana={"C": 1, "R": 1})
         receipt = self._pay_discard(game, source, price)
         self.assertIs(receipt.is_land, False)
         self.assertEqual("library", game.state.cards[price.object_id].zone)

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,17 +24,11 @@ PROFILE = "commander_review"
 
 
 class GearbaneOrangutanTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "gearbane-orangutan.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/gearbane-orangutan-cards.json"], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Optional target and mandatory artifact payment", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="gearbane-orangutan.sqlite3",
+        sources=("gearbane-orangutan-cards.json",),
+        deck_name="Optional target and mandatory artifact payment",
+    )
 
     def start_trigger(self, seed, *, controlled=True, response=None, replacement=False):
         game = self.session(seed)

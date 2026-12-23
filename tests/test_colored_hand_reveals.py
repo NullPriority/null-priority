@@ -1,4 +1,5 @@
 """Pinned CR608.2/701.20: private current color subset, then public fixed result."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace,FrozenInstanceError
@@ -237,9 +238,7 @@ class ColoredRevealNativeTests(InheritedNativeFixture,unittest.TestCase):
         bounce = self.add(session.engine, "Unsummon", seat="B", zone="hand")
         self.add(session.engine, "Island", seat="B")
         private = self.add(session.engine, "Counterspell", seat="C", zone="hand", ref="activated-reveal-private")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "R": 1})
         self.activate_reveal(session, source, "D")
         self.cast(session, "B", bounce, [source.ref])
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -264,9 +263,7 @@ class ColoredRevealNativeTests(InheritedNativeFixture,unittest.TestCase):
         bounce = self.add(session.engine, "Unsummon", seat="B", zone="hand")
         self.add(session.engine, "Island", seat="B")
         private = self.add(session.engine, "Counterspell", seat="C", zone="hand", ref="activated-reveal-fizzle-private")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "G": 1})
         self.activate_reveal(session, source, target.ref)
         self.cast(session, "B", bounce, [target.ref])
         self.assertIsNone(self.resolve(session))
@@ -379,8 +376,7 @@ class ColoredRevealNativeTests(InheritedNativeFixture,unittest.TestCase):
                 victim=self.add(s.engine,'Grizzly Bears',seat='B',zone='hand')
                 self.add(s.engine,'Island');self.add(s.engine,'Plains')
                 private=self.add(s.engine,'Counterspell',seat='C',zone='hand',ref='brine-private')
-                self.assert_closed(s,source);self.assert_closed(s,victim)
-                self.prepare(s,actor='B',active='B',mana={'C':3,'G':1});self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, source, victim, actor='B', active='B', mana={'C':3,'G':1})
                 self.cast(s,'B',victim);target=s.state.stack[-1].ref
                 self.cast(s,'A',source,[target]);self.assertEqual('semantic.choice',self.resolve(s).kind)
                 self.assertEqual(['pilot:A'],s.pending_principals())

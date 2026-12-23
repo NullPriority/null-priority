@@ -1,4 +1,5 @@
 """A represented source-event pronoun and committed amount keep separate roles."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -160,8 +161,7 @@ class SourceDamageScalarNativeTests(unittest.TestCase):
                 game.state.config.semantic_policy = "trusted_only"
                 game.state.players["A"].mana_pool["U"] = 1
                 game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
-                self.prepare(game, active=active, actor=active)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, active=active, actor=active)
                 self.cast(game, "B", murder, [raptor.ref])
                 if active == "B":
                     self.assertEqual(1, len(game.state.stack))

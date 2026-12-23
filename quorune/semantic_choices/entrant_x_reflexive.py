@@ -11,6 +11,7 @@ from .model import (
     OptionalVariableManaChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import requested_preparation
 
 
 def _maximum_payable_generic(host, payer):
@@ -56,12 +57,10 @@ def _quoted_x_payment(effect, *, payer):
 def prepare_entrant_x_payment(effect, context):
     if context.actor != context.stack_controller or context.actor not in context.query.active_seats:
         raise SemanticChoiceError("Entrant payment requires its resolving controller")
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="You may pay X mana to trigger counters on the creature that entered.",
-            choice=OptionalVariableManaChoice(_quoted_x_payment(effect, payer=context.actor)),
-            public_context=FrozenMap({"stack": context.stack_ref, "payment_kind": "mana"}),
-        ),
+    return requested_preparation(
+        prompt="You may pay X mana to trigger counters on the creature that entered.",
+        choice=OptionalVariableManaChoice(_quoted_x_payment(effect, payer=context.actor)),
+        public_context=FrozenMap({"stack": context.stack_ref, "payment_kind": "mana"}),
         continuation_effect=FrozenMap(effect),
     )
 

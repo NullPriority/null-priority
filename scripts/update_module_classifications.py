@@ -550,6 +550,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative in {
         "quorune/python_runtime.py",
         "quorune/util.py",
+        "quorune/value_codec.py",
         "quorune/version.py",
     }:
         return "domain"

@@ -7,6 +7,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import GameState
@@ -18,22 +19,17 @@ from scripts.build_test_database import build_fixture_database
 
 
 class WardDiscardReplayTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "discard-ward.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "event-player-modifier-cards.json",
-            fixtures / "ward-discard-replay-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        ruler = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Discard Ward", [
-            DeckEntry(ruler, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [ruler])
+    setUpClass = native_database_setup(
+        filename="discard-ward.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "event-player-modifier-cards.json",
+            "ward-discard-replay-cards.json",
+        ),
+        deck_name="Discard Ward",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def scene(self, seed, *, legacy=False):
         game = self.session(seed)

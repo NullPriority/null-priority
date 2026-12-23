@@ -18,6 +18,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import add_fixture_permanent, keep_all, load_assets, make_session
 from quorune import CommanderEngine, GameConfig
 from quorune.continuous_effect_model import ContinuousObjectIdentity
@@ -65,15 +66,7 @@ class RulesRw703TurnBasedActionTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _card(self, session, owner: str, name: str):
         return next(

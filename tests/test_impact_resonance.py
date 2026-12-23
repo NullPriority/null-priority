@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -83,8 +84,7 @@ class ImpactResonanceTests(unittest.TestCase):
         for creature in (bounced, remaining):
             creature.counters["flying"] = 1
         session.state.players["B"].mana_pool.update(R=1, U=1)
-        self.prepare(session, mana={"R": 2, "C": 3, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 2, "C": 3, "B": 1})
         self.assertTrue(self.binding(session, impact)["strict_capability_ready"])
         self.cast(session, "A", life_loss, ["B"])
         self.assertIsNone(self.resolve(session))
@@ -128,8 +128,7 @@ class ImpactResonanceTests(unittest.TestCase):
                 break
             principal = session.pending_principals()[0]
             session.packet(principal, full=True)
-            passed = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("graveyard", session.state.cards[response.object_id].zone)
         self.assertEqual(impact_stack_ref, session.state.stack[-1].ref)
         self.assertEqual(3, maximum_committed_damage_this_turn(session.state))
@@ -148,8 +147,7 @@ class ImpactResonanceTests(unittest.TestCase):
         prevention = self.add(session.engine, "Mending Hands", seat="B", zone="hand")
         target = self.add(session.engine, "Generic Bound Body", seat="B")
         session.state.players["B"].mana_pool["W"] = 1
-        self.prepare(session, mana={"R": 2, "C": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 2, "C": 5})
         accepted = session.act("pilot:A", {"action_id": self.action(session, source)["id"],
                                          "targets": ["B"], "damage_allocation": {"B": 4}, "pay": "auto"})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -164,8 +162,7 @@ class ImpactResonanceTests(unittest.TestCase):
         self.assertEqual((0, 0), (schema["groups"][0]["min"], schema["groups"][0]["max"]))
         command = {"action_id": action["id"], "pay": "auto"}
         self.reject(session, {**command, "targets": [target.ref], "damage_allocation": {target.ref: 1}})
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
         self.assertEqual({"schema_version": 2, "total": 0, "shares": []},
                          session.state.stack[-1].context[ANNOUNCED_DAMAGE_CONTEXT])

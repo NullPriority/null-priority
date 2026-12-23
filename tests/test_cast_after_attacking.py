@@ -1,4 +1,5 @@
 """Player-specific restrictions after a creature's declared attack."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -121,16 +122,14 @@ class CastAfterAttackingNativeTests(InheritedNativeFixture, unittest.TestCase):
         payment = [self.add(session.engine, name, seat='C') for name in ('Swamp', 'Forest')]
         for card in (arbiter, orrery, attacker, instant, mountain, removal, *lands, *payment):
             self.assert_closed(session, card)
-        self.prepare(session, active='B')
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active='B')
         self.until(session, lambda game: game.state.pending_decision is not None
             and game.state.pending_decision.kind == 'combat.attackers')
         offered = session.packet('pilot:B', full=True)
         self.assertEqual('combat.attackers', offered['decision']['kind'])
         command = {'action_id': 'attack', 'attackers': {attacker.ref: 'D'}}
         self.reject(session, 'A', command)
-        result = session.act('pilot:B', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', command)
         self.assertEqual(['B'], [r.actor for r in session.engine._current_turn_history('creature_attacked')])
 
         prefix = 'cast:' + instant.ref
@@ -145,8 +144,7 @@ class CastAfterAttackingNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(any(row['id'].startswith(prefix) for row in available))
         self.reject(session, 'B', {'action_id': old_offer['id'], 'targets': ['D'], 'pay': 'auto'})
         mana_offer = next(row for row in available if row.get('source') == mountain.ref and row.get('mana_ability'))
-        result = session.act('pilot:B', {'action_id': mana_offer['id']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': mana_offer['id']})
         self.assertEqual(1, session.state.players['B'].mana_pool['R'])
         session = self.replay(session, load=True)
 

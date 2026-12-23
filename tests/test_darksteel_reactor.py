@@ -1,5 +1,6 @@
 """A committed counter crosses Darksteel Reactor's ordinary state trigger."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from dataclasses import replace
@@ -41,11 +42,7 @@ class DarksteelReactorTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "darksteel-reactor.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(REACTOR, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Darksteel Reactor', land='Generic Bound Plains')
 
     def _wins(self, game, source):
         return tuple(item for item in game.state.stack if item.source_object_id == source.object_id

@@ -1,5 +1,6 @@
 """Original loyalty activation, retained land identity and controller-relative expiry."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -49,11 +50,7 @@ class UntapLandAnimationNextTurnTests(InheritedNativeFixture, unittest.TestCase)
             paths.append(path)
         db = root / "untap-next-turn-animation.sqlite3"
         build_fixture_database([*paths, fixtures / "untap-land-animation-next-turn-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Until next turn", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, db, deck_name='Until next turn', land='Generic Bound Plains')
 
     def test_exact_original_requires_ordered_untap_and_next_turn_animation_authority(self):
         card = self.db.lookup(CARD, fuzzy=False)

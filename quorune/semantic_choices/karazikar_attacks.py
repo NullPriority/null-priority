@@ -5,6 +5,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.karazikar_attacks import OPERATION,SECOND
 from ..semantic_runtime.life_batch_intent import LifeLossBatchIntent
 from .model import AutoContinue,SemanticChoicePreparation,SemanticChoiceError
+from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)
 class AttackerControllerDrawLoseHandler:
@@ -27,7 +28,7 @@ class AttackerControllerDrawLoseHandler:
         current = tuple(seats)
         if draw_stage:
             draw=(FrozenMap({'op':'draw_each_player','players':seats,'count':1,'private':True}),) if current else ()
-            return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('Draw for the original players before life loss.',prepend_effects=(*draw,FrozenMap({**effect,'stage':'loss'}))))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Draw for the original players before life loss.', prepend_effects=(*draw,FrozenMap({**effect,'stage':'loss'})))
         intents=(LifeLossBatchIntent(context.actor,current,1,context.stack_label,context.source_ref),) if current else ()
-        return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=intents,auto_continue=AutoContinue('The same players lose life simultaneously.'))
+        return automatic_preparation(continuation_effect=FrozenMap(effect), intents=intents, reason='The same players lose life simultaneously.')
     def complete(self,continuation,response,query):raise SemanticChoiceError('Attack draw/loss has no extra choice')

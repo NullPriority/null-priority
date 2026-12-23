@@ -33,6 +33,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_sudden_tempt_runtime import (
     COLOR_CHOICES,
     SUDDEN_DEMISE_CAPABILITY,
@@ -131,9 +132,8 @@ class MakeAnExampleChoiceHandler:
                 if refs:
                     pending.append((opp, refs))
             if not pending:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_opponent_creatures"),
+                return automatic_preparation(
+                    reason="no_opponent_creatures",
                     continuation_effect=FrozenMap(
                         {
                             "op": MAKE_AN_EXAMPLE_OP,
@@ -157,12 +157,9 @@ class MakeAnExampleChoiceHandler:
                     "_chosen_piles": (),
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="begin_make_an_example_separations",
-                    prepend_effects=(continuation,),
-                ),
+            return automatic_preparation(
+                reason="begin_make_an_example_separations",
+                prepend_effects=(continuation,),
                 continuation_effect=continuation,
             )
 
@@ -181,28 +178,26 @@ class MakeAnExampleChoiceHandler:
                     "_pending_separations": pending,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{MAKE_AN_EXAMPLE_NAME}: {opp}, select creatures to place in Pile 1 "
-                        "(remaining creatures go in Pile 2; piles can be empty)."
-                    ),
-                    choice=ObjectChoice(
-                        field_name="pile_1",
-                        legal_refs=opp_refs_tuple,
-                        zones=("battlefield",),
-                        visibility="actor_private",
-                        minimum=0,
-                        maximum=len(opp_refs_tuple),
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": MAKE_AN_EXAMPLE_NAME,
-                            "phase": "separate",
-                            "opponent": opp,
-                            "legal_refs": opp_refs_tuple,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{MAKE_AN_EXAMPLE_NAME}: {opp}, select creatures to place in Pile 1 "
+                    "(remaining creatures go in Pile 2; piles can be empty)."
+                ),
+                choice=ObjectChoice(
+                    field_name="pile_1",
+                    legal_refs=opp_refs_tuple,
+                    zones=("battlefield",),
+                    visibility="actor_private",
+                    minimum=0,
+                    maximum=len(opp_refs_tuple),
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": MAKE_AN_EXAMPLE_NAME,
+                        "phase": "separate",
+                        "opponent": opp,
+                        "legal_refs": opp_refs_tuple,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -222,27 +217,25 @@ class MakeAnExampleChoiceHandler:
                     "_choose_index": idx,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{MAKE_AN_EXAMPLE_NAME}: Choose one of {opp}'s piles "
-                        "(they sacrifice the creatures in the chosen pile)."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="chosen_pile",
-                        legal_values=MAKE_AN_EXAMPLE_PILE_CHOICES,
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": MAKE_AN_EXAMPLE_NAME,
-                            "phase": "choose",
-                            "opponent": opp,
-                            "pile_1": tuple(pile_1),
-                            "pile_2": tuple(pile_2),
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{MAKE_AN_EXAMPLE_NAME}: Choose one of {opp}'s piles "
+                    "(they sacrifice the creatures in the chosen pile)."
+                ),
+                choice=ScalarChoice(
+                    field_name="chosen_pile",
+                    legal_values=MAKE_AN_EXAMPLE_PILE_CHOICES,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": MAKE_AN_EXAMPLE_NAME,
+                        "phase": "choose",
+                        "opponent": opp,
+                        "pile_1": tuple(pile_1),
+                        "pile_2": tuple(pile_2),
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -265,9 +258,8 @@ class MakeAnExampleChoiceHandler:
 
         phase = effect.get("_phase")
         if phase == "done_empty":
-            return SemanticChoiceCompletion(
-                intents=(MakeAnExampleIntent(actor=controller, chosen_piles=()),),
-                prepend_effects=(),
+            return intent_completion(
+                intent=MakeAnExampleIntent(actor=controller, chosen_piles=()),
             )
 
         if phase == "separate":
@@ -294,7 +286,6 @@ class MakeAnExampleChoiceHandler:
                             }
                         )
                         return SemanticChoiceCompletion(
-                            intents=(),
                             prepend_effects=(next_effect,),
                         )
             pile_1 = _normalize_ref_list(response.get("pile_1"), legal_set, field_name="pile_1")
@@ -331,7 +322,7 @@ class MakeAnExampleChoiceHandler:
                         "_chosen_piles": (),
                     }
                 )
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(next_effect,))
+            return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
         if phase == "choose":
             piles = tuple(effect.get("_piles") or ())
@@ -361,16 +352,13 @@ class MakeAnExampleChoiceHandler:
                         "_chosen_piles": chosen_piles,
                     }
                 )
-                return SemanticChoiceCompletion(intents=(), prepend_effects=(next_effect,))
-            return SemanticChoiceCompletion(
-                intents=(
-                    MakeAnExampleIntent(
-                        actor=controller,
-                        chosen_piles=chosen_piles,
-                        reason=MAKE_AN_EXAMPLE_NAME,
-                    ),
+                return SemanticChoiceCompletion(prepend_effects=(next_effect,))
+            return intent_completion(
+                intent=MakeAnExampleIntent(
+                    actor=controller,
+                    chosen_piles=chosen_piles,
+                    reason=MAKE_AN_EXAMPLE_NAME,
                 ),
-                prepend_effects=(),
             )
 
         raise SemanticChoiceError(f"Unknown Make an Example continuation phase: {phase!r}")
@@ -415,9 +403,8 @@ class MasterOfCeremoniesChoiceHandler:
         if phase == "init":
             opps = ordered_opponents(query, controller)
             if not opps:
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="no_active_opponents"),
+                return automatic_preparation(
+                    reason="no_active_opponents",
                     continuation_effect=FrozenMap(
                         {
                             "op": MASTER_OF_CEREMONIES_OP,
@@ -439,12 +426,9 @@ class MasterOfCeremoniesChoiceHandler:
                     "_choices": (),
                 }
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(
-                    reason="begin_master_of_ceremonies_choices",
-                    prepend_effects=(continuation,),
-                ),
+            return automatic_preparation(
+                reason="begin_master_of_ceremonies_choices",
+                prepend_effects=(continuation,),
                 continuation_effect=continuation,
             )
 
@@ -462,24 +446,22 @@ class MasterOfCeremoniesChoiceHandler:
                     "_pending_opponents": pending,
                 }
             )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{MASTER_OF_CEREMONIES_NAME}: {opp}, choose money, friends, or secrets."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="choice",
-                        legal_values=MASTER_OF_CEREMONIES_CHOICES,
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "card_name": MASTER_OF_CEREMONIES_NAME,
-                            "opponent": opp,
-                            "legal_choices": MASTER_OF_CEREMONIES_CHOICES,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{MASTER_OF_CEREMONIES_NAME}: {opp}, choose money, friends, or secrets."
+                ),
+                choice=ScalarChoice(
+                    field_name="choice",
+                    legal_values=MASTER_OF_CEREMONIES_CHOICES,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "card_name": MASTER_OF_CEREMONIES_NAME,
+                        "opponent": opp,
+                        "legal_choices": MASTER_OF_CEREMONIES_CHOICES,
+                    }
                 ),
                 continuation_effect=continuation,
             )
@@ -502,9 +484,8 @@ class MasterOfCeremoniesChoiceHandler:
 
         phase = effect.get("_phase")
         if phase == "done_empty":
-            return SemanticChoiceCompletion(
-                intents=(MasterOfCeremoniesIntent(actor=controller, choices=()),),
-                prepend_effects=(),
+            return intent_completion(
+                intent=MasterOfCeremoniesIntent(actor=controller, choices=()),
             )
 
         if phase == "choose":
@@ -533,16 +514,13 @@ class MasterOfCeremoniesChoiceHandler:
                         "_choices": choices,
                     }
                 )
-                return SemanticChoiceCompletion(intents=(), prepend_effects=(next_effect,))
-            return SemanticChoiceCompletion(
-                intents=(
-                    MasterOfCeremoniesIntent(
-                        actor=controller,
-                        choices=choices,
-                        reason=MASTER_OF_CEREMONIES_NAME,
-                    ),
+                return SemanticChoiceCompletion(prepend_effects=(next_effect,))
+            return intent_completion(
+                intent=MasterOfCeremoniesIntent(
+                    actor=controller,
+                    choices=choices,
+                    reason=MASTER_OF_CEREMONIES_NAME,
                 ),
-                prepend_effects=(),
             )
 
         raise SemanticChoiceError(f"Unknown Master of Ceremonies continuation phase: {phase!r}")
@@ -673,14 +651,10 @@ class SuddenDemiseChoiceHandler:
                 x_value=x_value,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=None,
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_color_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_color_choice",
             )
 
         choice = ScalarChoice(
@@ -712,8 +686,6 @@ class SuddenDemiseChoiceHandler:
                     "x_value": x_value,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -735,9 +707,8 @@ class SuddenDemiseChoiceHandler:
             x_value=x_value,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -968,14 +939,10 @@ class TemptWithImmortalityChoiceHandler:
                 )
             )
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=None,
-            preparation_intents=tuple(intents),
-            auto_continue=AutoContinue(
-                reason="presupplied_tempting_offer",
-                prepend_effects=(),
-            ),
+            intents=tuple(intents),
+            reason="presupplied_tempting_offer",
         )
 
     def prepare(
@@ -1018,22 +985,15 @@ class TemptWithImmortalityChoiceHandler:
                     if opponents
                     else ()
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=None,
-                    preparation_intents=(),
-                    auto_continue=AutoContinue(
-                        reason="controller_graveyard_empty",
-                        prepend_effects=prepend,
-                    ),
+                    reason="controller_graveyard_empty",
+                    prepend_effects=prepend,
                 )
             choice = ObjectChoice(
                 field_name="chosen_ref",
                 legal_refs=legal,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             )
             request = SemanticChoiceRequest(
                 prompt=(
@@ -1068,8 +1028,6 @@ class TemptWithImmortalityChoiceHandler:
                         "opponent_decisions": (),
                     }
                 ),
-                preparation_intents=(),
-                auto_continue=None,
             )
 
         if phase == "opponent_offer":
@@ -1096,14 +1054,11 @@ class TemptWithImmortalityChoiceHandler:
                     if accepted_count > 0
                     else ()
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=None,
-                    preparation_intents=(finalize_intent,),
-                    auto_continue=AutoContinue(
-                        reason="all_opponents_decided",
-                        prepend_effects=prepend,
-                    ),
+                    intent=finalize_intent,
+                    reason="all_opponents_decided",
+                    prepend_effects=prepend,
                 )
             current_opp = queue[0]
             rest = queue[1:]
@@ -1113,20 +1068,16 @@ class TemptWithImmortalityChoiceHandler:
                     {"player": current_opp, "accepted": False, "chosen_ref": None},
                 )
                 if rest:
-                    return SemanticChoicePreparation(
-                        request=None,
+                    return automatic_preparation(
                         continuation_effect=None,
-                        preparation_intents=(),
-                        auto_continue=AutoContinue(
-                            reason="opponent_graveyard_empty",
-                            prepend_effects=(
-                                _next_opponent_effect(
-                                    controller=controller,
-                                    source_oid=source_oid,
-                                    source_ref=source_ref,
-                                    opponent_queue=rest,
-                                    opponent_decisions=updated_decisions,
-                                ),
+                        reason="opponent_graveyard_empty",
+                        prepend_effects=(
+                            _next_opponent_effect(
+                                controller=controller,
+                                source_oid=source_oid,
+                                source_ref=source_ref,
+                                opponent_queue=rest,
+                                opponent_decisions=updated_decisions,
                             ),
                         ),
                     )
@@ -1150,14 +1101,11 @@ class TemptWithImmortalityChoiceHandler:
                     if accepted_count > 0
                     else ()
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=None,
-                    preparation_intents=(finalize_intent,),
-                    auto_continue=AutoContinue(
-                        reason="opponent_graveyard_empty_finalize",
-                        prepend_effects=prepend,
-                    ),
+                    intent=finalize_intent,
+                    reason="opponent_graveyard_empty_finalize",
+                    prepend_effects=prepend,
                 )
 
             choice = ObjectChoice(
@@ -1165,8 +1113,6 @@ class TemptWithImmortalityChoiceHandler:
                 legal_refs=opp_legal,
                 zones=("graveyard",),
                 minimum=0,
-                maximum=1,
-                distinct=True,
             )
             request = SemanticChoiceRequest(
                 prompt=(
@@ -1201,40 +1147,25 @@ class TemptWithImmortalityChoiceHandler:
                         "opponent_decisions": tuple(FrozenMap(d) for d in decisions),
                     }
                 ),
-                preparation_intents=(),
-                auto_continue=None,
             )
 
         if phase == "controller_bonus":
             bonus_remaining = max(0, int(effect.get("bonus_remaining", 0) or 0))
             if bonus_remaining <= 0:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=None,
-                    preparation_intents=(),
-                    auto_continue=AutoContinue(
-                        reason="no_bonus_remaining",
-                        prepend_effects=(),
-                    ),
+                    reason="no_bonus_remaining",
                 )
             legal = legal_graveyard_creatures(context, controller)
             if not legal:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=None,
-                    preparation_intents=(),
-                    auto_continue=AutoContinue(
-                        reason="controller_graveyard_empty_bonus",
-                        prepend_effects=(),
-                    ),
+                    reason="controller_graveyard_empty_bonus",
                 )
             choice = ObjectChoice(
                 field_name="chosen_ref",
                 legal_refs=legal,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             )
             request = SemanticChoiceRequest(
                 prompt=(
@@ -1268,8 +1199,6 @@ class TemptWithImmortalityChoiceHandler:
                         "bonus_remaining": bonus_remaining,
                     }
                 ),
-                preparation_intents=(),
-                auto_continue=None,
             )
 
         raise SemanticChoiceError(
@@ -1317,8 +1246,8 @@ class TemptWithImmortalityChoiceHandler:
                 if queue
                 else ()
             )
-            return SemanticChoiceCompletion(
-                intents=(intent,),
+            return intent_completion(
+                intent=intent,
                 prepend_effects=prepend,
             )
 
@@ -1345,7 +1274,6 @@ class TemptWithImmortalityChoiceHandler:
                 )
             if rest:
                 return SemanticChoiceCompletion(
-                    intents=(),
                     prepend_effects=(
                         _next_opponent_effect(
                             controller=controller,
@@ -1376,8 +1304,8 @@ class TemptWithImmortalityChoiceHandler:
                 if accepted_count > 0
                 else ()
             )
-            return SemanticChoiceCompletion(
-                intents=(finalize_intent,),
+            return intent_completion(
+                intent=finalize_intent,
                 prepend_effects=prepend,
             )
 
@@ -1411,8 +1339,8 @@ class TemptWithImmortalityChoiceHandler:
                 if remaining_after > 0
                 else ()
             )
-            return SemanticChoiceCompletion(
-                intents=(intent,),
+            return intent_completion(
+                intent=intent,
                 prepend_effects=prepend,
             )
 

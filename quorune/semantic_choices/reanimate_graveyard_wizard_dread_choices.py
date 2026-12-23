@@ -29,6 +29,7 @@ from ..semantic_runtime.reanimate_graveyard_wizard_dread_runtime import (
     _current_turn_sequence,
     legal_controlled_battlefield_creatures,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -37,20 +38,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 @dataclass(frozen=True)
@@ -72,18 +63,15 @@ class WizardMentorChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_controlled_battlefield_creatures(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_controlled_creatures"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_controlled_creatures",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{WIZARD_MENTOR_NAME}: Choose target creature you control.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -94,10 +82,6 @@ class WizardMentorChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -120,14 +104,12 @@ class WizardMentorChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal controlled creature target for {WIZARD_MENTOR_NAME}: {target_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                WizardMentorIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    source_object_id=source_object_id,
-                ),
+        return intent_completion(
+            intent=WizardMentorIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                source_object_id=source_object_id,
             ),
         )
 
@@ -159,24 +141,18 @@ class DreadSlaverChoiceHandler:
         )
         damaged_by_source = bool(effect.get("damaged_by_source", False))
         if not target_ref and not target_object_id:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="missing_dying_creature_ref"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="missing_dying_creature_ref",
             )
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="mandatory_reanimate_trigger"),
-            continuation_effect=FrozenMap({}),
-            preparation_intents=(
-                DreadSlaverIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    target_object_id=target_object_id,
-                    turn_sequence=turn_sequence,
-                    damaged_by_source=damaged_by_source,
-                ),
+        return automatic_preparation(
+            reason="mandatory_reanimate_trigger",
+            intent=DreadSlaverIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                target_object_id=target_object_id,
+                turn_sequence=turn_sequence,
+                damaged_by_source=damaged_by_source,
             ),
         )
 

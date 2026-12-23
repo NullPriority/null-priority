@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import DB_PATH, keep_all, load_assets, make_session, pass_fixture_stack
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.damage_templates import (
@@ -864,14 +866,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def stage_spell(session, source, program, *, targets=()):
@@ -1267,28 +1262,26 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
         self.assertNotIn("B", action["target_schema"]["legal_refs"])
         before_rejection = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
                 "targets": ["B"],
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertFalse(source.tapped)
         self.assertFalse(engine.state.stack)
         self.assertEqual(before_rejection, authoritative_state_hash(engine.state))
         source = engine.state.cards[source.object_id]
         target = engine.state.cards[target.object_id]
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
                 "targets": [target.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(source.tapped)
         self.assertEqual(source.object_id, engine.state.stack[-1].source_object_id)
 
@@ -1349,22 +1342,20 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
 
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
         before_rejection = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": ["missing-target"]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual("battlefield", source.zone)
         self.assertFalse(engine.state.stack)
         self.assertEqual(before_rejection, authoritative_state_hash(engine.state))
         source = engine.state.cards[source.object_id]
         target = engine.state.cards[target.object_id]
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": [target.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", source.zone)
         self.assertTrue(engine.state.stack)
         self.assertEqual(
@@ -1440,11 +1431,10 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        selected = session.act(
+        selected = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(selected.ok, selected.summary)
 
         self.pass_stack(session)
 
@@ -1487,11 +1477,10 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         self.assertIn(source_ref, action["target_schema"]["legal_refs"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": [source_ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", source.zone)
 
         self.pass_stack(session)

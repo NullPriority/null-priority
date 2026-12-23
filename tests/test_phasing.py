@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -70,8 +71,7 @@ class PhasingRuntimeTests(unittest.TestCase):
     def _pass_end_step(self, session, next_seat):
         for _ in range(len(session.engine.active_seats)):
             principal, = session.pending_principals()
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(next_seat, session.state.active_player)
 
     def _assert_phased_before_untap(self, session, source):
@@ -158,8 +158,7 @@ class PhasingRuntimeTests(unittest.TestCase):
         current_island = session.state.cards[island.object_id]
         self.assertFalse(current_island.tapped)
         offer, = self._activation_offers(session, "A", current_island)
-        activated = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertEqual(2, session.state.players["A"].mana_pool.get("U"))
         self.replay(session, load=True)
 
@@ -219,8 +218,7 @@ class PhasingRuntimeTests(unittest.TestCase):
         self._stage_end_step(session, "D")
         self._pass_end_step(session, "A")
         self.assertEqual(PhasingRecord("A"), session.state.cards[keeper.object_id].phasing_record)
-        passed = session.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         conceded = session.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})
         self.assertTrue(conceded.ok, conceded.summary)
         self.assertTrue(session.state.cards[keeper.object_id].phased_out)
@@ -806,8 +804,7 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
                 warp = self.add(session.engine, "Time Warp", zone="hand")
                 for card in (font, ripple, warp):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={"C": 4, "U": 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 4, "U": 3})
                 self.cast_for(session, "A", ripple, [font.ref], reserve={"C": 3, "U": 2})
                 self.resolve_top(session)
                 self.assertTrue(session.state.cards[font.object_id].phased_out)
@@ -834,8 +831,7 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
         ripple = self.add(session.engine, "Reality Ripple", zone="hand")
         for index in range(2):
             self.add(session.engine, "Island", ref=f"phase-response-mana-{index}")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.until(session, lambda game: game.state.active_player == "B"
                    and game.state.step == "draw" and game.state.pending_decision.kind == "priority")
         self.assertEqual(1, self.trigger_count(session, font))
@@ -862,8 +858,7 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
             command["reserve"] = reserve
         if target is not None:
             command["targets"] = [target.ref]
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
         self.assertEqual(("activated_ability", source.object_id),
                          (session.state.stack[-1].kind, session.state.stack[-1].source_object_id))
 
@@ -880,8 +875,7 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
         sources = tuple(self.add(session.engine, name) for name in names)
         for card in sources:
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 3, "W": 1, "U": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "W": 1, "U": 4})
         for source, reserve in zip(sources, ({"U": 4}, None, None), strict=True):
             self.activate(session, "A", source, reserve=reserve)
             self.assertFalse(session.state.cards[source.object_id].phased_out)
@@ -939,8 +933,7 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(session, card)
         for ref in ("phase-island-first", "phase-island-second"):
             self.add(engine, "Island", seat="B", ref=ref)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.attack(session, [(attacker, "B")])
         self.assertIn(attacker.object_id, session.state.combat.attackers)
         self.cast_for(session, "B", instant, [attacker.ref])
@@ -968,8 +961,7 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(session, golem)
         self.assert_closed(session, blink)
         self.add(session.engine, "Generic Bound Plains", ref="phase-blink-mana")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.until(session, lambda game: any(
             item.kind == "triggered_ability" and item.source_object_id == golem.object_id
             for item in game.state.stack
@@ -1020,8 +1012,7 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
         target = self.add(engine, "Grizzly Bears")
         blink = self.add(engine, "Cloudshift", zone="hand")
         initial = target.logical_object_id
-        self.prepare(session, mana={"C": 2, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "W": 1})
         self.activate(session, "A", haystack, target, reserve={"W": 1})
         self.cast_for(session, "A", blink, [target.ref])
         self.resolve_top(session)

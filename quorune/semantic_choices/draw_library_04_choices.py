@@ -26,6 +26,7 @@ from ..semantic_runtime.draw_library_04_runtime import (
     MOB_VERDICT_RUNTIME_DEPS,
     MissionBriefingGrantIntent,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -64,6 +65,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
 from ..semantic_runtime.draw_library_10_runtime import (
     AETHER_GUST_CAPABILITY,
@@ -144,30 +146,25 @@ class MissionBriefingChoiceHandler:
             raise SemanticChoiceError("Mission Briefing effect is malformed")
         candidates = _eligible_mission_briefing_cards(context.query, player)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No instant or sorcery card in your graveyard to choose for Mission Briefing.",
-                ),
+                reason="No instant or sorcery card in your graveyard to choose for Mission Briefing.",
             )
         legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose an instant or sorcery card in your graveyard. You may cast it this turn. "
-                    "If that spell would be put into your graveyard, exile it instead."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("graveyard",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({"source": MISSION_BRIEFING_NAME}),
+        return requested_preparation(
+            prompt=(
+                "Choose an instant or sorcery card in your graveyard. You may cast it this turn. "
+                "If that spell would be put into your graveyard, exile it instead."
             ),
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("graveyard",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+            ),
+            public_context=FrozenMap({"source": MISSION_BRIEFING_NAME}),
             continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
         )
 
@@ -210,7 +207,7 @@ class MissionBriefingChoiceHandler:
             expected_logical_object_id=expected_logical,
             source_label=MISSION_BRIEFING_NAME,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -371,12 +368,9 @@ class MobVerdictSecretCouncilChoiceHandler:
         active = set(context.query.active_seats)
         active_order = tuple(seat for seat in order if seat in active)
         if len(active_order) < 2:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No other player is active to vote for during Mob Verdict.",
-                ),
+                reason="No other player is active to vote for during Mob Verdict.",
             )
         if next_voter is None:
             counts, prepend = _mob_verdict_resolution_effects(
@@ -393,23 +387,17 @@ class MobVerdictSecretCouncilChoiceHandler:
                 message=self._reveal_summary(votes),
                 details=FrozenMap({"votes": votes, "counts": counts}),
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(reveal,),
-                auto_continue=AutoContinue(
-                    reason="All secret council votes for Mob Verdict have been revealed.",
-                    prepend_effects=prepend,
-                ),
+                intent=reveal,
+                reason="All secret council votes for Mob Verdict have been revealed.",
+                prepend_effects=prepend,
             )
         legal_targets = _mob_verdict_legal_targets(order, active, next_voter)
         if not legal_targets:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No other player is active to vote for during Mob Verdict.",
-                ),
+                reason="No other player is active to vote for during Mob Verdict.",
             )
         continuation = FrozenMap(
             {
@@ -423,21 +411,19 @@ class MobVerdictSecretCouncilChoiceHandler:
                 "_votes": votes,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Secret council — Secretly vote for another player (you cannot abstain or vote for yourself).",
-                choice=ScalarChoice(
-                    field_name="voted_player",
-                    legal_values=legal_targets,
-                    value_type="string",
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "voter": next_voter,
-                        "voter_count": len(active_order),
-                    }
-                ),
+        return requested_preparation(
+            prompt="Secret council — Secretly vote for another player (you cannot abstain or vote for yourself).",
+            choice=ScalarChoice(
+                field_name="voted_player",
+                legal_values=legal_targets,
+                value_type="string",
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "voter": next_voter,
+                    "voter_count": len(active_order),
+                }
             ),
             continuation_effect=continuation,
         )
@@ -495,8 +481,8 @@ class MobVerdictSecretCouncilChoiceHandler:
             message=self._reveal_summary(updated_votes),
             details=FrozenMap({"votes": updated_votes, "counts": counts}),
         )
-        return SemanticChoiceCompletion(
-            intents=(reveal,),
+        return intent_completion(
+            intent=reveal,
             prepend_effects=prepend,
         )
 
@@ -592,8 +578,7 @@ class RokusMasteryChoiceHandler:
                 scry_bottom_refs=scry_bottom,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ROKUS_MASTERY_OP,
@@ -608,11 +593,8 @@ class RokusMasteryChoiceHandler:
                         "scry_bottom_refs": scry_bottom,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target_choice",
             )
 
         if not legal:
@@ -627,8 +609,7 @@ class RokusMasteryChoiceHandler:
                 scry_bottom_refs=scry_bottom,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": ROKUS_MASTERY_OP,
@@ -643,11 +624,8 @@ class RokusMasteryChoiceHandler:
                         "scry_bottom_refs": scry_bottom,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -659,10 +637,6 @@ class RokusMasteryChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -691,7 +665,6 @@ class RokusMasteryChoiceHandler:
                     "scry_bottom_refs": scry_bottom,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -736,7 +709,7 @@ class RokusMasteryChoiceHandler:
             scry_bottom_refs=scry_bottom,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -817,8 +790,7 @@ class StandUnitedChoiceHandler:
                 scry_bottom_refs=scry_bottom,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": STAND_UNITED_OP,
@@ -834,11 +806,8 @@ class StandUnitedChoiceHandler:
                         "scry_bottom_refs": scry_bottom,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target_choice",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target_choice",
             )
 
         if not legal:
@@ -854,8 +823,7 @@ class StandUnitedChoiceHandler:
                 scry_bottom_refs=scry_bottom,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": STAND_UNITED_OP,
@@ -871,11 +839,8 @@ class StandUnitedChoiceHandler:
                         "scry_bottom_refs": scry_bottom,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_creature_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_creature_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -888,10 +853,6 @@ class StandUnitedChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -922,7 +883,6 @@ class StandUnitedChoiceHandler:
                     "scry_bottom_refs": scry_bottom,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -969,7 +929,7 @@ class StandUnitedChoiceHandler:
             scry_bottom_refs=scry_bottom,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_46_CHOICE_HANDLERS = (
@@ -979,18 +939,7 @@ P2_B5_46_CHOICE_HANDLERS = (
 
 
 # === p2_b7_05_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
@@ -1052,18 +1001,15 @@ class AetherGustChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_aether_gust_targets(host_or_query, source_ref=source_ref)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_red_or_green_spell_or_permanent"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_red_or_green_spell_or_permanent",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{AETHER_GUST_NAME}: Choose target spell or permanent that's red or green.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 zones=("battlefield", "stack"),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -1074,10 +1020,6 @@ class AetherGustChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1134,12 +1076,10 @@ class AetherGustPositionChoiceHandler:
         target_ref = str(effect.get("target_ref") or "")
         target_card = _card_by_ref(host_or_query, target_ref)
         if not _is_legal_aether_gust_card(host_or_query, target_card, source_ref=source_ref):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_no_longer_legal"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="target_no_longer_legal",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{AETHER_GUST_NAME}: Put {target_ref} on the top or bottom of your library.",
             choice=ScalarChoice(
                 field_name="position",
@@ -1155,10 +1095,6 @@ class AetherGustPositionChoiceHandler:
                     "target_ref": target_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1178,15 +1114,13 @@ class AetherGustPositionChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal library position for {AETHER_GUST_NAME}: {position!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                AetherGustIntent(
-                    controller=spell_controller,
-                    owner=owner,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    position=position,
-                ),
+        return intent_completion(
+            intent=AetherGustIntent(
+                controller=spell_controller,
+                owner=owner,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                position=position,
             ),
         )
 
@@ -1215,7 +1149,7 @@ class MastermindsAcquisitionChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=(
                 f"{MASTERMINDS_ACQUISITION_NAME}: Choose one — "
                 "search_library (Search your library for a card, put it into your hand, then shuffle) or "
@@ -1233,10 +1167,6 @@ class MastermindsAcquisitionChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1291,20 +1221,16 @@ class MastermindsAcquisitionSearchChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_masterminds_library_cards(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="library_empty"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MastermindsAcquisitionSearchIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        chosen_ref=None,
-                        shuffle=True,
-                    ),
+            return automatic_preparation(
+                reason="library_empty",
+                intent=MastermindsAcquisitionSearchIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    chosen_ref=None,
+                    shuffle=True,
                 ),
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{MASTERMINDS_ACQUISITION_NAME}: Search your library for a card to put into your hand (you may fail to find).",
             choice=ObjectChoice(
                 field_name="chosen_ref",
@@ -1323,10 +1249,6 @@ class MastermindsAcquisitionSearchChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -1343,14 +1265,12 @@ class MastermindsAcquisitionSearchChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal library card for {MASTERMINDS_ACQUISITION_NAME}: {chosen_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                MastermindsAcquisitionSearchIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    chosen_ref=chosen_ref,
-                    shuffle=True,
-                ),
+        return intent_completion(
+            intent=MastermindsAcquisitionSearchIntent(
+                controller=controller,
+                source_ref=source_ref,
+                chosen_ref=chosen_ref,
+                shuffle=True,
             ),
         )
 
@@ -1378,19 +1298,15 @@ class MastermindsAcquisitionWishChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         legal_refs = legal_masterminds_outside_cards(host_or_query, controller)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_card_owned_outside_the_game"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    MastermindsAcquisitionWishIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        chosen_ref=None,
-                    ),
+            return automatic_preparation(
+                reason="no_card_owned_outside_the_game",
+                intent=MastermindsAcquisitionWishIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    chosen_ref=None,
                 ),
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{MASTERMINDS_ACQUISITION_NAME}: Choose a card you own from outside the game to put into your hand.",
             choice=ObjectChoice(
                 field_name="chosen_ref",
@@ -1409,10 +1325,6 @@ class MastermindsAcquisitionWishChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -1429,13 +1341,11 @@ class MastermindsAcquisitionWishChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal outside-the-game card for {MASTERMINDS_ACQUISITION_NAME}: {chosen_ref!r}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                MastermindsAcquisitionWishIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    chosen_ref=chosen_ref,
-                ),
+        return intent_completion(
+            intent=MastermindsAcquisitionWishIntent(
+                controller=controller,
+                source_ref=source_ref,
+                chosen_ref=chosen_ref,
             ),
         )
 

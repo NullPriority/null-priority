@@ -1,5 +1,6 @@
 """Original loyalty activation, attached Mask protection, and both graveyard entry phases."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -29,31 +31,23 @@ class EstridLoyaltyResultTests(InheritedNativeFixture, unittest.TestCase):
     activate = movement.FixedOneCounterMovementTests.activate
     reject = movement.FixedOneCounterMovementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "estrid-loyalty.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "entry-discard-and-death-reanimation-cards.json",
-            fixtures / "event-player-public-count-cards.json",
-            fixtures / "public-graveyard-entry-cards.json",
-            fixtures / "estrid-masked-loyalty-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Estrid", [
-            DeckEntry(commander,1,"commander"), DeckEntry("Plains",30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="estrid-loyalty.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "entry-discard-and-death-reanimation-cards.json",
+            "event-player-public-count-cards.json",
+            "public-graveyard-entry-cards.json",
+            "estrid-masked-loyalty-cards.json",
+        ),
+        deck_name="Estrid",
+    )
 
     def prepare_estrid(self, game, *cards):
         for card in cards:
             self.assert_closed(game,card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game,actor="A",active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
 
     def card(self, game, original):
         return game.state.cards[original.object_id]

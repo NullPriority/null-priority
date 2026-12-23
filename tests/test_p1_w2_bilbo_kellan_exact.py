@@ -1,6 +1,7 @@
 """Exact Oracle-IR, fail-closed, official Scryfall rulings, Meteor colon fix, and P2 registry tests."""
 
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -203,8 +204,7 @@ class PaidAttackCastTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(game.engine, "Sol Ring", seat="B", zone="graveyard", ref="foreign-ring")
                 island = self.add(game.engine, "Island")
                 plains = self.add(game.engine, "Plains")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(source, "D")])
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 for seat in "BCD":
@@ -248,10 +248,7 @@ class PaidAttackCastTests(InheritedNativeFixture, unittest.TestCase):
                     answer = self.add(game.engine, "Counterspell", seat="B", zone="hand")
                     self.add(game.engine, "Island", seat="B", ref="response-island")
                     self.add(game.engine, "Island", seat="B")
-                self.assert_closed(game, source)
-                self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, card)
                 self.attack(game, [(source, "D")])
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 options = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]

@@ -1,5 +1,6 @@
 """Physical, prospective and committed Omen faces share one selection rule."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import unittest
@@ -76,9 +77,7 @@ class OmenFaceBoundaryTests(actions.OptionalResultFollowupFixture, unittest.Test
         s = self.session(721512)
         card = self.add(s.engine, self.name, zone="hand", ref="private-omen-choice")
         target = self.add(s.engine, "Grizzly Bears", seat="C")
-        self.assert_closed(s, card)
-        self.prepare(s, mana={"C": 7, "W": 1, "R": 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, card, mana={"C": 7, "W": 1, "R": 1})
         hand = s.state.players["A"].zones["hand"]
         size = len(hand)
         self.assertEqual(1, hand.count(card.object_id))
@@ -165,8 +164,7 @@ class OmenFaceBoundaryTests(actions.OptionalResultFollowupFixture, unittest.Test
     def test_omen_identity_is_intrinsic_even_during_normal_cast_and_after_resolution(self):
         s = self.session(721514)
         card = self.add(s.engine, self.name, zone="hand")
-        self.prepare(s, mana={"C": 7, "W": 1, "R": 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={"C": 7, "W": 1, "R": 1})
         counts = self.shuffle_counts(s)
         self.cast_face(s, card, "Twinmaw Stormbrood")
         self.assertNotIn(OMEN_CONTEXT, s.state.stack[-1].context)

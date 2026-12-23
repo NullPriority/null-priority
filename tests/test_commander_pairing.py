@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from common import minimal_card_record
 from quorune.ability_fragments import (
     PartnerWithSpec,
     ability_fragment_from_dict,
@@ -136,8 +138,7 @@ class CommanderPairingTests(unittest.TestCase):
             and session.state.pending_decision.kind == "mulligan.declare"
         ):
             for principal in tuple(session.pending_principals()):
-                result = session.act(principal, {"a": "keep"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         session.engine.permissions.invalidate_current()
         session.engine.state.pending_decision = None
         session.engine.state.priority_player = None
@@ -166,8 +167,7 @@ class CommanderPairingTests(unittest.TestCase):
             and session.state.pending_decision.kind == "mulligan.declare"
         ):
             for principal in tuple(session.pending_principals()):
-                result = session.act(principal, {"a": "keep"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
@@ -249,17 +249,15 @@ class CommanderPairingTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        selected = session.act(
+        selected = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target_seat]},
         )
-        self.assertTrue(selected.ok, selected.summary)
         for seat in "ABCD":
-            passed = session.act(
+            passed = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {"action_id": "pass"},
             )
-            self.assertTrue(passed.ok, passed.summary)
         self.assertEqual("semantic.search", engine.state.pending_decision.kind)
         return source, partner
 
@@ -345,26 +343,15 @@ class CommanderPairingTests(unittest.TestCase):
     def test_printed_commander_permission_requires_exact_printed_source(self):
         from quorune.carddb import CardRecord
 
-        source = CardRecord(
+        source = minimal_card_record(
             oracle_id="ae7513fb-e5c1-4279-86dc-000000002311",
             name="Harbor Curator, Tidekeeper",
             mana_cost="{2}",
             mana_value=2,
             type_line="Legendary Planeswalker — Curator",
             oracle_text="",
-            power=None,
-            toughness=None,
             loyalty="3",
-            defense=None,
-            colors=(),
-            color_identity=(),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
             released_at="2026-08-07",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
 
         def declarations(text: str):
@@ -421,8 +408,7 @@ class CommanderPairingTests(unittest.TestCase):
         self.assertNotIn(None, public_ids)
         self.assertEqual(len(public_ids), 4)
         for principal in tuple(session.pending_principals()):
-            action = session.act(principal, {"a": "keep"})
-            self.assertTrue(action.ok, action.summary)
+            action = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         expected_hash = authoritative_state_hash(session.state)
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "printed-commander-setup"
@@ -967,14 +953,13 @@ class CommanderPairingTests(unittest.TestCase):
         before_shuffle = session.state.players["B"].stats.get(
             "shuffle_count", 0
         )
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "search_cards": [partner.ref],
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertEqual("hand", partner.zone)
         self.assertEqual(
             before_shuffle + 1,
@@ -994,14 +979,13 @@ class CommanderPairingTests(unittest.TestCase):
         _stale_source, stale_partner = self._begin_partner_search(stale)
         stale.engine.move_card(stale_partner.object_id, "graveyard", log=False)
         before = authoritative_state_hash(stale.state)
-        rejected = stale.act(
+        rejected = scenario.rejected_action_without_message(self, stale.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "search_cards": [stale_partner.ref],
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(stale.state))
         self.assertEqual("graveyard", stale_partner.zone)
 
@@ -1057,14 +1041,13 @@ class CommanderPairingTests(unittest.TestCase):
             log=False,
         )
         self.assertNotEqual(old_logical_id, old_source.logical_object_id)
-        selected = persistent.act(
+        selected = scenario.accepted_action(self, persistent.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "search_cards": [partner.ref],
             },
         )
-        self.assertTrue(selected.ok, selected.summary)
         self.assertEqual("hand", partner.zone)
         self.assertEqual("C", old_source.controller)
 
@@ -1100,21 +1083,19 @@ class CommanderPairingTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": actions[0]["id"], "targets": ["B"]},
         )
-        self.assertTrue(activated.ok, activated.summary)
         for _ in range(12):
             if not engine.state.stack:
                 break
             principals = session.pending_principals()
             self.assertTrue(principals)
-            passed = session.act(
+            passed = scenario.accepted_action(self, session.act,
                 principals[0],
                 {"action_id": "pass"},
             )
-            self.assertTrue(passed.ok, passed.summary)
         else:
             self.fail("Partner with draw interaction did not resolve")
 

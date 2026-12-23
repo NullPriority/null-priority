@@ -1,5 +1,6 @@
 """CR 120.4: one instruction over two closed, untargeted recipient sets."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -107,20 +108,17 @@ class CompoundDamageRuntimeTests(unittest.TestCase):
 
         session = self.session(844250)
         source = self.add(session.engine, "Earthquake", zone="hand")
-        self.prepare(session, mana={"R": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 1, "C": 2})
         self.assertEqual(CURRENT_PRINTED_MANA_COST_VERSION, session.state.printed_mana_cost_version)
         self.assertTrue(self.binding(session, source)["strict_capability_ready"])
         action = self.action(session, source)
         command = {"action_id": action["id"], "pay": "auto"}
         before = authoritative_state_hash(session.state)
         for submitted in ({"x": True}, {"x": 1.5}, {"choices": {"x": "1"}}, {"x": float("inf")}):
-            result = session.act("pilot:A", {**command, **submitted})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, session.act, "pilot:A", {**command, **submitted})
             self.assertIn("integer", result.summary)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {**command, "x": 1})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {**command, "x": 1})
         self.assertEqual(1, session.state.stack[-1].x_value)
         self.assertEqual(1, session.state.players["A"].mana_pool["C"])
         session = self.replay(session, load=True)
@@ -134,8 +132,7 @@ class CompoundDamageRuntimeTests(unittest.TestCase):
         session = self.session(844251)
         session.state.printed_mana_cost_version = SNOW_MANA_COST_VERSION
         source = self.add(session.engine, "Earthquake", zone="hand")
-        self.prepare(session, mana={"R": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 1, "C": 2})
         result = session.act("pilot:A", {"action_id": self.action(session, source)["id"], "x": True, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.assertIs(session.state.stack[-1].x_value, True)
@@ -159,8 +156,7 @@ class CompoundDamageRuntimeTests(unittest.TestCase):
         self.assertFalse(denied.ok);self.assertEqual(before,authoritative_state_hash(session.state))
         denied=session.act('pilot:A',{'action_id':action['id'],'x':2,'targets':['B'],'pay':'auto'})
         self.assertFalse(denied.ok);self.assertEqual(before,authoritative_state_hash(session.state))
-        result=session.act('pilot:A',{'action_id':action['id'],'x':2,'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'x':2,'pay':'auto'})
         self.assertEqual([],session.state.stack[-1].targets)
         self.assertEqual(2,session.state.stack[-1].x_value)
         self.assertTrue(all(p.life==40 for p in session.state.players.values()))
@@ -296,8 +292,7 @@ class CompoundDamageRuntimeTests(unittest.TestCase):
         for card in (source,beast,kindred,late):self.assertTrue(self.binding(session,card)['strict_capability_ready'])
         action=self.action(session,source)
         for option in action.get('cost_options',[]):self.assertNotIn('x',option.get('choice_schema',{}))
-        result=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.cast(session,'A',late)
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
         self.assertEqual([37]*4,[session.state.players[s].life for s in 'ABCD'])
@@ -317,8 +312,7 @@ class CompoundDamageRuntimeTests(unittest.TestCase):
         self.prepare(session,mana={'G':1,'C':4});self.checkpoint(session)
         for card in (source,murder):self.assertTrue(self.binding(session,card)['strict_capability_ready'])
         action=next(r for r in self.actions(session) if r['id'].startswith('activate:'+source.ref+':'))
-        result=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.cast(session,'B',murder,[source.ref])
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard',session.state.cards[source.object_id].zone)

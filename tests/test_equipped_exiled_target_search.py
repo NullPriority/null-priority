@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """A paid Equipment trigger resolves exile, private search, and joint entry."""
@@ -121,8 +122,7 @@ class EquippedExiledTargetSearchTests(InheritedNativeFixture, unittest.TestCase)
         if mode == "empty":
             for object_id in tuple(game.state.players["A"].zones["library"]):
                 game.engine.move_card(object_id, "graveyard", log=False, semantic_events=False)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         if mode in {"aura", "instant"}:
             self.cast(game, "A", answers["manifest"])
             self.assertIsNone(self.resolve(game))

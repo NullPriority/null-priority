@@ -1,4 +1,6 @@
 """Original Frodo progression, combat Ring branching, and incarnation replay."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -24,18 +26,13 @@ NAME = "Frodo, Sauron's Bane"
 
 
 class FrodoProgressionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "frodo.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "frodo-progression-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Source subtype progression", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='frodo.sqlite3',
+        sources=('bound-effect-program-cards.json', 'frodo-progression-cards.json'),
+        deck_name='Source subtype progression',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_frodo_closes_original_activations_and_exact_combat_child(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -77,8 +74,7 @@ class FrodoProgressionTests(InheritedNativeFixture, unittest.TestCase):
         if action.get("cost_options"):
             option = next(row for row in action["cost_options"] if row["requirements"]["W"] == 2)
             command["cost_option"] = option["id"]
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _check_form(self, game, source, phase, stats, lifelink):
         card = game.state.cards[source.object_id]
@@ -92,10 +88,7 @@ class FrodoProgressionTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(701_054_81)
         source = self.add(game.engine, NAME, ref="PROGRESSION")
         blink = self.add(game.engine, "Cloudshift", zone="hand", ref="FRESH-INCARNATION")
-        self.assert_closed(game, source)
-        self.assert_closed(game, blink)
-        self.prepare(game, mana={"B": 6, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, blink, mana={"B": 6, "W": 3})
 
         old_activation = self.replay(game, load=True)
         original_id = old_activation.state.cards[source.object_id].logical_object_id
@@ -141,10 +134,7 @@ class FrodoProgressionTests(InheritedNativeFixture, unittest.TestCase):
         source.acquired_control_turn_count = -1
         bearer = self.add(game.engine, "Grizzly Bears", ref="OTHER-BEARER")
         strobe = self.add(game.engine, "Assault Strobe", zone="hand", ref="DOUBLE-STRIKE")
-        self.assert_closed(game, source)
-        self.assert_closed(game, strobe)
-        self.prepare(game, mana={"B": 3, "W": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, strobe, mana={"B": 3, "W": 2, "R": 1})
         self._activate(game, source, "is a Citizen")
         self.resolve_top(game)
         self._activate(game, source, "is a Scout")
@@ -167,8 +157,7 @@ class FrodoProgressionTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "objects": [bearer.ref]}
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        selected = game.act("pilot:A", command)
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.players["C"].in_game)
         self.until(game, lambda current: not current.state.players["C"].in_game)
         self.assertEqual(prior_life + 4, game.state.players["A"].life)

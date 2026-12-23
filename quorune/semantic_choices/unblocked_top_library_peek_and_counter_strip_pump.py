@@ -34,6 +34,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -167,57 +168,45 @@ class CoralFightersChoiceHandler:
         entered_attacking = bool(effect.get("entered_attacking", False))
 
         if not defending_player or not _player_in_game(host_or_query, defending_player):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="coral_fighters_no_defending_player"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    CoralFightersIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        defending_player=defending_player,
-                        top_card_ref="",
-                        put_on_bottom=False,
-                        library_empty=True,
-                        entered_attacking=entered_attacking,
-                    ),
+            return automatic_preparation(
+                reason="coral_fighters_no_defending_player",
+                intent=CoralFightersIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    top_card_ref="",
+                    put_on_bottom=False,
+                    library_empty=True,
+                    entered_attacking=entered_attacking,
                 ),
             )
 
         top_ref = top_library_card_ref(host_or_query, defending_player)
         if not top_ref:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="coral_fighters_empty_library"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    CoralFightersIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        defending_player=defending_player,
-                        top_card_ref="",
-                        put_on_bottom=False,
-                        library_empty=True,
-                        entered_attacking=entered_attacking,
-                    ),
+            return automatic_preparation(
+                reason="coral_fighters_empty_library",
+                intent=CoralFightersIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    top_card_ref="",
+                    put_on_bottom=False,
+                    library_empty=True,
+                    entered_attacking=entered_attacking,
                 ),
             )
 
         if "put_on_bottom" in effect:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="coral_fighters_explicit_decision"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    CoralFightersIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        defending_player=defending_player,
-                        top_card_ref=top_ref,
-                        put_on_bottom=bool(effect.get("put_on_bottom")),
-                        library_empty=False,
-                        entered_attacking=entered_attacking,
-                    ),
+            return automatic_preparation(
+                reason="coral_fighters_explicit_decision",
+                intent=CoralFightersIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    defending_player=defending_player,
+                    top_card_ref=top_ref,
+                    put_on_bottom=bool(effect.get("put_on_bottom")),
+                    library_empty=False,
+                    entered_attacking=entered_attacking,
                 ),
             )
 
@@ -250,9 +239,7 @@ class CoralFightersChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -275,17 +262,15 @@ class CoralFightersChoiceHandler:
                 raise SemanticChoiceError(
                     f"{CORAL_FIGHTERS_NAME}: illegal decision {raw!r}; expected 'bottom' or 'top'"
                 )
-        return SemanticChoiceCompletion(
-            intents=(
-                CoralFightersIntent(
-                    controller=str(continuation_effect.get("controller") or ""),
-                    source_ref=str(continuation_effect.get("source_ref") or ""),
-                    defending_player=str(continuation_effect.get("defending_player") or ""),
-                    top_card_ref=str(continuation_effect.get("top_card_ref") or ""),
-                    put_on_bottom=put_on_bottom,
-                    library_empty=False,
-                    entered_attacking=bool(continuation_effect.get("entered_attacking", False)),
-                ),
+        return intent_completion(
+            intent=CoralFightersIntent(
+                controller=str(continuation_effect.get("controller") or ""),
+                source_ref=str(continuation_effect.get("source_ref") or ""),
+                defending_player=str(continuation_effect.get("defending_player") or ""),
+                top_card_ref=str(continuation_effect.get("top_card_ref") or ""),
+                put_on_bottom=put_on_bottom,
+                library_empty=False,
+                entered_attacking=bool(continuation_effect.get("entered_attacking", False)),
             ),
         )
 
@@ -349,22 +334,18 @@ class HexParasiteChoiceHandler:
         if target_illegal or not is_legal_hex_parasite_target(
             host_or_query, controller, target_ref
         ):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="hex_parasite_target_illegal"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    HexParasiteIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        x_value=x_value,
-                        counter_removals=(),
-                        phyrexian_mode=phyrexian_mode,
-                        pay_phyrexian_cost=pay_phyrexian_cost,
-                        target_illegal=True,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="hex_parasite_target_illegal",
+                intent=HexParasiteIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    x_value=x_value,
+                    counter_removals=(),
+                    phyrexian_mode=phyrexian_mode,
+                    pay_phyrexian_cost=pay_phyrexian_cost,
+                    target_illegal=True,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -372,43 +353,35 @@ class HexParasiteChoiceHandler:
         if "counter_removals" in effect:
             requested = _normalize_removals_mapping(effect.get("counter_removals"))
             validated = validate_counter_removals(available, requested, x_value)
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="hex_parasite_explicit_removals"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    HexParasiteIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        x_value=x_value,
-                        counter_removals=tuple(sorted(validated.items())),
-                        phyrexian_mode=phyrexian_mode,
-                        pay_phyrexian_cost=pay_phyrexian_cost,
-                        target_illegal=False,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="hex_parasite_explicit_removals",
+                intent=HexParasiteIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    x_value=x_value,
+                    counter_removals=tuple(sorted(validated.items())),
+                    phyrexian_mode=phyrexian_mode,
+                    pay_phyrexian_cost=pay_phyrexian_cost,
+                    target_illegal=False,
+                    turn_sequence=turn_seq,
                 ),
             )
 
         total_available = sum(available.values())
         if x_value == 0 or total_available == 0:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="hex_parasite_no_counters_to_remove"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    HexParasiteIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        x_value=x_value,
-                        counter_removals=(),
-                        phyrexian_mode=phyrexian_mode,
-                        pay_phyrexian_cost=pay_phyrexian_cost,
-                        target_illegal=False,
-                        turn_sequence=turn_seq,
-                    ),
+            return automatic_preparation(
+                reason="hex_parasite_no_counters_to_remove",
+                intent=HexParasiteIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    x_value=x_value,
+                    counter_removals=(),
+                    phyrexian_mode=phyrexian_mode,
+                    pay_phyrexian_cost=pay_phyrexian_cost,
+                    target_illegal=False,
+                    turn_sequence=turn_seq,
                 ),
             )
 
@@ -445,9 +418,7 @@ class HexParasiteChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -483,19 +454,17 @@ class HexParasiteChoiceHandler:
                 str(k): int(v) for k, v in continuation_effect["available_counters"].items()
             }
         validated = validate_counter_removals(available, requested, x_value)
-        return SemanticChoiceCompletion(
-            intents=(
-                HexParasiteIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    x_value=x_value,
-                    counter_removals=tuple(sorted(validated.items())),
-                    phyrexian_mode=phyrexian_mode,
-                    pay_phyrexian_cost=pay_phyrexian_cost,
-                    target_illegal=False,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=HexParasiteIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                x_value=x_value,
+                counter_removals=tuple(sorted(validated.items())),
+                phyrexian_mode=phyrexian_mode,
+                pay_phyrexian_cost=pay_phyrexian_cost,
+                target_illegal=False,
+                turn_sequence=turn_seq,
             ),
         )
 

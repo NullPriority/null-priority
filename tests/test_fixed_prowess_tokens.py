@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 111.3/603.2/702.108: Prowess belongs to the created token definition."""
@@ -65,8 +66,7 @@ class FixedProwessTokenTests(unittest.TestCase):
             seat = principal.removeprefix('pilot:')
             refs = [item.ref for item in session.state.pending_trigger_batches[0].items if item.controller == seat]
             self.assertTrue(refs)
-            result = session.act(principal, {'action_id': 'order', 'triggers': refs})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {'action_id': 'order', 'triggers': refs})
 
     def resolve(self, session):
         for _ in range(16):
@@ -83,8 +83,7 @@ class FixedProwessTokenTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:'+seat, command)
 
     def tokens(self, session, subtype=None):
         return [c for c in session.state.cards.values() if c.zone == 'battlefield' and c.is_token
@@ -109,8 +108,7 @@ class FixedProwessTokenTests(unittest.TestCase):
         foreign = self.add(session.engine, 'Lightning Bolt', seat='B', zone='hand', ref='prowess-bolt-B')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='prowess-private-C')
         session.state.players['B'].mana_pool['R'] = 1
-        self.prepare(session, mana={'C': 4, 'R': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'R': 2, 'G': 1})
         self.cast(session, 'A', source, {'C': 3, 'R': 1})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -144,8 +142,7 @@ class FixedProwessTokenTests(unittest.TestCase):
         session = self.session(758040)
         source = self.add(session.engine, 'Monastery Mentor', zone='hand')
         bolts = [self.add(session.engine, 'Lightning Bolt', zone='hand', ref='mentor-bolt-'+str(i)) for i in range(2)]
-        self.prepare(session, mana={'W': 1, 'C': 2, 'R': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'C': 2, 'R': 2})
         self.cast(session, 'A', source, {'W': 1, 'C': 2})
         self.assertIsNone(self.resolve(session))
         self.cast(session, 'A', bolts[0], {'R': 1}, ['B'])
@@ -171,8 +168,7 @@ class FixedProwessTokenTests(unittest.TestCase):
         opener = self.add(session.engine, 'Expedite', zone='hand')
         body = self.add(session.engine, 'Generic Bound Body')
         bolt = self.add(session.engine, 'Lightning Bolt', zone='hand')
-        self.prepare(session, mana={'C': 4, 'R': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'R': 4})
         self.cast(session, 'A', opener, {'R': 1}, [body.ref])
         self.assertIsNone(self.resolve(session))
         self.cast(session, 'A', source, {'C': 4, 'R': 2})
@@ -196,8 +192,7 @@ class FixedProwessTokenTests(unittest.TestCase):
         source = self.add(session.engine, "Stormchaser's Talent", zone='hand')
         returned = self.add(session.engine, 'Counterspell', zone='graveyard')
         bolt = self.add(session.engine, 'Lightning Bolt', zone='hand')
-        self.prepare(session, mana={'U': 3, 'C': 8, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 3, 'C': 8, 'R': 1})
         self.cast(session, 'A', source, {'U': 1})
         self.assertIsNone(self.resolve(session))
         tokens = self.tokens(session, 'otter')
@@ -237,8 +232,7 @@ class FixedProwessTokenTests(unittest.TestCase):
         source = self.add(session.engine, 'Goblin Wizardry', zone='hand')
         copy = self.add(session.engine, 'Cackling Counterpart', zone='hand')
         bolt = self.add(session.engine, 'Lightning Bolt', zone='hand')
-        self.prepare(session, mana={'C': 4, 'R': 2, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'R': 2, 'U': 2})
         self.cast(session, 'A', source, {'C': 3, 'R': 1})
         self.assertIsNone(self.resolve(session))
         old = self.tokens(session, 'goblin')
@@ -265,8 +259,7 @@ class FixedProwessTokenTests(unittest.TestCase):
         source = self.add(session.engine, 'Goblin Wizardry', zone='hand')
         bolts = [self.add(session.engine, 'Lightning Bolt', zone='hand', ref='loss-bolt-'+str(i)) for i in range(2)]
         humble = self.add(session.engine, 'Humble', zone='hand')
-        self.prepare(session, mana={'C': 4, 'R': 3, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'R': 3, 'W': 1})
         self.cast(session, 'A', source, {'C': 3, 'R': 1})
         self.assertIsNone(self.resolve(session))
         tokens = self.tokens(session, 'goblin')

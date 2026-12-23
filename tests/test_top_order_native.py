@@ -1,4 +1,6 @@
 """Actual entry, land, activated, optional and spell ordering compositions."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -97,12 +99,10 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         if len(refs) > 1:
             invalid.append(("pilot:A", [refs[0]] * len(refs)))
         for principal, cards in invalid:
-            rejected = session.act(principal, {"action_id": "choose", "cards": cards})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, session.act, principal, {"action_id": "choose", "cards": cards})
             self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        accepted = session.act("pilot:A", {"action_id": "choose", "cards": refs})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": refs})
         return session
 
     def test_actual_brainstorm_chooses_a_private_post_draw_subset_and_replays_order(self):
@@ -110,9 +110,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         source = self.add(session.engine, "Brainstorm", zone="hand")
         old = self.add(session.engine, "Memnite", zone="hand", ref="brainstorm-old-hand")
         drawn = self.top_cards(session)[:3]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"U": 1})
         self.cast_for(session, "A", source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertTrue(all(session.state.cards[card.object_id].zone == "hand" for card in drawn))
@@ -146,16 +144,13 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         commander.revealed_to = []
         player.zones["hand"].append(commander_id)
         chosen = self.top_cards(session)[0]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 3})
         self.cast_for(session, "A", source, reserve={"C": 2})
         self.settle(session)
         self.priority(session, "A")
         offer = next(row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                      if row["id"].startswith(f"activate:{source.ref}:"))
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         session = self._choose_hand_top(session, [commander.ref, chosen.ref])
@@ -189,8 +184,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         drawn = self.top_cards(session)[0]
         for card in (source, previous, restriction):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 2, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 2})
         self.cast_for(session, "A", previous, reserve={"U": 1})
         self.settle(session)
         self.assertEqual({source.object_id, drawn.object_id}, set(player.zones["hand"]))
@@ -208,9 +202,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         session = self.session(401_830_004)
         source = self.add(session.engine, "Riverwise Augur", zone="hand")
         drawn = self.top_cards(session)[:3]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 3, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 3, "U": 1})
         self.cast_for(session, "A", source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertEqual("battlefield", session.state.cards[source.object_id].zone)
@@ -227,10 +219,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         source = self.add(session.engine, "Brainstorm", zone="hand")
         dredger = self.add(session.engine, "Dakmor Salvage", zone="graveyard", ref="brainstorm-dredger")
         top = self.top_cards(session)
-        self.assert_closed(session, source)
-        self.assert_closed(session, dredger)
-        self.prepare(session, mana={"U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, dredger, mana={"U": 1})
         self.cast_for(session, "A", source)
         self.assertEqual("draw.replacement", self.resolve(session).kind)
         self.assertEqual([card.ref for card in top], self.top_refs(session, 5))
@@ -269,8 +258,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
                     if p.event == "card.second_draw"]
         self.assertEqual(1, len(programs))
         self.assertTrue(programs[0].provenance["authored_by"].startswith("oracle-ir-v"))
-        self.prepare(session, mana={"C": 1, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "U": 1})
 
         self.cast_for(session, "B", first)
         self.assertIsNone(self.resolve(session))
@@ -310,8 +298,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         self.assertEqual("semantic.choice", pending.kind)
         self.assertEqual(("pilot:A",), tuple(session.pending_principals()))
         self.assertEqual("graveyard", session.state.cards[detective.object_id].zone)
-        applied = session.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(applied.ok, applied.summary)
+        applied = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.settle(session)
         self.assertEqual("hand", session.state.cards[detective.object_id].zone)
         self.assertEqual(1, session.state.cards[widow.object_id].counters.get("+1/+1"))
@@ -328,8 +315,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         drawn = self.top_cards(session)
         for source in (king, mastermind, brainstorm):
             self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 5, "W": 2, "U": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5, "W": 2, "U": 3})
         offer = next(row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                      if row["id"] == f"cast:{king.ref}")
         cast = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto", "reserve": {"C": 4, "W": 1, "U": 2}})
@@ -352,8 +338,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(action for action in actions
                      if action["id"].startswith(f"activate:{king.ref}:") and "Transform" in action["label"])
-        activated = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertFalse(any(session.state.players["A"].mana_pool.values()))
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[king.object_id]
@@ -395,8 +380,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
                 spell = self.add(session.engine, "Murder", zone="hand") if index else source
                 for card in (source, spell):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={"C": 1, "B": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 2})
                 self.cast(session, "A", spell, [source.ref] if index else ())
                 self.until(session, lambda game: game.state.pending_decision is not None
                            and game.state.pending_decision.kind == "semantic.target")
@@ -419,9 +403,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
                 session = self.session(401_830_024 + count)
                 hand = self._seed_private_order_hand(session, "B", ("Shock",)[:count])
                 source = self.add(session.engine, "Prying Questions", zone="hand")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 2, "B": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "B": 1})
                 original = list(session.state.players["B"].zones["library"])
                 self.cast(session, "A", source, ["B"])
                 pending = self.resolve(session)
@@ -435,8 +417,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
                     before = authoritative_state_hash(session.state)
                     self.assertFalse(session.act("pilot:A", choice).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
-                    accepted = session.act("pilot:B", choice)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, "pilot:B", choice)
                     self.assertEqual([hand[0].ref], self._order_hand_top_refs(session, "B", 1))
                 self.replay(session, load=True)
 
@@ -456,9 +437,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
                     hand.append(commander)
                 source = self.add(session.engine, "Stunted Growth", zone="hand")
                 foreign = self.add(session.engine, "Forest", seat="D", zone="hand", ref="foreign-order-control")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 3, "G": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 3, "G": 2})
                 self.cast(session, "A", source, ["B"])
                 self.assertEqual("choice.apnap", self.resolve(session).kind)
                 refs = [hand[1].ref, hand[0].ref]
@@ -496,8 +475,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         removal = self.add(session.engine, "Murder", zone="hand")
         for card in (source, removal):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 1, "B": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 2})
         self.cast(session, "A", removal, [source.ref])
         self.assertEqual("choice.apnap", self.resolve(session).kind)
         for seat in "ACD":
@@ -522,22 +500,18 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         self.replay(session, load=True)
 
 class LimDulsVaultNativeTests(fixtures.TopOrderFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "life-paid-library-cycle.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/fixed-top-order-cards.json",
-            ROOT / "tests/fixtures/life-total-prohibition-cards.json",
-            ROOT / "tests/fixtures/match-outcome-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Private life-paid top order", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='life-paid-library-cycle.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'fixed-top-order-cards.json',
+            'life-total-prohibition-cards.json',
+            'match-outcome-cards.json',
+        ),
+        deck_name='Private life-paid top order',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -559,8 +533,7 @@ class LimDulsVaultNativeTests(fixtures.TopOrderFixture, unittest.TestCase):
             self.assert_closed(game, permanent)
         self.assert_closed(game, spell)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "B": 1})
         self.cast(game, "A", spell)
         stack_ref = game.state.stack[-1].ref
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -583,8 +556,7 @@ class LimDulsVaultNativeTests(fixtures.TopOrderFixture, unittest.TestCase):
         return actor["legal_actions"][0]["choice_schema"]
 
     def vault_submit(self, game, **response):
-        result = game.act("pilot:A", {"action_id": "choose", **response})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", **response})
 
     def vault_reject(self, game, principal, command):
         before = authoritative_state_hash(game.state)

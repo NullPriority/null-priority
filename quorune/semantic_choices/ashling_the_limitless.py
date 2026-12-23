@@ -21,6 +21,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _token_identities(effect):
@@ -69,11 +70,13 @@ def _decline_token_payment(effect, actor, query):
     refs = tuple(token.ref for token in _current_tokens(effect, query) if token.controller == actor)
     if not refs:
         return SemanticChoiceCompletion()
-    return SemanticChoiceCompletion(intents=(MoveObjectsSimultaneouslyIntent(
-        actor=actor, object_refs=refs, expected_zones=("battlefield",),
-        destination="graveyard", reason=effect["_stack_label"],
-        transition_kind=ZoneTransitionKind.SACRIFICE, controlled_only=True,
-    ),))
+    return intent_completion(
+        intent=MoveObjectsSimultaneouslyIntent(
+            actor=actor, object_refs=refs, expected_zones=("battlefield",),
+            destination="graveyard", reason=effect["_stack_label"],
+            transition_kind=ZoneTransitionKind.SACRIFICE, controlled_only=True,
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,9 +114,9 @@ class AshlingEndStepPaymentChoiceHandler:
             spec = _token_payment(effect, context.actor)
             tokens = tuple(_current_tokens(effect, context.query))
             if not tokens:
-                return SemanticChoicePreparation(
-                    None, FrozenMap(effect),
-                    auto_continue=AutoContinue("The delayed trigger's tokens are unavailable."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="The delayed trigger's tokens are unavailable.",
                 )
             prepared = prepare_fixed_payment_cost(spec, effect, context)
             subject = effect["token_name"] if len(tokens) == 1 else f"{len(tokens)} {effect['token_name']} tokens"
@@ -127,10 +130,9 @@ class AshlingEndStepPaymentChoiceHandler:
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("Ashling end-step choice requires a resolved controller seat")
         if type(token_ref) is not str or not token_ref:
-            return SemanticChoicePreparation(
-                None,
-                FrozenMap(effect),
-                auto_continue=AutoContinue("The copied Elemental token is no longer on the battlefield."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The copied Elemental token is no longer on the battlefield.",
             )
         continuation = FrozenMap({
             "op": END_STEP_PAYMENT_OPERATION,

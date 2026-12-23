@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,7 +10,9 @@ import uuid
 from unittest.mock import patch
 
 from common import ROOT, keep_all, load_assets, make_session
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.scry_templates import fixed_scry_effect_template
 from quorune.deck import DeckDefinition, DeckEntry
@@ -35,26 +38,15 @@ class ScryCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.capabilities = load_default_capability_registry()
-        cls.base = CardRecord(
+        cls.base = minimal_card_record(
             oracle_id="fixture:fixed-scry-base",
             name="Fixed Scry Base",
             mana_cost="{U}",
             mana_value=1.0,
             type_line="Sorcery",
             oracle_text="Scry 1.",
-            power=None,
-            toughness=None,
-            loyalty=None,
-            defense=None,
             colors=("U",),
             color_identity=("U",),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
 
     def fixture(self, text: str = "Scry 3."):
@@ -237,7 +229,7 @@ class ScryRuntimeTests(unittest.TestCase):
         self.assertEqual(list(expected), schema["legal_refs"])
         top = (expected[2], expected[0])
         bottom = (expected[1],)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -246,7 +238,6 @@ class ScryRuntimeTests(unittest.TestCase):
                 "reason": "Choose both Scry groups and their exact order.",
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         library = session.state.players["A"].zones["library"]
         self.assertEqual(list(top), [
             session.state.cards[object_id].ref
@@ -281,7 +272,7 @@ class ScryRuntimeTests(unittest.TestCase):
         malformed = self.session(73004)
         expected = self.begin_scry(malformed)
         before = authoritative_state_hash(malformed.state)
-        rejected = malformed.act(
+        rejected = scenario.rejected_action_without_message(self, malformed.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -291,7 +282,6 @@ class ScryRuntimeTests(unittest.TestCase):
                 },
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(malformed.state))
 
         stale = self.session(73005)
@@ -299,14 +289,13 @@ class ScryRuntimeTests(unittest.TestCase):
         library = stale.state.players["A"].zones["library"]
         library[-1], library[-2] = library[-2], library[-1]
         before = authoritative_state_hash(stale.state)
-        rejected = stale.act(
+        rejected = scenario.rejected_action_without_message(self, stale.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"top": list(expected), "bottom": []},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(stale.state))
 
     def test_scry_more_than_library_uses_every_card(self):
@@ -317,14 +306,13 @@ class ScryRuntimeTests(unittest.TestCase):
             engine.move_card(object_id, "graveyard", log=False)
         expected = self.begin_scry(session, count=20)
         self.assertEqual(2, len(expected))
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"top": [], "bottom": list(reversed(expected))},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(
             list(reversed(expected)),
             [engine.state.cards[object_id].ref for object_id in library],
@@ -343,14 +331,13 @@ class ScryRuntimeTests(unittest.TestCase):
             packet = str(session.packet(f"pilot:{seat}", full=True))
             self.assertTrue(all(ref not in packet for ref in expected))
         self.assertEqual(["C"], session.state.pending_decision.actors)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:C",
             {
                 "action_id": "choose",
                 "cards": {"top": [expected[1]], "bottom": [expected[0], *expected[2:]]},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         for seat in "ABD":
             packet = str(session.packet(f"pilot:{seat}", full=True))
             self.assertTrue(all(ref not in packet for ref in expected))
@@ -368,11 +355,10 @@ class ScryRuntimeTests(unittest.TestCase):
         # The old two-card prefix still matches. The requested three-card window does not.
         self.assertEqual(looked, tuple(engine.state.cards[k].ref for k in reversed(library[-2:])))
         before = authoritative_state_hash(engine.state)
-        response = session.act("pilot:A", {
+        response = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
             "action_id": "choose",
             "cards": {"top": list(looked), "bottom": []},
         })
-        self.assertFalse(response.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
     def test_simultaneous_scry_projects_together_and_moves_after_apnap(self):
@@ -558,32 +544,28 @@ class ScryRuntimeTests(unittest.TestCase):
     def test_legacy_subset_response_preserves_historical_behavior(self):
         session = self.session(73008)
         expected = self.begin_scry(session, count=2)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "cards": [expected[0]]},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         library = session.state.players["A"].zones["library"]
         self.assertEqual(expected[0], session.state.cards[library[0]].ref)
         self.assertEqual(expected[1], session.state.cards[library[-1]].ref)
 
 
 class ExplicitControllerScryNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "explicit-controller-scry.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "classic-flash-cards.json",
-            fixtures / "attached-exile-activation-cards.json",
-            fixtures / "fixed-scry-controller-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Explicit controller Scry", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="explicit-controller-scry.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "classic-flash-cards.json",
+            "attached-exile-activation-cards.json",
+            "fixed-scry-controller-cards.json",
+        ),
+        deck_name="Explicit controller Scry",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def complete_private_scry(self, session, *, actor, decision):
         self.assertIsNotNone(decision)
@@ -604,8 +586,7 @@ class ExplicitControllerScryNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(session.act("pilot:D", choice).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         resumed = self.replay(session, load=True)
-        result = resumed.act(f"pilot:{actor}", choice)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, resumed.act, f"pilot:{actor}", choice)
         library = resumed.state.players[actor].zones["library"]
         self.assertEqual(expected[0], resumed.state.cards[library[0]].ref)
         self.assertEqual(expected[1], resumed.state.cards[library[-1]].ref)
@@ -623,8 +604,7 @@ class ExplicitControllerScryNativeTests(InheritedNativeFixture, unittest.TestCas
         for card in (aura, theft, flash):
             self.assert_closed(session, card)
         session.state.players["C"].mana_pool.update({"C": 8, "U": 4})
-        self.prepare(session, mana={"C": 7, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 7, "U": 2})
         self.cast(session, "A", aura, [attacker.ref])
         self.assertIsNone(self.resolve(session))
         self.cast(session, "C", theft, [aura.ref])

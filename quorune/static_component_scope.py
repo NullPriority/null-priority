@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict, record_from_dict as _value_record_from_dict
 
 """Typed parent/child scopes for shared layer-6 component applicability."""
 
@@ -45,28 +46,17 @@ class StaticComponentApplicabilitySpec:
         return bool(type(value) is int and (value==4 if self.kind=='controller_speed_equals' else value>=self.minimum))
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "kind": self.kind,
-            "designation": self.designation,
-            "minimum": self.minimum,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "StaticComponentApplicabilitySpec":
-        if not isinstance(value, Mapping) or set(value) != {
-            "kind",
-            "designation",
-            "minimum",
-        }:
-            raise AbilityFragmentError(
-                "Static component applicability uses a closed schema"
-            )
-        return cls(
-            kind=value["kind"],
-            designation=value["designation"],
-            minimum=value["minimum"],
+        return _value_record_from_dict(
+            cls, value, __class__,
+            mapping_type=Mapping,
+            shape_error='Static component applicability uses a closed schema',
+            error_type=AbilityFragmentError,
         )
 
 

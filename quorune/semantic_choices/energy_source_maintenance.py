@@ -20,6 +20,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 ENERGY_SOURCE_MAINTENANCE_CAPABILITY = "trigger.source.energy_maintenance"
@@ -178,26 +179,22 @@ def prepare(effect: Mapping[str, Any], context: SemanticChoiceContext) -> Semant
         raise SemanticChoiceError("Energy maintenance lost its trigger incarnation")
     source = _original_battlefield_source(effect, context.query)
     if source is None or source.controller != actor:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="The source is no longer controlled on the battlefield."),
+            reason="The source is no longer controlled on the battlefield.",
         )
     balance = context.query.player_counter(actor, "energy")
     if balance < amount:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            preparation_intents=_sacrifice_intents(effect, context.query),
-            auto_continue=AutoContinue(reason="Insufficient energy to maintain the source; sacrificing."),
+            intents=_sacrifice_intents(effect, context.query),
+            reason="Insufficient energy to maintain the source; sacrificing.",
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f"Pay {amount} energy to keep this enchantment, or decline to sacrifice it.",
-            choice=ScalarChoice("choice", ("pay", "decline")),
-            public_context=FrozenMap(
-                {"stack": context.stack_ref, "source": source.ref, "energy_cost": amount}
-            ),
+    return requested_preparation(
+        prompt=f"Pay {amount} energy to keep this enchantment, or decline to sacrifice it.",
+        choice=ScalarChoice("choice", ("pay", "decline")),
+        public_context=FrozenMap(
+            {"stack": context.stack_ref, "source": source.ref, "energy_cost": amount}
         ),
         continuation_effect=FrozenMap(effect),
     )
@@ -218,8 +215,8 @@ def complete(
         return SemanticChoiceCompletion(intents=_sacrifice_intents(effect, query))
     if query.player_counter(actor, "energy") < amount:
         raise SemanticChoiceError("Insufficient energy to pay the maintenance cost")
-    return SemanticChoiceCompletion(
-        intents=(PayEnergyIntent(actor, actor, amount, effect["_stack_label"]),)
+    return intent_completion(
+        intent=PayEnergyIntent(actor, actor, amount, effect["_stack_label"]),
     )
 
 

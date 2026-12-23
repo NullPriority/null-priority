@@ -1,4 +1,5 @@
 """Native counted loyalty usage, legacy markers, and Oath's live ceiling."""
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -35,10 +36,7 @@ class OathLoyaltyUsageTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_OATH_TEST_FIXTURE",
                                        ROOT/"tests/fixtures/oath-loyalty-usage-cards.json"))
         build_fixture_database([fixture],db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Loyalty usage", [DeckEntry(commander,1,"commander"),DeckEntry("Plains",30)],[commander])
+        native_fixture.finish_native_database(cls, db, deck_name='Loyalty usage')
 
     def act(self, game, seat, command, *, accepted=True):
         state = authoritative_state_hash(game.state)

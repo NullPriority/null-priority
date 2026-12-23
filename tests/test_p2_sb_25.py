@@ -20,6 +20,7 @@ Covers:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 import json
@@ -490,9 +491,7 @@ class P2Sb25XolatoyacEngineTests(InheritedNativeFixture, unittest.TestCase):
         target = self.add(game.engine, "Mountain", seat="C")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="private-bounce")
         self.add(game.engine, "Island", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"G": 1, "U": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"G": 1, "U": 1, "C": 4})
         self.cast(game, "A", source)
         self.assertEqual("semantic.target", self.resolve(game).kind)
         self.assertNotIn(bounce.ref, str(game.packet("pilot:A", full=True)))
@@ -515,8 +514,7 @@ class P2Sb25XolatoyacEngineTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Xolatoyac, the Smiling Flood", zone="hand")
         land = self.add(game.engine, "Mountain")
         bounce = self.add(game.engine, "Unsummon", zone="hand")
-        self.prepare(game, mana={"C": 4, "G": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "G": 1, "U": 2})
         self.cast(game, "A", source)
         self.target(game, "A", [land.ref])
         self.assertIsNone(self.resolve(game))
@@ -541,8 +539,7 @@ class P2Sb25XolatoyacEngineTests(InheritedNativeFixture, unittest.TestCase):
             card.tapped = True
         flooded.counters["flood"] = foreign.counters["flood"] = 1
         boosted.counters["+1/+1"] = 1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda g: g.state.step == "end_step" and bool(g.state.stack))
         self.assertIsNone(self.resolve(game))
         self.assertFalse(flooded.tapped)
@@ -558,8 +555,7 @@ class P2Sb25XolatoyacEngineTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Forest")
         protected = self.add(game.engine, "Mountain", seat="C")
         protected.temporary_keywords.append("Hexproof")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [protected.ref]}).ok)

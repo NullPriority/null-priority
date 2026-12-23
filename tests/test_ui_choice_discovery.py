@@ -3,7 +3,11 @@
 import unittest
 
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_choices.model import AutoContinue, ScalarChoice, SemanticChoiceRequest
+from quorune.semantic_choices.model import (
+    AutoContinue, ScalarChoice, SemanticChoiceRequest,
+    automatic_preparation as automatic_step,
+    requested_preparation as requested_step,
+)
 from scripts.ui_choice_discovery import discover, dispatch_gaps, grouped_index
 
 
@@ -40,7 +44,83 @@ class Unknown(SampleHandler):
         return self.forward_to_runtime()
 
 
+class ProtocolBranches(SampleHandler):
+    def prepare(self):
+        if self.optional:
+            return requested_step(prompt="Confirm?", choice=ScalarChoice("confirm", (True, False)),
+                                  continuation_effect={})
+        if self.count:
+            return requested_step(prompt="Choose", choice=ScalarChoice("count", value_type="integer"),
+                                  continuation_effect={})
+        return automatic_step(reason="Already resolved")
+
+
+class ProtocolInvalidChoice(SampleHandler):
+    def prepare(self):
+        return requested_step(prompt="Broken", choice=AutoContinue("Automatic"), continuation_effect={})
+
+
+class ProtocolInvalidArguments(SampleHandler):
+    def prepare(self):
+        return requested_step(prompt="Choose", choice=ScalarChoice("count", value_type="integer"))
+
+
+class ProtocolSpreadArguments(SampleHandler):
+    def prepare(self):
+        return requested_step(**self.options)
+
+
+class ShadowedAutomatic(SampleHandler):
+    def prepare(self, automatic_step):
+        return automatic_step(reason="This parameter is not the canonical factory")
+
+
 class StructuralDiscoveryTests(unittest.TestCase):
+    def test_protocol_producers_keep_each_call_site_and_do_not_execute_handlers(self):
+        summary = discover("example", ProtocolBranches(), {"boolean", "integer"})
+        self.assertEqual(summary["status"], "source_candidate")
+        self.assertEqual(len(summary["request_sites"]), 2)
+        self.assertEqual(len(summary["automatic_sites"]), 1)
+        for site in summary["request_sites"] + summary["automatic_sites"]:
+            self.assertIn("#ProtocolBranches.prepare:", site)
+        self.assertEqual(summary["response_keys_read"], ["confirm", "count"])
+        self.assertEqual({field["control"] for variant in summary["variants"]
+                          for field in variant["candidate_fields"]}, {"boolean", "integer"})
+
+    def test_protocol_contract_errors_remain_visible(self):
+        for handler, warning in ((ProtocolInvalidChoice(), "AutoContinue has no choice_schema"),
+                                 (ProtocolInvalidArguments(), "continuation_effect"),
+                                 (ProtocolSpreadArguments(), "dynamic preparation arguments")):
+            with self.subTest(handler=type(handler).__name__):
+                summary = discover("example", handler, {"integer"})
+                self.assertEqual(summary["status"], "contract_review")
+                self.assertIn(warning, " ".join(summary["contract_warnings"]))
+        shadowed = discover("example", ShadowedAutomatic(), {})
+        self.assertEqual(shadowed["status"], "unclassified")
+        self.assertEqual(shadowed["automatic_sites"], [])
+
+    def test_literal_model_defaults_remain_visible_after_default_elision(self):
+        import ast
+        from scripts.ui_choice_discovery import describe
+
+        def variant(extra):
+            call = ast.parse("ObjectChoice('card', ('A', 'B'), ('hand',)" + extra + ")", mode="eval").body
+            return describe("example", call, "ObjectChoice", {"ref"}, None)
+
+        explicit = variant(", minimum=1, maximum=1, optional=False, visibility='public'")
+        omitted = variant("")
+        self.assertEqual(explicit, omitted)
+        self.assertEqual(omitted["facets"]["minimum"], "1")
+        self.assertEqual(omitted["facets"]["visibility"], "'public'")
+        self.assertNotIn("schema_extras", omitted["facets"])
+
+    def test_forwarded_source_imports_keep_protocol_request_evidence(self):
+        operation = "apply_if_public_condition"
+        handler = default_semantic_choice_registry().handler_for_operation(operation)
+        summary = discover(operation, handler, {"select", "boolean"})
+        self.assertTrue(summary["request_sites"])
+        self.assertNotIn("request_not_traced", summary["review"])
+
     def test_decisions_include_supplements_and_early_return_routes(self):
         from pathlib import Path
         from scripts.ui_decision_routes import inventory

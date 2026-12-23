@@ -1,4 +1,5 @@
 """Pinned CR 603.4 contracts for live subtype creature token absence."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -124,8 +125,7 @@ class UpkeepCreatureTokenAbsenceNativeTests(InheritedNativeFixture, unittest.Tes
         ], ['Sliver Hivelord'])
 
     def resolved_rescuer(self, session, source):
-        self.prepare(session, mana={'C': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'G': 1})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield', session.state.cards[source.object_id].zone)

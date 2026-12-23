@@ -50,6 +50,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_value(response: Any, field_name: str) -> str:
@@ -115,7 +116,6 @@ class PurphorosInterventionChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -145,20 +145,16 @@ class PurphorosInterventionChoiceHandler:
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
 
         if mode == PURPHOROS_MODE_TOKEN:
-            return SemanticChoiceCompletion(
-                intents=(
-                    PurphorosInterventionTokenIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        x_value=x_val,
-                        turn_sequence=turn_seq,
-                    ),
+            return intent_completion(
+                intent=PurphorosInterventionTokenIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    x_value=x_val,
+                    turn_sequence=turn_seq,
                 ),
-                prepend_effects=(),
             )
 
         return SemanticChoiceCompletion(
-            intents=(),
             prepend_effects=(
                 FrozenMap(
                     {
@@ -192,10 +188,8 @@ class PurphorosInterventionTargetChoiceHandler:
         x_val = resolve_purphoros_x(item, effect)
         legal_refs = legal_purphoros_damage_targets(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
         request = SemanticChoiceRequest(
             prompt=f"{PURPHOROS_NAME}: Choose target creature or planeswalker ({x_val * 2} damage).",
@@ -203,7 +197,6 @@ class PurphorosInterventionTargetChoiceHandler:
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -219,7 +212,6 @@ class PurphorosInterventionTargetChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -246,16 +238,13 @@ class PurphorosInterventionTargetChoiceHandler:
         controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         x_val = resolve_purphoros_x(item, effect)
-        return SemanticChoiceCompletion(
-            intents=(
-                PurphorosInterventionDamageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    x_value=x_val,
-                ),
+        return intent_completion(
+            intent=PurphorosInterventionDamageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                x_value=x_val,
             ),
-            prepend_effects=(),
         )
 
 
@@ -287,10 +276,8 @@ class SteerClearChoiceHandler:
 
         legal_refs = legal_steer_clear_targets(host_or_query)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -299,7 +286,6 @@ class SteerClearChoiceHandler:
                 field_name="target_ref",
                 zones=("battlefield",),
                 legal_refs=legal_refs,
-                minimum=1,
                 maximum=min(1, len(legal_refs)),
             ),
             public_context=FrozenMap(
@@ -314,7 +300,6 @@ class SteerClearChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -349,16 +334,13 @@ class SteerClearChoiceHandler:
             else:
                 controlled_mount = snapshot_steer_clear_cast(host_or_query, controller)
 
-        return SemanticChoiceCompletion(
-            intents=(
-                SteerClearDamageIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    controlled_mount_as_cast=controlled_mount,
-                ),
+        return intent_completion(
+            intent=SteerClearDamageIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                controlled_mount_as_cast=controlled_mount,
             ),
-            prepend_effects=(),
         )
 
 

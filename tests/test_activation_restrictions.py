@@ -6,7 +6,9 @@ import unittest
 from unittest import mock
 
 from test_linked_abilities import move_choosing_entry_name
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardRecord
 from quorune.compiler.activation_restriction_templates import (
@@ -45,26 +47,15 @@ def _permanent(
     name: str = "Activation Restriction Fixture",
     faces: tuple[dict[str, object], ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{1}",
         mana_value=1.0,
         type_line="Artifact",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
         layout="transform" if faces else "normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
         faces=faces,
-        raw={},
     )
 
 
@@ -340,14 +331,7 @@ class StaticActivationRestrictionRuntimeTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, owner: str, name: str):

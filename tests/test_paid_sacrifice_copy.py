@@ -1,4 +1,5 @@
 """Native cast-linked copies count only the actually sacrificed creatures."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import StateInvariantError
@@ -27,19 +29,16 @@ from scripts.update_capability_evidence import build_index
 
 
 class PaidSacrificeCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "paid-sacrifice-copy.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/paid-sacrifice-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid sacrifice copy", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="paid-sacrifice-copy.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "paid-sacrifice-copy-cards.json",
+        ),
+        deck_name="Paid sacrifice copy",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_closed_price_and_required_authority(self):
         source = self.db.lookup("Plumb the Forbidden")
@@ -78,13 +77,11 @@ class PaidSacrificeCopyTests(InheritedNativeFixture, unittest.TestCase):
     def test_unpaid_cast_has_no_trigger_and_resolves_one_body(self):
         game, spell = self.game(6051601)
         self.add(game.engine, "Grizzly Bears", ref="available-unpaid-creature")
-        self.prepare(game, mana={"B": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1, "C": 1})
         hand_before = len(game.state.players["A"].zones["hand"])
         action = self.action(game, "A", spell)
         self.assertTrue(any("+creature-sacrifice-copy:1" in item["id"] for item in action["cost_options"]))
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(["spell"], [item.kind for item in game.state.stack])
         self.settle(game)
         self.assertEqual(hand_before, len(game.state.players["A"].zones["hand"]))
@@ -109,8 +106,7 @@ class PaidSacrificeCopyTests(InheritedNativeFixture, unittest.TestCase):
                     seat: [self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"avatar-{seat}-{i}") for i in range(2)]
                     for seat in "BC"
                 } if previous_casts else {}
-                self.prepare(game, mana={"C": colorless, "B": 1, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": colorless, "B": 1, "R": 1})
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action, option = next(
                     (row, choice) for row in actions if row.get("card") == spell.ref
@@ -141,8 +137,7 @@ class PaidSacrificeCopyTests(InheritedNativeFixture, unittest.TestCase):
                     chosen = game.act("pilot:" + seat, {"action_id": "choose", "cards": [bodies[0].ref]})
                     self.assertTrue(chosen.ok, chosen.summary)
                 self.until(game, lambda s: s.state.pending_decision.kind == "state.commander_zone")
-                returned = game.act("pilot:A", {"action_id": "command"})
-                self.assertTrue(returned.ok, returned.summary)
+                returned = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "command"})
                 self.assertEqual("command", game.state.cards[spell.object_id].zone)
                 self.settle(game)
                 for sacrificed, kept in opponents.values():
@@ -217,8 +212,7 @@ class PaidSacrificeCopyTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(game.state))
         before_hand = set(game.state.players["A"].zones["hand"])
         paid_ids = [paid_ability.logical_object_id, creature.logical_object_id]
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[paid_ability.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[creature.object_id].zone)
         self.order_triggers(game)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Typed CR 702.184 Station activation and resolution references."""
 
@@ -60,11 +61,7 @@ class OrdinaryStationAbilitySpec:
             raise StationAbilityError("Station oracle_line must be nonempty")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "ability_id": self.ability_id,
-            "line_index": self.line_index,
-            "oracle_line": self.oracle_line,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(

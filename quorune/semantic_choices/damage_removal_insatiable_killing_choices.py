@@ -38,6 +38,7 @@ from ..semantic_runtime.damage_removal_insatiable_killing_runtime import (
     legal_controlled_foods,
     legal_killing_glare_targets,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -47,6 +48,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -94,19 +96,16 @@ class InsatiableAppetiteTargetChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_target_creature"),
+            return automatic_preparation(
+                reason="no_legal_target_creature",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{INSATIABLE_APPETITE_NAME}: Choose target creature.",
             choice=ObjectChoice(
                 field_name="target_creature_ref",
                 legal_refs=creatures,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -116,10 +115,6 @@ class InsatiableAppetiteTargetChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -167,14 +162,13 @@ class InsatiableAppetiteFoodChoiceHandler:
         target_ref = str(effect.get("target_creature_ref") or "")
         target = _card_by_object_id_or_ref(host_or_query, target_ref)
         if not _is_legal_battlefield_creature(host_or_query, target):
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="target_creature_no_longer_legal"),
+            return automatic_preparation(
+                reason="target_creature_no_longer_legal",
                 continuation_effect=None,
             )
         foods = legal_controlled_foods(host_or_query, controller)
         legal_values = (INSATIABLE_APPETITE_DECLINE, *foods)
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{INSATIABLE_APPETITE_NAME}: You may sacrifice a Food (+5/+5 instead of +3/+3).",
             choice=ScalarChoice(
                 field_name="food_ref",
@@ -191,10 +185,6 @@ class InsatiableAppetiteFoodChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -210,30 +200,26 @@ class InsatiableAppetiteFoodChoiceHandler:
         raw_choice = _extract_single_ref(response, "food_ref")
         turn_seq = _current_turn_sequence(host_or_query)
         if raw_choice == INSATIABLE_APPETITE_DECLINE or raw_choice == "":
-            return SemanticChoiceCompletion(
-                intents=(
-                    InsatiableAppetiteIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_creature_ref=target_ref,
-                        food_ref="",
-                        turn_sequence=turn_seq,
-                    ),
-                )
+            return intent_completion(
+                intent=InsatiableAppetiteIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_creature_ref=target_ref,
+                    food_ref="",
+                    turn_sequence=turn_seq,
+                ),
             )
         legal = set(legal_controlled_foods(host_or_query, controller))
         if raw_choice not in legal:
             raise SemanticChoiceError(f"Illegal Food choice for Insatiable Appetite: {raw_choice}")
-        return SemanticChoiceCompletion(
-            intents=(
-                InsatiableAppetiteIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_creature_ref=target_ref,
-                    food_ref=raw_choice,
-                    turn_sequence=turn_seq,
-                ),
-            )
+        return intent_completion(
+            intent=InsatiableAppetiteIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_creature_ref=target_ref,
+                food_ref=raw_choice,
+                turn_sequence=turn_seq,
+            ),
         )
 
 
@@ -257,19 +243,16 @@ class KillingGlareChoiceHandler:
         x_value = extract_x_value(item, effect)
         targets = legal_killing_glare_targets(host_or_query, x_value)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_creature_with_power_le_x"),
+            return automatic_preparation(
+                reason="no_legal_creature_with_power_le_x",
                 continuation_effect=None,
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{KILLING_GLARE_NAME}: Choose target creature with power {x_value} or less.",
             choice=ObjectChoice(
                 field_name="target_creature_ref",
                 legal_refs=targets,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -280,10 +263,6 @@ class KillingGlareChoiceHandler:
                     "x_value": x_value,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -303,15 +282,13 @@ class KillingGlareChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target creature for Killing Glare (X={x_value}): {target_ref}"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                KillingGlareIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_creature_ref=target_ref,
-                    x_value=x_value,
-                ),
-            )
+        return intent_completion(
+            intent=KillingGlareIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_creature_ref=target_ref,
+                x_value=x_value,
+            ),
         )
 
 

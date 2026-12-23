@@ -45,6 +45,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _MANA_KEYS = ("GENERIC", "W", "U", "B", "R", "G", "C")
@@ -181,13 +182,15 @@ def _declined_counter_payment(
             "op": "counter_stack_target", "stack": target,
             COUNTER_DESTINATION_FIELD: effect[COUNTER_DESTINATION_FIELD],
         }),))
-    return SemanticChoiceCompletion(intents=(CounterStackIntent(
-        actor=actor,
-        stack_ref=target,
-        reason=label,
-        countered_by=effect["_countering_controller"] if version == 2 else actor,
-        source_controller=source_controller,
-    ),))
+    return intent_completion(
+        intent=CounterStackIntent(
+            actor=actor,
+            stack_ref=target,
+            reason=label,
+            countered_by=effect["_countering_controller"] if version == 2 else actor,
+            source_controller=source_controller,
+        ),
+    )
 
 
 def _validate_optional_effect_payment(
@@ -261,21 +264,19 @@ def _declined_pay_or_sacrifice(
     )
     if source is None or source.controller != actor:
         return SemanticChoiceCompletion()
-    return SemanticChoiceCompletion(
-        intents=(
-            ZoneMoveIntent(
-                actor=actor,
-                object_ref=source_ref,
-                expected_zones=("battlefield",),
-                destination="graveyard",
-                reason=(
-                    "cumulative upkeep not paid"
-                    if mode in _CUMULATIVE_MODES
-                    else "Echo not paid"
-                ),
-                controlled_only=True,
+    return intent_completion(
+        intent=ZoneMoveIntent(
+            actor=actor,
+            object_ref=source_ref,
+            expected_zones=("battlefield",),
+            destination="graveyard",
+            reason=(
+                "cumulative upkeep not paid"
+                if mode in _CUMULATIVE_MODES
+                else "Echo not paid"
             ),
-        )
+            controlled_only=True,
+        ),
     )
 
 
@@ -403,14 +404,11 @@ class OptionalPaymentHandler:
             context.source_logical_object_id,
         )
         if source is None:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason=(
-                        "fixed-life cumulative-upkeep intervening condition "
-                        "is false"
-                    )
+                reason=(
+                    "fixed-life cumulative-upkeep intervening condition "
+                    "is false"
                 ),
             )
         if stage is None:
@@ -433,25 +431,23 @@ class OptionalPaymentHandler:
                 "_stack_label": context.stack_label,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Pay {life_cost} life for cumulative upkeep or sacrifice "
-                    f"{source.printed_name}."
-                ),
-                choice=ScalarChoice(
-                    field_name="pay",
-                    legal_values=(True, False) if payable else (False,),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "life_cost": life_cost,
-                        "age_counters": age,
-                        "payable": payable,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"Pay {life_cost} life for cumulative upkeep or sacrifice "
+                f"{source.printed_name}."
+            ),
+            choice=ScalarChoice(
+                field_name="pay",
+                legal_values=(True, False) if payable else (False,),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "life_cost": life_cost,
+                    "age_counters": age,
+                    "payable": payable,
+                }
             ),
             continuation_effect=continuation_effect,
         )
@@ -494,13 +490,10 @@ class OptionalPaymentHandler:
                 context.query, source_ref, context.source_logical_object_id
             )
             if source is None:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue(
-                        reason=(
-                            "cumulative-upkeep intervening condition is false"
-                        )
+                    reason=(
+                        "cumulative-upkeep intervening condition is false"
                     ),
                 )
             if stage is None:
@@ -557,21 +550,18 @@ class OptionalPaymentHandler:
             )
         else:
             prompt = self.prompt
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    prompt
-                    if self.mode in {"cumulative", "echo"}
-                    else self.prompt
-                ),
-                choice=ScalarChoice(
-                    field_name="pay",
-                    legal_values=(True, False) if payable else (False,),
-                ),
-                public_context=FrozenMap(public),
+        return requested_preparation(
+            prompt=(
+                prompt
+                if self.mode in {"cumulative", "echo"}
+                else self.prompt
             ),
+            choice=ScalarChoice(
+                field_name="pay",
+                legal_values=(True, False) if payable else (False,),
+            ),
+            public_context=FrozenMap(public),
             continuation_effect=continuation_effect,
-            preparation_intents=(),
         )
 
     def _complete_cumulative_life(
@@ -599,15 +589,13 @@ class OptionalPaymentHandler:
                 query,
                 source_ref,
             )
-            return SemanticChoiceCompletion(
-                intents=(
-                    PayLifeIntent(
-                        actor=actor,
-                        player=actor,
-                        amount=life_payment,
-                        reason=str(effect["_stack_label"]),
-                    ),
-                )
+            return intent_completion(
+                intent=PayLifeIntent(
+                    actor=actor,
+                    player=actor,
+                    amount=life_payment,
+                    reason=str(effect["_stack_label"]),
+                ),
             )
         return _declined_pay_or_sacrifice(
             self.mode,
@@ -675,19 +663,17 @@ class OptionalPaymentHandler:
                 )
             else:
                 details["stack"] = continuation.stack_ref
-            completion = SemanticChoiceCompletion(
-                intents=(
-                    PayManaCostIntent(
-                        actor=actor,
-                        player=actor,
-                        requirements=FrozenMap(requirements),
-                        reason=label,
-                        event_code=event_code,
-                        message=message,
-                        details=FrozenMap(details),
-                        changed_object_ref=source_ref,
-                    ),
-                )
+            completion = intent_completion(
+                intent=PayManaCostIntent(
+                    actor=actor,
+                    player=actor,
+                    requirements=FrozenMap(requirements),
+                    reason=label,
+                    event_code=event_code,
+                    message=message,
+                    details=FrozenMap(details),
+                    changed_object_ref=source_ref,
+                ),
             )
             if self.mode == "effect":
                 _player, paid_effects = _validated_paid_effects(
@@ -719,14 +705,12 @@ class OptionalPaymentHandler:
                 query,
             )
         if self.mode == "pact":
-            return SemanticChoiceCompletion(
-                intents=(
-                    EliminatePlayersIntent(
-                        actor=actor,
-                        players=(actor,),
-                        reason="failed to pay Pact of Negation",
-                    ),
-                )
+            return intent_completion(
+                intent=EliminatePlayersIntent(
+                    actor=actor,
+                    players=(actor,),
+                    reason="failed to pay Pact of Negation",
+                ),
             )
         beneficiary = str(effect.get("beneficiary") or "")
         if beneficiary not in query.active_seats:
@@ -760,9 +744,9 @@ class OptionalPaymentHandler:
 
 
 def _echo_source_unavailable(effect):
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue(reason="Echo source is no longer the same permanent"),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason="Echo source is no longer the same permanent",
     )
 
 
@@ -908,12 +892,9 @@ class WardPaymentChoiceHandler:
         spec = self._validate_effect(effect, context)
         target = str(effect["stack"])
         if context.query.stack_object(target) is None:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="Ward target is no longer on the stack"
-                ),
+                reason="Ward target is no longer on the stack",
             )
         if spec.waterbend_cost is not None:
             from .ward_waterbend import prepare_ward_waterbend
@@ -1000,7 +981,6 @@ class WardPaymentChoiceHandler:
                     minimum=0,
                     maximum=len(rows),
                     optional=True,
-                    visibility="public",
                     owner_relation="actor",
                     schema_extras=FrozenMap(
                         {
@@ -1071,7 +1051,6 @@ class WardPaymentChoiceHandler:
                     legal_refs=tuple(row.ref for row in rows),
                     zones=("hand",),
                     minimum=0,
-                    maximum=1,
                     optional=True,
                     visibility="actor_private",
                     owner_relation="actor",
@@ -1142,7 +1121,6 @@ class WardPaymentChoiceHandler:
                     legal_refs=tuple(row.ref for row in rows),
                     zones=("hand",),
                     minimum=0,
-                    maximum=1,
                     optional=True,
                     visibility="actor_private",
                     owner_relation="actor",
@@ -1180,12 +1158,10 @@ class WardPaymentChoiceHandler:
                     if spec.discard_types_any
                     else "The discard-one Ward cost cannot be paid."
                 )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt,
-                choice=choice,
-                public_context=FrozenMap(public),
-            ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=choice,
+            public_context=FrozenMap(public),
             continuation_effect=FrozenMap(continuation),
         )
 
@@ -1201,16 +1177,14 @@ class WardPaymentChoiceHandler:
         target = str(effect.get("stack") or "")
         if query.stack_object(target) is None:
             return SemanticChoiceCompletion()
-        return SemanticChoiceCompletion(
-            intents=(
-                CounterStackIntent(
-                    actor=actor,
-                    stack_ref=target,
-                    reason=label,
-                    countered_by=actor,
-                    source_controller=source_controller,
-                ),
-            )
+        return intent_completion(
+            intent=CounterStackIntent(
+                actor=actor,
+                stack_ref=target,
+                reason=label,
+                countered_by=actor,
+                source_controller=source_controller,
+            ),
         )
 
     def complete(
@@ -1292,15 +1266,13 @@ class WardPaymentChoiceHandler:
             if pay and query.player_life_for_payment(actor) < amount:
                 raise SemanticChoiceError("The Ward life cost is no longer payable")
             if pay:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        PayLifeIntent(
-                            actor=actor,
-                            player=actor,
-                            amount=amount,
-                            reason=label,
-                        ),
-                    )
+                return intent_completion(
+                    intent=PayLifeIntent(
+                        actor=actor,
+                        player=actor,
+                        amount=amount,
+                        reason=label,
+                    ),
                 )
             return self._counter_completion(
                 effect, actor=actor, source_controller=continuation.semantic_frame.controller,
@@ -1338,31 +1310,27 @@ class WardPaymentChoiceHandler:
                 total_mv += card.mana_value
             if total_mv < amount:
                 raise SemanticChoiceError("Selected collect-evidence cards do not meet the required mana value")
-            return SemanticChoiceCompletion(
-                intents=(
-                    MoveObjectsSimultaneouslyIntent(
-                        actor=actor,
-                        object_refs=selected,
-                        expected_zones=("graveyard",),
-                        destination="exile",
-                        reason=label,
-                        owned_only=True,
-                    ),
-                )
+            return intent_completion(
+                intent=MoveObjectsSimultaneouslyIntent(
+                    actor=actor,
+                    object_refs=selected,
+                    expected_zones=("graveyard",),
+                    destination="exile",
+                    reason=label,
+                    owned_only=True,
+                ),
             )
         if spec.poison_counters is not None:
             pay = _payment_choice(response)
             if pay:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        PlacePlayerCountersIntent(
-                            actor=actor,
-                            player_ids=(actor,),
-                            counter_name="poison",
-                            amount=spec.poison_counters,
-                            reason=label,
-                        ),
-                    )
+                return intent_completion(
+                    intent=PlacePlayerCountersIntent(
+                        actor=actor,
+                        player_ids=(actor,),
+                        counter_name="poison",
+                        amount=spec.poison_counters,
+                        reason=label,
+                    ),
                 )
             return self._counter_completion(
                 effect, actor=actor, source_controller=continuation.semantic_frame.controller,
@@ -1393,18 +1361,16 @@ class WardPaymentChoiceHandler:
                 )
                 if not query.cost_is_affordable(actor, requirements):
                     raise SemanticChoiceError("The Ward mana cost is no longer payable")
-                return SemanticChoiceCompletion(
-                    intents=(
-                        PayManaCostIntent(
-                            actor=actor,
-                            player=actor,
-                            requirements=FrozenMap(requirements),
-                            reason=label,
-                            event_code="ward.paid",
-                            message=f"{actor} paid Ward for {target}.",
-                            details=FrozenMap({"cost": requirements, "stack": target}),
-                        ),
-                    )
+                return intent_completion(
+                    intent=PayManaCostIntent(
+                        actor=actor,
+                        player=actor,
+                        requirements=FrozenMap(requirements),
+                        reason=label,
+                        event_code="ward.paid",
+                        message=f"{actor} paid Ward for {target}.",
+                        details=FrozenMap({"cost": requirements, "stack": target}),
+                    ),
                 )
             if not selected:
                 return self._counter_completion(
@@ -1420,19 +1386,17 @@ class WardPaymentChoiceHandler:
             card = query.object(selected[0], zones=("hand",))
             if card is None or card.owner != actor or card.logical_object_id != legal[selected[0]]:
                 raise SemanticChoiceError("The Ward discard card is no longer payable")
-            return SemanticChoiceCompletion(
-                intents=(
-                    MoveObjectsSimultaneouslyIntent(
-                        actor=actor,
-                        object_refs=selected,
-                        expected_zones=("hand",),
-                        destination="graveyard",
-                        reason=label,
-                        transition_kind=ZoneTransitionKind.DISCARD,
-                        owned_only=True,
-                        discard_effect_origin=getattr(query, "discard_effect_origin", None),
-                    ),
-                )
+            return intent_completion(
+                intent=MoveObjectsSimultaneouslyIntent(
+                    actor=actor,
+                    object_refs=selected,
+                    expected_zones=("hand",),
+                    destination="graveyard",
+                    reason=label,
+                    transition_kind=ZoneTransitionKind.DISCARD,
+                    owned_only=True,
+                    discard_effect_origin=getattr(query, "discard_effect_origin", None),
+                ),
             )
         if spec.discard_random:
             if "cards" in response:
@@ -1446,16 +1410,14 @@ class WardPaymentChoiceHandler:
             rows = query.objects(zones=("hand",), owner=actor)
             if not rows:
                 raise SemanticChoiceError("The random-discard Ward cost is no longer payable")
-            return SemanticChoiceCompletion(
-                intents=(
-                    RandomDiscardIntent(
-                        actor=actor,
-                        players=(actor,),
-                        count=1,
-                        randomization_key=f"ward:{continuation.stack_ref or target}:{actor}",
-                        reason=label,
-                    ),
-                )
+            return intent_completion(
+                intent=RandomDiscardIntent(
+                    actor=actor,
+                    players=(actor,),
+                    count=1,
+                    randomization_key=f"ward:{continuation.stack_ref or target}:{actor}",
+                    reason=label,
+                ),
             )
         selected = tuple(str(value) for value in response.get("cards", ()))
         if len(selected) > 1 or len(selected) != len(set(selected)):
@@ -1481,19 +1443,17 @@ class WardPaymentChoiceHandler:
             or (spec.discard_types_any and set(spec.discard_types_any).isdisjoint(card.types))
         ):
             raise SemanticChoiceError("The Ward discard card is no longer payable")
-        return SemanticChoiceCompletion(
-            intents=(
-                MoveObjectsSimultaneouslyIntent(
-                    actor=actor,
-                    object_refs=selected,
-                    expected_zones=("hand",),
-                    destination="graveyard",
-                    reason=label,
-                    transition_kind=ZoneTransitionKind.DISCARD,
-                    owned_only=True,
-                    discard_effect_origin=getattr(query, "discard_effect_origin", None),
-                ),
-            )
+        return intent_completion(
+            intent=MoveObjectsSimultaneouslyIntent(
+                actor=actor,
+                object_refs=selected,
+                expected_zones=("hand",),
+                destination="graveyard",
+                reason=label,
+                transition_kind=ZoneTransitionKind.DISCARD,
+                owned_only=True,
+                discard_effect_origin=getattr(query, "discard_effect_origin", None),
+            ),
         )
 
 

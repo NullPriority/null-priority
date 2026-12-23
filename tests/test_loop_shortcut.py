@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -83,8 +84,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
 
     def pass_table(self):
         game = self.session(330_921_023)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         return game
 
     def test_pass_plan_requires_common_meaning_and_final_vote(self):
@@ -276,19 +276,16 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         ping = next(row for row in _actions(game, "A") if row.get("source") == ballista.ref
                     and (row.get("cost_summary") or {}).get("remove_source_counter"))
         group = ping["target_schema"]["groups"][0]["id"]
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": ping["id"], "choices": {"targets": {group: ["B"]}},
         })
-        self.assertTrue(result.ok, result.summary)
         sacrifice = next(row for row in _actions(game, "A") if row.get("source") == feeder.ref
                          and (row.get("cost_summary") or {}).get("choose_cost"))
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": sacrifice["id"], "choices": {"cost_cards": [ballista.ref]},
         })
-        self.assertTrue(result.ok, result.summary)
         while game.state.stack:
-            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
 
     def demonstrated_deferred_damage_loop(self, *, target_life=160, queue_damage=False, holds=None, two_counters=False):
         game = self.session(330921025)
@@ -839,18 +836,15 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Island", seat="B", ref="first-island")
             self.add(game.engine, "Island", seat="B", ref="second-island")
             counter = self.add(game.engine, "Counterspell", seat="B", zone="hand", ref="answer")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         for _ in range(2):
             sacrifice, = (row for row in _actions(game, "A") if row.get("source") == altar.ref)
-            result = game.act("pilot:A", {
+            result = scenario.accepted_action(self, game.act, "pilot:A", {
                 "action_id": sacrifice["id"], "cost_cards": [crawler.ref], "mana_output": {"B": 1},
             })
-            self.assertTrue(result.ok, result.summary)
             cast, = (row for row in _actions(game, "A") if row.get("card") == crawler.ref and row["action"] == "cast")
-            result = game.act("pilot:A", {"action_id": cast["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": cast["id"], "pay": "auto"})
             self.assertIsNone(self.resolve(game))
         return game, crawler, counter
 
@@ -1096,8 +1090,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
                 else:
                     self.assertEqual("offer_soulbond_pair", ctx.get("operation"))
                     response = {"action_id": "choose", "cards": [drake.ref]}
-                result = game.act(f"pilot:{actor}", response)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, f"pilot:{actor}", response)
 
         cast, = (offer for offer in _actions(game, "A") if offer.get("card") == navigator.ref)
         self.assertTrue(game.act("pilot:A", {"action_id": cast["id"], "pay": "auto"}).ok)
@@ -1318,10 +1311,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(1674503)
         monolith = self.add(game.engine, "Basalt Monolith")
         monument = self.add(game.engine, "Forsaken Monument")
-        self.assert_closed(game, monolith)
-        self.assert_closed(game, monument)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, monolith, monument)
 
         for _ in range(2):
             for mana_ability in (True, False):
@@ -1432,9 +1422,8 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
                 before = game.state.transaction_snapshot()
                 activation = next(row for row in _actions(game, "A") if row.get("source") == maker.ref)
                 target_group, = activation["target_schema"]["groups"]
-                result = game.act("pilot:A", {"action_id": activation["id"],
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation["id"],
                                                "targets": {target_group["id"]: [pestermite.ref]}})
-                self.assertTrue(result.ok, result.summary)
                 target = self.resolve(game)
                 if entry_ping and target.kind == "trigger.order":
                     offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
@@ -1623,8 +1612,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         chapter, = game.engine.semantics.programs_for_oracle(saga.oracle_id, event="saga.chapter.1")
         saga.counters["lore"] = 1
         saga.annotations["granted_ability_fragments"] = [thaw_value(chapter.effects[0]["fragment"])]
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         for _ in range(2):
             self.play_resolved_damage_repeat(game, feeder, ballista)
         owner = LoopShortcut()
@@ -1697,8 +1685,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.change_control(island.object_id, "B", reason="Borrow an opponent's mana source")
         answer = self.add(game.engine, "Stifle", zone="hand", seat="C", ref="private-answer")
         game.state.players["B"].life = 3
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         for _ in range(2):
             self.play_resolved_damage_repeat(game, feeder, moving)
         owner = LoopShortcut()
@@ -1723,9 +1710,8 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("triggered_ability", game.state.stack[-1].kind)
         self.assertIn(interruption.action_id, {row["id"] for row in _actions(game, "C")})
         self.assertNotIn(answer.ref, json.dumps(game.packet("spectator", full=True)))
-        result = game.act("pilot:C", {"action_id": interruption.action_id,
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": interruption.action_id,
                                       "targets": [game.state.stack[-1].ref], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[moving.object_id].zone)
         self.assertEqual(39, game.state.players["D"].life)

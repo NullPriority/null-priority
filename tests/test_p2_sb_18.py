@@ -20,6 +20,7 @@ Covers:
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -303,8 +304,7 @@ class P2Sb18Vault112Tests(unittest.TestCase):
         dec = session.state.pending_decision
         self.assertIsNotNone(dec)
         self.assertEqual(dec.kind, "semantic.choice")
-        res = session.act("pilot:A", {"action_id": "choose", "amount": 0})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "amount": 0})
         self.assertEqual(session.engine.state.players["A"].energy, 3)
         self.assertEqual(session.engine.state.players["A"].zones["library"], lib_before)
         self.assertEqual(session.engine.state.players["A"].zones["exile"], [])
@@ -324,8 +324,7 @@ class P2Sb18Vault112Tests(unittest.TestCase):
         for _ in range(3):
             _attach_card(eng, bears, "A", "library", to_top=True)
         self._trigger_ch3(session, energy=2)
-        res = session.act("pilot:A", {"action_id": "choose", "amount": 2})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "amount": 2})
         self.assertEqual(eng.state.players["A"].energy, 0)
         self.assertEqual(len(eng.state.players["A"].zones["exile"]), 2)
         dec = session.state.pending_decision
@@ -351,8 +350,7 @@ class P2Sb18Vault112Tests(unittest.TestCase):
         _attach_card(eng, plains, "A", "library", to_top=True)
         bf_before = len([c for c in eng.state.cards.values() if c.zone == "battlefield" and c.controller == "A"])
         self._trigger_ch3(session, energy=1)
-        res = session.act("pilot:A", {"action_id": "choose", "amount": 1})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "amount": 1})
         dec = session.state.pending_decision
         self.assertIsNotNone(dec)
         opts = dec.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["cast_options"]
@@ -370,10 +368,8 @@ class P2Sb18Vault112Tests(unittest.TestCase):
         _clear_library(eng, "A")
         _attach_card(eng, plains, "A", "library", to_top=True)
         self._trigger_ch3(session, energy=1)
-        res1 = session.act("pilot:A", {"action_id": "choose", "amount": 1})
-        self.assertTrue(res1.ok, res1.summary)
-        res2 = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(res2.ok, res2.summary)
+        res1 = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "amount": 1})
+        res2 = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual(len(eng.state.players["A"].zones["exile"]), 1)
 
     def test_vault112_ch3_pays_energy_shuffles_exile_public_only(self) -> None:
@@ -470,8 +466,7 @@ class P2Sb18Vault11Tests(unittest.TestCase):
         dec = session.state.pending_decision
         self.assertIsNotNone(dec)
         self.assertTrue(dec.simultaneous)
-        res_a = session.act("pilot:A", {"action_id": "choose", "creature": [bear.ref]})
-        self.assertTrue(res_a.ok, res_a.summary)
+        res_a = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "creature": [bear.ref]})
         proj = StateProjector(eng.card_db, eng.state)
         packet_b = proj.packet("pilot:B", ProjectionCursor(), force_full=True)
         self.assertNotIn(bear.ref, json.dumps(packet_b.get("events", [])))
@@ -487,8 +482,7 @@ class P2Sb18Vault11Tests(unittest.TestCase):
         self.assertTrue(session.act("pilot:A", {"action_id": "choose", "creature": [c1.ref]}).ok)
         self.assertTrue(session.act("pilot:B", {"action_id": "choose", "creature": [c1.ref]}).ok)
         self.assertTrue(session.act("pilot:C", {"action_id": "choose", "creature": [c2.ref]}).ok)
-        res_d = session.act("pilot:D", {"action_id": "choose", "creature": [c2.ref]})
-        self.assertTrue(res_d.ok, res_d.summary)
+        res_d = scenario.accepted_action(self, session.act, "pilot:D", {"action_id": "choose", "creature": [c2.ref]})
         _resolve_until_choice_or_idle(session)
         self.assertEqual(eng.state.cards[c1.object_id].zone, "graveyard")
         self.assertEqual(eng.state.cards[c2.object_id].zone, "graveyard")
@@ -501,8 +495,7 @@ class P2Sb18Vault11Tests(unittest.TestCase):
         hands_before = {s: len(eng.state.players[s].zones["hand"]) for s in ("A", "B", "C", "D")}
         self._trigger_ch2(session)
         for s in ("A", "B", "C", "D"):
-            res = session.act(f"pilot:{s}", {"action_id": "choose", "creature": []})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, f"pilot:{s}", {"action_id": "choose", "creature": []})
         _resolve_until_choice_or_idle(session)
         for s in ("A", "B", "C", "D"):
             self.assertEqual(len(eng.state.players[s].zones["hand"]), hands_before[s] + 1)
@@ -613,8 +606,7 @@ class P2Sb18CounterpointTests(unittest.TestCase):
         eng = session.engine
         gy_card = _attach_card(eng, self.db.lookup("Grizzly Bears"), "A", "graveyard")
         target = self._cast_counterpoint(session, "Air Elemental")
-        res = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual(eng.state.cards[target.card_object_id].zone, "graveyard")
         self.assertEqual(eng.state.cards[gy_card.object_id].zone, "graveyard")
 

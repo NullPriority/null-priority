@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,6 +6,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.extra_combat_model import MODIFIED_ATTACK_EXTRA_COMBAT_CAPABILITY
@@ -13,20 +15,16 @@ from scripts.build_test_database import build_fixture_database
 
 
 class AkkiBattleSquadTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "akki-battle-squad.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "akki-battle-squad-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Akki Battle Squad", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="akki-battle-squad.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "akki-battle-squad-cards.json",
+        ),
+        deck_name="Akki Battle Squad",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def test_akki_untaps_all_controlled_modified_creatures_once_this_turn(self):
         for modified in (False, True):
@@ -44,9 +42,7 @@ class AkkiBattleSquadTests(InheritedNativeFixture, unittest.TestCase):
                 foreign.counters["+1/+1"] = 1
                 for card in (reserve, plain, foreign):
                     card.tapped = True
-                self.assert_closed(game, akki)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, akki)
                 self.attack(game, [(attacker, "B")])
                 self.assertEqual(int(modified), self.trigger_count(game, akki))
                 if not modified:

@@ -1,5 +1,6 @@
 """Exercise both announced-X token results through the actual sorcery cast."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from collections import Counter
@@ -63,8 +64,7 @@ class AnnouncedXTokenThresholdTests(InheritedNativeFixture, unittest.TestCase):
                 private = self.add(game.engine, "Generic Bound Growth", seat="B", zone="hand", ref="glory-private")
                 self.assert_closed(game, spell)
                 mana = {"W": 2, **({"C": x} if x else {})}
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 offer = self.action(game, "A", spell)
                 state_hash = authoritative_state_hash(game.state)
                 rejected = game.act("pilot:A", {"action_id": offer["id"], "x": x + 1, "pay": "auto"})

@@ -11,6 +11,7 @@ from quorune.abilities import (
     parse_activated_abilities,
 )
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.compiled_activated_abilities import compiled_activated_abilities
 from quorune.compiler.activated_ability_catalog import (
     compile_activated_ability_catalog,
@@ -38,26 +39,14 @@ from quorune.standard_token_abilities import standard_token_characteristics
 
 
 def record(name: str, oracle_text: str, *, type_line: str = "Artifact") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"fixture:{name.casefold().replace(' ', '-')}",
         name=name,
         mana_cost="{0}",
         mana_value=0.0,
         type_line=type_line,
         oracle_text=oracle_text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
         color_identity=("W", "U", "B", "R", "G"),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

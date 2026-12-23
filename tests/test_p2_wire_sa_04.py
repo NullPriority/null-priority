@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -37,6 +38,7 @@ from quorune.rules.p2_sa_04 import (
     resolve_guinan_activation,
     validate_grilka_target,
 )
+from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -86,43 +88,24 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
         if cap_id in existing_ids:
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": official_rules,
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
+            wire_capability_entry(
+                cap_id=cap_id,
+                official_rules=official_rules,
+                dependencies=list(deps),
+                implementation_components=[
                     "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_04",
                 ],
-                "applicability": {
-                    "summary": f"Dedicated sa-04 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical sa-04 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_04_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_04_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_04_preserves_exact_nodes_untouched"],
-                "multiplayer_tests": ["test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"],
-                "privacy_tests": ["test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"],
-                "replay_tests": ["test_p2_wire_sa_04_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+                summary=f"Dedicated sa-04 lowering for {card_name}.",
+                inputs=["oracle text matching canonical sa-04 clause"],
+                positive_tests=["test_p2_wire_sa_04_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_sa_04_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_sa_04_preserves_exact_nodes_untouched"],
+                multiplayer_tests=["test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"],
+                privacy_tests=["test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"],
+                replay_tests=["test_p2_wire_sa_04_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
@@ -409,9 +392,7 @@ class EntryControlRewardTests(InheritedNativeFixture, unittest.TestCase):
         chosen.tapped = True
         own = self.add(engine, "Memnite", ref="own")
         secret = self.add(engine, "Lightning Bolt", seat="C", zone="hand", ref="secret-bolt")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"R": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"R": 6})
         self.cast(game, "A", source)
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "semantic.target")

@@ -9,6 +9,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _opportunity(effect, actor, active_seats):
@@ -39,15 +40,24 @@ class SoulbondPairChoiceHandler:
         opportunity = _opportunity(effect, context.actor, context.query.active_seats)
         refs = context.query.choice_candidate_refs()
         if not refs:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(opportunity.to_effect()),
-                auto_continue=AutoContinue('Soulbond has no eligible unpaired creature'))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(prompt='Pair with another creature?',
-                choice=ObjectChoice(field_name='cards', legal_refs=refs, zones=('battlefield',),
-                    minimum=0, maximum=1, optional=True, controller_relation='actor'),
-                public_context=FrozenMap({'stack':context.stack_ref, 'operation':self.operation,
-                                          'source':opportunity.source_ref})),
-            continuation_effect=FrozenMap(opportunity.to_effect()))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(opportunity.to_effect()),
+                reason='Soulbond has no eligible unpaired creature',
+            )
+        return requested_preparation(
+            prompt='Pair with another creature?',
+            choice=ObjectChoice(
+                field_name='cards',
+                legal_refs=refs,
+                zones=('battlefield',),
+                minimum=0,
+                optional=True,
+                controller_relation='actor',
+            ),
+            public_context=FrozenMap({'stack':context.stack_ref, 'operation':self.operation,
+                                      'source':opportunity.source_ref}),
+            continuation_effect=FrozenMap(opportunity.to_effect()),
+        )
 
     def complete(self, continuation, response, query):
         opportunity = _opportunity(continuation.effect, continuation.effect.get('player'), query.active_seats)
@@ -61,9 +71,11 @@ class SoulbondPairChoiceHandler:
         partner = query.object(cards[0], zones=('battlefield',))
         if partner is None or not partner.logical_object_id:
             raise SemanticChoiceError('The chosen Soulbond incarnation is unavailable')
-        return SemanticChoiceCompletion(intents=(PairSoulbondIntent(
-            actor=opportunity.controller, source_ref=opportunity.source_ref,
-            source_identity=opportunity.source_identity, partner_ref=partner.ref,
-            partner_identity=partner.logical_object_id, reason='Soulbond',
-            pair_id=f'soulbond:{continuation.stack_ref}:{opportunity.source_identity}:{partner.logical_object_id}',
-            entered_ref=opportunity.entered_ref, entered_identity=opportunity.entered_identity),))
+        return intent_completion(
+            intent=PairSoulbondIntent(
+                actor=opportunity.controller, source_ref=opportunity.source_ref,
+                source_identity=opportunity.source_identity, partner_ref=partner.ref,
+                partner_identity=partner.logical_object_id, reason='Soulbond',
+                pair_id=f'soulbond:{continuation.stack_ref}:{opportunity.source_identity}:{partner.logical_object_id}',
+                entered_ref=opportunity.entered_ref, entered_identity=opportunity.entered_identity),
+        )

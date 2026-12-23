@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
@@ -289,15 +291,13 @@ class AttackingTokenResultNativeTests(InheritedNativeFixture, unittest.TestCase)
                     self.assertEqual(target, state.combat.attackers[oid])
                     self.assertEqual(target, state.combat.attack_target_context[oid]["defending_player"])
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name)/'attacking-token-results.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/attacking-token-result-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Attacking token results', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='attacking-token-results.sqlite3',
+        sources=('bound-effect-program-cards.json', 'attacking-token-result-cards.json'),
+        deck_name='Attacking token results',
+        land='Generic Bound Plains',
+        land_count=20,
+    )
 
     def trim_opening_hand(self, s):
         for oid in list(s.state.players['A'].zones['hand']):
@@ -346,8 +346,7 @@ class AttackingTokenResultNativeTests(InheritedNativeFixture, unittest.TestCase)
         hero = self.add(s.engine, 'Hero of Bladehold')
         observer = self.add(s.engine, 'Beastmaster Ascension')
         private = self.add(s.engine, 'Counterspell', seat='C', zone='hand')
-        self.assert_closed(s, hero); self.assert_closed(s, observer)
-        self.prepare(s); self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, hero, observer)
         self.until(s, lambda game: game.state.pending_decision is not None
             and game.state.pending_decision.kind == 'combat.attackers')
         self.assertTrue(s.act('pilot:A', {'action_id': 'attack', 'attackers': {hero.ref: 'B'}}).ok)
@@ -367,8 +366,7 @@ class AttackingTokenResultNativeTests(InheritedNativeFixture, unittest.TestCase)
         optional = self.resolve(s)
         self.assertEqual('semantic.choice', optional.kind)
         self.assertIn('put', optional.payload_by_actor['A']['legal_actions'][0]['choice_schema']['legal_values'])
-        result = s.act('pilot:A', {'action_id': 'choose', 'choice': 'put'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'choice': 'put'})
         self.settle(s)
         soldiers = [c for c in s.state.cards.values() if c.zone == 'battlefield' and c.printed_name == 'Soldier Token']
         self.assertEqual(2, len(soldiers)); self.assertTrue(all(c.tapped for c in soldiers))
@@ -390,10 +388,7 @@ class AttackingTokenResultNativeTests(InheritedNativeFixture, unittest.TestCase)
         session.state.players["A"].life = 34
         hero = self.add(session.engine, "Hero of Bladehold")
         path = self.add(session.engine, "Path of Bravery")
-        self.assert_closed(session, hero)
-        self.assert_closed(session, path)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, hero, path)
 
         self.assertEqual(3, session.engine._numeric_stat(hero.object_id, "power"))
         self.until(session, lambda game: game.state.pending_decision is not None
@@ -409,8 +404,7 @@ class AttackingTokenResultNativeTests(InheritedNativeFixture, unittest.TestCase)
         ]
         battle_cry, = [item for item in items if item not in (life_trigger, token_trigger)]
         order = [life_trigger.ref, battle_cry.ref, token_trigger.ref]
-        result = session.act("pilot:A", {"action_id": "order", "triggers": order})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "order", "triggers": order})
         self.choose_destinations(session, ("B", "C"))
         self.assertEqual(34, session.state.players["A"].life)
         self.assertEqual(3, len([card for card in session.state.cards.values() if card.attacking]))
@@ -502,8 +496,7 @@ class SourceCounterAttackingTokenNativeTests(InheritedNativeFixture, unittest.Te
         illegal = {"action_id": "choose", "attacking": {**definition["attacking"], refs[-1]: "A"}}
         self.assertFalse(game.act("pilot:A", illegal).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", definition)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", definition)
 
     def test_anim_pakal_uses_the_replaced_count_and_separate_defenders(self):
         import json
@@ -518,9 +511,7 @@ class SourceCounterAttackingTokenNativeTests(InheritedNativeFixture, unittest.Te
         battle.battle_protector = "D"
         battle.counters["defense"] = 3
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="pakal-private")
-        self.assert_closed(game, doubler)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, doubler)
         self.attack(game, [(first, "D"), (second, "C")])
         self.assertEqual(1, sum(item.kind == "triggered_ability" and item.source_object_id == source.object_id
                                 for item in game.state.stack))
@@ -580,8 +571,7 @@ class SourceCounterAttackingTokenNativeTests(InheritedNativeFixture, unittest.Te
                     })
                     attacker = game.engine._resolve_object("A", token_ref, zones={"battlefield"})
                     attacker.acquired_control_turn_count = -1
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(attacker, "D")])
                 self.assertEqual(int(prevented), sum(item.source_object_id == source.object_id for item in game.state.stack))
                 self.assertIsNone(self.resolve(game))
@@ -685,8 +675,7 @@ class OtherAttackerTokenModeNativeTests(InheritedNativeFixture, unittest.TestCas
 
     def reject(self, game, seat, command):
         initial = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(initial, authoritative_state_hash(game.state))
 
     def choose_mode(self, game, mode):
@@ -694,8 +683,7 @@ class OtherAttackerTokenModeNativeTests(InheritedNativeFixture, unittest.TestCas
         self.reject(game, "B", command)
         self.reject(game, "A", {**command, "modes": ["mode_1", "mode_2"]})
         self.reject(game, "A", {**command, "modes": ["forged-mode"]})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         item, = game.state.stack
         self.assertEqual(([mode], []), (item.modes, item.targets))
 
@@ -710,8 +698,7 @@ class OtherAttackerTokenModeNativeTests(InheritedNativeFixture, unittest.TestCas
         self.reject(game, "D", command)
         self.reject(game, "A", {**command, "attacking": {key: "A"}})
         self.reject(game, "A", {**command, "attacking": {"forged-token": recipient}})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         return context
 
     @staticmethod
@@ -899,9 +886,7 @@ class DeclaredDefenderAttackingTokenTests(InheritedNativeFixture, unittest.TestC
             attacker.acquired_control_turn_count = -1
         walker = self.add(session.engine, "Synthetic Estuary Guide", seat="D")
         walker.counters["loyalty"] = 3
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.attack(session, list(zip(attackers, ("B", "B", "C", walker.ref))))
         triggers = tuple(item for item in session.state.stack if item.source_object_id == source.object_id)
         self.assertEqual({"B": 2, "C": 1},
@@ -979,8 +964,7 @@ class AttackHistoryTokenTests(InheritedNativeFixture, unittest.TestCase):
         attacker.acquired_control_turn_count = -1
         walker = self.add(game.engine, "Chandra Nalaar", seat="B")
         walker.counters["loyalty"] = 6
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, walker.ref)])
         self.assertEqual(1, self.trigger_count(game, source))
         self.assertIsNone(self.resolve(game))
@@ -1000,9 +984,7 @@ class AttackHistoryTokenTests(InheritedNativeFixture, unittest.TestCase):
                 first = self.add(game.engine, "Goblin Piker")
                 other = self.add(game.engine, "Grizzly Bears")
                 first.acquired_control_turn_count = other.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(first, "B"), (other, second)])
                 self.assertEqual(1, self.trigger_count(game, source))
                 self.assertEqual(0, self.trigger_count(game, foreign))

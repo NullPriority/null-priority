@@ -21,6 +21,7 @@ from ..semantic_runtime.damage_removal_goblin_runtime import (
     GoblinKaboomistUpkeepIntent,
     legal_artifact_target_refs,
 )
+from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -113,6 +114,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_54_choices ===
@@ -155,35 +157,29 @@ class GoblinArchaeologistChoiceHandler:
 
         prebound_target = effect.get("_target_ref")
         if isinstance(prebound_target, str) and prebound_target:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    GoblinArchaeologistIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_ref=prebound_target,
-                        stack_ref=stack_ref,
-                    ),
+                intent=GoblinArchaeologistIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_ref=prebound_target,
+                    stack_ref=stack_ref,
                 ),
-                auto_continue=AutoContinue(reason="goblin_archaeologist_target_bound"),
+                reason="goblin_archaeologist_target_bound",
             )
 
         host = getattr(context, "query", None) or getattr(context, "host", None) or context
         legal_refs = legal_artifact_target_refs(host)
         if not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(
-                    GoblinArchaeologistIntent(
-                        actor=actor,
-                        source_ref=source_ref,
-                        target_ref="",
-                        stack_ref=stack_ref,
-                    ),
+                intent=GoblinArchaeologistIntent(
+                    actor=actor,
+                    source_ref=source_ref,
+                    target_ref="",
+                    stack_ref=stack_ref,
                 ),
-                auto_continue=AutoContinue(reason="goblin_archaeologist_no_legal_artifact"),
+                reason="goblin_archaeologist_no_legal_artifact",
             )
 
         continuation = FrozenMap(
@@ -194,27 +190,23 @@ class GoblinArchaeologistChoiceHandler:
                 "_stack_ref": stack_ref,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{GOBLIN_ARCHAEOLOGIST_NAME}: Choose target artifact to "
-                    "destroy if you win the coin flip."
-                ),
-                choice=ObjectChoice(
-                    field_name="target_ref",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    visibility="actor_private",
-                    minimum=1,
-                    maximum=1,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": GOBLIN_ARCHAEOLOGIST_NAME,
-                        "source_ref": source_ref,
-                        "legal_targets": legal_refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"{GOBLIN_ARCHAEOLOGIST_NAME}: Choose target artifact to "
+                "destroy if you win the coin flip."
+            ),
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": GOBLIN_ARCHAEOLOGIST_NAME,
+                    "source_ref": source_ref,
+                    "legal_targets": legal_refs,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -250,16 +242,13 @@ class GoblinArchaeologistChoiceHandler:
                 f"Target {chosen!r} is not a legal artifact on the battlefield"
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                GoblinArchaeologistIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_ref=chosen,
-                    stack_ref=stack_ref,
-                ),
+        return intent_completion(
+            intent=GoblinArchaeologistIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_ref=chosen,
+                stack_ref=stack_ref,
             ),
-            prepend_effects=(),
         )
 
 
@@ -299,17 +288,14 @@ class GoblinKaboomistUpkeepChoiceHandler:
             raise SemanticChoiceError("Goblin Kaboomist upkeep requires a valid source_ref")
         stack_ref = str(effect.get("_stack_ref") or "")
 
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(
-                GoblinKaboomistUpkeepIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    stack_ref=stack_ref,
-                ),
+            intent=GoblinKaboomistUpkeepIntent(
+                actor=actor,
+                source_ref=source_ref,
+                stack_ref=stack_ref,
             ),
-            auto_continue=AutoContinue(reason="goblin_kaboomist_upkeep"),
+            reason="goblin_kaboomist_upkeep",
         )
 
     def complete(
@@ -434,8 +420,7 @@ class FieryJusticeChoiceHandler:
                 life_gain_opponent=opp,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FIERY_JUSTICE_OP,
@@ -446,11 +431,8 @@ class FieryJusticeChoiceHandler:
                         "life_gain_opponent": opp,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_fiery_justice_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_fiery_justice_targets",
             )
 
         legal_opps = legal_opponent_targets(context, actor)
@@ -460,8 +442,6 @@ class FieryJusticeChoiceHandler:
             legal_refs=legal_opps,
             zones=("players",),
             minimum=1 if legal_opps else 0,
-            maximum=1,
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -489,7 +469,6 @@ class FieryJusticeChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -533,9 +512,8 @@ class FieryJusticeChoiceHandler:
             life_gain_opponent=opp,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -605,8 +583,7 @@ class FireballAdditionalCostChoiceHandler:
                 f"Unsupported p2_b4_50_version for {FIREBALL_NAME} cost"
             )
         intent = self._build_intent(effect, context)
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": FIREBALL_COST_OP,
@@ -618,11 +595,8 @@ class FireballAdditionalCostChoiceHandler:
                     "x_value": intent.x_value,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason="deterministic_target_count_cost",
-                prepend_effects=(),
-            ),
+            intent=intent,
+            reason="deterministic_target_count_cost",
         )
 
     def complete(
@@ -637,9 +611,8 @@ class FireballAdditionalCostChoiceHandler:
                 f"Unsupported p2_b4_50_version for {FIREBALL_NAME} cost"
             )
         intent = self._build_intent(effect, context)
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -703,8 +676,7 @@ class FireballDamageChoiceHandler:
                 target_keys=target_keys,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": FIREBALL_DAMAGE_OP,
@@ -715,11 +687,8 @@ class FireballDamageChoiceHandler:
                         "target_keys": target_keys,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_fireball_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_fireball_targets",
             )
 
         legal_dmg = legal_damage_targets(context)
@@ -729,7 +698,6 @@ class FireballDamageChoiceHandler:
             zones=("battlefield", "players"),
             minimum=0,
             maximum=len(legal_dmg),
-            distinct=True,
         )
         request = SemanticChoiceRequest(
             prompt=(
@@ -758,7 +726,6 @@ class FireballDamageChoiceHandler:
                     "x_value": x_value,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -788,9 +755,8 @@ class FireballDamageChoiceHandler:
             target_keys=target_keys,
             turn_sequence=_current_turn_sequence(context),
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -839,9 +805,8 @@ class TalonOfPainTriggerChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="mandatory_trigger"),
+        return automatic_preparation(
+            reason="mandatory_trigger",
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -871,7 +836,7 @@ class TalonOfPainTriggerChoiceHandler:
             recipient_seat=recipient_seat,
             damage_amount=damage_amount,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -898,9 +863,8 @@ class TalonOfPainXChoiceHandler:
         )
         preset_x = effect.get("x_value")
         if isinstance(preset_x, int) and not isinstance(preset_x, bool) and preset_x >= 0:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="preset_x_value"),
+            return automatic_preparation(
+                reason="preset_x_value",
                 continuation_effect=FrozenMap(dict(effect)),
             )
         source_card = _card_by_object_id_or_ref(host_or_query, source_ref)
@@ -910,7 +874,7 @@ class TalonOfPainXChoiceHandler:
         max_mana = _total_mana(_get_mana_pool(pstate)) if pstate is not None else max_charge
         max_x = min(max_charge, max_mana) if effect.get("enforce_mana", True) else max_charge
         legal_values = tuple(str(i) for i in range(0, max(0, max_x) + 1))
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TALON_OF_PAIN_NAME}: Choose value of X (0 to {max(0, max_x)}).",
             choice=ScalarChoice(
                 field_name="x_value",
@@ -925,10 +889,6 @@ class TalonOfPainXChoiceHandler:
                     "max_x": max(0, max_x),
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -992,12 +952,10 @@ class TalonOfPainTargetChoiceHandler:
         x_value = int(effect.get("x_value", 0) or 0)
         targets = legal_talon_any_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{TALON_OF_PAIN_NAME}: Choose any target for {x_value} damage.",
             choice=ScalarChoice(
                 field_name="target",
@@ -1012,10 +970,6 @@ class TalonOfPainTargetChoiceHandler:
                     "x_value": x_value,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1046,7 +1000,7 @@ class TalonOfPainTargetChoiceHandler:
             target_kind=target_kind,
             target_id=target_id,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -1073,12 +1027,10 @@ class CoalbornEntityChoiceHandler:
         )
         targets = legal_coalborn_entity_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{COALBORN_ENTITY_NAME}: Choose target creature token, player, or planeswalker.",
             choice=ScalarChoice(
                 field_name="target",
@@ -1092,10 +1044,6 @@ class CoalbornEntityChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1124,7 +1072,7 @@ class CoalbornEntityChoiceHandler:
             target_kind=target_kind,
             target_id=target_id,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 P2_B6_44_CHOICE_HANDLERS = (
@@ -1179,19 +1127,15 @@ class VoltageSurgeChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_voltage_surge_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_targets"),
-                continuation_effect=FrozenMap({}),
+            return automatic_preparation(
+                reason="no_legal_targets",
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{VOLTAGE_SURGE_NAME}: Choose target creature or planeswalker.",
             choice=ObjectChoice(
                 field_name="target_ref",
                 legal_refs=targets,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
             ),
             public_context=FrozenMap(
                 {
@@ -1201,10 +1145,6 @@ class VoltageSurgeChoiceHandler:
                     "source_ref": source_ref,
                 }
             ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
         )
 
     def complete(
@@ -1232,7 +1172,7 @@ class VoltageSurgeChoiceHandler:
                 additional_cost_paid=paid,
                 sacrificed_artifact_ref=sac_ref,
             )
-            return SemanticChoiceCompletion(intents=(intent,))
+            return intent_completion(intent=intent)
 
         artifacts = legal_controlled_artifacts(host_or_query, controller)
         if artifacts:
@@ -1252,7 +1192,7 @@ class VoltageSurgeChoiceHandler:
             target_ref=target_ref,
             additional_cost_paid=False,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True)
@@ -1275,20 +1215,16 @@ class VoltageSurgeSacrificeChoiceHandler:
         target_ref = str(effect.get("target_ref") or "")
         artifacts = legal_controlled_artifacts(host_or_query, controller)
         if not artifacts:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_controlled_artifact"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    VoltageSurgeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        additional_cost_paid=False,
-                    ),
+            return automatic_preparation(
+                reason="no_controlled_artifact",
+                intent=VoltageSurgeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    additional_cost_paid=False,
                 ),
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{VOLTAGE_SURGE_NAME}: You may sacrifice an artifact to deal 4 damage instead of 2.",
             choice=ScalarChoice(
                 field_name="artifact_ref",
@@ -1304,10 +1240,6 @@ class VoltageSurgeSacrificeChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -1322,29 +1254,25 @@ class VoltageSurgeSacrificeChoiceHandler:
         target_ref = str(effect.get("target_ref") or "")
         raw_choice = _extract_single_ref(response, "artifact_ref")
         if raw_choice == VOLTAGE_SURGE_OPTION_DECLINE or raw_choice == "":
-            return SemanticChoiceCompletion(
-                intents=(
-                    VoltageSurgeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        additional_cost_paid=False,
-                    ),
-                )
+            return intent_completion(
+                intent=VoltageSurgeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    additional_cost_paid=False,
+                ),
             )
         legal = set(legal_controlled_artifacts(host_or_query, controller))
         if raw_choice not in legal:
             raise SemanticChoiceError(f"Illegal artifact sacrifice for Voltage Surge: {raw_choice}")
-        return SemanticChoiceCompletion(
-            intents=(
-                VoltageSurgeIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    additional_cost_paid=True,
-                    sacrificed_artifact_ref=raw_choice,
-                ),
-            )
+        return intent_completion(
+            intent=VoltageSurgeIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                additional_cost_paid=True,
+                sacrificed_artifact_ref=raw_choice,
+            ),
         )
 
 
@@ -1367,19 +1295,15 @@ class BanishingSlashChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         targets = legal_banishing_slash_targets(host_or_query)
         if not targets:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="no_legal_destroy_targets_check_token"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(
-                    BanishingSlashIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                    ),
+            return automatic_preparation(
+                reason="no_legal_destroy_targets_check_token",
+                intent=BanishingSlashIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
                 ),
             )
-        request = SemanticChoiceRequest(
+        return prepare_choice_request(effect,
             prompt=f"{BANISHING_SLASH_NAME}: Destroy up to one target artifact, enchantment, or tapped creature.",
             choice=ScalarChoice(
                 field_name="target_ref",
@@ -1394,10 +1318,6 @@ class BanishingSlashChoiceHandler:
                 }
             ),
         )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(dict(effect)),
-        )
 
     def complete(
         self,
@@ -1411,26 +1331,22 @@ class BanishingSlashChoiceHandler:
         source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
         raw_choice = _extract_single_ref(response, "target_ref")
         if raw_choice == BANISHING_SLASH_OPTION_DECLINE or raw_choice == "":
-            return SemanticChoiceCompletion(
-                intents=(
-                    BanishingSlashIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref="",
-                    ),
-                )
+            return intent_completion(
+                intent=BanishingSlashIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref="",
+                ),
             )
         legal = set(legal_banishing_slash_targets(host_or_query))
         if raw_choice not in legal:
             raise SemanticChoiceError(f"Illegal Banishing Slash target: {raw_choice}")
-        return SemanticChoiceCompletion(
-            intents=(
-                BanishingSlashIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=raw_choice,
-                ),
-            )
+        return intent_completion(
+            intent=BanishingSlashIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=raw_choice,
+            ),
         )
 
 

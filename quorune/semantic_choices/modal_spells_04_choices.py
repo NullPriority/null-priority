@@ -51,6 +51,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.modal_spells_lorehold_meteor_runtime import (
     LOREHOLD_COMMAND_CAPABILITY,
     LOREHOLD_COMMAND_HANDLER_ID,
@@ -183,21 +184,19 @@ def _next_confluence_step(
                 "_pending_auto_steps": pending_auto,
                 "_current_candidates": FrozenMap(eligible),
             })
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="Sacrifice a nonartifact creature of your choice.",
-                    choice=ObjectChoice(
-                        "cards",
-                        legal_refs,
-                        ("battlefield",),
-                        minimum=1,
-                        maximum=1,
-                        optional=False,
-                        visibility="public",
-                        controller_relation="actor",
-                    ),
-                    public_context=FrozenMap({"mode": MODE_SACRIFICE}),
+            return requested_preparation(
+                prompt="Sacrifice a nonartifact creature of your choice.",
+                choice=ObjectChoice(
+                    "cards",
+                    legal_refs,
+                    ("battlefield",),
+                    minimum=1,
+                    maximum=1,
+                    optional=False,
+                    visibility="public",
+                    controller_relation="actor",
                 ),
+                public_context=FrozenMap({"mode": MODE_SACRIFICE}),
                 continuation_effect=cont,
             )
         if step_kind == MODE_DISCARD:
@@ -219,14 +218,11 @@ def _next_confluence_step(
                     "_remaining_steps": remaining_steps[idx - 1:],
                     "_pending_auto_steps": (),
                 })
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=next_eff,
-                    preparation_intents=auto_intents,
-                    auto_continue=AutoContinue(
-                        reason=f"Advance Doomsday Confluence discard to {seat}.",
-                        prepend_effects=(next_eff,),
-                    ),
+                    intents=auto_intents,
+                    reason=f"Advance Doomsday Confluence discard to {seat}.",
+                    prepend_effects=(next_eff,),
                 )
             eligible = _eligible_hand_cards(query, seat, excluded_refs=excluded_refs)
             if not eligible:
@@ -251,21 +247,19 @@ def _next_confluence_step(
                 "_pending_auto_steps": pending_auto,
                 "_current_candidates": FrozenMap(eligible),
             })
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="Discard a card.",
-                    choice=ObjectChoice(
-                        "cards",
-                        legal_refs,
-                        ("hand",),
-                        minimum=1,
-                        maximum=1,
-                        optional=False,
-                        visibility="actor_private",
-                        owner_relation="actor",
-                    ),
-                    public_context=FrozenMap({"mode": MODE_DISCARD}),
+            return requested_preparation(
+                prompt="Discard a card.",
+                choice=ObjectChoice(
+                    "cards",
+                    legal_refs,
+                    ("hand",),
+                    minimum=1,
+                    maximum=1,
+                    optional=False,
+                    visibility="actor_private",
+                    owner_relation="actor",
                 ),
+                public_context=FrozenMap({"mode": MODE_DISCARD}),
                 continuation_effect=cont,
             )
 
@@ -273,11 +267,10 @@ def _next_confluence_step(
         _auto_intent_from_entry(entry, stack_ref=stack_ref, reason=reason)
         for entry in pending_auto
     )
-    return SemanticChoicePreparation(
-        request=None,
+    return automatic_preparation(
         continuation_effect=FrozenMap(dict(effect)),
-        preparation_intents=intents,
-        auto_continue=AutoContinue(reason="Finish resolving Doomsday Confluence."),
+        intents=intents,
+        reason="Finish resolving Doomsday Confluence.",
     )
 
 
@@ -479,9 +472,8 @@ class CruelEntertainmentChoiceHandler:
         if not first_player:
             if len(players) < 2:
                 base["_stage"] = "done"
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="cruel_entertainment_insufficient_players"),
+                return automatic_preparation(
+                    reason="cruel_entertainment_insufficient_players",
                     continuation_effect=FrozenMap(base),
                 )
             base["_stage"] = "choose_first_player"
@@ -501,7 +493,6 @@ class CruelEntertainmentChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(base),
             )
 
@@ -509,9 +500,8 @@ class CruelEntertainmentChoiceHandler:
             other_players = tuple(p for p in players if p != first_player)
             if not other_players:
                 base["_stage"] = "done"
-                return SemanticChoicePreparation(
-                    request=None,
-                    auto_continue=AutoContinue(reason="cruel_entertainment_no_second_player"),
+                return automatic_preparation(
+                    reason="cruel_entertainment_no_second_player",
                     continuation_effect=FrozenMap(base),
                 )
             base["_stage"] = "choose_second_player"
@@ -532,7 +522,6 @@ class CruelEntertainmentChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(base),
             )
 
@@ -542,9 +531,8 @@ class CruelEntertainmentChoiceHandler:
             )
 
         base["_stage"] = "ready"
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="cruel_entertainment_ready"),
+        return automatic_preparation(
+            reason="cruel_entertainment_ready",
             continuation_effect=FrozenMap(base),
         )
 
@@ -575,15 +563,13 @@ class CruelEntertainmentChoiceHandler:
             if chosen not in players or chosen == first_player:
                 raise SemanticChoiceError(f"Illegal second player target: {chosen!r}")
             next_eff["_second_player"] = chosen
-            return SemanticChoiceCompletion(
-                intents=(
-                    CruelEntertainmentIntent(
-                        actor=next_eff["_actor"],
-                        source_ref=next_eff["_source_ref"],
-                        stack_ref=next_eff["_stack_ref"],
-                        first_player=first_player,
-                        second_player=chosen,
-                    ),
+            return intent_completion(
+                intent=CruelEntertainmentIntent(
+                    actor=next_eff["_actor"],
+                    source_ref=next_eff["_source_ref"],
+                    stack_ref=next_eff["_stack_ref"],
+                    first_player=first_player,
+                    second_player=chosen,
                 ),
             )
 
@@ -591,21 +577,19 @@ class CruelEntertainmentChoiceHandler:
             first_player = next_eff["_first_player"]
             second_player = next_eff["_second_player"]
             if first_player and second_player and first_player != second_player:
-                return SemanticChoiceCompletion(
-                    intents=(
-                        CruelEntertainmentIntent(
-                            actor=next_eff["_actor"],
-                            source_ref=next_eff["_source_ref"],
-                            stack_ref=next_eff["_stack_ref"],
-                            first_player=first_player,
-                            second_player=second_player,
-                        ),
+                return intent_completion(
+                    intent=CruelEntertainmentIntent(
+                        actor=next_eff["_actor"],
+                        source_ref=next_eff["_source_ref"],
+                        stack_ref=next_eff["_stack_ref"],
+                        first_player=first_player,
+                        second_player=second_player,
                     ),
                 )
-            return SemanticChoiceCompletion(intents=())
+            return SemanticChoiceCompletion()
 
         if stage == "done":
-            return SemanticChoiceCompletion(intents=())
+            return SemanticChoiceCompletion()
 
         raise SemanticChoiceError(f"Unknown Cruel Entertainment choice stage: {stage!r}")
 
@@ -681,7 +665,6 @@ class GrabTheReinsChoiceHandler:
             )
             return SemanticChoicePreparation(
                 request=request,
-                auto_continue=None,
                 continuation_effect=FrozenMap(base),
             )
 
@@ -701,8 +684,6 @@ class GrabTheReinsChoiceHandler:
                         field_name="target_creature_ref",
                         legal_refs=creatures,
                         zones=("battlefield",),
-                        minimum=1,
-                        maximum=1,
                     ),
                     public_context=FrozenMap(
                         {
@@ -715,7 +696,6 @@ class GrabTheReinsChoiceHandler:
                 )
                 return SemanticChoicePreparation(
                     request=request,
-                    auto_continue=None,
                     continuation_effect=FrozenMap(base),
                 )
 
@@ -743,7 +723,6 @@ class GrabTheReinsChoiceHandler:
                 )
                 return SemanticChoicePreparation(
                     request=request,
-                    auto_continue=None,
                     continuation_effect=FrozenMap(base),
                 )
 
@@ -761,8 +740,6 @@ class GrabTheReinsChoiceHandler:
                         field_name="sacrifice_creature_ref",
                         legal_refs=sac_candidates,
                         zones=("battlefield",),
-                        minimum=1,
-                        maximum=1,
                     ),
                     public_context=FrozenMap(
                         {
@@ -775,30 +752,26 @@ class GrabTheReinsChoiceHandler:
                 )
                 return SemanticChoicePreparation(
                     request=request,
-                    auto_continue=None,
                     continuation_effect=FrozenMap(base),
                 )
 
         base["_stage"] = "ready"
-        return SemanticChoicePreparation(
-            request=None,
-            auto_continue=AutoContinue(reason="grab_the_reins_ready"),
+        return automatic_preparation(
+            reason="grab_the_reins_ready",
             continuation_effect=FrozenMap(base),
         )
 
     def _emit_intent(self, base: Mapping[str, Any]) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(
-            intents=(
-                GrabTheReinsIntent(
-                    actor=str(base["_actor"]),
-                    source_ref=str(base["_source_ref"]),
-                    stack_ref=str(base["_stack_ref"]),
-                    mode=str(base["_mode"]),
-                    entwined=bool(base["_entwined"]),
-                    target_creature_ref=str(base["_target_creature_ref"]),
-                    sacrifice_creature_ref=str(base["_sacrifice_creature_ref"]),
-                    damage_target=str(base["_damage_target"]),
-                ),
+        return intent_completion(
+            intent=GrabTheReinsIntent(
+                actor=str(base["_actor"]),
+                source_ref=str(base["_source_ref"]),
+                stack_ref=str(base["_stack_ref"]),
+                mode=str(base["_mode"]),
+                entwined=bool(base["_entwined"]),
+                target_creature_ref=str(base["_target_creature_ref"]),
+                sacrifice_creature_ref=str(base["_sacrifice_creature_ref"]),
+                damage_target=str(base["_damage_target"]),
             ),
         )
 
@@ -858,7 +831,7 @@ class GrabTheReinsChoiceHandler:
         if stage == "ready":
             if next_eff["_mode"] in GRAB_THE_REINS_MODES:
                 return self._emit_intent(next_eff)
-            return SemanticChoiceCompletion(intents=())
+            return SemanticChoiceCompletion()
 
         raise SemanticChoiceError(f"Unknown Grab the Reins choice stage: {stage!r}")
 
@@ -948,11 +921,9 @@ class LoreholdCommandChoiceHandler:
             except Exception as exc:
                 raise SemanticChoiceError(str(exc)) from exc
             intent = _build_lorehold_intent(controller, source_ref, modes, effect)
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="lorehold_command_modes_preselected"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="lorehold_command_modes_preselected",
+                intent=intent,
             )
 
         continuation = dict(effect)
@@ -979,9 +950,7 @@ class LoreholdCommandChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -1009,9 +978,8 @@ class LoreholdCommandChoiceHandler:
         if LOREHOLD_MODE_SACRIFICE_DRAW in modes and not intent.sacrifice_ref:
             # Allowed at resolution if controller has no permanents.
             pass
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 
@@ -1092,11 +1060,9 @@ class MeteorSwarmChoiceHandler:
                 x_value=0,
                 damage_division=(),
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="meteor_swarm_x_zero"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="meteor_swarm_x_zero",
+                intent=intent,
             )
 
         if "damage_division" in effect and effect["damage_division"] is not None:
@@ -1112,20 +1078,15 @@ class MeteorSwarmChoiceHandler:
                 x_value=x_value,
                 damage_division=division,
             )
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="meteor_swarm_division_preselected"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(intent,),
+            return automatic_preparation(
+                reason="meteor_swarm_division_preselected",
+                intent=intent,
             )
 
         legal_refs = legal_meteor_swarm_target_refs(host_or_query)
         if len(legal_refs) < x_value:
-            return SemanticChoicePreparation(
-                request=None,
-                auto_continue=AutoContinue(reason="meteor_swarm_insufficient_targets"),
-                continuation_effect=FrozenMap({}),
-                preparation_intents=(),
+            return automatic_preparation(
+                reason="meteor_swarm_insufficient_targets",
             )
 
         continuation = dict(effect)
@@ -1158,9 +1119,7 @@ class MeteorSwarmChoiceHandler:
         )
         return SemanticChoicePreparation(
             request=request,
-            auto_continue=None,
             continuation_effect=FrozenMap(continuation),
-            preparation_intents=(),
         )
 
     def complete(
@@ -1187,9 +1146,8 @@ class MeteorSwarmChoiceHandler:
             x_value=x_value,
             damage_division=division,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
-            prepend_effects=(),
+        return intent_completion(
+            intent=intent,
         )
 
 

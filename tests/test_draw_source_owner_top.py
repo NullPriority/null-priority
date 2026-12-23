@@ -1,5 +1,6 @@
 """Private ordering and draw followed by the original source's library move."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -60,8 +61,7 @@ class DrawSourceOwnerTopTests(TopOrderFixture, unittest.TestCase):
         self.top_cards(game)
         self.assert_closed(game, source)
         game.state.config.semantic_policy = 'trusted_only'
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         drawn = game.state.players['A'].zones['library'][-1]
         self.activate(game, source, 'ab2')
         self.assertTrue(game.state.cards[source.object_id].tapped)
@@ -88,8 +88,7 @@ class DrawSourceOwnerTopTests(TopOrderFixture, unittest.TestCase):
         expected = self.top_refs(game, 3)
         self.assert_closed(game, source)
         game.state.config.semantic_policy = 'trusted_only'
-        self.prepare(game, mana={'C': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 1})
         self.activate(game, source, 'ab1')
         self.assertFalse(game.state.cards[source.object_id].tapped)
         self.assertEqual('semantic.choice', self.resolve(game).kind)

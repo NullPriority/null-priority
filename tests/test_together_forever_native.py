@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -29,26 +30,18 @@ PROFILE = "commander_review"
 
 
 class TogetherForeverNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "together-forever.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "together-forever-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "activation-public-state-cards.json",
-            fixtures / "bound-static-declaration-cards.json",
-            fixtures / "same-turn-graveyard-return-sets-cards.json",
-            fixtures / "delayed-object-action-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Together Forever rules fixture",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="together-forever.sqlite3",
+        sources=(
+            "together-forever-cards.json",
+            "bound-effect-program-cards.json",
+            "activation-public-state-cards.json",
+            "bound-static-declaration-cards.json",
+            "same-turn-graveyard-return-sets-cards.json",
+            "delayed-object-action-cards.json",
+        ),
+        deck_name="Together Forever rules fixture",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]

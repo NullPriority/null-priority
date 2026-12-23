@@ -5,6 +5,7 @@ from typing import Iterable
 import unittest
 
 from common import DB_PATH
+from common import minimal_card_record
 from quorune.card_programs import CardProgram, bind_card_program_runtime
 from quorune.card_programs.adapters import (
     compile_best_available_card_program,
@@ -1814,7 +1815,7 @@ if set(_PAIR_WITNESS) != {
 def _record(key: str) -> CardRecord:
     witness = _WITNESSES[key]
     ordinal = tuple(sorted(_WITNESSES)).index(key) + 1
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{ordinal:012d}",
         name=witness.name,
         mana_cost=witness.mana_cost,
@@ -1824,16 +1825,7 @@ def _record(key: str) -> CardRecord:
         power=witness.power,
         toughness=witness.toughness,
         loyalty=witness.loyalty,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=witness.keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

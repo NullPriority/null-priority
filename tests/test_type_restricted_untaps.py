@@ -1,5 +1,6 @@
 """Public choices and simultaneous effects."""
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -78,8 +79,7 @@ class TypeRestrictedUntapTests(unittest.TestCase):
         spell = self.add(game.engine, "Last One Standing", zone="hand")
         self.assert_closed(game, spell)
         bodies = [self.add(game.engine, "Generic Bound Body", seat=s, ref="body-"+s) for s in "ABC"]
-        self.prepare(game, mana={"R": 1, "B": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "B": 1, "C": 1})
         self.cast(game, spell)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, sum(c.zone == "battlefield" for c in bodies))
@@ -91,8 +91,7 @@ class TypeRestrictedUntapTests(unittest.TestCase):
         self.assert_closed(game, source)
         for player in game.state.players.values():
             player.life = 11
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next((row for row in actions if row["id"].startswith("activate:" + source.ref + ":")), None)
         self.assertIsNotNone(offer, [row["id"] for row in actions])
@@ -184,8 +183,7 @@ class TypeRestrictedUntapTests(unittest.TestCase):
     def test_edge_empty_random_set_is_legal(self):
         game = self.session(5024408)
         spell = self.add(game.engine, "Last One Standing", zone="hand")
-        self.prepare(game, mana={"R": 1, "B": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "B": 1, "C": 1})
         self.cast(game, spell)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)

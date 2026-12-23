@@ -1,4 +1,5 @@
 """Entry counters are part of the original graveyard-to-battlefield proposal."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from quorune.oracle_ir import compile_oracle_card
@@ -269,9 +270,7 @@ class ReanimationEntryCounterNativeTests(InheritedNativeFixture,unittest.TestCas
                     victim = self.add(s.engine, "Test Dead Creature", seat="B", zone="graveyard", ref="dead-b1")
                     other_b = self.add(s.engine, "Test Dead Creature", seat="B", zone="graveyard", ref="dead-b2")
                     safe_c = self.add(s.engine, "Test Dead Creature", seat="C", zone="graveyard", ref="dead-c1")
-                    self.assert_closed(s, spell)
-                    self.prepare(s, mana={"B": 1, "C": 4})
-                    self.checkpoint(s)
+                    scenario.prepare_checkpoint(self, s, spell, mana={"B": 1, "C": 4})
                     self.cast(s, "A", spell, [victim.ref])
                     s = self.replay(s, load=True)
                     self.assertIsNone(self.resolve(s))

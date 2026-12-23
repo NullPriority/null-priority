@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 from typing import Mapping
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_counter_trigger_nodes import (
@@ -86,16 +87,7 @@ class FixedTriggerRuntimeFixture:
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,

@@ -1,5 +1,6 @@
 """Second-draw token copies carry copiable exceptions and a delayed exile."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import resolve_pinned_card_db
@@ -33,9 +34,7 @@ class SecondDrawTemporaryCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Obsianus Golem", ref="alternative")
         foreign = self.add(game.engine, "Obsianus Golem", seat="B", ref="foreign")
         spell = self.add(game.engine, "Reach Through Mists", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1})
         self.cast(game, "A", spell)
         self.resolve_top(game)
         self.assertEqual("semantic.target", game.state.pending_decision.kind)

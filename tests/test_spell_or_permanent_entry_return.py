@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -46,9 +47,7 @@ class SpellOrPermanentEntryReturnTests(InheritedNativeFixture, unittest.TestCase
         source = self.add(game.engine, SOURCE, zone="hand")
         spell = self.add(game.engine, "Grizzly Bears", zone="hand")
         hidden = self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="venser-hidden-response")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C":4, "G":1, "U":4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C":4, "G":1, "U":4})
         self.cast(game, "A", spell)
         original = game.state.stack[-1]
         self.cast(game, "A", source)
@@ -71,8 +70,7 @@ class SpellOrPermanentEntryReturnTests(InheritedNativeFixture, unittest.TestCase
                 land = self.add(game.engine, "Forest")
                 removal = self.add(game.engine, "Generic Land Removal", seat="B", zone="hand")
                 game.state.players["B"].mana_pool.update({"G":1,"C":1})
-                self.prepare(game, mana={"C":2,"U":2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C":2,"U":2})
                 self.cast(game, "A", source)
                 self.resolve_top(game)
                 self.choose(game, land.ref)

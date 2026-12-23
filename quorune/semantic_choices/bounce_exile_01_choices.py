@@ -27,6 +27,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
     CRUEL_ALLIANCE_CAPABILITY,
     CRUEL_ALLIANCE_HANDLER_ID,
@@ -103,10 +104,9 @@ class MemoryWormDiscardChoiceHandler:
         if type(controller) is not str or not controller:
             raise SemanticChoiceError("Memory Worm discard effect is missing controller")
         if type(target_player) is not str or target_player not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="Target player is no longer in the game."),
+                reason="Target player is no longer in the game.",
             )
         reason = str(context.stack_label or "Memory Worm")
         hand_rows = [
@@ -126,13 +126,10 @@ class MemoryWormDiscardChoiceHandler:
                 counter=counter,
                 reason=reason,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="No cards in hand to discard; drawing a card and adding counter.",
-                ),
+                intent=intent,
+                reason="No cards in hand to discard; drawing a card and adding counter.",
             )
         if len(hand_rows) == 1:
             only = hand_rows[0]
@@ -147,32 +144,27 @@ class MemoryWormDiscardChoiceHandler:
                 counter=counter,
                 reason=reason,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="Only one card in hand to discard.",
-                ),
+                intent=intent,
+                reason="Only one card in hand to discard.",
             )
         candidates = FrozenMap({row.ref: row.logical_object_id for row in hand_rows})
         legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Discard a card, then draw a card.",
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("hand",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                    controller_relation="actor",
-                ),
-                public_context=FrozenMap({"target_player": target_player}),
+        return requested_preparation(
+            prompt="Discard a card, then draw a card.",
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("hand",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+                visibility="actor_private",
+                owner_relation="actor",
+                controller_relation="actor",
             ),
+            public_context=FrozenMap({"target_player": target_player}),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "player": target_player,
@@ -223,7 +215,7 @@ class MemoryWormDiscardChoiceHandler:
             counter=counter,
             reason=reason,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,44 +249,39 @@ class MissyEndStepVillainousChoiceHandler:
         if type(controller) is not str or not controller:
             raise SemanticChoiceError("Missy villainous choice is missing controller")
         if not has_opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No opponents to face a villainous choice."),
+                reason="No opponents to face a villainous choice.",
             )
         # Skip departed opponents in turn order.
         while type(current) is str and (current not in context.query.active_seats or current == controller):
             if not remaining:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(reason="No active opponents remaining."),
+                    reason="No active opponents remaining.",
                 )
             current = remaining.pop(0)
         if type(current) is not str or current not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No active opponents remaining."),
+                reason="No active opponents remaining.",
             )
         # Per Scryfall 2023-10-13: Both options are ALWAYS legal, even if impossible.
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Face a villainous choice — 'damage': Each artifact creature Missy's "
-                    "controller controls deals 1 damage to you; 'draw_chaos': Missy's "
-                    "controller draws a card and chaos ensues."
-                ),
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=("damage", "draw_chaos"),
-                ),
-                public_context=FrozenMap({
-                    "controller": controller,
-                    "opponent": current,
-                    "remaining_opponents": tuple(remaining),
-                }),
+        return requested_preparation(
+            prompt=(
+                "Face a villainous choice — 'damage': Each artifact creature Missy's "
+                "controller controls deals 1 damage to you; 'draw_chaos': Missy's "
+                "controller draws a card and chaos ensues."
             ),
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=("damage", "draw_chaos"),
+            ),
+            public_context=FrozenMap({
+                "controller": controller,
+                "opponent": current,
+                "remaining_opponents": tuple(remaining),
+            }),
             continuation_effect=FrozenMap({
                 **dict(effect),
                 "player": current,
@@ -506,8 +493,7 @@ class CruelAllianceTeamworkChoiceHandler:
                 declaration=declaration,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRUEL_ALLIANCE_TEAMWORK_OP,
@@ -518,11 +504,8 @@ class CruelAllianceTeamworkChoiceHandler:
                         "tap_refs": tap_refs,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_additional_cost",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_additional_cost",
             )
 
         if not legal:
@@ -538,8 +521,7 @@ class CruelAllianceTeamworkChoiceHandler:
                 declaration=declaration,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRUEL_ALLIANCE_TEAMWORK_OP,
@@ -550,11 +532,8 @@ class CruelAllianceTeamworkChoiceHandler:
                         "tap_refs": (),
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_untapped_creatures",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_untapped_creatures",
             )
 
         request = SemanticChoiceRequest(
@@ -569,7 +548,6 @@ class CruelAllianceTeamworkChoiceHandler:
                 minimum=0,
                 maximum=len(legal),
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -591,7 +569,6 @@ class CruelAllianceTeamworkChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -630,7 +607,7 @@ class CruelAllianceTeamworkChoiceHandler:
             declaration=declaration,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -699,8 +676,7 @@ class CruelAllianceChoiceHandler:
                 teamwork_used=upgraded,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRUEL_ALLIANCE_OP,
@@ -711,11 +687,8 @@ class CruelAllianceChoiceHandler:
                         "target_ref": target_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         if not legal:
@@ -726,8 +699,7 @@ class CruelAllianceChoiceHandler:
                 teamwork_used=upgraded,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CRUEL_ALLIANCE_OP,
@@ -738,11 +710,8 @@ class CruelAllianceChoiceHandler:
                         "target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_targets",
             )
 
         prompt = (
@@ -756,9 +725,6 @@ class CruelAllianceChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -781,7 +747,6 @@ class CruelAllianceChoiceHandler:
                     "teamwork_used": upgraded,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -813,7 +778,7 @@ class CruelAllianceChoiceHandler:
             teamwork_used=upgraded,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -888,8 +853,7 @@ class DoomfallChoiceHandler:
                 target_opponent=target_opponent,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DOOMFALL_OP,
@@ -900,11 +864,9 @@ class DoomfallChoiceHandler:
                         "target_opponent": target_opponent,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_mode",
-                    prepend_effects=prepend,
-                ),
+                intent=intent,
+                reason="presupplied_mode",
+                prepend_effects=prepend,
             )
 
         request = SemanticChoiceRequest(
@@ -936,7 +898,6 @@ class DoomfallChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -990,7 +951,7 @@ class DoomfallChoiceHandler:
             target_opponent=target_opponent,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=prepend)
+        return intent_completion(intent=intent, prepend_effects=prepend)
 
 
 # ---------------------------------------------------------------------------
@@ -1055,8 +1016,7 @@ class DoomfallExileCreatureChoiceHandler:
                 creature_ref=creature_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DOOMFALL_EXILE_CREATURE_OP,
@@ -1067,11 +1027,8 @@ class DoomfallExileCreatureChoiceHandler:
                         "creature_ref": creature_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_creature",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_creature",
             )
 
         if not legal:
@@ -1082,8 +1039,7 @@ class DoomfallExileCreatureChoiceHandler:
                 creature_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DOOMFALL_EXILE_CREATURE_OP,
@@ -1094,11 +1050,8 @@ class DoomfallExileCreatureChoiceHandler:
                         "creature_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_creatures_to_exile",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_creatures_to_exile",
             )
 
         request = SemanticChoiceRequest(
@@ -1107,9 +1060,6 @@ class DoomfallExileCreatureChoiceHandler:
                 field_name="creature_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1131,7 +1081,6 @@ class DoomfallExileCreatureChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1161,7 +1110,7 @@ class DoomfallExileCreatureChoiceHandler:
             creature_ref=creature_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1230,8 +1179,7 @@ class DoomfallExileHandCardChoiceHandler:
                 chosen_ref=chosen_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DOOMFALL_EXILE_HAND_CARD_OP,
@@ -1242,11 +1190,8 @@ class DoomfallExileHandCardChoiceHandler:
                         "chosen_ref": chosen_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_hand_card",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_hand_card",
             )
 
         if not legal:
@@ -1258,8 +1203,7 @@ class DoomfallExileHandCardChoiceHandler:
                 chosen_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": DOOMFALL_EXILE_HAND_CARD_OP,
@@ -1270,11 +1214,8 @@ class DoomfallExileHandCardChoiceHandler:
                         "chosen_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_nonland_cards_in_hand",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_nonland_cards_in_hand",
             )
 
         request = SemanticChoiceRequest(
@@ -1286,9 +1227,6 @@ class DoomfallExileHandCardChoiceHandler:
                 field_name="chosen_ref",
                 legal_refs=legal,
                 zones=("hand",),
-                minimum=1,
-                maximum=1,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1312,7 +1250,6 @@ class DoomfallExileHandCardChoiceHandler:
                     "target_opponent": target_opponent,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1344,7 +1281,7 @@ class DoomfallExileHandCardChoiceHandler:
             chosen_ref=chosen_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_15_CHOICE_HANDLERS = (

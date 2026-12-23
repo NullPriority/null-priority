@@ -1,6 +1,7 @@
 """Wave 11: 4-player Commander E2E replay tests for Spreading Plague, Great Unclean One, Indulgent Tormentor."""
 
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -483,9 +484,7 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, self.name, zone="hand")
         barbarian = self.add(game.engine, "Barbarian Class")
         creature = self.add(game.engine, "Generic Bound Body")
-        self.assert_closed(game, barbarian)
-        self.prepare(game, mana={"W": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, barbarian, mana={"W": 1, "C": 3})
         self.cast_for(game, "A", spell)
         decision = self.resolve(game)
         self.assertEqual("semantic.choice", decision.kind)
@@ -497,8 +496,7 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", choice).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", choice)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", choice)
         self.assertIsNone(self.resolve(game))
         roll, = (event for event in game.state.events if event.code == "die.roll")
         self.assertEqual(18, roll.details["result"])
@@ -516,8 +514,7 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
             priest = self.add(game.engine, "Containment Priest", seat="B", ref=ref)
             self.assert_closed(game, priest)
         creature = self.add(game.engine, "Generic Bound Body")
-        self.prepare(game, mana={"W": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 3})
         self.cast_for(game, "A", spell)
         decision = self.resolve(game)
         self.assertEqual("replacement.order", decision.kind)
@@ -545,18 +542,14 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
         root = self.add(game.engine, "Grizzly Bears", ref="mutate-root")
         ordinary = self.add(game.engine, "Generic Bound Body", ref="ordinary-creature")
         octopus = self.add(game.engine, "Sea-Dasher Octopus", zone="hand", ref="mutate-part")
-        self.assert_closed(game, octopus)
-        self.prepare(game, mana={"W": 1, "U": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, octopus, mana={"W": 1, "U": 1, "C": 4})
         self.priority(game, "A")
         action = self.action(game, "A", octopus)
         option, = (row["id"] for row in action["cost_options"] if row["id"].startswith("mutate"))
-        result = game.act("pilot:A", {"action_id": action["id"], "cost_option": option,
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "cost_option": option,
                                      "targets": [root.ref], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "bottom"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "bottom"})
         self.assertIsNone(self.resolve(game))
         self.assertIsNotNone(game.state.cards[root.object_id].permanent_composition)
         self.cast_for(game, "A", spell)
@@ -570,8 +563,7 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
         for principal, cards in (("pilot:B", order), ("pilot:A", order[:-1]), ("pilot:A", order[:2] + order[:1])):
             self.assertFalse(game.act(principal, {"action_id": "choose", "cards": cards}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "cards": order})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": order})
         pending = self.resolve(game)
         if pending is not None and pending.kind == "semantic.choice":
             # A high roll needs the same controller's entry order before re-exile.
@@ -597,8 +589,7 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "cards": refs}).ok)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": refs[:2]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "cards": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": refs})
         self.assertIsNone(self.resolve(game))
         arrived = [game.state.cards[subject.object_id] for subject in timestamp_order]
         self.assertTrue(all(card.zone == "battlefield" for card in arrived))
@@ -616,16 +607,14 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
         aura = self._cast_acrobatics_with_manifested_card(game, "Control Magic")
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "attachment": left.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "attachment": left.ref})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[aura.object_id].zone)
         self.assertEqual("B", game.state.cards[left.object_id].controller)
         self.until(game, lambda s: s.state.step == "end_step" and bool(s.state.stack))
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "attachment": right.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "attachment": right.ref})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[aura.object_id].zone)
         self.assertEqual("A", game.state.cards[right.object_id].controller)
@@ -643,8 +632,7 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "protector": "A"}).ok)
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "protector": "C"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "protector": "C"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "protector": "C"})
         current = game.state.cards[battle.object_id]
         self.assertEqual(("battlefield", "C", 3), (current.zone, current.battle_protector, current.counters["defense"]))
         self.replay(game, load=True)
@@ -653,17 +641,12 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, self.name, zone="hand")
         scroll = self.add(game.engine, "Scroll of Fate")
         card = self.add(game.engine, name, zone="hand")
-        self.assert_closed(game, scroll)
-        self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, scroll, card, mana={"W": 1, "C": 3})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activate, = (row["id"] for row in actions if row["id"].startswith(f"activate:{scroll.ref}:"))
-        result = game.act("pilot:A", {"action_id": activate, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activate, "pay": "auto"})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "card": card.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": card.ref})
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[card.object_id].face_down)
         self.cast_for(game, "A", spell)
@@ -679,8 +662,7 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
         target_d = self.add(game.engine, "Generic Bound Body", seat="D", ref="d-target")
         for source in (spell, own, borrowed):
             self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 3})
         self.cast_for(game, "A", spell)
         decision = self.resolve(game)
         self.assertEqual("semantic.target", decision.kind)
@@ -702,9 +684,7 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(711002)
         spell = self.add(game.engine, self.name, zone="hand")
         guide = self.add(game.engine, "Pixie Guide")
-        self.assert_closed(game, guide)
-        self.prepare(game, mana={"W": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, guide, mana={"W": 1, "C": 3})
         self.cast_for(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         event, = (e for e in game.state.events if e.code == "die.roll")
@@ -740,8 +720,7 @@ class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
                 own.counters["+1/+1"] = 2
                 batch = (own, borrowed, lost)
                 prior = {c.object_id: c.zone_change_counter for c in batch}
-                self.prepare(game, mana={"W": 2, "C": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": 2, "C": 4})
                 self.cast_for(game, "A", alarm, reserve={"W": 1, "C": 3})
                 self.assertIsNone(self.resolve(game))
                 tokens = {c.object_id for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"}

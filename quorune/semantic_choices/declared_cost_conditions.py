@@ -2,6 +2,7 @@
 from ..declared_cost_conditions import validate_declared_cost_instruction
 from ..replacement.immutable import FrozenMap
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 def prepare_declared_cost_condition(effect, context):
@@ -19,6 +20,8 @@ def prepare_declared_cost_condition(effect, context):
                 effects = ()
         validate_resolution_result_children(effect, effects, otherwise, context)
     except (ValueError, TypeError, KeyError) as exc:raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue(reason='Linked casting declaration selected its ordinary result',
-            prepend_effects=tuple(FrozenMap(child) for child in (effects if matched else otherwise))))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason='Linked casting declaration selected its ordinary result',
+        prepend_effects=tuple(FrozenMap(child) for child in (effects if matched else otherwise)),
+    )

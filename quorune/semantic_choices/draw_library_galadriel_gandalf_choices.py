@@ -37,6 +37,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _extract_vote_value(response: Any) -> str:
@@ -121,37 +122,28 @@ class GaladrielWillOfTheCouncilChoiceHandler:
                 "_ring_plan": current.to_dict(),
             })
             if not current.needs_choice:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=continuation,
-                    preparation_intents=(
-                        GaladrielDominionCompleteIntent(
-                            actor=controller,
-                            stack_ref=stack_ref,
-                            plan=current,
-                            selected_ref=None,
-                            dominion_votes=counts["dominion"],
-                            guidance_votes=counts["guidance"],
-                            reason=GALADRIEL_NAME,
-                        ),
+                    intent=GaladrielDominionCompleteIntent(
+                        actor=controller,
+                        stack_ref=stack_ref,
+                        plan=current,
+                        selected_ref=None,
+                        dominion_votes=counts["dominion"],
+                        guidance_votes=counts["guidance"],
+                        reason=GALADRIEL_NAME,
                     ),
-                    auto_continue=AutoContinue(reason="Ring temptation completes without an available creature"),
+                    reason="Ring temptation completes without an available creature",
                 )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt="Choose a creature you control as your Ring-bearer (then put a +1/+1 counter on it).",
-                    choice=ObjectChoice(
-                        field_name="objects",
-                        legal_refs=tuple(row.identity.object_ref for row in current.candidates),
-                        zones=("battlefield",),
-                        minimum=1,
-                        maximum=1,
-                        visibility="public",
-                        owner_relation="any",
-                        controller_relation="actor",
-                    ),
-                    public_context=FrozenMap({"stack": stack_ref, "operation": self.operation, "stage": "ring_choose"}),
+            return requested_preparation(
+                prompt="Choose a creature you control as your Ring-bearer (then put a +1/+1 counter on it).",
+                choice=ObjectChoice(
+                    field_name="objects",
+                    legal_refs=tuple(row.identity.object_ref for row in current.candidates),
+                    zones=("battlefield",),
+                    controller_relation="actor",
                 ),
+                public_context=FrozenMap({"stack": stack_ref, "operation": self.operation, "stage": "ring_choose"}),
                 continuation_effect=continuation,
             )
 
@@ -162,8 +154,7 @@ class GaladrielWillOfTheCouncilChoiceHandler:
         ballots = tuple((str(s), str(v)) for s, v in (effect.get("_ballots") or ()))
 
         if not order or controller not in active_seats:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({
                     "op": self.operation,
                     "p2_b3_14_version": 1,
@@ -175,8 +166,8 @@ class GaladrielWillOfTheCouncilChoiceHandler:
                     "_order": order,
                     "_ballots": ballots,
                 }),
-                preparation_intents=(GaladrielVoteNoopIntent(actor=controller, stack_ref=stack_ref),),
-                auto_continue=AutoContinue(reason="No active voters available"),
+                intent=GaladrielVoteNoopIntent(actor=controller, stack_ref=stack_ref),
+                reason="No active voters available",
             )
 
         if len(ballots) >= len(order):
@@ -197,21 +188,19 @@ class GaladrielWillOfTheCouncilChoiceHandler:
             "_order": order,
             "_ballots": ballots,
         })
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Will of the council — vote for dominion or guidance.",
-                choice=ScalarChoice(
-                    field_name="vote",
-                    legal_values=GALADRIEL_VOTE_OPTIONS,
-                    nonempty=True,
-                ),
-                public_context=FrozenMap({
-                    "stack": stack_ref,
-                    "operation": self.operation,
-                    "voter": next_voter,
-                    "ballots": ballots,
-                }),
+        return requested_preparation(
+            prompt="Will of the council — vote for dominion or guidance.",
+            choice=ScalarChoice(
+                field_name="vote",
+                legal_values=GALADRIEL_VOTE_OPTIONS,
+                nonempty=True,
             ),
+            public_context=FrozenMap({
+                "stack": stack_ref,
+                "operation": self.operation,
+                "voter": next_voter,
+                "ballots": ballots,
+            }),
             continuation_effect=continuation,
         )
 
@@ -231,17 +220,15 @@ class GaladrielWillOfTheCouncilChoiceHandler:
                 raise SemanticChoiceError("Galadriel Ring-bearer continuation is malformed") from exc
             ballots = tuple((str(s), str(v)) for s, v in (effect.get("_ballots") or ()))
             counts = tally_galadriel_votes(ballots)
-            return SemanticChoiceCompletion(
-                intents=(
-                    GaladrielDominionCompleteIntent(
-                        actor=controller,
-                        stack_ref=stack_ref,
-                        plan=plan,
-                        selected_ref=selected[0],
-                        dominion_votes=counts["dominion"],
-                        guidance_votes=counts["guidance"],
-                        reason=GALADRIEL_NAME,
-                    ),
+            return intent_completion(
+                intent=GaladrielDominionCompleteIntent(
+                    actor=controller,
+                    stack_ref=stack_ref,
+                    plan=plan,
+                    selected_ref=selected[0],
+                    dominion_votes=counts["dominion"],
+                    guidance_votes=counts["guidance"],
+                    reason=GALADRIEL_NAME,
                 ),
             )
 
@@ -264,7 +251,7 @@ class GaladrielWillOfTheCouncilChoiceHandler:
                 "_order": order,
                 "_ballots": updated_ballots,
             })
-            return SemanticChoiceCompletion(intents=(), prepend_effects=(next_effect,))
+            return SemanticChoiceCompletion(prepend_effects=(next_effect,))
 
         counts = tally_galadriel_votes(updated_ballots)
         if galadriel_outcome(updated_ballots) == "dominion":
@@ -279,20 +266,18 @@ class GaladrielWillOfTheCouncilChoiceHandler:
                 "_order": order,
                 "_ballots": updated_ballots,
             })
-            return SemanticChoiceCompletion(
-                intents=(BeginRingTemptationIntent(controller, GALADRIEL_NAME),),
+            return intent_completion(
+                intent=BeginRingTemptationIntent(controller, GALADRIEL_NAME),
                 prepend_effects=(next_effect,),
             )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                GaladrielDrawIntent(
-                    actor=controller,
-                    stack_ref=stack_ref,
-                    dominion_votes=counts["dominion"],
-                    guidance_votes=counts["guidance"],
-                    reason=GALADRIEL_NAME,
-                ),
+        return intent_completion(
+            intent=GaladrielDrawIntent(
+                actor=controller,
+                stack_ref=stack_ref,
+                dominion_votes=counts["dominion"],
+                guidance_votes=counts["guidance"],
+                reason=GALADRIEL_NAME,
             ),
         )
 

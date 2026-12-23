@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 109.5/611.3: conditional declaration grants follow the current query."""
@@ -148,9 +149,7 @@ class ConditionalQueryDeclarationRuntimeTests(unittest.TestCase):
                 first = self.add(engine, 'Generic Bound Body', seat='B', ref='query-first-blocker')
                 second = self.add(engine, 'Generic Bound Body', seat='B', ref='query-second-blocker')
                 private = self.add(engine, 'Generic Bound Growth', seat='C', zone='hand', ref='query-private')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 2, 'U': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'U': 1})
                 self.cast(session, 'A', source)
                 self.resolve(session)
                 self.assertEqual(city, self.blessed(session))
@@ -203,9 +202,7 @@ class ConditionalQueryDeclarationRuntimeTests(unittest.TestCase):
                 blocker = self.add(engine, 'Generic Bound Body', seat='B', ref='query-current-controller-blocker')
                 control = self.add(engine, 'Generic Event Subject Control', seat='D', zone='hand', ref='query-real-source-control')
                 bounce = self.add(engine, 'Generic Skulk Bounce', zone='hand', ref='query-real-source-departure')
-                self.assert_closed(session, source)
-                self.prepare(session, actor='D', active='D', mana={'W': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, actor='D', active='D', mana={'W': 1})
                 self.assertTrue(self.blessed(session))
                 self.assertFalse(self.blessed(session, 'D'))
                 self.assertFalse(engine._can_block(old, blocker)[0])

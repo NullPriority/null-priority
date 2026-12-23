@@ -1,4 +1,5 @@
 """CR 701.67c, rollback and retry of an interrupted Ward payment."""
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -25,8 +26,7 @@ class WardRetryTests(InheritedNativeFixture, unittest.TestCase):
                 ward = self.add(game.engine, 'The Unagi of Kyoshi Island', seat='B')
                 spell = self.add(game.engine, 'Ward Removal', zone='hand')
                 dual = self.add(game.engine, 'Ward Tap Artifact Creature')
-                self.prepare(game, mana={'C': 5})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={'C': 5})
                 self.cast(game, 'A', spell, [ward.ref])
                 self.assertEqual('semantic.choice', self.resolve(game).kind)
                 before = authoritative_state_hash(game.state)

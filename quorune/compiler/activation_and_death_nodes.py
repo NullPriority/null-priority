@@ -32,15 +32,13 @@ def activation_or_death_node(*, node_id, line, material_line, span, source_name,
     else:
         return None
     gate = explicit_capabilities_gate(needs, capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-                               reason="Source trigger requires its public occurrence and complete result",
-                               blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+                               reason="Source trigger requires its public occurrence and complete result",)
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, event=event,
         active_zone="battlefield", event_condition=condition, effects=(effect,), lowerable=True,
         exact=not blocked, template_id=template, residual_ids=blocked,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), mechanics=("cr-603-handling-triggered-abilities", *mechanics),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

@@ -1,4 +1,5 @@
 """Original Cipher cards resolve, encode and cast independent combat copies."""
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 from common import ROOT
@@ -11,14 +12,12 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CipherFixture(fixtures.OptionalResultFollowupFixture):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'cipher.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', ROOT / 'tests/fixtures/cipher-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Cipher', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='cipher.sqlite3',
+        sources=('bound-effect-program-cards.json', 'cipher-cards.json'),
+        deck_name='Cipher',
+        land='Generic Bound Plains',
+    )
 
     def choose_as(self, s, seat, **fields):
         action = fields.get('choice', 'choose') if s.state.pending_decision.kind == 'selection.exile_cast' else 'choose'

@@ -1,4 +1,6 @@
 """CR110.2/611.2a/613.1b: resolving actor and control recipient differ."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import json,tempfile,unittest
 from pathlib import Path
@@ -27,23 +29,19 @@ AMINATOU = "Aminatou, the Fateshifter"
 
 
 class AminatouLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "aminatou.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "recipient-control-cards.json",
-            fixtures / "nontoken-target-cards.json",
-            fixtures / "source-attack-alone-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Ordered loyalty effects", [
-            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='aminatou.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'recipient-control-cards.json',
+            'nontoken-target-cards.json',
+            'source-attack-alone-cards.json',
+            'ability-source-counter-cards.json',
+        ),
+        deck_name='Ordered loyalty effects',
+        commander='Sliver Hivelord',
+        land='Generic Bound Plains',
+    )
 
     def _activate(self, game, source, number, targets=(), *, valid=True):
         self.priority(game, "A")
@@ -113,9 +111,7 @@ class AminatouLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, AMINATOU)
         source.counters["loyalty"] = 3
         top = self.add(game.engine, "Grizzly Bears", zone="library", ref="aminatou-private-draw")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self._activate(game, source, 1)
         self.assertEqual(4, game.state.cards[source.object_id].counters["loyalty"])
         pending = self.resolve(game)
@@ -140,9 +136,7 @@ class AminatouLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.change_control(other.object_id, "A", reason="Borrowed opposing creature")
         owned.counters["charge"] = 1
         original = owned.logical_object_id
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self._activate(game, source, 2, [source.ref], valid=False)
         self._activate(game, source, 2, [other.ref], valid=False)
         self._activate(game, source, 2, [owned.ref])
@@ -164,8 +158,7 @@ class AminatouLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
                     "C", name="Rotation token", characteristics={"type_line": "Token Artifact — Treasure"},
                 )
                 token = game.engine._resolve_object("C", token_ref, zones={"battlefield"})
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self._activate(game, source, 3)
                 game = self._choose_direction(game, direction)
                 self.assertEqual(tuple(receivers), tuple(game.state.cards[creatures[seat].object_id].controller for seat in "ABCD"))
@@ -194,8 +187,7 @@ class AminatouLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
         for card in (spell, flash):
             self.assert_closed(game, card)
         original = source.logical_object_id
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
         self._activate(game, source, 3)
         self._concede(game, "B")
         self.cast_for(game, "A", spell, [source.ref])
@@ -210,8 +202,7 @@ class AminatouLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
     def test_ultimate_survives_its_own_source_dying_at_zero_loyalty(self):
         game, source, creatures, _lands = self._board(60631019)
         source.counters["loyalty"] = 6
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._activate(game, source, 3)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         game = self._choose_direction(game, "right")

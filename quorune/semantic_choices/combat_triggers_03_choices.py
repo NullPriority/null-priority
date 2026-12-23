@@ -86,6 +86,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_f5cc5943 as _extract_str_tuple
 
 
@@ -112,18 +113,16 @@ class InnocuousResearcherEndStepChoiceHandler:
             or player not in context.query.active_seats
         ):
             raise SemanticChoiceError("Innocuous Researcher end-step effect is malformed")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "You may untap all lands you control. If you do, "
-                    "you can't cast spells until your next turn."
-                ),
-                choice=ScalarChoice(
-                    "choice",
-                    legal_values=("untap", "decline"),
-                ),
-                public_context=FrozenMap({"player": player}),
+        return requested_preparation(
+            prompt=(
+                "You may untap all lands you control. If you do, "
+                "you can't cast spells until your next turn."
             ),
+            choice=ScalarChoice(
+                "choice",
+                legal_values=("untap", "decline"),
+            ),
+            public_context=FrozenMap({"player": player}),
             continuation_effect=FrozenMap(dict(effect)),
         )
 
@@ -147,7 +146,7 @@ class InnocuousResearcherEndStepChoiceHandler:
             stack_ref=continuation.stack_ref,
             reason="Innocuous Researcher",
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # === p2_b3_01_choices ===
@@ -264,31 +263,26 @@ class TheRaniMarkTokenChoiceHandler:
 
         candidates = _other_battlefield_creatures(context.query, source_object_id)
         if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="No other creatures on the battlefield for Mark of the Rani.",
-                ),
+                reason="No other creatures on the battlefield for Mark of the Rani.",
             )
 
         legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{THE_RANI_NAME} — Choose another target creature to attach "
-                    "a Mark of the Rani Aura token (+2/+2 and goaded) to."
-                ),
-                choice=ObjectChoice(
-                    "target",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({"source": THE_RANI_NAME}),
+        return requested_preparation(
+            prompt=(
+                f"{THE_RANI_NAME} — Choose another target creature to attach "
+                "a Mark of the Rani Aura token (+2/+2 and goaded) to."
             ),
+            choice=ObjectChoice(
+                "target",
+                legal_refs,
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+            ),
+            public_context=FrozenMap({"source": THE_RANI_NAME}),
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
@@ -329,7 +323,7 @@ class TheRaniMarkTokenChoiceHandler:
             target_ref=target_ref,
             expected_logical_object_id=expected_logical,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -364,12 +358,9 @@ class TheRaniInvestigateChoiceHandler:
         if type(player) is not str or type(stack_ref) is not str:
             raise SemanticChoiceError("The Rani investigate effect is malformed")
         if not should_investigate:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(
-                    reason="Combat damage was not dealt by a goaded creature to an opponent.",
-                ),
+                reason="Combat damage was not dealt by a goaded creature to an opponent.",
             )
         intent = P2B301InvestigateIntent(
             actor=player,
@@ -377,13 +368,10 @@ class TheRaniInvestigateChoiceHandler:
             event_code=THE_RANI_INVESTIGATE_EVENT,
             reason=f"{THE_RANI_NAME} — investigate after goaded creature dealt combat damage",
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(
-                reason=f"{THE_RANI_NAME} triggers investigate.",
-            ),
+            intent=intent,
+            reason=f"{THE_RANI_NAME} triggers investigate.",
         )
 
     def complete(
@@ -476,36 +464,31 @@ class TheSeventhDoctorAttackChoiceHandler:
                     event_code=THE_SEVENTH_DOCTOR_INVESTIGATE_EVENT,
                     reason=f"{THE_SEVENTH_DOCTOR_NAME} — hand is empty, investigate",
                 )
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(dict(effect)),
-                    preparation_intents=(investigate,),
-                    auto_continue=AutoContinue(
-                        reason="Controller's hand is empty; investigating instead.",
-                    ),
+                    intent=investigate,
+                    reason="Controller's hand is empty; investigating instead.",
                 )
             legal_refs = tuple(sorted(hand))
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{THE_SEVENTH_DOCTOR_NAME} — Secretly choose a card in your hand "
-                        f"for {defender} to guess whether its mana value is greater than "
-                        "the number of artifacts you control."
-                    ),
-                    choice=ObjectChoice(
-                        "card",
-                        legal_refs,
-                        ("hand",),
-                        minimum=1,
-                        maximum=1,
-                        optional=False,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "phase": "choose_card",
-                            "chooser": controller,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{THE_SEVENTH_DOCTOR_NAME} — Secretly choose a card in your hand "
+                    f"for {defender} to guess whether its mana value is greater than "
+                    "the number of artifacts you control."
+                ),
+                choice=ObjectChoice(
+                    "card",
+                    legal_refs,
+                    ("hand",),
+                    minimum=1,
+                    maximum=1,
+                    optional=False,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "phase": "choose_card",
+                        "chooser": controller,
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -520,26 +503,24 @@ class TheSeventhDoctorAttackChoiceHandler:
         if phase == "guess":
             artifact_count = _artifact_count(context.query, controller)
             # Privacy: do NOT include chosen card ref, name, or mana value in public_context!
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{THE_SEVENTH_DOCTOR_NAME} — Guess whether the chosen card's "
-                        f"mana value is greater than the number of artifacts {controller} "
-                        f"controls ({artifact_count})."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="guess",
-                        legal_values=THE_SEVENTH_DOCTOR_GUESS_VALUES,
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "phase": "guess",
-                            "chooser": defender,
-                            "artifact_count": artifact_count,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{THE_SEVENTH_DOCTOR_NAME} — Guess whether the chosen card's "
+                    f"mana value is greater than the number of artifacts {controller} "
+                    f"controls ({artifact_count})."
+                ),
+                choice=ScalarChoice(
+                    field_name="guess",
+                    legal_values=THE_SEVENTH_DOCTOR_GUESS_VALUES,
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "phase": "guess",
+                        "chooser": defender,
+                        "artifact_count": artifact_count,
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -553,26 +534,24 @@ class TheSeventhDoctorAttackChoiceHandler:
 
         if phase == "cast_offer":
             chosen_name = str(effect.get("_chosen_name") or "the chosen card")
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=(
-                        f"{THE_SEVENTH_DOCTOR_NAME} — {defender} guessed wrong! "
-                        f"You may cast {chosen_name} without paying its mana cost. "
-                        "If you don't cast a spell this way, investigate."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="decision",
-                        legal_values=("cast", "decline"),
-                        value_type="string",
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "phase": "cast_offer",
-                            "chooser": controller,
-                            "chosen_name": chosen_name,
-                        }
-                    ),
+            return requested_preparation(
+                prompt=(
+                    f"{THE_SEVENTH_DOCTOR_NAME} — {defender} guessed wrong! "
+                    f"You may cast {chosen_name} without paying its mana cost. "
+                    "If you don't cast a spell this way, investigate."
+                ),
+                choice=ScalarChoice(
+                    field_name="decision",
+                    legal_values=("cast", "decline"),
+                    value_type="string",
+                    nonempty=True,
+                ),
+                public_context=FrozenMap(
+                    {
+                        "phase": "cast_offer",
+                        "chooser": controller,
+                        "chosen_name": chosen_name,
+                    }
                 ),
                 continuation_effect=FrozenMap(
                     {
@@ -720,8 +699,8 @@ class TheSeventhDoctorAttackChoiceHandler:
                         "_guessed_wrong": True,
                     }
                 )
-                return SemanticChoiceCompletion(
-                    intents=(reveal,),
+                return intent_completion(
+                    intent=reveal,
                     prepend_effects=(next_effect,),
                 )
 
@@ -751,14 +730,14 @@ class TheSeventhDoctorAttackChoiceHandler:
                     card_ref=chosen_ref,
                     expected_logical_object_id=chosen_logical,
                 )
-                return SemanticChoiceCompletion(intents=(cast_intent,))
+                return intent_completion(intent=cast_intent)
             investigate = P2B301InvestigateIntent(
                 actor=controller,
                 stack_ref=stack_ref,
                 event_code=THE_SEVENTH_DOCTOR_INVESTIGATE_EVENT,
                 reason=f"{THE_SEVENTH_DOCTOR_NAME} — declined free cast, investigate",
             )
-            return SemanticChoiceCompletion(intents=(investigate,))
+            return intent_completion(intent=investigate)
 
         raise SemanticChoiceError(f"Unknown The Seventh Doctor phase: {phase!r}")
 
@@ -879,8 +858,7 @@ class StunningShotChoiceHandler:
                 ally_target_ref=ally_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": STUNNING_SHOT_OP,
@@ -890,11 +868,9 @@ class StunningShotChoiceHandler:
                         "ally_target_ref": ally_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_ally_target",
-                    prepend_effects=(followup,),
-                ),
+                intent=intent,
+                reason="presupplied_ally_target",
+                prepend_effects=(followup,),
             )
 
         legal = legal_controlled_creatures(context, actor)
@@ -905,8 +881,7 @@ class StunningShotChoiceHandler:
                 ally_target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": STUNNING_SHOT_OP,
@@ -916,11 +891,9 @@ class StunningShotChoiceHandler:
                         "ally_target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_ally_targets",
-                    prepend_effects=(followup,),
-                ),
+                intent=intent,
+                reason="no_legal_ally_targets",
+                prepend_effects=(followup,),
             )
 
         request = SemanticChoiceRequest(
@@ -933,9 +906,7 @@ class StunningShotChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
                 minimum=0,
-                maximum=1,
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -956,7 +927,6 @@ class StunningShotChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -991,7 +961,7 @@ class StunningShotChoiceHandler:
             ally_target_ref=ally_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(followup,))
+        return intent_completion(intent=intent, prepend_effects=(followup,))
 
 
 # ---------------------------------------------------------------------------
@@ -1063,8 +1033,7 @@ class StunningShotTapStunChoiceHandler:
                 opponent_target_ref=opp_ref,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": STUNNING_SHOT_TAP_STUN_OP,
@@ -1074,11 +1043,8 @@ class StunningShotTapStunChoiceHandler:
                         "opponent_target_ref": opp_ref,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_opponent_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_opponent_target",
             )
 
         legal = legal_opponent_creatures(context, actor)
@@ -1089,8 +1055,7 @@ class StunningShotTapStunChoiceHandler:
                 opponent_target_ref=None,
                 turn_sequence=turn_seq,
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": STUNNING_SHOT_TAP_STUN_OP,
@@ -1100,11 +1065,8 @@ class StunningShotTapStunChoiceHandler:
                         "opponent_target_ref": None,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="no_legal_opponent_targets",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="no_legal_opponent_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1117,9 +1079,7 @@ class StunningShotTapStunChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
                 minimum=0,
-                maximum=1,
                 optional=True,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1140,7 +1100,6 @@ class StunningShotTapStunChoiceHandler:
                     "_source_ref": source_ref,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1172,7 +1131,7 @@ class StunningShotTapStunChoiceHandler:
             opponent_target_ref=opp_ref,
             turn_sequence=turn_seq,
         )
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 # ---------------------------------------------------------------------------
@@ -1214,8 +1173,7 @@ class TeamTacticsKeywordChoiceHandler:
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         threshold = int(effect.get("threshold", TEAM_TACTICS_THRESHOLD))
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": TEAM_TACTICS_KEYWORD_OP,
@@ -1225,10 +1183,7 @@ class TeamTacticsKeywordChoiceHandler:
                     "threshold": threshold,
                 }
             ),
-            auto_continue=AutoContinue(
-                reason="teamwork_keyword_registered",
-                prepend_effects=(),
-            ),
+            reason="teamwork_keyword_registered",
         )
 
     def complete(
@@ -1237,7 +1192,7 @@ class TeamTacticsKeywordChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion(intents=(), prepend_effects=())
+        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -1319,8 +1274,7 @@ class TeamTacticsChoiceHandler:
                     f"Illegal target for {TEAM_TACTICS_NAME}: {target_ref}"
                 )
             intent = self._build_intent(effect, context, target_ref)
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TEAM_TACTICS_OP,
@@ -1334,17 +1288,13 @@ class TeamTacticsChoiceHandler:
                         "teamwork_already_paid": already_paid,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(
-                    reason="presupplied_target",
-                    prepend_effects=(),
-                ),
+                intent=intent,
+                reason="presupplied_target",
             )
 
         legal = legal_creatures_on_battlefield(context)
         if not legal:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": TEAM_TACTICS_OP,
@@ -1357,10 +1307,7 @@ class TeamTacticsChoiceHandler:
                         "teamwork_already_paid": already_paid,
                     }
                 ),
-                auto_continue=AutoContinue(
-                    reason="no_legal_targets",
-                    prepend_effects=(),
-                ),
+                reason="no_legal_targets",
             )
 
         request = SemanticChoiceRequest(
@@ -1369,10 +1316,6 @@ class TeamTacticsChoiceHandler:
                 field_name="target_ref",
                 legal_refs=legal,
                 zones=("battlefield",),
-                minimum=1,
-                maximum=1,
-                optional=False,
-                distinct=True,
             ),
             public_context=FrozenMap(
                 {
@@ -1398,7 +1341,6 @@ class TeamTacticsChoiceHandler:
                     "teamwork_already_paid": already_paid,
                 }
             ),
-            auto_continue=None,
         )
 
     def complete(
@@ -1420,7 +1362,7 @@ class TeamTacticsChoiceHandler:
                 f"Illegal target for {TEAM_TACTICS_NAME}: {target_ref}"
             )
         intent = self._build_intent(effect, context, target_ref)
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=())
+        return intent_completion(intent=intent)
 
 
 P2_B5_33_CHOICE_HANDLERS = (

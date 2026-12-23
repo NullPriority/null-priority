@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,6 +6,7 @@ from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -13,24 +15,19 @@ from scripts.build_test_database import build_fixture_database
 
 
 class VehicleAndExcludedColorTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "vehicle-and-excluded-color.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/combat-surveil-land-return-cards.json",
-            ROOT / "tests/fixtures/ability-source-counter-cards.json",
-            ROOT / "tests/fixtures/fixed-context-discard-cards.json",
-            ROOT / "tests/fixtures/vehicle-and-excluded-color-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Vehicle combat and cast colors", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="vehicle-and-excluded-color.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "combat-surveil-land-return-cards.json",
+            "ability-source-counter-cards.json",
+            "fixed-context-discard-cards.json",
+            "vehicle-and-excluded-color-cards.json",
+        ),
+        deck_name="Vehicle combat and cast colors",
+        land="Generic Bound Plains",
+    )
 
     def test_scope_and_result_neighbors_remain_unresolved(self):
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
@@ -65,9 +62,7 @@ class VehicleAndExcludedColorTests(InheritedNativeFixture, unittest.TestCase):
                     battle.battle_protector = "B"
                     battle.counters["defense"] = 3
                     target = battle.ref
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 crew = next(row["id"] for row in rows if row["id"].startswith(f"activate:{source.ref}:"))
                 result = game.act("pilot:A", {"action_id": crew, "pay": "auto", "cost_cards": [pilot.ref]})
@@ -91,9 +86,7 @@ class VehicleAndExcludedColorTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(713428 + index)
                 source = self.add(game.engine, "Soot Imp", seat=controller)
                 spell = self.add(game.engine, spell_name, zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 4, "G": 1, "B": 1, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "G": 1, "B": 1, "R": 1})
                 before = {s: game.state.players[s].life for s in "ABCD"}
                 self.cast(game, "A", spell)
                 self.assertEqual(loss, self.trigger_count(game, source))

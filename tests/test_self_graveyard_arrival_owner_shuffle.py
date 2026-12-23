@@ -1,4 +1,5 @@
 """Native evidence for shuffling an original object after its graveyard arrival."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -26,17 +28,11 @@ WHOLE_GRAVEYARD_ORIGINALS = ("Kozilek, Butcher of Truth", "Ulamog, the Infinite 
 
 
 class SelfGraveyardArrivalOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "self-graveyard-arrival-owner-shuffle.sqlite3"
-        fixture = ROOT / "tests/fixtures/self-graveyard-arrival-owner-shuffle-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original graveyard arrival", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="self-graveyard-arrival-owner-shuffle.sqlite3",
+        sources=("self-graveyard-arrival-owner-shuffle-cards.json",),
+        deck_name="Original graveyard arrival",
+    )
 
     def program(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -109,8 +105,7 @@ class SelfGraveyardArrivalOwnerShuffleTests(InheritedNativeFixture, unittest.Tes
                     library.append(dread.object_id)
                 for card in (dread, spell):
                     self.assert_closed(game, card)
-                self.prepare(game, actor="B", active="B", mana={"B": 1, "C": 2, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"B": 1, "C": 2, "U": 1})
                 before = self.shuffles(game)
                 pre = authoritative_state_hash(game.state)
                 self.assertNotIn(dread.ref, str(game.packet("pilot:B", full=True)))
@@ -343,8 +338,7 @@ class SelfGraveyardArrivalOwnerShuffleTests(InheritedNativeFixture, unittest.Tes
                 for card in (source, spell):
                     self.assert_closed(game, card)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, actor="B", active="B", mana={"B": 1, "C": 2, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"B": 1, "C": 2, "U": 1})
                 before = self.shuffles(game)
                 self.assertNotIn(source.ref, str(game.packet("pilot:B", full=True)))
                 self.cast_for(game, "B", spell, ["A"])

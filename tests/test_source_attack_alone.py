@@ -1,4 +1,5 @@
 """CR506.5: a source's alone qualification uses its sealed declaration."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -418,8 +419,7 @@ class MotivatedPonyNativeTests(unittest.TestCase):
         ]
         for index in range(3):
             self.add(game.engine, "Island", seat="B", ref=f"attack-test-island-{index}")
-        self.prepare(game, mana={"C": 5, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 1})
 
         self._cast_and_resolve(game, "A", food)
         self.assertFalse(self._current(game, food).is_token)
@@ -511,8 +511,7 @@ class MotivatedPonyNativeTests(unittest.TestCase):
         pony = self._pony(game)
         source = self._food_spell(game, "A")
         bear = self.add(game.engine, "Grizzly Bears", ref="untap-prevention-attacker")
-        self.prepare(game, mana={"C": 7, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "G": 2})
         self._cast_and_resolve(game, "A", source)
         self._cast_and_resolve(game, "A", pony)
         self.attack(game, [(self._current(game, pony), "C"), (bear, "B")])

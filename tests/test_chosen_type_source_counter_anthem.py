@@ -1,4 +1,5 @@
 """Door of Destinies through the ordinary chosen type and source-counter owners."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -133,8 +134,7 @@ class ChosenTypeSourceCounterAnthemTests(InheritedNativeFixture, unittest.TestCa
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="door-private")
         for card in (door, selected, entering, kindred, removal):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 2})
 
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [action for action in actions if action["id"] == "cast:" + door.ref]

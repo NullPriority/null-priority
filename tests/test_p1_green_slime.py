@@ -9,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.ability_source_information import (
     ABILITY_SOURCE_INFORMATION_CAPABILITY, ARTIFACT_OR_ENCHANTMENT_ABILITY_SOURCE_FILTER,
@@ -32,16 +33,11 @@ from test_controller_creature_keyword_absence import register_card
 class GreenSlimeP1Tests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "green-slime.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/p1-green-slime-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Green Slime", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="green-slime.sqlite3",
+        sources=("p1-green-slime-cards.json",),
+        deck_name="Green Slime",
+    )
 
     def activation(self, game, seat, card):
         self.priority(game, seat)

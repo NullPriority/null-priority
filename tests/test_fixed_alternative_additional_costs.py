@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 import json
@@ -7,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.spell_additional_cost_templates import (
@@ -45,26 +47,15 @@ def trusted_registry() -> CapabilityRegistry:
 
 
 def fixture_card(text: str) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000601023",
         name="Fixed Alternative Cost Fixture",
         mana_cost="{1}{B}",
         mana_value=2.0,
         type_line="Sorcery",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -446,8 +437,7 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:A", {"a": "cast", "card": spell.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "cast", "card": spell.ref})
         self.assertEqual(37, engine.state.players["A"].life)
         self.assertEqual("stack", spell.zone)
         expected_hash = authoritative_state_hash(engine.state)
@@ -556,7 +546,7 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "cast",
@@ -565,7 +555,6 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
                 "discard_cards": [paid.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         spell = engine.state.cards[spell.object_id]
         paid = engine.state.cards[paid.object_id]
@@ -595,10 +584,9 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
             self.assertEqual(
                 selected, restarted_packet["ctx"]["options"][0]["id"]
             )
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A", {"a": "choose", "replacement": selected}
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual(
                 "exile", restarted.engine.state.cards[paid.object_id].zone
             )

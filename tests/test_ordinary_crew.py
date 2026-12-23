@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -546,15 +547,13 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
             all(is_summoning_sick(engine, card) for card in candidates)
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
                 "cost_cards": [card.ref for card in candidates],
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(all(card.tapped for card in candidates))
         self.assertNotIn("creature", self.effective_types(engine, source))
         item = engine.state.stack[-1]
@@ -602,14 +601,13 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
             )
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
                 "cost_cards": [candidates[0].ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_until(
             session,
             lambda: "creature" in self.effective_types(engine, source),
@@ -703,15 +701,13 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         )
         before = authoritative_state_hash(engine.state)
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
                 "cost_cards": [card.ref for card in candidates],
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertTrue(all(not card.tapped for card in candidates))
         self.assertFalse(engine.state.stack)
@@ -722,14 +718,13 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
             payable,
             powers=(4, -2),
         )
-        result = payable.act(
+        result = scenario.accepted_action(self, payable.act,
             "pilot:A",
             {
                 "action_id": action_id,
                 "cost_cards": [card.ref for card in candidates],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(all(card.tapped for card in candidates))
         self.assertEqual(
             2,
@@ -854,11 +849,10 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         candidate = candidates[0]
         self.assertEqual(2, engine._numeric_stat(candidate.object_id, "power"))
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [candidate.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_until(
             session,
             lambda: "creature" in self.effective_types(engine, source),
@@ -895,11 +889,10 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         engine = session.engine
         source, candidates, action_id = self.prepare(session, powers=(2,))
         original_incarnation = source.logical_object_id
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [candidates[0].ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         engine.move_card(source.object_id, "graveyard", log=False)
         engine.move_card(
             source.object_id,
@@ -920,11 +913,10 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
             controlled,
             powers=(2,),
         )
-        result = controlled.act(
+        result = scenario.accepted_action(self, controlled.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [candidates[0].ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         engine.change_control(
             source.object_id,
             "B",
@@ -941,11 +933,10 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         phased = self.session(70212211)
         engine = phased.engine
         source, candidates, action_id = self.prepare(phased, powers=(2,))
-        result = phased.act(
+        result = scenario.accepted_action(self, phased.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [candidates[0].ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         source.phased_out = True
 
         self.resolve_until(phased, lambda: not engine.state.stack)
@@ -998,11 +989,10 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [candidate.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         stack_context = engine.state.stack[-1].context["crew"]
         self.assertEqual(2, stack_context["threshold"])
         self.assertEqual(1, len(stack_context["crewed_by"]))
@@ -1074,16 +1064,14 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
 
         action, = actions_for(shorikai)
         hand_before = set(session.state.players["A"].zones["hand"])
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("choice.apnap", self.resolve(session).kind)
         new_cards = set(session.state.players["A"].zones["hand"]) - hand_before
         self.assertEqual(2, len(new_cards))
         chosen = session.state.cards[sorted(new_cards)[0]].ref
         for seat in "BCD":
             self.assertNotIn(chosen, json.dumps(session.packet(f"pilot:{seat}", full=True)))
-        result = session.act("pilot:A", {"action_id": "choose", "cards": [chosen]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [chosen]})
         self.assertIsNone(self.resolve(session))
 
         def created_pilots():

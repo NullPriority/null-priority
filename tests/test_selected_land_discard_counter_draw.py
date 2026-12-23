@@ -1,5 +1,6 @@
 """Private selected land discards bind independent counter and draw results."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,18 +25,11 @@ ORIGINAL = "Nantuko Cultivator"
 
 
 class SelectedLandDiscardCounterDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "selected-land-discard-counter-draw.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/selected-land-discard-counter-draw-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private selected land discards", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="selected-land-discard-counter-draw.sqlite3",
+        sources=("selected-land-discard-counter-draw-cards.json",),
+        deck_name="Private selected land discards",
+    )
 
     def test_complete_original_binds_one_private_selection_and_one_final_count(self):
         outcome, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -91,8 +86,7 @@ class SelectedLandDiscardCounterDrawTests(InheritedNativeFixture, unittest.TestC
         scales = self.add(game.engine, "Hardened Scales")
         for card in (source, scales):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
 
         self.cast(game, "A", source)
         self.resolve_top(game)
@@ -133,8 +127,7 @@ class SelectedLandDiscardCounterDrawTests(InheritedNativeFixture, unittest.TestC
         land = self.add(game.engine, "Forest", zone="hand", ref="cultivator-old-trigger-land")
         for card in (source, response):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "G": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1, "W": 1})
 
         self.cast_for(game, "A", source, [], reserve={"W": 1})
         self.resolve_top(game)
@@ -161,8 +154,7 @@ class SelectedLandDiscardCounterDrawTests(InheritedNativeFixture, unittest.TestC
         replacement = self.add(game.engine, "Rest in Peace", seat="B")
         for card in (source, replacement):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
 
         self.cast(game, "A", source)
         self.resolve_top(game)

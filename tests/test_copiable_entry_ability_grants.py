@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -146,8 +147,7 @@ class CopiableEntryAbilityRuntimeTests(unittest.TestCase):
         session=self.session(70709202);engine=session.engine
         foreign=self.add(engine,'Generic Bound Body',seat='B')
         source=self.add(engine,'Mercurial Pretender',zone='hand')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':4,'U':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':4,'U':1})
         self.cast(session,'A',source);self.resolve(session)
         self.assertEqual('graveyard',session.state.cards[source.object_id].zone)
         self.assertEqual('battlefield',session.state.cards[foreign.object_id].zone)

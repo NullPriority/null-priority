@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -33,6 +34,7 @@ from quorune.rules.p2_sa_12 import (
     resolve_sarkhan_dragon_etb_trigger,
     resolve_sarkhan_etb_trigger,
 )
+from p2_wire_compiler_assertions import assert_wire_card_exact
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -125,30 +127,9 @@ class P2WireSA12CompilerTests(unittest.TestCase):
         for card_name in FAMILY_CARDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                assert_wire_card_exact(
+                    self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertIsInstance(programs, list)
-                for prog in programs:
-                    self.assertTrue(prog.key)
-                    self.assertTrue(prog.oracle_id)
-                for face in ir.faces:
-                    for node in face.nodes:
-                        self.assertTrue(node.exact)
-                        self.assertEqual(
-                            node.capability_dependencies,
-                            tuple(sorted(node.capability_dependencies)),
-                        )
 
     def test_p2_wire_sa_12_preserves_exact_nodes_untouched(self) -> None:
         cemetery_ir = compile_oracle_card(
@@ -481,9 +462,7 @@ class DeclarationSubtypeTests(InheritedNativeFixture, unittest.TestCase):
                 other = self.add(game.engine, "Colossal Dreadmaw", seat="A" if mode == "nonattacker" else "B")
                 hidden = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="private-answer")
                 self.add(game.engine, "Island", seat="B")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 # attack() also submits the declaration as the wrong principal and checks rollback.
                 self.attack(game, [(source, "C")])
                 self.assertEqual(int(mode != "nonattacker"), self.trigger_count(game, source))
@@ -557,9 +536,7 @@ class DragonGameplayTests(unittest.TestCase):
         ally = self.add(engine, "Shivan Dragon", ref="ally")
         enemy = self.add(engine, "Shivan Dragon", seat="B", ref="opposing")
         late = self.add(engine, "Shivan Dragon", zone="hand", ref="private-late")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"R": 10})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"R": 10})
         self.cast(session, "A", source)
         self.assertIsNone(self.resolve(session))
         data = engine._effective_card_data
@@ -597,9 +574,7 @@ class DragonGameplayTests(unittest.TestCase):
                 ally = self.add(engine, "Shivan Dragon", ref="ally")
                 enemy = self.add(engine, "Shivan Dragon", seat="B", ref="enemy")
                 wrong = self.add(engine, "Memnite", zone="hand", ref="not-a-dragon")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"R": 10})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"R": 10})
                 self.cast(session, "A", source)
                 self.assertIsNotNone(self.resolve(session))
                 packet = session.packet("pilot:A", full=True)
@@ -644,8 +619,7 @@ class DragonGameplayTests(unittest.TestCase):
         source = self.add(engine, "Goddric, Cloaked Reveler", zone="hand", ref="celebrant")
         first = self.add(engine, "Memnite", zone="hand", ref="first")
         strip = self.add(engine, "Dress Down", zone="hand", ref="strip")
-        self.prepare(session, mana={"R": 3, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 3, "U": 2})
         for card in (first, source):
             self.cast(session, "A", card)
             self.assertIsNone(self.resolve(session))

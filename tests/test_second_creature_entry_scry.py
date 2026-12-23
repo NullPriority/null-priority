@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -54,10 +56,7 @@ class SecondCreatureEntryScryTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(piece)
         path = folder / "second-creature-entry-scry.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Second creature entry", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Second creature entry')
 
     def test_complete_trigger_and_both_branch_shapes_fail_closed(self):
         card = self.db.lookup(CARD, fuzzy=False)
@@ -100,8 +99,7 @@ class SecondCreatureEntryScryTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 8, "W": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "W": 8})
 
     def act_ok(self, game, seat, command):
         result = game.act("pilot:" + seat, command)

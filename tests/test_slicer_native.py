@@ -1,5 +1,6 @@
 """Native casting, upkeep handoff, combat conversion, and replay for Slicer."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.deck import DeckDefinition, DeckEntry
@@ -29,25 +31,17 @@ PROFILE = "commander_review"
 class SlicerNativeTests(InheritedNativeFixture, unittest.TestCase):
     start = hand_cast.BoundedHandCastRuntimeTests.start
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "slicer.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "slicer-hired-muscle-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "bounded-hand-cast-cards.json",
-            fixtures / "damage-triggered-extra-combat-cards.json",
-            fixtures / "delayed-object-action-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Slicer two-face combat",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="slicer.sqlite3",
+        sources=(
+            "slicer-hired-muscle-cards.json",
+            "bound-effect-program-cards.json",
+            "bounded-hand-cast-cards.json",
+            "damage-triggered-extra-combat-cards.json",
+            "delayed-object-action-cards.json",
+        ),
+        deck_name="Slicer two-face combat",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -56,8 +50,7 @@ class SlicerNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def accept(self, game, seat, command):
         result = game.act("pilot:" + seat, command)

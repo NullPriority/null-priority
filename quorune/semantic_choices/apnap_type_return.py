@@ -8,6 +8,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import RecordChoiceIntent
 from ..semantic_runtime.zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
 from .model import SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import intent_completion
 
 
 def _stage(effect, query, stack_ref):
@@ -68,9 +69,12 @@ def complete_type_return(continuation, response, query):
                                 FrozenMap({"player": actor, "creature_type": choice}))
     choices = (*choices, choice)
     if len(choices) < len(order):
-        return SemanticChoiceCompletion(intents=(record,), repeat_effect=FrozenMap({
-            **effect, "_type_return_choices": choices, "player": order[len(choices)],
-        }))
+        return intent_completion(
+            intent=record,
+            repeat_effect=FrozenMap({
+                **effect, "_type_return_choices": choices, "player": order[len(choices)],
+            }),
+        )
     intents = chosen_type_graveyard_return_intents(
         query, actor=continuation.semantic_frame.controller, owners=order, chosen_types=set(choices),
         reason="Selected creature type union",

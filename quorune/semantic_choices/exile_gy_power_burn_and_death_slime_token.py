@@ -36,6 +36,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -164,8 +165,7 @@ class CorpseLungeChoiceHandler:
                 if target_legal
                 else "target_illegal_fizzle_cost_remains_exiled"
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CORPSE_LUNGE_OP,
@@ -179,16 +179,15 @@ class CorpseLungeChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason=reason),
+                intent=intent,
+                reason=reason,
             )
 
         # Additional cost not yet paid -> require exactly 1 creature card from
         # controller's graveyard.
         gy_refs = legal_graveyard_creature_refs(host_or_query, controller)
         if not gy_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(
                     {
                         "op": CORPSE_LUNGE_OP,
@@ -202,19 +201,17 @@ class CorpseLungeChoiceHandler:
                         "turn_sequence": turn_seq,
                     }
                 ),
-                preparation_intents=(
-                    CorpseLungeIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_ref=target_ref,
-                        exiled_card_ref="",
-                        exiled_power=0,
-                        cost_paid=False,
-                        target_legal=False,
-                        turn_sequence=turn_seq,
-                    ),
+                intent=CorpseLungeIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_ref=target_ref,
+                    exiled_card_ref="",
+                    exiled_power=0,
+                    cost_paid=False,
+                    target_legal=False,
+                    turn_sequence=turn_seq,
                 ),
-                auto_continue=AutoContinue(reason="no_graveyard_creature_to_exile"),
+                reason="no_graveyard_creature_to_exile",
             )
 
         request = SemanticChoiceRequest(
@@ -226,9 +223,6 @@ class CorpseLungeChoiceHandler:
                 field_name="exiled_card_ref",
                 legal_refs=gy_refs,
                 zones=("graveyard",),
-                minimum=1,
-                maximum=1,
-                visibility="public",
             ),
             public_context=FrozenMap(
                 {
@@ -239,7 +233,6 @@ class CorpseLungeChoiceHandler:
                     "target_legal": target_legal,
                 }
             ),
-            simultaneous_actors=(),
         )
         return SemanticChoicePreparation(
             request=request,
@@ -254,8 +247,6 @@ class CorpseLungeChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-            preparation_intents=(),
-            auto_continue=None,
         )
 
     def complete(
@@ -288,21 +279,17 @@ class CorpseLungeChoiceHandler:
             host_or_query, controller, target_ref
         )
 
-        return SemanticChoiceCompletion(
-            intents=(
-                CorpseLungeIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    target_ref=target_ref,
-                    exiled_card_ref=chosen_ref,
-                    exiled_power=exiled_power,
-                    cost_paid=False,
-                    target_legal=target_legal,
-                    turn_sequence=turn_seq,
-                ),
+        return intent_completion(
+            intent=CorpseLungeIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                exiled_card_ref=chosen_ref,
+                exiled_power=exiled_power,
+                cost_paid=False,
+                target_legal=target_legal,
+                turn_sequence=turn_seq,
             ),
-            prepend_effects=(),
-            repeat_effect=None,
         )
 
 
@@ -372,8 +359,7 @@ class GutterGrimeChoiceHandler:
             create_token=create_token,
             turn_sequence=turn_seq,
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": GUTTER_GRIME_OP,
@@ -386,8 +372,8 @@ class GutterGrimeChoiceHandler:
                     "turn_sequence": turn_seq,
                 }
             ),
-            preparation_intents=(intent,),
-            auto_continue=AutoContinue(reason="non_optional_slime_counter_and_ooze_token"),
+            intent=intent,
+            reason="non_optional_slime_counter_and_ooze_token",
         )
 
     def complete(

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -855,7 +856,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -863,8 +864,6 @@ class FixedMillRuntimeTests(unittest.TestCase):
                 "reason": "Apply the represented optional Mill effect.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         resolved_top = [
             next(
                 card
@@ -1140,13 +1139,11 @@ class AllPlayerMillRuntimeTests(unittest.TestCase):
         action = self.ready(session, source, {})
         self.checkpoint(session)
         before = authoritative_state_hash(session.state)
-        rejected = session.act("pilot:B", {"action_id":action["id"]})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"action_id":action["id"]})
         self.assertEqual(before, authoritative_state_hash(session.state))
         source = engine.state.cards[source.object_id]
         expected = {seat:engine.state.cards[card.object_id] for seat,card in expected.items()}
-        accepted = session.act("pilot:A", {"action_id":action["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id":action["id"]})
         self.assertTrue(source.tapped)
         with tempfile.TemporaryDirectory() as directory:
             session.save(Path(directory) / "pending")
@@ -1193,8 +1190,7 @@ class AllPlayerMillRuntimeTests(unittest.TestCase):
         engine.state.phase_index = TURN_STEPS.index(("precombat_main", "main"))
         action = self.ready(session, source, {"U":1,"C":2})
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id":action["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id":action["id"]})
         self.resolve(session)
         for seat,cards in expected.items():
             self.assertEqual([], engine.state.players[seat].zones["library"])
@@ -1290,8 +1286,7 @@ class HalfLibraryMillRuntimeTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def _act(self, session, seat, command):
-        result = session.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, f"pilot:{seat}", command)
 
     def _pass_until(self, session, ready):
         for _ in range(32):
@@ -1523,16 +1518,14 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "replacement": first["id"]}
         self.assertFalse(game.act("pilot:" + foreign, command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_actual_crystal_cast_reduction_and_opponent_mill_are_independent(self):
         game = self.session(7011701)
         source, _ = self.crystals(game)
         draw = self.add(game.engine, "Divination", zone="hand")
         self.truncate(game, "B", 3)
-        self.prepare(game, mana={"C": 6, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "U": 3})
         offer = self.action(game, "A", draw)
         base = next(option for option in offer["cost_options"] if option["id"] == "normal")["requirements"]
         self.assertEqual({"GENERIC": 1, "U": 1}, {key:value for key,value in base.items() if value})
@@ -1564,14 +1557,12 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
         source.acquired_control_turn_count = -1
         self.assert_closed(game, source)
         self.truncate(game, "B", 2)
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         library = tuple(game.state.players["B"].zones["library"])
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
         self.assertEqual(1, offer["cost_summary"]["mill_library"])
-        result = game.act("pilot:B", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"]})
         self.assertFalse(game.state.cards[source.object_id].tapped)
         self.assertEqual(library, tuple(game.state.players["B"].zones["library"]))
         game = self.replay(game, load=True)
@@ -1604,8 +1595,7 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
                         game.engine.move_card(object_id, "outside", log=False, semantic_events=False)
                 self.truncate(game, "B", 4)
                 library = tuple(game.state.players["B"].zones["library"])
-                self.prepare(game, actor="B", active="B", mana={"U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"U": 1})
                 self.cast_for(game, "B", spell)
                 self.assertIsNotNone(self.resolve(game))
                 if dredge:
@@ -1644,8 +1634,7 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
                 self.truncate(game, "B", available)
                 for card in (source, crystal, millikin):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 2, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
                 offer = self.action(game, "A", source)
                 normal, = [option for option in offer["cost_options"] if option["id"] == "normal"]
                 self.assertEqual({"GENERIC": 2, "U": 1},
@@ -1658,8 +1647,7 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(1, offer["cost_summary"]["mill_library"])
                 library = tuple(game.state.players["B"].zones["library"])
                 self.assertEqual(available, len(library))
-                result = game.act("pilot:B", {"action_id": offer["id"]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"]})
                 self.assertEqual(library, tuple(game.state.players["B"].zones["library"]))
                 self.assertFalse(game.state.cards[millikin.object_id].tapped)
                 self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:B", full=True)["decision"]))
@@ -1683,14 +1671,12 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
             source.acquired_control_turn_count = -1
         for card in (first, second, *millikins.values()):
             self.assert_closed(game, card)
-        self.prepare(game, actor="C", active="C")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C")
         for seat, count in (("C", 4), ("A", 2)):
             self.priority(game, seat)
             library = tuple(game.state.players[seat].zones["library"])
             offer = self.millikin_offer(game, seat, millikins[seat])
-            result = game.act("pilot:" + seat, {"action_id": offer["id"]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": offer["id"]})
             if seat == "C":
                 self.assertEqual(library, tuple(game.state.players[seat].zones["library"]))
                 game = self.replay(game, load=True)
@@ -1712,8 +1698,7 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
                 library = tuple(game.state.players["B"].zones["library"])
                 for card in (source, spell):
                     self.assert_closed(game, card)
-                self.prepare(game, actor="B", active="B", mana={"U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"U": 1})
                 self.cast_for(game, "B", spell)
                 pending = self.resolve(game)
                 self.assertEqual("draw.replacement" if dredge else "semantic.choice", pending.kind)
@@ -1722,8 +1707,7 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
                 command = {"action_id": "choose", "choice": replaced.ref} if dredge else {
                     "action_id": "choose", "cards": {"top": [], "graveyard": [top.ref]},
                 }
-                result = game.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 if dredge:
                     self.assertFalse(game.state.players["B"].zones["library"])
                     self.assertEqual("hand", game.state.cards[replaced.object_id].zone)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -9,7 +10,9 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
+from common import minimal_card_record
 from quorune.activation_mana_cost import (
     ActivationManaCostOption,
     fixed_complex_activation_mana_options,
@@ -64,26 +67,14 @@ def trusted_registry() -> CapabilityRegistry:
 
 
 def mana_record(text: str, *, suffix: int) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"17400000-0000-4000-8000-{suffix:012d}",
         name="Generic Complex Mana Channel",
         mana_cost="{2}",
         mana_value=2.0,
         type_line="Artifact",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2026-09-06",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -312,14 +303,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def permanent(engine, name: str):
@@ -432,7 +416,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         self.set_priority(engine)
         offer = self.offer(session, source, ability)
         life_before = engine.state.players["A"].life
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": offer["id"],
@@ -441,7 +425,6 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
                 "payment": {"U": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve(session)
         self.assertEqual(life_before + 2, engine.state.players["A"].life)
         self.assertEqual(1, engine.state.players["A"].mana_pool["W"])
@@ -470,7 +453,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         producer, spender = lockets
         self.set_priority(engine)
         producer_ability = engine._activated_abilities(producer)[0]
-        produced = session.act(
+        produced = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": self.offer(
@@ -481,7 +464,6 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
                 "mana_output": {"U": 1},
             },
         )
-        self.assertTrue(produced.ok, produced.summary)
         self.assertTrue(producer.tapped)
         self.assertEqual(1, engine.state.players["A"].mana_pool["U"])
 
@@ -489,8 +471,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         spender_ability = engine._activated_abilities(spender)[1]
         offer = self.offer(session, spender, spender_ability)
         life_before = engine.state.players["A"].life
-        accepted = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.resolve(session)
         self.assertTrue(spender.tapped)
         self.assertEqual(life_before + 2, engine.state.players["A"].life)
@@ -517,7 +498,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
             {value["label"] for value in offer["cost_options"]},
         )
         life_before = engine.state.players["A"].life
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": offer["id"],
@@ -526,7 +507,6 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
                 "payment": {"C": 2},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve(session)
         self.assertEqual(life_before + 2, engine.state.players["A"].life)
         self.assertEqual(1, engine.state.players["A"].mana_pool["W"])
@@ -548,7 +528,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
             if value.requirements["U"] == 1
         )
         hand_before = len(engine.state.players["A"].zones["hand"])
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": self.offer(session, source, ability)["id"],
@@ -557,7 +537,6 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
                 "payment": {"U": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("graveyard", source.zone)
         self.assertEqual(0, engine.state.players["A"].mana_pool["U"])
         self.resolve(session)
@@ -580,7 +559,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
             if value.requirements["U"] == 1
         )
         hand_before = len(engine.state.players["A"].zones["hand"])
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": self.offer(session, source, ability)["id"],
@@ -589,7 +568,6 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
                 "payment": {"U": 1, "C": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertFalse(source.tapped)
         self.assertFalse(any(engine.state.players["A"].mana_pool.values()))
         self.resolve(session)
@@ -626,7 +604,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
             if value.requirements["U"] == 1
         )
         offer = self.offer(session, source, ability)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": offer["id"],
@@ -634,7 +612,6 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
                 "targets": [target.ref],
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         engine.move_card(target.object_id, "graveyard", log=False)
         self.resolve(session)
         self.assertFalse(engine.state.stack)
@@ -651,14 +628,13 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         )
         offer = self.offer(life_session, source, ability)
         life_before = engine.state.players["A"].life
-        accepted = life_session.act(
+        accepted = scenario.accepted_action(self, life_session.act,
             "pilot:A",
             {
                 "action_id": offer["id"],
                 "cost_option": life_option.option_id,
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve(life_session)
         self.assertEqual(life_before + 1, engine.state.players["A"].life)
 
@@ -675,14 +651,13 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         )
         offer = self.offer(mana_session, source, ability)
         life_before = engine.state.players["A"].life
-        accepted = mana_session.act(
+        accepted = scenario.accepted_action(self, mana_session.act,
             "pilot:A",
             {
                 "action_id": offer["id"],
                 "cost_option": mana_option.option_id,
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve(mana_session)
         self.assertEqual(life_before + 3, engine.state.players["A"].life)
         self.assertEqual(0, engine.state.players["A"].mana_pool["R"])
@@ -717,8 +692,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         life_before = engine.state.players["A"].life
-        accepted = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertTrue(source.tapped)
         self.assertTrue(snow.tapped)
         self.assertFalse(ordinary.tapped)
@@ -749,14 +723,12 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         before = authoritative_state_hash(engine.state)
-        denied = session.act("pilot:A", {"action_id": offer["id"],
+        denied = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": offer["id"],
             MANA_POOL_PAYMENT_FIELD: {PoolManaUnit("U").key: 1}})
-        self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertFalse(engine.state.cards[source.object_id].tapped)
-        accepted = session.act("pilot:A", {"action_id": offer["id"],
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"],
             MANA_POOL_PAYMENT_FIELD: {PoolManaUnit("U", snow=True).key: 1}})
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(1, engine.state.players["A"].mana_pool["U"])
         self.assertNotIn(MANA_PROVENANCE_KEY, engine.state.players["A"].stats)
         self.resolve(session)
@@ -813,14 +785,13 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         )
         offer = self.offer(session, source, ability)
         life_before = engine.state.players["A"].life
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": offer["id"],
                 "cost_option": option.option_id,
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertTrue(source.tapped)
         self.assertTrue(snow.tapped)
         self.resolve(session)
@@ -842,11 +813,10 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         self.set_priority(engine)
         restricted_ability = engine._activated_abilities(restricted)[0]
         restricted_offer = self.offer(session, restricted, restricted_ability)
-        produced = session.act(
+        produced = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": restricted_offer["id"]},
         )
-        self.assertTrue(produced.ok, produced.summary)
         self.assertEqual(1, engine.state.players["A"].mana_pool["C"])
 
         self.set_priority(engine)
@@ -857,8 +827,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         self.set_priority(engine)
         snow_ability = engine._activated_abilities(snow)[0]
         snow_offer = self.offer(session, snow, snow_ability)
-        produced = session.act("pilot:A", {"action_id": snow_offer["id"]})
-        self.assertTrue(produced.ok, produced.summary)
+        produced = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": snow_offer["id"]})
         self.set_priority(engine)
         offer = self.offer(session, source, ability)
         projected = json.dumps(
@@ -866,8 +835,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         )
         self.assertNotIn(MANA_PROVENANCE_KEY, projected)
         self.assertNotIn(source.object_id, projected)
-        accepted = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.resolve(session)
         self.assertEqual(1, engine.state.players["A"].mana_pool["C"])
         self.assertEqual(

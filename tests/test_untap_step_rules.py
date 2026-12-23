@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from quorune.compiler.untap_step_templates import (
     static_untap_step_handler,
@@ -193,14 +195,7 @@ class UntapStepRuleTests(unittest.TestCase):
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(session, owner: str, name: str):
@@ -660,14 +655,13 @@ class UntapStepRuleTests(unittest.TestCase):
         engine.pump()
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         for seat in ("A", "B"):
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "a": "pass",
                     "reason": "Pass priority over the held untap trigger.",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
         self.assertFalse(engine.state.stack)
         self.assertEqual("A", engine.state.priority_player)
 
@@ -797,8 +791,7 @@ class NextUntapOriginalNativeTests(InheritedNativeFixture, unittest.TestCase):
     def reject(self, session, seat, command):
         from quorune.record import authoritative_state_hash
         before = authoritative_state_hash(session.state)
-        result = session.act('pilot:' + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, 'pilot:' + seat, command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def mark(self, session, card):
@@ -823,9 +816,8 @@ class NextUntapOriginalNativeTests(InheritedNativeFixture, unittest.TestCase):
             context = session.packet(principal, full=True)['decision']['ctx']
             hand = [row for row in context['hand'] if row.get('name') == 'Generic Bound Plains']
             self.assertGreaterEqual(len(hand), context['count'])
-            result = session.act(principal, {'action_id': 'discard',
+            result = scenario.accepted_action(self, session.act, principal, {'action_id': 'discard',
                 'cards': [row['id'] for row in hand[:context['count']]]})
-            self.assertTrue(result.ok, result.summary)
         self.fail('Native next-untap turn advance did not settle')
 
     def test_all_originals_use_real_actions_and_follow_current_controller_once(self):
@@ -857,8 +849,7 @@ class NextUntapOriginalNativeTests(InheritedNativeFixture, unittest.TestCase):
         offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             if row['id'] == 'play-land:' + skyline.ref)
         self.reject(session, 'C', {'action_id': offered['id']})
-        accepted = session.act('pilot:A', {'action_id': offered['id']})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id']})
         self.assertEqual('battlefield', session.state.cards[skyline.object_id].zone)
         self.assertTrue(session.state.cards[skyline.object_id].tapped)
         self.assertEqual('semantic.target', session.state.pending_decision.kind)
@@ -942,8 +933,7 @@ class NextUntapOriginalNativeTests(InheritedNativeFixture, unittest.TestCase):
         before_blue = session.state.players['A'].mana_pool.get('U', 0)
         offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             if row['id'].startswith('activate:' + skyline.ref + ':'))
-        result = session.act('pilot:A', {'action_id': offered['id']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id']})
         self.assertEqual(before_blue + 1, session.state.players['A'].mana_pool.get('U', 0))
         self.assertTrue(session.state.cards[skyline.object_id].tapped)
         self.finish(session, private)

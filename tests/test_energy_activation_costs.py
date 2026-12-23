@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.14/602.2: exact fixed energy costs use the activation payer."""
@@ -175,8 +176,7 @@ class EnergyActivationRuntimeTests(unittest.TestCase):
         missing = replace(activation, coverage=[value for value in activation.coverage if value != 'exalted'])
         self.assertFalse(_is_closed_fixed_counter_placement_program(missing))
 
-        self.prepare(session, mana={'C': 1, 'W': 1, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1, 'U': 1})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(3, session.state.players['A'].energy)
@@ -261,8 +261,7 @@ class EnergyActivationRuntimeTests(unittest.TestCase):
                 attacker=self.add(engine,'Generic Bound Body',ref='energy-phase-attacker');attacker.acquired_control_turn_count=-1
                 stifle=self.add(engine,'Stifle',seat='B',zone='hand',ref='energy-turret-counter')
                 self.add(engine,'Island',seat='B',ref='energy-turret-counter-mana')
-                self.assert_closed(session,source);self.assert_closed(session,stifle)
-                self.prepare(session,mana={'C':4});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, stifle, mana={'C':4})
                 self.cast(session,'A',source);self.resolve(session)
                 for count,untap in enumerate(untaps,1):
                     self.activate(session,self.energy_action(session,source,0));self.resolve(session)

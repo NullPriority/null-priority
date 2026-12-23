@@ -1,4 +1,5 @@
 """Pinned CR601.2b/702.117/707.10: paid alternative is a distinct sealed fact."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 from unittest.mock import patch
@@ -194,6 +195,7 @@ from pathlib import Path
 import tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
@@ -502,17 +504,13 @@ ALTERNATE_MASTERY = "plain-alternative-ab1"
 
 
 class BalefulMasteryNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "baleful-mastery.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/baleful-mastery-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Baleful Mastery", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_database_setup(
+        filename="baleful-mastery.sqlite3",
+        sources=("baleful-mastery-cards.json",),
+        deck_name="Baleful Mastery",
+        commander="Generic Bound Commander",
+        land="Generic Bound Plains",
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -631,9 +629,7 @@ class BalefulMasteryNativeTests(InheritedNativeFixture, unittest.TestCase):
         discount = self.add(game.engine, "Jet Medallion")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
-        self.assert_closed(game, discount)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, discount, mana={"B": 1})
         self.cast_route(game, spell, first, option_id=ALTERNATE_MASTERY, requirements={"B": 1}, paid=True)
         self.cast(game, "B", bounce, [first.ref])
         self.resolve_top(game)
@@ -659,8 +655,7 @@ class BalefulMasteryNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.add(game.engine, "Jet Medallion", ref="mastery-normal-reducer-2")
                     mana = {"C": 1, "B": 1}
                     expected = {"GENERIC": 1, "B": 1}
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 options = {row["id"] for row in self.action(game, "A", spell)["cost_options"]}
                 self.assertIn(ALTERNATE_MASTERY, options)
                 route = "normal"

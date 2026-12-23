@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -196,8 +197,7 @@ class FixedResolutionManaRuntimeTests(unittest.TestCase):
                 self.assertFalse(session.act("pilot:B", answer).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
-                outcome = session.act("pilot:A", answer)
-                self.assertTrue(outcome.ok, outcome.summary)
+                outcome = scenario.accepted_action(self, session.act, "pilot:A", answer)
                 player = session.state.players["A"]
                 self.assertEqual(2 if apply else 0, player.mana_pool.get("C", 0))
                 actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -328,8 +328,7 @@ class PostcombatLifeLossManaTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Plains", seat="C", ref=f"neheb-white-land-{index}")
         self.assert_closed(game, source)
         game.state.players["B"].life = 2
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "A", lethal, ["B"])
         self.settle(game)
         self.assertFalse(game.state.players["B"].in_game)
@@ -570,9 +569,7 @@ class NonmanaDeclarationTests(InheritedNativeFixture, unittest.TestCase):
         ordinary = self.add(game.engine, "Grizzly Bears")
         hidden = self.add(game.engine, "Opt", zone="hand", seat="C", ref="private-declaration-card")
         historic.acquired_control_turn_count = ordinary.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(historic, "B"), (ordinary, "C")])
         self.assertEqual(1, self.trigger_count(game, source))
         pending = self.resolve(game)
@@ -582,8 +579,7 @@ class NonmanaDeclarationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": [ordinary.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [historic.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [historic.ref]})
         self.assertEqual(2, game.engine._numeric_stat(historic.object_id, "power"))
         self.assertIn("indestructible", game.engine._combat_keywords(game.state.cards[historic.object_id]))
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))
@@ -593,9 +589,7 @@ class NonmanaDeclarationTests(InheritedNativeFixture, unittest.TestCase):
     def declaration(self, game, source, *attackers):
         for card in attackers:
             card.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(card, "B") for card in attackers])
         self.assertEqual(1, self.trigger_count(game, source))
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -605,8 +599,7 @@ class NonmanaDeclarationTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_declared_vampire_becomes_demon_then_grants_private_draw_on_death(self):
         game = self.session(50831002)
@@ -768,9 +761,7 @@ class PlayerAttackCombatManaTests(InheritedNativeFixture, unittest.TestCase):
         first = self.add(game.engine, "Grizzly Bears", seat=actor, ref="roku-first-attacker")
         second = self.add(game.engine, "Grizzly Bears", seat=actor, ref="roku-second-attacker")
         private = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand", ref="roku-d-private")
-        self.assert_closed(game, source)
-        self.prepare(game, active=actor, actor=actor)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, active=actor, actor=actor)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         return game, source, first, second, private
 
@@ -1073,8 +1064,7 @@ class RemainingAttackTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def test_tahngarth_chooses_only_attacked_players_and_returns_tapped(self):
         # 2019-08-23. Handoff never untaps the source or declares a new attacker.
@@ -1087,9 +1077,7 @@ class RemainingAttackTests(InheritedNativeFixture, unittest.TestCase):
                 second = self.add(game.engine, "Hill Giant")
                 first.acquired_control_turn_count = second.acquired_control_turn_count = -1
                 hidden = self.add(game.engine, "Opt", seat="C", zone="hand", ref="private-opponent-answer")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(first, "B"), (second, "C")])
                 self.assertEqual(int(mode != "untapped"), self.trigger_count(game, source))
                 if mode != "untapped":
@@ -1114,8 +1102,7 @@ class RemainingAttackTests(InheritedNativeFixture, unittest.TestCase):
 
     def attack_target(self, game, first, second, idle):
         first.acquired_control_turn_count = second.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(first, "B"), (second, "C")])
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
         before = authoritative_state_hash(game.state)

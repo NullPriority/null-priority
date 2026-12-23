@@ -1,5 +1,6 @@
 """The original legal target and actual committed sacrifices determine actual damage."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,24 +26,17 @@ PROFILE = "commander_review"
 
 
 class CommittedSacrificeDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "committed-sacrifice-damage.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/committed-sacrifice-count-damage-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Committed sacrifice damage", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="committed-sacrifice-damage.sqlite3",
+        sources=("committed-sacrifice-count-damage-cards.json",),
+        deck_name="Committed sacrifice damage",
+    )
 
     def start(self, game, *cards):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)

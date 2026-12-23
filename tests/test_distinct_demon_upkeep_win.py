@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import DISTINCT_PUBLIC_NAMES_CAPABILITY
 from quorune.deck import DeckDefinition, DeckEntry
@@ -15,20 +16,15 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DistinctDemonUpkeepWinTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "distinct-demon-upkeep-win.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/distinct-demon-upkeep-win-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Distinct Demon upkeep win", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="distinct-demon-upkeep-win.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "distinct-demon-upkeep-win-cards.json",
+        ),
+        deck_name="Distinct Demon upkeep win",
+        land="Generic Bound Plains",
+    )
 
     def test_native_condition_pins_the_distinct_demon_query_and_supported_profile(self):
         record = self.db.lookup("Liliana's Contract", fuzzy=False)

@@ -1,5 +1,6 @@
 """The exact Mardu/Jeskai entry choice and independently active branches."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -115,8 +116,7 @@ class MarduJeskaiEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Plains", ref="faction-flicker-second")
         for card in (siege, linden, flicker):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1, "W": 1})
         self.cast(game, "A", siege)
         game = self.choose_faction(game, siege, "Mardu", zone="stack")
         source = game.state.cards[siege.object_id]
@@ -143,8 +143,7 @@ class MarduJeskaiEntryTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Flicker of Fate", seat="D", zone="hand", ref="faction-private")
         for card in (siege, extra, linden):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "R": 1, "W": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 1, "W": 1, "U": 2})
         self.cast(game, "A", siege)
         game = self.choose_faction(game, siege, "Jeskai", zone="stack")
         self.cast(game, "A", extra, ["A"])

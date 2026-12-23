@@ -1,6 +1,7 @@
 """Unbound Flourishing: X-doubling on permanent spells with {X} and copying {X} instants/sorceries/activated abilities."""
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -54,15 +55,7 @@ class UnboundFlourishingCopyPlan:
     may_choose_new_targets: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "controller": self.controller,
-            "source_ref": self.source_ref,
-            "copied_item_id": self.copied_item_id,
-            "copied_kind": self.copied_kind,
-            "x_value": self.x_value,
-            "existing_targets": list(self.existing_targets),
-            "may_choose_new_targets": self.may_choose_new_targets,
-        }
+        return _value_record_to_dict(self, __class__, convert={'existing_targets': 'list'})
 
 
 def double_x_event_condition() -> dict[str, Any]:

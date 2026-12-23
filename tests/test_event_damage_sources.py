@@ -1,4 +1,6 @@
 """CR608.2h/120: dealer information differs from the source owning a trigger."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from types import SimpleNamespace
@@ -143,12 +145,10 @@ class EventDamageSourceModelTests(unittest.TestCase):
 
 
 class EventDamageSourceCompilerTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'event-damage-compiler.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/event-damage-source-cards.json',
-            ROOT/'tests/fixtures/targeted-receiving-damage-cards.json'],path);cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(
+        filename='event-damage-compiler.sqlite3',
+        sources=('event-damage-source-cards.json', 'targeted-receiving-damage-cards.json'),
+    )
 
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
@@ -419,14 +419,13 @@ class EventDamageSourceNativeTests(InheritedNativeFixture,unittest.TestCase):
     reject=recipients.TargetRecipientNativeTests.reject
     finish=recipients.TargetRecipientNativeTests.finish
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'event-damage-native.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/event-damage-source-cards.json',
-            ROOT/'tests/fixtures/targeted-receiving-damage-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Event damage dealers',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='event-damage-native.sqlite3',
+        sources=('event-damage-source-cards.json', 'targeted-receiving-damage-cards.json'),
+        deck_name='Event damage dealers',
+        commander='Sliver Hivelord',
+        land='Generic Bound Plains',
+    )
 
     def lives(self,s):return tuple(s.state.players[p].life for p in 'ABCD')
 
@@ -601,8 +600,7 @@ class EventDamageSourceNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.priority(game, "A")
         ability, = game.engine._activated_abilities(game.state.cards[healer.object_id])
         activation = {"action_id": f"activate:{healer.ref}:{ability.ability_id}", "targets": [panther.ref]}
-        accepted = game.act("pilot:A", activation)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", activation)
         self.resolve_top(game)
         self.cast_for(game, "B", shock2, [panther.ref], reserve={"C": 2, "R": 1})
         self.assertEqual("semantic.target", self.resolve(game).kind)
@@ -619,8 +617,7 @@ class EventDamageSourceNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.cast(game, "B", swat, [trigger.ref])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "choose", "targets": [panther.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "targets": [panther.ref]})
         self.assertEqual("semantic.target", self.resolve(game).kind)
         damage, = [row for row in self._dealt_to(game, panther.ref) if row["source"] == panther.ref]
         self.assertEqual((original, current, 1),
@@ -637,9 +634,7 @@ class EventDamageSourceNativeTests(InheritedNativeFixture,unittest.TestCase):
         blockers = [self.add(game.engine, "Grizzly Bears", seat="B", ref=f"panther-blocker-{i}")
                     for i in range(2)]
         self.add(game.engine, "Whip of Erebos")
-        self.assert_closed(game, panther)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, panther)
         original = game.state.cards[panther.object_id].logical_object_id
         receiving.ReceivedDamageNativeTests.multiblock(self, game, panther, blockers)
         self.assertEqual("graveyard", game.state.cards[panther.object_id].zone)
@@ -665,8 +660,7 @@ class EventDamageSourceNativeTests(InheritedNativeFixture,unittest.TestCase):
         wrath = self.add(game.engine, "Blasphemous Act", zone="hand")
         for card in (raptors, friend, opponent, wrath):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 8, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "R": 1})
         originals = {card.ref: game.state.cards[card.object_id].logical_object_id
                      for card in (raptors, friend, opponent)}
         self.cast(game, "A", wrath)
@@ -716,11 +710,10 @@ class EventDamageSourceNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.priority(game, "B")
         ability, = (row for row in game.engine._activated_abilities(game.state.cards[shifter.object_id])
                     if "gains all creature types" in row.effect_text.casefold())
-        result = game.act("pilot:B", {
+        result = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": f"activate:{shifter.ref}:{ability.ability_id}",
             "targets": [target.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(game)
         characteristics = game.engine._effective_card_data(game.state.cards[target.object_id])
         self.assertIn("dinosaur", game.engine._type_parts(characteristics["type_line"])[1])
@@ -737,8 +730,7 @@ class EventDamageSourceNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual(f"activate:{source.ref}:ab2", action["id"])
         mana = game.state.players["A"].mana_pool
         before = (mana.get("C", 0), mana.get("R", 0))
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         stack_item, = game.state.stack
         program = game.engine.semantics.get(stack_item.semantic_key)
         self.assertEqual(face, program.provenance["face_id"])
@@ -789,8 +781,7 @@ class EventDamageSourceNativeTests(InheritedNativeFixture,unittest.TestCase):
 
         self.cast(game, "A", night)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": []})
         game = self.replay(game, load=True)
         current = game.state.cards[source.object_id]
         self.assertEqual(("night", "Howlpack Avenger", identity),
@@ -977,8 +968,7 @@ class EventDamageSourceNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.cast_for(game, "B", palm, reserve={"C": 2, "R": 1, "W": 1})
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
-        result = game.act("pilot:B", {"action_id": "choose", "source": source.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "source": source.ref})
         self.cast_for(game, "B", passage, reserve={"R": 1})
         self.resolve_top(game)
         self.cast(game, "B", shock, [source.ref])
@@ -1026,23 +1016,19 @@ FIXTURES = ROOT / "tests/fixtures"
 
 
 class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "commander-combat-damage.sqlite3"
-        build_fixture_database([
-            FIXTURES / "bound-effect-program-cards.json",
-            FIXTURES / "event-damage-source-cards.json",
-            FIXTURES / "spree-mode-cost-cards.json",
-            FIXTURES / "fixed-direct-phasing-cards.json",
-            FIXTURES / "commander-combat-damage-other-opponents-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Commander combat damage", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='commander-combat-damage.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'event-damage-source-cards.json',
+            'spree-mode-cost-cards.json',
+            'fixed-direct-phasing-cards.json',
+            'commander-combat-damage-other-opponents-cards.json',
+        ),
+        deck_name='Commander combat damage',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_exact_untargeted_result_preserves_partner_and_requires_original_binding(self):
         record = self.db.lookup(KEDISS)
@@ -1102,8 +1088,7 @@ class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.
         for card in (kediss, healer, bounce, favor):
             self.assert_closed(game, card)
         self.assertEqual(("A", "C", True), (borrowed.controller, borrowed.owner, borrowed.is_commander))
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         original_logical_id = borrowed.logical_object_id
 
         self.attack(game, [(borrowed, "B")])
@@ -1128,8 +1113,7 @@ class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.
         self.assertEqual(("replacement.order", ["C"]), (decision.kind, decision.actors))
         options = game.packet("pilot:C", full=True)["decision"]["ctx"]["options"]
         decline, = (option["id"] for option in options if option["id"].startswith("decline:"))
-        result = game.act("pilot:C", {"action_id": "choose", "replacement": decline})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "replacement": decline})
         current = game.state.cards[commander_id]
         self.assertEqual("hand", current.zone)
         self.assertNotEqual(original_logical_id, current.logical_object_id)
@@ -1173,8 +1157,7 @@ class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.
                 self.add(game.engine, "Island", seat=seat, ref=f"kediss-phase-{seat}-{index}")
         for card in (kediss, donate, phase):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.attack(game, [(commander, "B")])
         self.until(game, lambda current: self.trigger_count(current, kediss) == 1)
@@ -1219,8 +1202,7 @@ class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.
                     attacked = "B"
                 dealer.acquired_control_turn_count = -1
                 self.assertEqual(designated, dealer.is_commander)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(dealer, attacked)])
                 if designated:
                     self.until(game, lambda current: current.state.cards[walker.object_id].counters["loyalty"] == 1)
@@ -1290,10 +1272,7 @@ class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.
                     s = self.session(94828020)
                     ghoul = self.add(s.engine, "Nested Ghoul", seat="A", ref="ghoul-a")
                     ping = self.add(s.engine, "Test Ping Creature", seat="B", zone="hand", ref="ping-b")
-                    self.assert_closed(s, ghoul)
-                    self.assert_closed(s, ping)
-                    self.prepare(s, mana={"R": 1}, actor="B", active="B")
-                    self.checkpoint(s)
+                    scenario.prepare_checkpoint(self, s, ghoul, ping, mana={"R": 1}, actor="B", active="B")
                     self.cast(s, "B", ping, [ghoul.ref])
                     s = self.replay(s, load=True)
                     self.assertIsNone(self.resolve(s))

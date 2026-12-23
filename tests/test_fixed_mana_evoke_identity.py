@@ -1,4 +1,5 @@
 """Pinned CR 400.7, 603.3b and 702.74a: Evoke retains its entered object."""
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -111,8 +112,7 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
             ('evoke' not in row['label'].casefold()) if body_first else
             ('evoke' in row['label'].casefold()))
         command = {'action_id': 'order', 'triggers': [row['id'] for row in rows]}
-        result = session.act(session.pending_principals()[0], command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, session.pending_principals()[0], command)
 
     def leave_only_sacrifice(self, session):
         for _ in range(40):
@@ -135,13 +135,11 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         for card in (source, blink):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 2, 'U': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1, 'W': 1})
         offered = self.action(session, 'A', source)
         command = {'action_id': offered['id'], 'cost_option': 'evoke', 'targets': [], 'pay': 'auto'}
         self.reject(session, 'B', command)
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         session = self.replay(session, load=True)
         self.leave_only_sacrifice(session)
         before = session.state.cards[source.object_id].logical_object_id
@@ -190,14 +188,11 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
                 session = self.session(70274100 + index)
                 source = self.add(session.engine, 'Mulldrifter', zone='hand')
                 private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 2, 'U': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'U': 1})
                 hand = len(session.state.players['A'].zones['hand'])
                 offered = self.action(session, 'A', source)
-                result = session.act('pilot:A', {'action_id': offered['id'],
+                result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'],
                     'cost_option': 'evoke', 'targets': [], 'pay': 'auto'})
-                self.assertTrue(result.ok, result.summary)
                 while True:
                     decision = self.resolve(session)
                     if decision is None:break
@@ -212,9 +207,7 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
         session = self.session(70274110)
         source = self.add(session.engine, 'Mulldrifter', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4, 'U': 1})
         hand = len(session.state.players['A'].zones['hand'])
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
@@ -247,12 +240,10 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
         flash = self.add(session.engine, 'Vedalken Orrery')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         for card in (source, donation, flash):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 6, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 6, 'U': 2})
         offered = self.action(session, 'A', source)
-        result = session.act('pilot:A', {'action_id': offered['id'],
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'],
             'cost_option': 'evoke', 'targets': [], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
         self.leave_only_sacrifice(session)
         self.cast(session, 'A', donation, ['B', source.ref])
         self.resolve_top(session)
