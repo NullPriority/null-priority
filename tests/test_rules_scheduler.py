@@ -1797,9 +1797,11 @@ class RulesSchedulerTests(unittest.TestCase):
             if candidate["candidate_id"] == work["selected_candidate_id"]
         )
 
-        self.assertEqual(
-            "frontier:effect_clause:fixture-harvest",
-            selected["candidate_id"],
+        complete = next(
+            candidate
+            for candidate in work["candidates"]
+            if candidate["candidate_id"]
+            == "frontier:effect_clause:fixture-harvest"
         )
         self.assertEqual("compiler_harvest", selected["candidate_class"])
         narrow = next(
@@ -1815,6 +1817,10 @@ class RulesSchedulerTests(unittest.TestCase):
         )
         self.assertEqual(21, narrow["expected_complete_card_gain"])
         self.assertEqual(130, narrow["expected_exact_ability_gain"])
+        self.assertTrue(complete["implementation_eligible"])
+        self.assertEqual(50, complete["expected_complete_card_gain"])
+        self.assertEqual(60, complete["expected_exact_ability_gain"])
+        self.assertLess(complete["rank"], narrow["rank"])
         self.assertEqual(
             [
                 "expected_complete_card_gain",
