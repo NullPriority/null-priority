@@ -202,7 +202,7 @@ class NativeDatabaseFixtureContractTests(unittest.TestCase):
                         cleanup_temporary=True, cleanup_database=True,
                     )
 
-                    def test_body(self):
+                    def runTest(self):
                         events.append(("body",))
 
                 def fail(*args, **kwargs):
@@ -215,7 +215,7 @@ class NativeDatabaseFixtureContractTests(unittest.TestCase):
                                   "deck": "DeckDefinition"}[stage]
                         stack.enter_context(patch.object(owner, target, fail))
                     result = unittest.TestResult()
-                    unittest.TestSuite((Fixture("test_body"),)).run(result)
+                    unittest.TestSuite((Fixture("runTest"),)).run(result)
                 self.assertEqual([event[0] for event in events], order)
                 self.assertEqual(result.testsRun, int(stage is None))
                 self.assertEqual(result.failures, [])

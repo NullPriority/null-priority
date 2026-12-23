@@ -33,8 +33,9 @@ class ShortfallGameTests(InheritedNativeFixture, unittest.TestCase):
         })
         fixture = root / "witness.json"
         fixture.write_text(json.dumps(cards), encoding="utf-8")
-        build_fixture_database([fixture], root / "witness.sqlite3")
-        native_fixture.finish_native_database(cls, root / "witness.sqlite3", deck_name='Shortfall witness')
+        database_path = root / "witness.sqlite3"
+        build_fixture_database([fixture], database_path)
+        native_fixture.finish_native_database(cls, database_path, deck_name='Shortfall witness')
 
     def position(self, name="Ancient Cellarspawn"):
         game = self.session(92060475)

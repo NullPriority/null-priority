@@ -32,8 +32,9 @@ class BeaconTests(InheritedNativeFixture, unittest.TestCase):
             path = folder / filename
             path.write_text(json.dumps(data), encoding='utf-8')
             paths.append(path)
-        build_fixture_database(paths, folder / 'test.db')
-        native_fixture.finish_native_database(cls, folder / 'test.db', deck_name='Beacon', land='Generic Bound Plains')
+        database_path = folder / 'test.db'
+        build_fixture_database(paths, database_path)
+        native_fixture.finish_native_database(cls, database_path, deck_name='Beacon', land='Generic Bound Plains')
 
     def test_closed_pair(self):
         card = self.db.lookup('Arcane Lighthouse', fuzzy=False)
