@@ -69,6 +69,22 @@ proves code is unused. If MCP is unavailable, proceed locally.
 
 ## Integration checkout and SpannerCG
 
+For Codex/OpenAI, Gemini or Claude card campaigns, read the single
+[card throughput skill](.agents/skills/null-priority-card-throughput/SKILL.md)
+and only the selected host's provider reference. The main chat coordinates.
+Target twelve implementation workers with ownership batches of about thirty
+cards when capacity permits; support roles count separately. Use SpannerCG
+for ownership and impact, with source/index identities and local-delta checks.
+
+Resolve the selected delivery branch and its live PR base separately. There
+may be at most one active campaign PR; private task branches share it. A
+merged PR is historical. With no open PR, preserve the selected source and
+prepare locally. The next sole PR requires existing publication authority
+and a resolved source/base. Do not automatically merge or substitute the
+default branch. The general graph-tracking fallback below is not campaign
+authority. A host that does not discover `.agents/skills` must read this same
+canonical skill explicitly; do not create another provider-specific copy.
+
 Use one persistent checkout as the local graph writer and consolidation point.
 Keep task worktrees separate. The checkout has two modes, detached for tracking
 and on a local branch for consolidation. Use the integration controller when
@@ -129,6 +145,12 @@ containing local work to make it match a graph or remote.
 The watcher updates only the clean detached checkout and local Omni.
 During a hold the graph stays at the last verified revision. The controller
 verifies the loopback backend, repo ID, indexed commit and sample queries.
+The scheduled refresh interval is an attempt cadence, not guaranteed freshness.
+Report the last verified graph SHA and age. While a candidate is frozen in the
+controller checkout, assemble its successor in a different worktree. Refresh
+at clean accepted checkpoints through the controller; local indexing during a
+hold requires an explicitly supported checkpoint operation. Keep its indexed
+local source identity distinct from the remote publication identity.
 Follow the [compiler coverage workflow](docs/development/agent-workflow.md#local-spannercg-census).
 Readers must not reindex, change MCP settings or bypass SCIP guards.
 Use the impact plan and executable tests for verification.

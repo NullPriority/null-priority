@@ -291,19 +291,19 @@ to discover that drift; the ordinary finalizer command owns it.
 `--write` repeats changed owners and their downstream automatic/derived writers
 until a pass changes nothing, then runs every freshness check, documentation
 validation, and diff hygiene. Database-backed corpus writers use `--db <path>`
-or `MTG_CARD_DB`; omitting the database does not refresh those reports. The
-tracked pre-push hook first accepts a current ordinary receipt because that
-finalization already checks database-backed freshness. It also accepts a current
-database-bound receipt by verifying the database path and fingerprint recorded
-by that finalization, including when the database lives in the canonical
-worktree. A stale receipt blocks publication until refreshed through the cloud workflow or explicit local finalization. An explicit `MTG_CARD_DB` requires a receipt bound to that
-exact database. Manual performance baselines are never rewritten implicitly.
+or `MTG_CARD_DB`; omitting the database does not refresh those reports. Explicit
+local finalization receipts bind the source, generated outputs and selected
+database identity. They can avoid redundant local finalization, but the fast
+pre-push hook does not require or validate them. Ordinary source pushes use the
+normal PR pipeline described above; CI owns required generation and source
+validation. Manual performance baselines are never rewritten implicitly.
 
-Inspect every changed generated output, stage it with the source that caused
-it, and make the final commit only after the command succeeds. Do not defer this
-step until CI and do not repair platform status, architecture audit, and
-reusable-piece fingerprints in separate follow-up commits. Use `--check` for
-read-only diagnosis; do not run it immediately after a successful `--write`.
+When explicit local finalization is required for the task, inspect its changed
+tracked outputs and stage them with the authoritative source. Do not hand-order
+platform status, architecture audit and reusable-piece fingerprint writers.
+Ordinary source publication does not require this local corpus pass. Use
+`--check` for read-only diagnosis; do not run it immediately after a successful
+`--write` on unchanged inputs.
 
 If a database-backed finalizer run reaches a later owner and fails, fix the
 source error first. When that correction cannot affect earlier owners, resume

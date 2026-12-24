@@ -829,26 +829,22 @@ dependency roots. The canonical coordinator reruns the named owners and their
 descendants, then performs every normal freshness and policy check. This
 avoids repeating the expensive corpus while preserving dependency and final
 verification guarantees. Use the canonical coordinator for these recoveries.
-The normal first run and pre-push hook use complete writes.
+An explicit first local finalization uses a complete write. The fast pre-push
+hook does not run generated writers or require a finalization receipt.
 
 The final verification phase includes the architecture policy validator, not
 only generated-file freshness. This closes the failure mode where every report
 was current but a new semantic operation, direct write, or oversized boundary
-had not been added to the reviewed architecture baseline. Run write mode before
-the final commit. A successful write stores a worktree-local receipt in Git
-metadata. The pre-push hook verifies that receipt and blocks publication on
-either generated drift or architecture-policy failure without repeating the
-full corpus when the finalized inputs and outputs are identical.
-Before accepting either receipt or checkpoint push paths, the hook runs the
-repository's tracked-file and HEAD-ancestry safety scan before dependency
-validation, followed by the existing changed-file text-I/O sentinel. The same
-artifact scan starts both quick-gate plans, including cloud pre-corpus checks.
-It rejects oversized current or historical blobs, forbidden paths, and exposed
-secrets before costly generation. A current generated receipt cannot skip these
-checks. To run only this early scan:
+had not been added to the reviewed architecture baseline. An explicitly
+requested local write stores a worktree-local receipt in Git metadata and may
+reuse verified results with identical inputs. Ordinary source pushes use the
+normal PR pipeline; CI retains required generation and architecture validation.
+The fast pre-push hook validates outgoing refs and scans tracked files for
+secrets, forbidden paths and oversized blobs. Full-history and source-contract
+checks remain in CI. To run the same fast local safety scan:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\validate_repository.py --tracked-only
+.\.venv\Scripts\python.exe scripts\validate_repository.py --fast-push
 ```
 
 Cloud source resolution checks out complete blob history so this ancestry scan
@@ -858,11 +854,9 @@ each missing historical blob separately while the scan runs.
 The default repository validator still performs all generated, architecture,
 documentation, and safety checks.
 
-The local hook verifies the outgoing ref, clean worktree and repository safety.
-Ordinary pushes require a current generated receipt and the architecture source
-readiness check. Missing receipts stop publication without writing local files.
-Use the checkpoint workflow above to refresh them. The workflow runs the full
-pre-corpus gate against the chosen base, then verifies compact fixture closure.
+The local hook verifies outgoing ref alignment and tracked-file safety; it
+does not require a local generated receipt, architecture rebuild or corpus
+scan. Explicit checkpoint/recovery workflows retain their own declared gates.
 Public PR planning
 checks compact dependency closure independently. It publishes the exact report
 for the generated-output and Windows compatibility jobs. Both consumers verify
@@ -885,16 +879,13 @@ The hook-only installer remains available when repairing an existing setup:
 .\.venv\Scripts\python.exe scripts\install_dev_hooks.py
 ```
 
-This is deliberately a pre-push hook, not a pre-commit generator. Derived
-changes must be reviewed and committed with their authoritative source, while
-database-backed corpus generation is too expensive for every checkpoint
-commit. Maintainers and coding agents run the finalizer before the final commit;
-the hook requires an exact receipt and never invokes a generated writer. The receipt is
-bound to tracked source blobs, every registered output, manifest completeness,
-and the selected database file identity. A commit containing the already
-finalized bytes preserves the receipt; any later relevant edit invalidates it.
-New files intended for that commit must already be Git-tracked or staged when
-the finalizer runs so they participate in the source fingerprint.
+The hook is a fast publication safety check, not a generated writer or local
+receipt gate. When explicit local finalization is needed, review its tracked
+derived changes with their authoritative source. Its optional local receipt
+binds source blobs, registered outputs, manifest completeness and the selected
+database identity. Relevant later edits invalidate that reuse. New files must
+be tracked or staged before explicit finalization to participate in its source
+fingerprint. The normal PR pipeline retains its required generation and checks.
 
 | Identity | What it verifies |
 | --- | --- |
@@ -1022,9 +1013,11 @@ test errors.
 
 The Ubuntu pull-request matrix, focused Windows compatibility suite, and
 nightly functional suites use the same declared compact fixture closure.
-After installing a verified cloud bundle, pre-push can reuse its
-compact dependency artifact when the source, owner inputs, and installed report
-bytes match. A missing or invalid proof blocks ordinary publication until a fresh receipt is installed.
+Explicit local finalization or the applicable CI consumer can reuse a verified
+compact dependency artifact when source, owner inputs and installed report
+bytes match. Missing or invalid proof requires that consumer to obtain fresh
+evidence; the fast pre-push hook does not consume this artifact or require a
+downloaded finalization receipt for ordinary publication.
 
 During local generated finalization, a later stabilization pass can reuse
 its compact dependency write after checking the source tree, upstream owner

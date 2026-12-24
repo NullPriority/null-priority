@@ -1,46 +1,44 @@
 ---
 name: null-priority-card-throughput
-description: Implement, verify, repair and deliver prioritized Commander cards and complete decks in Null Priority. Use for throughput campaigns, dependency mapping, queue reconciliation, campaign-scoped code health and associated CI work.
+description: Prepare, resume and implement prioritized Null Priority cards in file ownership batches with Codex/OpenAI, Gemini Helium or Claude, one active PR, SpannerCG mapping and independently verified combined candidates.
 ---
 
 # Null Priority card throughput
 
-Optimize net accepted Oracle IDs per hour and token, and fully playable decks. Preserve deterministic authority, complete rules coverage, privacy, replay and evidence. Follow current user scope and repository instructions. A setup request prepares configuration; it does not start an unattended campaign. During an authorized campaign, schedule and resize workers within live capacity without asking the user to choose an agent count. This skill creates no independent publication, merge, spending or deployment authority.
+Optimize net newly accepted Oracle IDs per hour and measured usage while preserving complete behavior and playable decks. The main chat coordinates. Preparation changes infrastructure only; card implementation, behavioral tests and publication require the current task's execution scope.
 
-## Load only what the role needs
+## One skill, selected provider
 
-Select **one** provider reference: [OpenAI](references/providers/openai.md), the default for the current request, or [Gemini](references/providers/gemini.md) when selected. Resolve its actual model settings before dispatch. Keep provider routing here; do not duplicate it in a task-specific skill.
+Use this canonical skill in every host. Load only the explicit/current host's reference: [OpenAI](references/providers/openai.md), [Gemini Helium](references/providers/gemini.md) or [Claude](references/providers/claude.md). Resolve available models, supported effort and effective runtime settings before dispatch. The main session keeps its selected model and effective settings. Do not copy the skill into provider variants, load every profile, invent future model IDs or assume subscriptions provide a cross-provider bridge.
 
-The coordinator and hub load [operations](references/operations.md). Reviewers and the hub load [acceptance](references/acceptance.md); workers receive the applicable gates and matched evidence. For structural changes, load [code health](references/code-health.md) and the [repository guide](../../../docs/development/code-health.md). Use scoped repository instructions, the agent workflow, card implementation guide and CI policy as needed. References are demand loaded, not every worker's startup payload.
+Coordinator and mapper load [wave planning](references/wave-planning.md). Coordinator and integration/test hub load [operations](references/operations.md); the hub loads [campaign state](references/campaign-state.md) and [acceptance](references/acceptance.md). Independent reviewers load acceptance and their exact candidate brief. Workers receive scoped instructions, sealed assignments and applicable gates. Load [code health](references/code-health.md) only for relevant owner reuse or structural work. Keep full reports and maps in files; pass paths, identities and bounded excerpts. Automatic acceptance requires a verified real-report adapter; the skill and structural guard alone do not establish that integration.
 
-For a shared card-family refactor, use the [family consolidation skill](../null-priority-card-family-consolidation/SKILL.md) for its bounded mapping and migration procedure. It reuses this campaign's hub, provider routing and acceptance contract. A separately authorized architecture session follows its current scope rather than starting a card campaign.
+## Resume the selected source
 
-## Establish the run
+The delivery branch contains the ongoing changes; its PR base is the merge destination. Resolve the user's selection, valid saved run and live Git/PR metadata without substituting a historical PR, SHA or default branch. Preserve local changes. There may be **at most one active campaign PR**. Private worktrees/task branches share that delivery path. A merged PR is history, not a permanent target; opening the next sole PR requires existing publication authority and a resolved source/base. Do not ask again for choices already established.
 
-Use the current working source, preserving dirty changes, untracked work and other worktrees. Inspect live branch, upstream, target, CI and ownership claims. Resolve the integration target from the current request or explicit run configuration; never infer the default branch or reuse a historical branch/SHA. Follow worktree readiness with CPython 3.12.
+Keep one durable campaign ledger, coordinator lease and integration writer across provider handoffs. Store state/evidence outside Git and disposable worktrees. Reconcile actual source/input identities, jobs, claims and every outstanding Oracle ID on resume.
 
-Keep a compact ledger outside Git: source commit and local patch identity, target, catalog/rulings/rules/compiler/native identities, registry/evidence fingerprints, ownership, candidate commits, gate results and next actions. Revalidate on resume. Perform early checks for snapshot configuration, shard membership, owner claims, architecture growth, compiler identity, generator dependencies and moved-symbol test patch targets. Unknown required provenance remains open.
+## Plan twelve ownership batches
 
-## Map ahead, implement bounded work
+Default planning target: **12 implementation workers, about 30 cards per batch, about 360 cards per wave**. Partition by predicted writes, semantic owners, shared prerequisites and test dependencies. Counts are targets, not permission to split one contested file across workers. Worker write paths are exclusive; pinned reads may overlap. The hub owns common registry/generator writes. A new shared mechanism has one owner and an accepted foundation canary before dependent consumer release. Retain all pending/blocked IDs in the sealed wave.
 
-Keep the original queue immutable and reconcile current receipts, exclusions and removals by Oracle ID. A historical green label is a lead, not acceptance. Return stale, failed and incomplete items to repair with their cause.
+Prioritize P1 imported/saved-deck gaps, P2 Commander precons newest first, then P3 remaining legal cards. Higher-tier prerequisites retain that tier. Keep roughly one wave mapped ahead, reuse existing executable owners and avoid per-card wrappers or duplicated test scaffolding merely to create more parallel lanes.
 
-Priority is strict: **P1** actionable imported/saved-deck gaps; **P2** Commander precons, newest first; **P3** remaining legal catalog gaps. Advance only when higher tiers are exhausted or their outstanding work has documented non-actionable blockers, unless the current user directs otherwise. Within a tier prefer shared mechanics, deck fan-out and deck closure. Count each Oracle ID once.
+Use SpannerCG for wave ownership mapping, uncertain consumers, shared-owner reuse and combined test impact. Record indexed SHA, compare with the selected source and inspect the local delta. Cache bounded answers per index/source/owner; requery when ownership, dependencies or candidate inputs change. Graph absence is not proof of dead code. Follow the existing single-writer checkpoint/refresh process.
 
-Keep approximately 150–400 mapped candidates ahead, including dependencies and blockers. Use existing `quorune` semantic pieces and `simctl pieces`; join ownership and affected checks through `platform/change-impact-policy.json` and `platform/generated-artifacts.json`. Do not invent a parallel capability ontology. Dispatch 5–20-card consumer bundles; foundation work is one bounded shared-owner change. Accept initial groups of 10–30, tuning by measured review and verification latency. Prove one canary for each new shared mechanism before its dependent consumers expand. Unrelated established families continue.
+## Dispatch, combine and verify
 
-## Keep the pipeline moving
+Twelve implementers plus dedicated mapper, hub and reviewer require **15 child slots**, in addition to the main chat. With 12 child slots, use up to nine implementers when all three support roles are dedicated. Adapt to actual runtime limits, host resources, ready disjoint work, queue age and budget. Do not ask for an arbitrary agent count or hard-code a machine-wide setting. Models make decisions; scripts watch processes and completion events.
 
-Use live CPU, available RAM, disk, runtime slots, ready work, verification queue and current budget to resize the authorized campaign. A useful configuration, when capacity permits, is root plus 12 subagents: one mapper, one integration/test hub, one independent reviewer and nine implementers. This is a proposal, not a compulsory launch or fixed ceiling. Missing token metering is recorded as unavailable; it does not impose a permanent two-lane limit.
+Workers return exact changes and a disposition for every assigned ID. They cannot award acceptance or change their source inventory, clauses, classifiers or thresholds to close work. The hub integrates complete ownership batches, closes predictable registry/compiler/fixture/architecture dependencies and freezes candidate C.
 
-Give fresh agents short isolated briefs with paths, source identity, claims, expected behavior, matched rules and check selectors. Do not inherit the whole conversation. Reuse a worker for adjacent work and repairs while its context remains useful. Scripts handle indexing, resource sampling, process status and timed checks; avoid model polling and model-generated compression.
+Default verification is rolling: combine **3–4 finished whole batches, roughly 90–120 cards**, then run the deduplicated union of required checks on C. Flush a smaller whole-batch cohort at a dependency boundary, excessive wait or end of wave. While C verifies, the same hub may assemble one successor elsewhere. Never edit C or run twelve redundant broad suites. An explicit whole-wave barrier is supported when requested. Require a final combined gate for all completed wave changes at its exact final candidate; earlier green checkpoints alone do not prove that result.
 
-One hub owns integration, registry writes and test scheduling. Workers run only bounded preflight and submit exact commits plus selectors. The hub launches scripted asynchronous checks on a frozen commit in a separate verification worktree while assembling the next candidate. Default to one candidate in flight and one assembling next. Never edit the tested tree. Independent review covers the entire candidate and complete clause evidence, not samples or summaries. Required tests and review must identify the same exact accepted commit; rebase, repair or regeneration invalidates affected receipts.
+## Accept, measure and clean up
 
-## Accept, release resources, report
+Independent review covers the integrated diff, every included card's clauses and relevant shared-owner effects. Required tests, review, inputs, selected submission attempts and runtime receipts must agree. Run the campaign guard before promotion. Any global evidence error or failed included card makes the candidate non-promotable; repair it or assemble a newly sealed smaller candidate. Missing, skipped and blocked work never becomes accepted.
 
-Use the single [acceptance contract](references/acceptance.md) for dispatch, pruning and progress. Compiler status, one working ability or a diagnostic green row cannot close a card. Preserve full catalog and ruling proof, legal-action witnesses, production registration, readiness, replay, rollback, privacy and complete-deck checks.
+Keep historical checkpoint acceptance, current validity, final-wave completion, deck readiness, CI and merge separate. Count unique newly accepted IDs minus regressions. Deduplicate usage and test executions; unknown quota consumption remains unknown. Forty accepted IDs/hour is a measured target. At that rate 360 cards take nine hours; planning size is not a latency promise.
 
-After exact integration, required checks and independent review, the hub preserves evidence outside the worker worktree, stops owned processes, inspects tracked/untracked/ignored content and removes the disposable worktree without force. Use normal branch deletion; retain an unmerged reference when necessary. Cleanup does not wait for the final PR merge.
-
-Publish and monitor CI only within existing current authorization. Report accepted IDs, regressions, deck closures, failures, resource pressure and real usage separately from mapped or implemented work. Forty routine accepted cards/hour is a planning target, not a guarantee: 150 at that rate takes 3.75 hours; 400 takes 10 hours.
+After exact integration, required checks and review pass, preserve evidence, stop owned processes, inspect tracked/untracked/ignored files and remove disposable worktrees without force. Use normal branch deletion or retain a recovery reference. Cleanup does not wait for final PR merge. Continue within current scope, publish under existing authority/hooks and leave an exact resume point when budget ends.
