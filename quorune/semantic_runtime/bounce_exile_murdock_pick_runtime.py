@@ -309,6 +309,7 @@ def legal_teamwork_tap_candidates(
 
 
 from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration as build_teamwork_declaration
+from .semantic_runtime_helpers_03 import shared_validate_teamwork_payment
 
 
 def validate_teamwork_payment(
@@ -318,16 +319,9 @@ def validate_teamwork_payment(
     declaration: Any,
 ) -> tuple[Any, ...]:
     """Validate teamwork payment through :meth:`TeamworkDeclaration.payment`."""
-    if not declaration.declared:
-        return ()
-    adapter = (
-        host_or_query
-        if callable(getattr(host_or_query, "_effective_card_data", None))
-        and callable(getattr(host_or_query, "_type_parts", None))
-        and callable(getattr(host_or_query, "_numeric_stat", None))
-        else _TeamworkReadHostAdapter(host_or_query)
+    return shared_validate_teamwork_payment(
+        host_or_query, seat, source, declaration, fallback_adapter=_TeamworkReadHostAdapter,
     )
-    return declaration.payment(adapter, seat, source)
 
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context

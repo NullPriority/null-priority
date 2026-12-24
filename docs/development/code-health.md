@@ -64,6 +64,40 @@ owner reuse. Report measured source categories and honest scope/caps; candidate
 lines and predicted savings are not verified removable lines. Preserve the first
 wave's working interfaces while evaluating broader changes separately.
 
+## Compare ownership between passes
+
+Keep a small external scorecard tied to the source commit, local patch digest,
+classification policy and evidence receipts. Reuse the generated module
+classifications and architecture audit for their declared scopes. A module's
+subsystem label identifies its policy owner; it does not prove that the behavior
+has only one implementation or that a worker can safely edit every module with
+that label. Do not infer contributor ownership from module labels.
+
+| Question | Measurement and interpretation |
+| --- | --- |
+| Where is the source concentrated? | Report file counts and physical/nonblank lines by language and authored, test, tooling, generated and vendor role. Keep the architecture audit's logical-line totals separate. Use the same classifications for comparisons. |
+| Where does one correction require several edits? | Count reviewed implementations of one contract and their migrated consumers. Record the surviving owner, intentional variants and actual net production/test diff separately. |
+| Which shared owners are expensive to change? | Inspect module/function size, resolved caller/import fan-out and responsibilities together. A heavily reused immutable value helper differs from a dispatcher with hundreds of dependencies. |
+| How much repetition is evidenced? | Separate detector groups from executable bodies and protocol/overload declarations. Merge overlapping intervals within and across detectors. The union measures candidate source, not removable source. |
+| Where is mutation concentrated? | Use the architecture owner's classified write locations, including compatibility adapters and grandfathered debt. Zero unowned findings applies to that detector's vocabulary, not every possible mutation. |
+| Is the workflow cheaper after a pass? | Record one exact CI run's job envelope, failed stage and repeated work. Multiple runs are needed for latency trends; summed overlapping job durations are not elapsed time or CPU use. |
+
+Use source-backed relationships for dependency measurements. For an exported
+graph, check its indexed commit and file hashes before using coordinates, retain
+edge provenance, and compare imported aliases with the source. A conservative
+static import component can include type-only and function-local imports; it is
+not proof of a runtime import failure. A missing indexed edge is not dead-code
+evidence. Exclude unprovenanced relationships when the exporter cannot establish
+their meaning. Report omissions and denominators with every percentage.
+
+Rank a few owner changes by repeated correction cost, contract fit and useful
+consumer migration. Keep independent test oracles and narrow host protocols when
+their repetition protects a boundary. Assign one writer to the shared contract,
+then release disjoint consumer edits after the interface is frozen. Record
+unexecuted impact obligations once for the combined candidate. Recompute the
+scorecard from the same tools on the integrated source; do not equate fewer lines
+with improved behavior, accepted cards or faster delivery.
+
 ## Run the source census
 
 Choose a new report directory outside every active source worktree. Its parent
@@ -108,6 +142,27 @@ Do not convert a skipped pass into zero findings. Source-changing runs are not
 actionable and must be repeated against stable source.
 
 ## Set scope and resource limits
+
+Use repeatable `--path` arguments to inspect literal repository-relative files or
+directories. Selection is the union of eligible source files beneath those
+paths, before the file limit; overlapping paths do not duplicate files.
+
+```bash
+python scripts/code_health_audit.py --root . \
+  --config tools/code-health/audit.json --path quorune/compiler \
+  --output ../null-priority-compiler-health-001
+```
+
+Use repository-relative POSIX paths. Empty, `.` and `..` components, drive
+prefixes, backslashes and ASCII controls are invalid. Glob characters are
+literal. Omit `--path` for the full eligible inventory. Every supplied path must
+match eligible source. Normal
+exclusions, tracked-file rules and `--include-untracked` still apply. Scoped
+reports distinguish selected files, eligible files outside scope and global
+exclusions. Completeness and structural/import findings apply only to the chosen
+scope. Git HEAD, dirty Python/Rust status and the eligible path list are compared
+across the repository. Only successfully read files get a hash recheck. Further
+edits to an already-dirty out-of-scope file can go undetected.
 
 The [configuration](../../tools/code-health/audit.json) supplies conservative
 ceilings for files, bytes, AST nodes, functions, edges and displayed candidates.

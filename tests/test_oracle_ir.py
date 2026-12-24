@@ -62,6 +62,34 @@ from common import assert_saved_fixture_replay
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class CompilerBlockerDiagnosticTests(unittest.TestCase):
+    def test_mana_and_keyword_diagnostics_share_the_ordered_residual_contract(self):
+        from quorune.compiler.activated_mana_nodes import _blocker_residuals as mana_residuals
+        from quorune.compiler.keyword_nodes import _blocker_residuals as keyword_residuals
+        from quorune.compiler.ir_model import OracleResidual, SourceSpan
+
+        span = SourceSpan(9, 24, 2)
+        prefix = OracleResidual("r1", "unparsed", "Earlier.", SourceSpan(0, 8, 1),
+                                True, "Earlier clause", ("earlier:blocker",))
+        for helper in (mana_residuals, keyword_residuals):
+            for blockers in ((), ("grammar:z", "capability:a", "grammar:z")):
+                with self.subTest(owner=helper.__module__, blockers=blockers):
+                    residuals = [prefix]
+                    result = helper(
+                        residuals, kind="keyword_contract", text="Witness clause.", span=span,
+                        reason="Independent diagnostic boundary", blockers=blockers,
+                    )
+                    self.assertIs(prefix, residuals[0])
+                    self.assertEqual(("r2",) if blockers else (), result)
+                    expected = [prefix]
+                    if blockers:
+                        expected.append(OracleResidual(
+                            "r2", "keyword_contract", "Witness clause.", span, True,
+                            "Independent diagnostic boundary", blockers,
+                        ))
+                    self.assertEqual(expected, residuals)
+
+
 class MechanicContractTests(unittest.TestCase):
     def test_partial_contracts_overlay_without_claiming_trust(self):
         registry = json.loads(

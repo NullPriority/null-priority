@@ -1018,20 +1018,7 @@ P2_B2_32_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 
-def _require_resolving_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = next(
-        (
-            entry
-            for entry in reversed(sink.state.stack)
-            if entry.ref == stack_ref
-            and entry.controller == actor
-            and entry.context.get("currently_resolving") is True
-        ),
-        None,
-    )
-    if item is None:
-        raise SemanticNodeError(f"{label} requires its current resolving stack item")
-    return item
+from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
 
 
 

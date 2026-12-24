@@ -1,10 +1,11 @@
 """Matching unique-maximum intervening conditions and control recipients."""
 from . import regex_working_set as re
 from ..player_maximum_model import PlayerMaximumSpec,PLAYER_MAXIMUM_MECHANIC
-from ..continuous_conditions import FixedPublicStateConditionSpec,FixedPublicStateConditionKind,FixedPublicStateFact
+from ..continuous_conditions import FixedPublicStateConditionSpec, FixedPublicStateFact
 from ..recipient_control_model import recipient_control_effect,RECIPIENT_CONTROL_MECHANIC
 from ..rules.source_references import SourceReferenceSpec,source_self_permanent_type
 from ..creature_subtypes import canonical_creature_subtype_surface
+from .descriptor_template_common import public_fact_condition
 
 
 def _metric(verb,subject):
@@ -22,8 +23,7 @@ def player_maximum_condition(text):
     if match is None:return None
     metric=_metric(match['verb'].casefold(),match['subject'])
     if metric is None:return None
-    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
-        amount=1,schema_version=4,fact=FixedPublicStateFact.UNIQUE_PLAYER_MAXIMUM,fact_parameter=metric)
+    return public_fact_condition(FixedPublicStateFact.UNIQUE_PLAYER_MAXIMUM, parameter=metric)
 
 
 def opponent_more_metric_condition(text):
@@ -37,8 +37,7 @@ def opponent_more_metric_condition(text):
     if match is None:return None
     metric=_metric(match['verb'].casefold(),match['subject'])
     if metric is None:return None
-    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
-        amount=1,schema_version=4,fact=FixedPublicStateFact.OPPONENT_HAS_GREATER_METRIC,fact_parameter=metric)
+    return public_fact_condition(FixedPublicStateFact.OPPONENT_HAS_GREATER_METRIC, parameter=metric)
 
 
 def player_maximum_control_result(binding,body,*,card_name):

@@ -48,43 +48,34 @@ _OPPONENT_POISON_THRESHOLD = re.compile(
 )
 
 
+def _opponent_poison_threshold_life_result(material):
+    match = _OPPONENT_POISON_THRESHOLD.fullmatch(material)
+    if match is None:
+        return None
+    minimum = fixed_number(match['minimum'])
+    loss = fixed_number(match['life'])
+    if minimum <= 0 or loss <= 0:
+        return None
+    spec = PerPlayerQueryLifeLossSpec(
+        PoisonCounterThresholdLifeLoss(minimum, loss), PlayerLifeLossRelation.OPPONENTS,
+        schema_version=OPPONENT_POISON_THRESHOLD_LIFE_VERSION,
+    )
+    effect = {'op': 'lose_life_each_opponent', 'amount': spec.to_dict()}
+    return ('per-opponent-poison-threshold-life-loss-v1', (effect,), None,
+            (PER_PLAYER_QUERY_LIFE_MECHANIC, 'cr-119-life', 'cr-101-the-magic-golden-rules'))
+
+
 def source_tap_opponent_poison_threshold_life_result(binding, body):
     if (binding.variant != 'source_public_tap_state_transition'
             or binding.event != 'permanent.tap'
             or binding.event_condition != {'field': 'card', 'op': 'eq', 'value': '$source.ref'}):
         return None
-    match = _OPPONENT_POISON_THRESHOLD.fullmatch(body.strip())
-    if match is None:
-        return None
-    minimum = fixed_number(match['minimum'])
-    loss = fixed_number(match['life'])
-    if minimum <= 0 or loss <= 0:
-        return None
-    spec = PerPlayerQueryLifeLossSpec(
-        PoisonCounterThresholdLifeLoss(minimum, loss), PlayerLifeLossRelation.OPPONENTS,
-        schema_version=OPPONENT_POISON_THRESHOLD_LIFE_VERSION,
-    )
-    effect = {'op': 'lose_life_each_opponent', 'amount': spec.to_dict()}
-    return ('per-opponent-poison-threshold-life-loss-v1', (effect,), None,
-            (PER_PLAYER_QUERY_LIFE_MECHANIC, 'cr-119-life', 'cr-101-the-magic-golden-rules'))
+    return _opponent_poison_threshold_life_result(body.strip())
 
 
 def corrupted_opponent_poison_threshold_life_template(text):
     stripped = re.sub(r'^Corrupted\s+[—-]\s+', '', text.strip(), flags=re.IGNORECASE)
-    match = _OPPONENT_POISON_THRESHOLD.fullmatch(stripped)
-    if match is None:
-        return None
-    minimum = fixed_number(match['minimum'])
-    loss = fixed_number(match['life'])
-    if minimum <= 0 or loss <= 0:
-        return None
-    spec = PerPlayerQueryLifeLossSpec(
-        PoisonCounterThresholdLifeLoss(minimum, loss), PlayerLifeLossRelation.OPPONENTS,
-        schema_version=OPPONENT_POISON_THRESHOLD_LIFE_VERSION,
-    )
-    effect = {'op': 'lose_life_each_opponent', 'amount': spec.to_dict()}
-    return ('per-opponent-poison-threshold-life-loss-v1', (effect,), None,
-            (PER_PLAYER_QUERY_LIFE_MECHANIC, 'cr-119-life', 'cr-101-the-magic-golden-rules'))
+    return _opponent_poison_threshold_life_result(stripped)
 
 
 _OPPONENT_ACTUAL_TURN_LOSS = re.compile(

@@ -7,7 +7,7 @@ from ..artifact_hand_mana_model import (
 from ..public_quantity_mana_abilities import compile_mana_activation_costs
 from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def artifact_hand_mana_activated_node(ability, node_id, line, span, registry, profile, residuals):
@@ -29,11 +29,10 @@ def artifact_hand_mana_activated_node(ability, node_id, line, span, registry, pr
         capability_registry=registry, capability_profile=profile,
     )
     blockers = gate.blockers
-    dependencies = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    dependencies = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Private artifact hand mana requires its closed selection and immediate payment authority",
-        blockers=blockers,
-    ),) if blockers else ()
+    )
     return compiled, OracleNode(
         node_id=node_id, kind="mana_ability", text=line, span=span, active_zone="battlefield",
         event="activate", lowerable=True, exact=not blockers,

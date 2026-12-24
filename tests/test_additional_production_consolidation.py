@@ -1,13 +1,73 @@
-"""Behavior contracts for shared public choice-context construction."""
+"""Behavior contracts for shared semantic adapters."""
 from __future__ import annotations
 
+from collections import UserDict
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from quorune.replacement.immutable import FrozenMap, ImmutableValueError
 from quorune.semantic_choices import model
+from quorune.semantic_runtime.damage_removal_draconic_riddle_runtime import (
+    _ensure_stats_list as ensure_draconic_stats_list,
+)
+from quorune.semantic_runtime.semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd
+from quorune.semantic_runtime.semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e
 from quorune.semantic_runtime.semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+
+
+class LegacyStatsListContractTests(unittest.TestCase):
+    def test_falsey_list_subclass_remains_the_same_live_bucket(self):
+        class FalsyList(list):
+            def __bool__(self):
+                return False
+
+        class Stats(dict):
+            def get(self, key):
+                calls.append(("get", key))
+                return super().get(key)
+
+            def __setitem__(self, key, value):
+                raise AssertionError("existing list must stay in place")
+
+        calls = []
+        bucket = FalsyList([object()])
+        stats = Stats(history=bucket)
+        player = SimpleNamespace(stats=stats)
+        self.assertIs(shared_ensure_stats_list_1e099dcd(pstate=player, key="history"), bucket)
+        self.assertIs(shared_ensure_stats_list_f601924e(player_state=player, key="history"), bucket)
+        self.assertIs(ensure_draconic_stats_list(pstate=player, key="history"), bucket)
+        self.assertIs(player.stats, stats)
+        self.assertEqual(calls, [("get", "history")] * 3)
+
+    def test_invalid_outer_mapping_is_replaced_before_key_validation(self):
+        original = UserDict(history=[1])
+        player = SimpleNamespace(stats=original)
+        with self.assertRaises(TypeError):
+            ensure_draconic_stats_list(pstate=player, key=[])
+        self.assertEqual(player.stats, {})
+        self.assertIs(type(player.stats), dict)
+        self.assertEqual(original, {"history": [1]})
+
+    def test_bucket_assignment_failure_propagates_after_the_read(self):
+        class RejectingStats(dict):
+            def get(self, key):
+                calls.append(("get", key))
+                return super().get(key)
+
+            def __setitem__(self, key, value):
+                calls.append(("set", key, value))
+                raise error
+
+        calls = []
+        error = RuntimeError("bucket assignment rejected")
+        stats = RejectingStats(history=False, other=7)
+        player = SimpleNamespace(stats=stats)
+        with self.assertRaises(RuntimeError) as observed:
+            shared_ensure_stats_list_1e099dcd(pstate=player, key="history")
+        self.assertIs(observed.exception, error)
+        self.assertEqual(calls, [("get", "history"), ("set", "history", [])])
+        self.assertEqual(stats, {"history": False, "other": 7})
 
 
 class ChoiceContextConstructionTests(unittest.TestCase):

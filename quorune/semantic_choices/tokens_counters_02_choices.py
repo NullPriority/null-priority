@@ -720,18 +720,7 @@ P2_B5_38_CHOICE_HANDLERS = (
 
 
 # === p2_b6_49_choices ===
-def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single value for '{field_name}', got {response!r}"
-    )
+from .semantic_choice_helpers_01 import shared_extract_single_text_value as _extract_single_value
 
 
 def _bounce_player_preparation(

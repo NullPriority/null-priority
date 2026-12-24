@@ -47,6 +47,23 @@ def shared_require_current_resolving_item(sink: Any, intent: Any, message: str) 
     return item
 
 
+def shared_require_matching_resolving_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
+    """Find the highest stack item with the required ref, actor, and resolving flag."""
+    item = next(
+        (
+            entry
+            for entry in reversed(sink.state.stack)
+            if entry.ref == stack_ref
+            and entry.controller == actor
+            and entry.context.get("currently_resolving") is True
+        ),
+        None,
+    )
+    if item is None:
+        raise SemanticNodeError(f"{label} requires its current resolving stack item")
+    return item
+
+
 def shared_bind_controller_source_fields(
     item: Any, raw_effect: Mapping[str, Any], op: Any,
 ) -> tuple[str, str, dict[str, Any]]:
@@ -1111,6 +1128,27 @@ def shared_build_teamwork_declaration(
             )
         )
     return TeamworkDeclaration(threshold=threshold, declared=True, identities=tuple(identities))
+
+
+def shared_validate_teamwork_payment(
+    host_or_query: Any,
+    seat: str,
+    source: Any,
+    declaration: Any,
+    *,
+    fallback_adapter: type,
+) -> tuple[Any, ...]:
+    """Select the existing read host for a declared Teamwork payment."""
+    if not declaration.declared:
+        return ()
+    adapter = (
+        host_or_query
+        if callable(getattr(host_or_query, "_effective_card_data", None))
+        and callable(getattr(host_or_query, "_type_parts", None))
+        and callable(getattr(host_or_query, "_numeric_stat", None))
+        else fallback_adapter(host_or_query)
+    )
+    return declaration.payment(adapter, seat, source)
 
 
 def shared_extract_teamwork_context(item: Any, raw_effect: TypingMapping[str, Any], threshold: int) -> tuple[bool, tuple[str, ...], bool]:

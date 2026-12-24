@@ -95,17 +95,12 @@ def _blocker_residuals(
     reason: str,
     blockers: tuple[str, ...],
 ) -> tuple[str, ...]:
-    if not blockers:
-        return ()
-    return (
-        append_residual(
-            residuals,
-            kind=kind,
-            text=text,
-            span=span,
-            reason=reason,
-            blockers=blockers,
-        ),
+    return DependencyGate(blockers=blockers).blocked_residuals(
+        residuals,
+        kind=kind,
+        text=text,
+        span=span,
+        reason=reason,
     )
 
 

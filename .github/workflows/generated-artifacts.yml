@@ -728,21 +728,13 @@ jobs:
         with:
           path: ${{ steps.arch-key.outputs.cache_path }}
           key: generated-owner-v2-architecture-audit-${{ steps.arch-key.outputs.owner_fingerprint }}
-      - id: arch-remote
-        if: steps.arch-cache.outputs.cache-hit != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: generated-owner-cache-v2-architecture-audit-${{ steps.arch-key.outputs.owner_fingerprint }}
-        run: |
-          run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
-          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-      - if: steps.arch-remote.outputs.run_id != ''
-        uses: actions/download-artifact@v4
+      - id: arch-restore
+        uses: $/.github/actions/restore-generated-owner
         with:
-          name: generated-owner-cache-v2-architecture-audit-${{ steps.arch-key.outputs.owner_fingerprint }}
-          path: ${{ steps.arch-key.outputs.cache_path }}
+          artifact-name: generated-owner-cache-v2-architecture-audit-${{ steps.arch-key.outputs.owner_fingerprint }}
+          cache-path: ${{ steps.arch-key.outputs.cache_path }}
+          cache-hit: ${{ steps.arch-cache.outputs.cache-hit }}
           github-token: ${{ github.token }}
-          run-id: ${{ steps.arch-remote.outputs.run_id }}
       - name: Generate or verify architecture audit (single pass)
         run: |
           python scripts/cloud_generated_artifacts.py run-owner \
@@ -750,11 +742,11 @@ jobs:
             --stage-dir local/cloud-stage/architecture-audit \
             --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
           cp -a local/cloud-stage/architecture-audit/. .
-      - if: steps.arch-cache.outputs.cache-hit != 'true' && steps.arch-remote.outputs.run_id == ''
+      - if: steps.arch-restore.outputs.cache_hit != 'true' && steps.arch-restore.outputs.remote_run_id == ''
         uses: actions/upload-artifact@v4
         with:
-          name: generated-owner-cache-v2-architecture-audit-${{ steps.arch-key.outputs.owner_fingerprint }}
-          path: ${{ steps.arch-key.outputs.cache_path }}
+          name: ${{ steps.arch-restore.outputs.artifact_name }}
+          path: ${{ steps.arch-restore.outputs.cache_path }}
           if-no-files-found: error
           retention-days: 30
       - id: compact-key
@@ -766,32 +758,24 @@ jobs:
         with:
           path: ${{ steps.compact-key.outputs.cache_path }}
           key: generated-owner-v2-compact-ci-card-dependencies-${{ steps.compact-key.outputs.owner_fingerprint }}
-      - id: compact-remote
-        if: steps.compact-cache.outputs.cache-hit != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: generated-owner-cache-v2-compact-ci-card-dependencies-${{ steps.compact-key.outputs.owner_fingerprint }}
-        run: |
-          run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
-          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-      - if: steps.compact-remote.outputs.run_id != ''
-        uses: actions/download-artifact@v4
+      - id: compact-restore
+        uses: $/.github/actions/restore-generated-owner
         with:
-          name: generated-owner-cache-v2-compact-ci-card-dependencies-${{ steps.compact-key.outputs.owner_fingerprint }}
-          path: ${{ steps.compact-key.outputs.cache_path }}
+          artifact-name: generated-owner-cache-v2-compact-ci-card-dependencies-${{ steps.compact-key.outputs.owner_fingerprint }}
+          cache-path: ${{ steps.compact-key.outputs.cache_path }}
+          cache-hit: ${{ steps.compact-cache.outputs.cache-hit }}
           github-token: ${{ github.token }}
-          run-id: ${{ steps.compact-remote.outputs.run_id }}
       - name: Generate or verify compact dependency closure (single pass)
         run: |
           python scripts/cloud_generated_artifacts.py run-owner \
             --owner compact-ci-card-dependencies \
             --stage-dir local/cloud-stage/compact-ci-card-dependencies \
             --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
-      - if: steps.compact-cache.outputs.cache-hit != 'true' && steps.compact-remote.outputs.run_id == ''
+      - if: steps.compact-restore.outputs.cache_hit != 'true' && steps.compact-restore.outputs.remote_run_id == ''
         uses: actions/upload-artifact@v4
         with:
-          name: generated-owner-cache-v2-compact-ci-card-dependencies-${{ steps.compact-key.outputs.owner_fingerprint }}
-          path: ${{ steps.compact-key.outputs.cache_path }}
+          name: ${{ steps.compact-restore.outputs.artifact_name }}
+          path: ${{ steps.compact-restore.outputs.cache_path }}
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
@@ -869,6 +853,9 @@ jobs:
       - run: cp -a local/cloud-stage/rules-scheduler/. .
       - name: Verify assembled outputs, architecture, docs, and source contracts
         id: finalize
+        env:
+          HARVEST_HISTORY_BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           python scripts/finalize_generated.py --assemble
           python scripts/validate_repository.py --source-contracts

@@ -6,8 +6,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import time
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 
@@ -20,6 +22,7 @@ from scripts.generated_artifacts import (
     all_outputs,
     check_command,
     load_manifest,
+    reusable_owner_selection,
     topological_order,
     write_command,
 )
@@ -55,12 +58,14 @@ class StableWrite:
     changed_by_pass: tuple[tuple[str, ...], ...]
     executed_by_pass: tuple[tuple[str, ...], ...]
     compact_receipt: OwnerArtifactReceipt | None
+    owner_results: tuple[Mapping[str, object], ...] = ()
 
     def summary(self) -> dict[str, object]:
         return {
             "passes": self.passes,
             "changed_by_pass": self.changed_by_pass,
             "executed_by_pass": self.executed_by_pass,
+            "owner_results": self.owner_results,
         }
 
 
@@ -106,6 +111,10 @@ def _write_pass(
     runner: CommandRunner,
     root: Path,
     compact_receipt: OwnerArtifactReceipt | None,
+    owner_runner: Callable | None = None,
+    identity_database: Path | None = None,
+    owner_results: list | None = None,
+    shared_frontier: dict | None = None,
 ) -> tuple[tuple[str, ...], OwnerArtifactReceipt | None]:
     executed: list[str] = []
     checked_transition = False
@@ -129,6 +138,16 @@ def _write_pass(
             if code:
                 raise GeneratedFinalizationError(f'pre-corpus semantic-transition policy failed ({code})')
             checked_transition = True
+        if (owner_runner is not None and spec.reuse_policy == "safe"
+                and (spec.database_identity == "none" or identity_database is not None)):
+            result = owner_runner(spec, identity_database, shared_frontier, validate_only=False,
+                                  derived_only=database is None and identity_database is not None)
+            if owner_results is not None:
+                owner_results.append(result)
+            executed.append(spec.id)
+            if spec.id == _COMPACT_OWNER:
+                compact_receipt = _current_compact_write_receipt(root)
+            continue
         compact_writer = (
             spec.id == _COMPACT_OWNER
             and spec.reuse_policy == "safe"
@@ -220,6 +239,7 @@ def write_until_stable(
     initial_selected_ids: frozenset[str] | None = None,
     root: Path = ROOT,
     runner: CommandRunner = _run_command,
+    owner_runner: Callable | None = None,
 ) -> StableWrite:
     if max_passes < 1:
         raise ValueError("max_passes must be positive")
@@ -230,6 +250,8 @@ def write_until_stable(
     executed_by_pass: list[tuple[str, ...]] = []
     selected_ids = initial_selected_ids
     compact_receipt = None
+    owner_results: list[Mapping[str, object]] = []
+    shared_frontier: dict = {}
     for pass_number in range(1, max_passes + 1):
         # A topological first pass already places every database-backed corpus
         # output before its declared consumers. Rebuilding the full corpus on
@@ -246,6 +268,10 @@ def write_until_stable(
             runner=runner,
             root=root,
             compact_receipt=compact_receipt,
+            owner_runner=owner_runner,
+            identity_database=database,
+            owner_results=owner_results,
+            shared_frontier=shared_frontier,
         )
         after = output_snapshot(specs, root=root)
         changed = tuple(
@@ -271,6 +297,7 @@ def write_until_stable(
                 changed_by_pass=tuple(changed_by_pass),
                 executed_by_pass=tuple(executed_by_pass),
                 compact_receipt=compact_receipt,
+                owner_results=tuple(owner_results),
             )
         before = after
         selected_ids = stabilization_ids(specs, changed)
@@ -417,6 +444,92 @@ def changed_generated_outputs(
     return tuple(sorted(changed))
 
 
+def _run_local_owner(
+    spec: GeneratorSpec, database: Path | None, transfers: dict | None,
+    *, validate_only: bool, cache_only: bool = False, derived_only: bool = False,
+) -> dict[str, object]:
+    from scripts import cloud_generated_artifacts as cloud
+
+    stage = ROOT / "local/generated-owner-stage" / spec.id
+    transfer = (transfers or {}).get("frontier") if spec.id == "card-unlock-frontier" else None
+    receipt = cloud.run_owner(
+        spec.id, str(stage), str(database) if database is not None else None,
+        validate_only=validate_only,
+        cache_only=cache_only,
+        derived_only=derived_only,
+        frontier_directory=(str(ROOT / "local/generated-owner-stage/shared-frontier")
+                            if spec.id == "compiler-corpus-coverage" else None),
+        frontier_transfer=transfer,
+    )
+    relative = cloud._RECEIPT_RELATIVE_ROOT / "owners" / f"{spec.id}.json"
+    destination = ROOT / relative
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(stage / relative, destination)
+    if transfers is not None and "shared_frontier" in receipt:
+        transfers["frontier"] = receipt["shared_frontier"]
+    return {name: receipt.get(name) for name in
+            ("owner", "execution", "cache_hit", "cache_reason", "duration_seconds",
+             "input_fingerprint", "cache_path", "output_hashes", "artifact_receipt")}
+
+
+def warm_cache(
+    *, database: Path | None, owner_ids: Sequence[str] = (),
+    max_seconds: float | None = None, max_owners: int | None = None,
+) -> dict[str, object]:
+    """Warm reusable owners without changing tracked outputs or claiming acceptance."""
+    from scripts.cloud_generated_artifacts import CloudGeneratedArtifactError
+    from scripts.generated_owner_cache import GeneratedOwnerCacheError
+
+    if max_seconds is not None and max_seconds <= 0:
+        raise ValueError("max_seconds must be positive")
+    if max_owners is not None and max_owners < 1:
+        raise ValueError("max_owners must be positive")
+    started = time.monotonic()
+    specs = load_manifest()
+    requested, selected = reusable_owner_selection(specs, owner_ids)
+    tracked = tuple(spec for spec in specs if spec.storage == "tracked")
+    before = output_snapshot(tracked, root=ROOT)
+    results: list[dict[str, object]] = []
+    deferred: set[str] = set()
+    transfers: dict = {}
+    executed = 0
+    transition_checked = False
+    for spec in selected:
+        reason = None
+        if max_seconds is not None and time.monotonic() - started >= max_seconds:
+            reason = "time_budget_reached_between_owners"
+        elif deferred.intersection(spec.depends_on):
+            reason = "upstream_owner_deferred"
+        elif spec.id == "harvest-outcome-history" or (spec.reuse_policy != "safe" and spec.storage != "tracked"):
+            reason = "manual_or_noncacheable_owner_requires_explicit_finalization"
+        if reason is not None:
+            deferred.add(spec.id)
+            results.append({"owner": spec.id, "status": "deferred", "reason": reason})
+            continue
+        try:
+            if database is not None and spec.write_with_database is not None and not transition_checked:
+                code = _run_command("pre-corpus-semantic-transition",
+                    (str(Path(sys.executable).resolve()), "scripts/update_rules_scheduler.py", "--validate-policy"))
+                if code:
+                    raise GeneratedFinalizationError("Pre-corpus semantic-transition policy failed")
+                transition_checked = True
+            result = _run_local_owner(spec, database, transfers,
+                validate_only=spec.storage == "tracked",
+                cache_only=max_owners is not None and executed >= max_owners)
+            results.append({**result, "status": "validated" if spec.storage == "tracked" else "warmed"})
+            if spec.storage != "tracked" and result["execution"] == "generated":
+                executed += 1
+        except (CloudGeneratedArtifactError, GeneratedOwnerCacheError, GeneratedFinalizationError, OSError, ValueError) as exc:
+            deferred.add(spec.id)
+            results.append({"owner": spec.id, "status": "deferred", "reason": str(exc)})
+    if before != output_snapshot(tracked, root=ROOT):
+        raise GeneratedFinalizationError("Tracked outputs changed during read-only cache warming")
+    return {"ok": not deferred, "mode": "warm-cache", "acceptance": "not_performed",
+            "requested_owners": sorted(requested), "owners": results,
+            "deferred": sorted(deferred), "generated_owners": executed,
+            "elapsed_seconds": round(time.monotonic() - started, 6)}
+
+
 def _database(argument: str | None) -> Path | None:
     raw = argument or os.environ.get("MTG_CARD_DB")
     if not raw:
@@ -426,6 +539,9 @@ def _database(argument: str | None) -> Path | None:
 
 
 def main() -> int:
+    from scripts.cloud_generated_artifacts import CloudGeneratedArtifactError
+    from scripts.generated_owner_cache import GeneratedOwnerCacheError
+
     require_supported_python()
     parser = argparse.ArgumentParser(
         description=(
@@ -435,6 +551,8 @@ def main() -> int:
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")
+    mode.add_argument("--warm-cache", action="store_true",
+                      help="Warm reusable artifacts; validate tracked prerequisites without writing them. No acceptance receipt.")
     mode.add_argument("--check", action="store_true")
     mode.add_argument(
         "--assemble",
@@ -446,6 +564,9 @@ def main() -> int:
     )
     mode.add_argument("--verify-receipt", action="store_true")
     parser.add_argument("--db")
+    parser.add_argument("--owner", action="append", default=[], help="Warm this reusable owner and its prerequisites; repeatable.")
+    parser.add_argument("--max-seconds", type=float, help="Warm-cache budget checked between owners, never interrupting a writer.")
+    parser.add_argument("--max-owners", type=int, help="Maximum owners generated while warming; cache hits and read-only checks do not count.")
     parser.add_argument(
         "--compact-artifact", type=Path,
         help="With --check, verify an exact compact dependency artifact instead of rescanning.",
@@ -476,6 +597,10 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
+    if (args.owner or args.max_seconds is not None or args.max_owners is not None) and not args.warm_cache:
+        parser.error("--owner/--max-seconds/--max-owners require --warm-cache")
+    if args.warm_cache and (args.include_manual or args.fail_on_change or args.tracked_only):
+        parser.error("Warm-cache does not perform manual writes, finalization or acceptance checks")
     if args.resume_from and not args.write:
         parser.error("--resume-from requires --write")
     if args.compact_artifact and not args.check:
@@ -483,6 +608,8 @@ def main() -> int:
     database = _database(args.db)
     if args.write:
         mode_name = "write"
+    elif args.warm_cache:
+        mode_name = "warm-cache"
     elif args.assemble:
         mode_name = "assemble"
     elif args.verify_receipt:
@@ -499,6 +626,11 @@ def main() -> int:
     try:
         specs = load_manifest()
         result["generator_count"] = len(specs)
+        if args.warm_cache:
+            result = warm_cache(database=database, owner_ids=args.owner,
+                                max_seconds=args.max_seconds, max_owners=args.max_owners)
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0 if result["ok"] else 2
         if args.verify_receipt:
             receipt_path, receipt = verify_finalization_receipt(
                 specs,
@@ -549,17 +681,30 @@ def main() -> int:
                 include_manual=args.include_manual,
                 max_passes=args.max_passes,
                 initial_selected_ids=selected_ids,
+                owner_runner=_run_local_owner,
             )
             result["write"] = write.summary()
             compact_receipt = write.compact_receipt
-        if args.assemble:
+        if args.assemble or args.write:
             from scripts.cloud_generated_artifacts import (
                 _owner_receipt_inventory,
             )
 
-            inventory = _owner_receipt_inventory(specs, required=True)
+            try:
+                inventory = _owner_receipt_inventory(specs, required=args.assemble, database=database)
+            except (CloudGeneratedArtifactError, GeneratedOwnerCacheError) as exc:
+                if args.assemble:
+                    raise
+                # Older/resumed local writes can have optional envelopes for
+                # outputs they did not rebuild. Run every canonical check.
+                inventory = {}
+                result["owner_receipt_fallback"] = str(exc)
             result["owner_receipts"] = inventory
-            failures = check_assembled(specs)
+            if inventory and set(inventory) == {spec.id for spec in specs if spec.reuse_policy == "safe"}:
+                failures = check_assembled(specs)
+            else:
+                failures = check_all(specs, compact_receipt=compact_receipt,
+                                     tracked_only=args.tracked_only)
         else:
             failures = check_all(
                 specs,
@@ -599,6 +744,8 @@ def main() -> int:
     except (
         GeneratedFinalizationError,
         GeneratedFinalizationReceiptError,
+        CloudGeneratedArtifactError,
+        GeneratedOwnerCacheError,
         OSError,
         ValueError,
     ) as exc:

@@ -311,6 +311,19 @@ def bind_narfi_chapter_23_grant_cast(host: Any, item: Any, raw_effect: Mapping[s
     }
 
 
+def _bind_narfi_occurrence(
+    host: Any, item: Any, raw_effect: Mapping[str, Any],
+) -> tuple[Any, dict[str, Any] | None] | None:
+    """Bind a Narfi chapter occurrence. A bare ``None`` leaves it unclaimed."""
+    if raw_effect.get("op") == NARFI_CH1_MILL_OP:
+        return item, bind_narfi_chapter_1_mill(host, item, raw_effect)
+    if raw_effect.get("op") == NARFI_CH1_EXILE_OP:
+        return item, bind_narfi_chapter_1_exile(host, item, raw_effect)
+    if raw_effect.get("op") == NARFI_CH23_OP:
+        return item, bind_narfi_chapter_23_grant_cast(host, item, raw_effect)
+    return None
+
+
 def bind_nicanzil_explore_land(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
     del host, raw_effect
     if item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True:

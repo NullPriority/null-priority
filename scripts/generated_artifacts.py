@@ -751,6 +751,32 @@ def topological_order(
     return tuple(ordered)
 
 
+def reusable_owner_selection(
+    specs: Sequence[GeneratorSpec], owner_ids: Sequence[str] = (),
+) -> tuple[tuple[str, ...], tuple[GeneratorSpec, ...]]:
+    """Select reusable targets and their ordered prerequisites for warm callers."""
+
+    by_id = {spec.id: spec for spec in specs}
+    requested = set(owner_ids) if owner_ids else {
+        spec.id for spec in specs if spec.reuse_policy == "safe"
+    }
+    invalid = requested - by_id.keys()
+    if invalid or any(by_id[owner].reuse_policy != "safe" for owner in requested - invalid):
+        raise GeneratedArtifactManifestError(
+            "Warm-cache targets must name reusable owners in generated-artifacts.json"
+        )
+    selected = set(requested)
+    pending = list(requested)
+    while pending:
+        for dependency in by_id[pending.pop()].depends_on:
+            if dependency not in selected:
+                selected.add(dependency)
+                pending.append(dependency)
+    return tuple(sorted(requested)), tuple(
+        spec for spec in topological_order(specs) if spec.id in selected
+    )
+
+
 def all_outputs(specs: Sequence[GeneratorSpec]) -> tuple[str, ...]:
     return tuple(output for spec in specs for output in spec.outputs)
 
@@ -812,6 +838,7 @@ __all__ = [
     "parse_input_groups",
     "parse_discovery",
     "parse_manifest",
+    "reusable_owner_selection",
     "topological_order",
     "tracked_outputs",
     "validate_manifest_completeness",

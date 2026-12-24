@@ -686,19 +686,19 @@ For a view beyond the card edge, open **Refine the overart blank** and use
 effects into the added area. The app places the lettering inside the print
 trim and keeps an expanded export alongside the trimmed card.
 
-On the blank, choose **Apply MTG lettering**. Quorune takes the mana, type,
-rules, and stats from the selected MTG face and puts those fields above the
-art, including the translucent underprint in the paper panel. The app
+On the blank, choose **Apply MTG lettering**. Null Priority takes the mana,
+type, rules, and stats from the selected MTG face and puts those fields above
+the art, including the translucent underprint in the paper panel. The app
 suggests lettering positions from the blank's title strip, light paper,
 and dark divider. Open **Fit lettering to the blank** to fine-tune them.
 The gold title is left-aligned and vertically centered in the emboss. A soft
 bevel shades the contours of the letters. The MTG subtitle shares its left
 inset and fits between the emboss and the inner art border. Mana anchors to
-the right of that row. Quorune samples the artwork around the entire mana
-group and applies one muted, contrasting outline to all pips. The type and rules share a
-single left inset and use compact leading. When the paper panel has a clear
-divider with excess room below it, the divider and stats move down together.
-The title, subtitle, mana, and rules margins can each be adjusted.
+the right of that row. The app samples the artwork around the entire mana
+group and applies one muted, contrasting outline to all pips. The type and
+rules share a single left inset and use compact leading. When the paper panel
+has a clear divider with excess room below it, the divider and stats move down
+together. The title, subtitle, mana, and rules margins can each be adjusted.
 Use **Preserve the original picture** when a generated pass drifts from the
 source. Align the original cropped illustration to the blank as a separate
 layer and blend its outer edges into the extension.
@@ -729,7 +729,7 @@ editor clips it to the rules interior and exports the subject and uniform
 
 When the alternate title matches an existing dark-outlined gold title, add
 the matching full-card source under **Original printing for the gold title**.
-Quorune lifts the printed letter shapes into the title PNG at their source
+The app lifts the printed letter shapes into the title PNG at their source
 position. Use **Adjust original title crop** to keep adjacent emblems out of
 the layer, and inspect the preview and the exported title PNG.
 

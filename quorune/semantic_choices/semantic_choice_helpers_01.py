@@ -4,6 +4,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Mapping as TypingMapping
 
+from ..semantic_runtime.semantic_runtime_helpers_03 import (
+    shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref,
+)
 from .model import SemanticChoiceError
 
 def shared_extract_str_01e289f5(response: Any, *field_names: str) -> str:
@@ -105,6 +108,21 @@ def shared_extract_single_ref_da9b516e(response: Any, field_name: str) -> str:
     raise SemanticChoiceError(
         f"Expected single ref string response for '{field_name}', got {type(response).__name__}"
     )
+
+
+def shared_resolve_choice_source_ids(effect: TypingMapping[str, Any], context: Any) -> tuple[str, str]:
+    """Fill the missing legacy choice source identifier through the existing card lookup."""
+    source_ref = str(effect.get("_source_ref") or "")
+    source_oid = str(effect.get("_source_object_id") or "")
+    if source_ref and not source_oid:
+        card = _card_by_object_id_or_ref(context, source_ref)
+        if card is not None:
+            source_oid = str(getattr(card, "object_id", "") or "")
+    elif source_oid and not source_ref:
+        card = _card_by_object_id_or_ref(context, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    return source_oid, source_ref
 
 
 def shared_resolve_actor_d65c6cbd(effect: Mapping[str, Any], context: Any) -> str:
@@ -257,7 +275,7 @@ def shared_extract_selected_refs_477bc153(response: Any) -> tuple[str, ...]:
 # Recursive codecs keep each legacy key order, coercion and error contract.
 
 
-def shared_extract_single_ref_values(response: Any, field_name: str) -> str:
+def _extract_single_text(response: Any, field_name: str, expected_kind: str) -> str:
     if isinstance(response, str):
         return response
     if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
@@ -265,10 +283,18 @@ def shared_extract_single_ref_values(response: Any, field_name: str) -> str:
     if isinstance(response, TypingMapping):
         for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
             if key in response:
-                return shared_extract_single_ref_values(response[key], field_name)
+                return _extract_single_text(response[key], field_name, expected_kind)
     raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
+        f"Expected single {expected_kind} for '{field_name}', got {response!r}"
     )
+
+
+def shared_extract_single_ref_values(response: Any, field_name: str) -> str:
+    return _extract_single_text(response, field_name, "object ref")
+
+
+def shared_extract_single_text_value(response: Any, field_name: str) -> str:
+    return _extract_single_text(response, field_name, "value")
 
 
 def shared_extract_single_ref_target_aliases(response: Any, field_name: str) -> str:

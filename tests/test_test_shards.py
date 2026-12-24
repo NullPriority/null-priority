@@ -439,6 +439,72 @@ class TestShardManifestTests(unittest.TestCase):
         ]
         self.assertLessEqual(max(makespans) - min(makespans), 23.0)
 
+    def test_rebalance_ties_preserve_partitions_and_validate_input_and_output(self):
+        manifest = {
+            "schema_version": 2,
+            "execution_order": ["generated-validation", "slow", "fast"],
+            "primary_shards": {
+                "generated-validation": ["test_generated"],
+                "slow": ["test_alpha", "test_beta", "test_gamma"],
+                "fast": ["test_delta", "test_epsilon", "test_zeta"],
+            },
+            "overlay_suites": {"merge-core": ["test_alpha", "test_generated"]},
+        }
+        timings = {
+            "test_alpha": 8.0,
+            "test_beta": 8.0,
+            "test_gamma": 8.0,
+            "test_delta": 3.0,
+            "test_epsilon": 0.0,
+            "test_zeta": 0.0,
+        }
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            for name in (*timings, "test_generated"):
+                (root / f"{name}.py").write_text("", encoding="utf-8")
+            with patch.object(
+                shard_owner,
+                "validate_partition",
+                side_effect=lambda value: validate_partition(value, tests_root=root),
+            ) as validate:
+                balanced, summary = rebalance_primary_shards(manifest, timings)
+                self.assertEqual(
+                    [manifest, balanced],
+                    [call.args[0] for call in validate.call_args_list],
+                )
+
+        self.assertEqual(
+            ["generated-validation", "functional-01", "functional-02"],
+            balanced["execution_order"],
+        )
+        self.assertEqual(
+            ["functional-01", "functional-02", "generated-validation"],
+            list(balanced["primary_shards"]),
+        )
+        self.assertEqual(
+            {
+                "functional-01": ["test_alpha", "test_gamma"],
+                "functional-02": ["test_beta", "test_delta", "test_epsilon", "test_zeta"],
+                "generated-validation": ["test_generated"],
+            },
+            balanced["primary_shards"],
+        )
+        self.assertEqual(
+            {
+                "fast": manifest["primary_shards"]["fast"],
+                "merge-core": manifest["overlay_suites"]["merge-core"],
+                "slow": manifest["primary_shards"]["slow"],
+            },
+            balanced["overlay_suites"],
+        )
+        self.assertEqual(
+            {
+                "functional-01": {"modules": 2, "worker_seconds": 16.0, "makespan_seconds": 8.0},
+                "functional-02": {"modules": 4, "worker_seconds": 11.0, "makespan_seconds": 8.0},
+            },
+            summary["predicted_shards"],
+        )
+
     def test_overlay_suites_are_explicit_and_known(self):
         windows = suite_modules(self.manifest, "windows-compat")
         self.assertIn("test_server_app", windows)

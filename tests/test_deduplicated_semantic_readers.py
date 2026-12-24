@@ -20,12 +20,24 @@ from quorune.semantic_runtime.empires_scaled_burn_and_soldier_token_swarm import
 from quorune.semantic_runtime.end_step_bolster_and_toughness_fight import (
     _card_type_line_and_parts as reordered_card_type_parts,
 )
+from quorune.semantic_runtime.exile_gy_power_burn_and_death_slime_token import (
+    _player_state as exile_player_state,
+)
 from quorune.semantic_runtime.graveyard_regrow_power_burn_and_combat_mass_bounce import (
     _iter_state_cards as sequence_state_cards,
 )
 from quorune.semantic_runtime.indulge_excess import _player_state as abc_player_state
 from quorune.semantic_runtime.modal_charm_and_graveyard_exile_growth import (
     _player_in_game as player_in_game,
+)
+from quorune.semantic_runtime.nonhuman_protection_and_split_bounce_regrow_discard import (
+    _player_state as nonhuman_player_state,
+)
+from quorune.semantic_runtime.protection_choice_and_phyrexian_cast_burn import (
+    _player_state as protection_player_state,
+)
+from quorune.semantic_runtime.regrow_creature_edict_and_paired_pump_eot import (
+    _player_state as regrow_player_state,
 )
 from quorune.semantic_runtime.block_burn_and_escalate_modes import (
     ASSEMBLED_ALPHAS_OP,
@@ -37,6 +49,21 @@ from quorune.semantic_runtime.combat_triggers_19_runtime import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.combat_triggers_11_runtime import execute_mr_house_roll_dice_intent
+from quorune.semantic_runtime.combat_triggers_04_runtime import (
+    _require_resolving_item as require_combat_resolving_item,
+)
+from quorune.semantic_runtime.tokens_counters_02_runtime import (
+    _require_resolving_item as require_counter_resolving_item,
+)
+
+
+_TYPING_PLAYER_READERS = {
+    "existing": player_state,
+    "exile": exile_player_state,
+    "nonhuman": nonhuman_player_state,
+    "protection": protection_player_state,
+    "regrow": regrow_player_state,
+}
 
 
 class SemanticReaderContractTests(unittest.TestCase):
@@ -56,8 +83,26 @@ class SemanticReaderContractTests(unittest.TestCase):
         mapping = Mock(spec=dict)
         mapping.get.return_value = player
         state = SimpleNamespace(players=mapping)
-        self.assertIsNone(player_state(state, "p1"))
+        for family, reader in _TYPING_PLAYER_READERS.items():
+            with self.subTest(family=family):
+                self.assertIsNone(reader(state, "p1"))
+        mapping.get.assert_not_called()
         self.assertIs(abc_player_state(state, "p1"), player)
+        mapping.get.assert_called_once_with("p1")
+
+    def test_player_readers_preserve_state_identity_and_missing_values(self):
+        player = object()
+        players = MappingProxyType({"p1": player, "": object()})
+        state = SimpleNamespace(players=players)
+        host = SimpleNamespace(state=state, players={"p1": object()})
+        missing_state = SimpleNamespace(state=None, players=players)
+        for family, reader in _TYPING_PLAYER_READERS.items():
+            with self.subTest(family=family):
+                self.assertIs(reader(host_or_query=state, seat="p1"), player)
+                self.assertIs(reader(host, "p1"), player)
+                self.assertIsNone(reader(host, ""))
+                self.assertIsNone(reader(host, "missing"))
+                self.assertIsNone(reader(missing_state, "p1"))
 
     def test_typing_annotation_checks_reject_spec_mock_annotation_sets(self):
         annotations = Mock(spec=dict)
@@ -405,6 +450,30 @@ class ResolvingStackContractTests(unittest.TestCase):
             self._execute(sink, intent)
         self.assertIs(caught.exception, error)
         self.assertEqual(sink.reads, 2)
+
+
+class MatchingResolvingStackContractTests(unittest.TestCase):
+    readers = (require_combat_resolving_item, require_counter_resolving_item)
+
+    def test_highest_matching_item_can_be_below_the_top(self):
+        lower = SimpleNamespace(ref="stack:1", controller="p1", context={"currently_resolving": True})
+        selected = SimpleNamespace(ref="stack:1", controller="p1", context={"currently_resolving": True})
+        nonboolean = SimpleNamespace(ref="stack:1", controller="p1", context={"currently_resolving": 1})
+        wrong_actor = SimpleNamespace(ref="stack:1", controller="p2")
+        wrong_ref = SimpleNamespace(ref="stack:2")
+        for reader in self.readers:
+            sink = _ChangingResolutionStack([lower, selected, nonboolean, wrong_actor, wrong_ref])
+            self.assertIs(reader(sink, "stack:1", "p1", "Counter effect"), selected)
+            self.assertEqual(sink.reads, 1)
+
+    def test_no_match_raises_the_existing_error(self):
+        inactive = SimpleNamespace(ref="stack:1", controller="p1", context={"currently_resolving": False})
+        for reader in self.readers:
+            sink = _ChangingResolutionStack([inactive])
+            with self.assertRaises(SemanticNodeError) as caught:
+                reader(sink, "stack:1", "p1", "Counter effect")
+            self.assertIs(type(caught.exception), SemanticNodeError)
+            self.assertEqual(str(caught.exception), "Counter effect requires its current resolving stack item")
 
 
 if __name__ == "__main__":

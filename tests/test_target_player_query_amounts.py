@@ -95,6 +95,23 @@ def compile_target_query(text):
 
 
 class TargetPlayerPublicAmountCompilerTests(unittest.TestCase):
+    def test_target_schemas_keep_all_fields_and_fresh_nested_lists(self):
+        cases=((CLAUSES[0], 'opponent'), (CLAUSES[3], 'any'),
+            ('Create a number of 1/1 red Warrior creature tokens equal to the number of creatures target player controls.', 'any'))
+        for text, relation in cases:
+            with self.subTest(text=text,relation=relation):
+                first=compile_target_query(text)
+                second=compile_target_query(text)
+                expected={'zones':['player'],'categories':['player'],'player_relation':relation,'count':1}
+                self.assertEqual(expected,first[2])
+                self.assertEqual(list(expected),list(first[2]))
+                self.assertIsNot(first[2],second[2])
+                self.assertIsNot(first[2]['zones'],second[2]['zones'])
+                self.assertIsNot(first[2]['categories'],second[2]['categories'])
+                first[2]['zones'].append('graveyard')
+                first[2]['categories'].append('card')
+                self.assertEqual(expected,second[2])
+
     def test_complete_original_clauses_keep_query_target_and_result_recipient_separate(self):
         for index,text in enumerate(CLAUSES):
             with self.subTest(text=text):

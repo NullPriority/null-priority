@@ -28,7 +28,7 @@ from scripts.compact_ci_report import (
 from scripts import update_compact_ci_dependencies as compact_writer
 from scripts.finalize_generated import check_all, write_until_stable
 from scripts.generated_artifacts import load_manifest
-from scripts.generated_owner_cache import GeneratedOwnerCacheError
+from scripts.generated_owner_cache import GeneratedOwnerCacheError, repository_owner_cache_root
 
 
 def card(name: str, oracle_id: str, *, text: str = "") -> dict[str, object]:
@@ -753,7 +753,7 @@ class CompactDependencyArtifactTests(unittest.TestCase):
 
         complete = current_dependency_report_receipt(root=self.root)
         remember_bundled_dependency_artifact(root=self.root, input_fingerprint="0" * 64)
-        cache = self.root / "local/generated-owner-cache/compact-ci-card-dependencies"
+        cache = repository_owner_cache_root(root=self.root) / "compact-ci-card-dependencies"
         self.assertFalse(cache.exists())
         with mock.patch.object(
             database_builder, "build_dependency_report", wraps=build_dependency_report,
@@ -776,6 +776,18 @@ class CompactDependencyArtifactTests(unittest.TestCase):
         ) as audit:
             self.assertTrue(self.cli("--reuse-local-artifact")["closed"])
             audit.assert_called_once_with(root=self.root)
+
+    def test_pre_push_reuses_verified_legacy_compact_cache(self):
+        from scripts.compact_ci_report import current_dependency_report_receipt, remember_bundled_dependency_artifact
+
+        complete = current_dependency_report_receipt(root=self.root)
+        remember_bundled_dependency_artifact(root=self.root, input_fingerprint=complete.input_fingerprint)
+        shared = repository_owner_cache_root(root=self.root) / "compact-ci-card-dependencies" / complete.input_fingerprint
+        legacy = self.root / "local/generated-owner-cache/compact-ci-card-dependencies" / complete.input_fingerprint
+        legacy.parent.mkdir(parents=True)
+        shared.rename(legacy)
+        with mock.patch.object(database_builder, "build_dependency_report", side_effect=AssertionError("Verified legacy artifact should be reused")):
+            self.assertTrue(self.cli("--reuse-local-artifact")["closed"])
 
     def test_stale_local_report_falls_back_before_cache_key_resolution(self):
         from scripts import compact_ci_report
@@ -983,6 +995,71 @@ class DependencySyntaxScopeTests(unittest.TestCase):
             self.assertEqual({'Second Card'}, {row.value for row in second})
             self.assertEqual({'test_first'}, {row.provenance.module for row in first})
             self.assertEqual({'test_second'}, {row.provenance.module for row in second})
+
+    def test_builder_functions_are_shared_without_changing_receiver_context(self):
+        from scripts import compact_ci_dependencies as owner
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            helper = self.sources(root)
+            extension = """\
+
+def outer():
+    async def nested():
+        builders.build_card_database()
+
+class Factory:
+    def make(self):
+        return builders.build_fixture_database(())
+
+handle = Factory.make()
+
+def local_only():
+    return Factory.make().lookup("Local Card")
+"""
+            helper.write_text(helper.read_text(encoding='utf-8') + extension, encoding='utf-8')
+            scope = owner.DependencySourceScope()
+            with (
+                mock.patch.object(
+                    owner, '_database_builder_functions', wraps=owner._database_builder_functions,
+                ) as classify,
+                mock.patch.object(owner, '_assignment_mode', wraps=owner._assignment_mode) as assignment_mode,
+                mock.patch.object(owner, '_receiver_mode', wraps=owner._receiver_mode) as receiver_mode,
+            ):
+                for module, expected in (('test_first', 'First Card'), ('test_second', 'Second Card')):
+                    rows, dynamic, errors = owner.discover_module_requirements(module, root=root, sources=scope)
+                    self.assertFalse(dynamic + errors)
+                    self.assertEqual(
+                        {(expected, module)}, {(row.value, row.provenance.module) for row in rows},
+                    )
+                    source = scope.files.read(root / 'tests' / f'{module}.py')
+                    self.assertEqual((), scope.builder_functions(source.tree, syntax=source.syntax))
+                parsed = scope.files.read(helper)
+                builders = scope.builder_functions(parsed.tree, syntax=parsed.syntax)
+                self.assertIsInstance(builders, tuple)
+                self.assertEqual(('outer', 'nested', 'make'), tuple(node.name for node in builders))
+                self.assertEqual(3, classify.call_count)
+                self.assertEqual(3, len({call.args[0] for call in classify.call_args_list}))
+
+            bare_names = {'outer', 'nested', 'make'}
+            method_names = ('self.make', 'cls.make', 'Factory.make')
+            nested_names = ('self.nested', 'cls.nested', 'outer.nested')
+            self.assertIn(
+                frozenset({*bare_names, *method_names, *nested_names}),
+                [call.kwargs.get('local_builders') for call in assignment_mode.call_args_list],
+            )
+            self.assertIn(
+                frozenset({*bare_names, method_names, nested_names}),
+                [call.kwargs.get('local_builders') for call in receiver_mode.call_args_list],
+            )
+
+            helper.write_text(
+                helper.read_text(encoding='utf-8').replace('builders.build_fixture_database', 'builders.other'),
+                encoding='utf-8',
+            )
+            rows, dynamic, errors = owner.discover_module_requirements('test_first', root=root)
+            self.assertFalse(dynamic + errors)
+            self.assertEqual({'First Card', 'Local Card'}, {row.value for row in rows})
 
     def test_new_scope_rereads_helper_and_preserves_malformed_missing_and_unreadable_errors(self):
         from scripts import compact_ci_dependencies as owner

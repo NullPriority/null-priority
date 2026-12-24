@@ -623,16 +623,7 @@ def _is_targetable_by_galion(
     return True
 
 
-def _ensure_list_stat(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_list_stat
 
 
 def _append_card_annotation(card: Any, key: str, value: Any) -> None:

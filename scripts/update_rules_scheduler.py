@@ -216,9 +216,18 @@ def main() -> int:
         action="store_true",
         help="With --check-history, validate the tracked ledger schema and source identity without requiring artifact-delivered coverage reports.",
     )
+    parser.add_argument(
+        "--base-bundle",
+        type=Path,
+        help="Read artifact-only durable-main reports from this exact-commit generated-reports ZIP.",
+    )
     args = parser.parse_args()
     if args.tracked_only and not args.check_history:
         parser.error("--tracked-only requires --check-history")
+    if args.base_bundle is not None and (
+        args.tracked_only or not (args.check_history or args.update_history)
+    ):
+        parser.error("--base-bundle requires full --check-history or --update-history")
     catalog = json.loads(
         (ROOT / "platform" / "rules-subsystems.json").read_text(
             encoding="utf-8"
@@ -276,6 +285,7 @@ def main() -> int:
             work_policy.get("harvest_provenance"),
             work_policy.get("semantic_transition_declaration"),
             work_policy.get("forecast_corrections"),
+            base_bundle=args.base_bundle,
         )
         expected_history = _json_text(harvest_history)
         if args.update_history:

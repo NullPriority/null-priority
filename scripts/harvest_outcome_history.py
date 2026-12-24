@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 from quorune.util import stable_json
 from quorune.work_selection_common import (
@@ -43,6 +46,8 @@ _COHORT_MEASUREMENTS_PATH = (
     "coverage/work-selection-cohort-measurements.json"
 )
 _RULES_SUBSYSTEMS_PATH = "platform/rules-subsystems.json"
+_HISTORY_PATH = "coverage/harvest-outcome-history.json"
+_SEMANTIC_REPORT_PATHS = (_PROGRAM_PATH, _ORACLE_PATH, _FRONTIER_PATH)
 _CARD_DATA_SNAPSHOT_FIELDS = (
     "schema_version",
     "card_count",
@@ -52,10 +57,25 @@ _CARD_DATA_SNAPSHOT_FIELDS = (
     "scryfall_oracle_updated_at",
     "scryfall_rulings_updated_at",
 )
+_SEMANTIC_REPORT_PROJECTION_VERSION = 1
+_MAX_SEMANTIC_PROJECTIONS = 1024
+_SEMANTIC_PROJECTIONS: ContextVar[dict[tuple[str, str, str, int], str] | None] = (
+    ContextVar("harvest_semantic_projections", default=None)
+)
 
 
 class HarvestOutcomeHistoryError(ValueError):
     pass
+
+
+@contextmanager
+def _historical_semantic_projection_scope() -> Iterator[None]:
+    """Keep only successful immutable blob projections during one public call."""
+    token = _SEMANTIC_PROJECTIONS.set({})
+    try:
+        yield
+    finally:
+        _SEMANTIC_PROJECTIONS.reset(token)
 
 
 def _hash(value: Any) -> str:
@@ -89,7 +109,7 @@ def _semantic_report_sha256(
         }
     return _hash(
         {
-            "schema_version": 1,
+            "schema_version": _SEMANTIC_REPORT_PROJECTION_VERSION,
             "report": path,
             "semantic_content": canonical,
         }
@@ -476,6 +496,86 @@ def _receipt(root: Path, commit: str) -> dict[str, Any]:
     return _receipt_from_reports(commit=commit, reports=_decode_reports(_blobs(root, commit, paths)))
 
 
+def _durable_report_receipt(
+    root: Path, commit: str, *, base_bundle: Path | None,
+) -> dict[str, Any]:
+    """Read durable-main reports from Git or its ledger-bound artifact."""
+    paths = tuple(path for path, _compressed in _report_specs())
+    tracked = _git(root, "ls-tree", "-r", "-z", "--name-only", commit, "--", *paths)
+    tracked_paths = set(tracked.decode("utf-8").split("\0")) - {""}
+    if tracked_paths == set(paths):
+        return _receipt(root, commit)
+
+    repository = None
+    if base_bundle is None and os.environ.get("HARVEST_HISTORY_BASE_SHA") == commit:
+        repository = os.environ.get("GITHUB_REPOSITORY")
+    if base_bundle is None and not repository:
+        raise HarvestOutcomeHistoryError(
+            f"Durable-main reports for {commit} require the exact generated bundle"
+        )
+
+    from scripts.cloud_generated_artifacts import CloudGeneratedArtifactError, read_bundle_reports
+
+    ledger_raw = _git(root, "show", f"{commit}:{_HISTORY_PATH}")
+    ledger = _json_object(ledger_raw, _HISTORY_PATH)
+    unsigned = dict(ledger)
+    fingerprint = unsigned.pop("fingerprint", None)
+    entries = ledger.get("entries")
+    non_harvest = ledger.get("non_harvest_transitions")
+    if (
+        ledger.get("schema_version") != HARVEST_HISTORY_SCHEMA_VERSION
+        or ledger.get("algorithm_version") != HARVEST_HISTORY_ALGORITHM_VERSION
+        or ledger.get("semantic_outcome_status") != "current"
+        or "pending_transition" not in ledger
+        or ledger["pending_transition"] is not None
+        or fingerprint != _hash(unsigned)
+        or not isinstance(entries, list)
+        or not entries
+        or not isinstance(non_harvest, list)
+    ):
+        raise HarvestOutcomeHistoryError("Durable-main harvest ledger is malformed or pending")
+    try:
+        latest = _latest_semantic_receipt(
+            [_validate_content_entry(entries[-1])],
+            [_validate_non_harvest_content_entry(row) for row in non_harvest],
+        )
+        expected_blobs = latest["blobs"]
+        if tracked_paths:
+            tracked_blobs = _blobs(root, commit, sorted(tracked_paths))
+            for path, (oid, raw) in tracked_blobs.items():
+                expected = expected_blobs[path]
+                if (
+                    oid != expected["git_blob_oid"]
+                    or hashlib.sha256(raw).hexdigest() != expected["raw_sha256"]
+                ):
+                    raise HarvestOutcomeHistoryError(
+                        f"Tracked durable-main report contradicts the committed identity: {path}"
+                    )
+        expected_hashes = {path: expected_blobs[path]["raw_sha256"] for path in paths}
+        expected_hashes[_HISTORY_PATH] = hashlib.sha256(ledger_raw).hexdigest()
+        reports = read_bundle_reports(
+            root=root,
+            expected_commit=commit,
+            expected_sha256=expected_hashes,
+            archive=base_bundle,
+            repository=repository,
+        )
+        blobs = {}
+        for path in paths:
+            raw = reports[path]
+            oid = _git(root, "hash-object", "--stdin", input_bytes=raw).decode("ascii").strip()
+            if oid != expected_blobs[path]["git_blob_oid"]:
+                raise HarvestOutcomeHistoryError(
+                    f"Generated bundle contradicts the durable-main report identity: {path}"
+                )
+            blobs[path] = (oid, raw)
+    except (KeyError, TypeError, IndexError) as exc:
+        raise HarvestOutcomeHistoryError("Durable-main report identities are incomplete") from exc
+    except CloudGeneratedArtifactError as exc:
+        raise HarvestOutcomeHistoryError(f"Unable to read durable-main generated reports: {exc}") from exc
+    return _receipt_from_reports(commit=commit, reports=_decode_reports(blobs))
+
+
 def _receipt_pair(
     root: Path, base_commit: str, head_commit: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -676,32 +776,31 @@ def _transition_metrics(
     }
 
 
-def _worktree_semantic_state(root: Path) -> dict[str, Any]:
-    receipt = _worktree_receipt(root)
+def _receipt_support_counts(receipt: Mapping[str, Any]) -> dict[str, int]:
+    return {
+        "oracle_exact_cards": receipt["oracle_status_counts"].get("exact", 0),
+        "trusted_card_programs": receipt["trusted_programs"],
+        "capability_closed_card_programs": receipt["capability_closed_programs"],
+        "oracle_material_residuals": receipt["oracle_material_residuals"],
+        "card_program_material_residuals": receipt["card_program_material_residuals"],
+        "card_program_ability_records": receipt["card_program_ability_records"],
+        "hard_construction_failures": receipt["hard_construction_failures"],
+    }
+
+
+def _worktree_semantic_state(
+    root: Path, *, receipt: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    if receipt is None:
+        receipt = _worktree_receipt(root)
     return {
         "compiler_version": receipt["compiler_version"],
         "card_program_schema_version": receipt["card_program_schema_version"],
         "semantic_receipt_sha256": {
             path: receipt["blobs"][path]["semantic_sha256"]
-            for path in (_PROGRAM_PATH, _ORACLE_PATH, _FRONTIER_PATH)
+            for path in _SEMANTIC_REPORT_PATHS
         },
-        "support_counts": {
-            "oracle_exact_cards": receipt["oracle_status_counts"].get("exact", 0),
-            "trusted_card_programs": receipt["trusted_programs"],
-            "capability_closed_card_programs": receipt[
-                "capability_closed_programs"
-            ],
-            "oracle_material_residuals": receipt["oracle_material_residuals"],
-            "card_program_material_residuals": receipt[
-                "card_program_material_residuals"
-            ],
-            "card_program_ability_records": receipt[
-                "card_program_ability_records"
-            ],
-            "hard_construction_failures": receipt[
-                "hard_construction_failures"
-            ],
-        },
+        "support_counts": _receipt_support_counts(receipt),
     }
 
 
@@ -857,7 +956,7 @@ def _semantic_outcome_state(
             "Semantic transition receipts are incomplete"
         )
     latest_hashes: dict[str, str] = {}
-    for path in (_PROGRAM_PATH, _ORACLE_PATH, _FRONTIER_PATH):
+    for path in _SEMANTIC_REPORT_PATHS:
         identity = blobs.get(path)
         if not isinstance(identity, Mapping) or not str(
             identity.get("raw_sha256") or ""
@@ -1116,6 +1215,16 @@ def _semantic_blob_sha256(
         raise HarvestOutcomeHistoryError(
             "Historical semantic receipt lacks a canonical Git blob identity"
         )
+    projections = _SEMANTIC_PROJECTIONS.get()
+    key = None
+    if projections is not None:
+        try:
+            key = (str(Path(repository).resolve()), oid, path, _SEMANTIC_REPORT_PROJECTION_VERSION)
+        except (OSError, RuntimeError):
+            # Cache identity must not change the existing Git error/fallback path.
+            projections = None
+    if projections is not None and key is not None and key in projections:
+        return projections[key]
     try:
         raw = _git(repository, "cat-file", "blob", oid)
     except HarvestOutcomeHistoryError:
@@ -1127,7 +1236,12 @@ def _semantic_blob_sha256(
         path,
         compressed=path in {_FRONTIER_PATH, _INTERACTIONS_PATH},
     )
-    return _semantic_report_sha256(path, raw, value)
+    projected = _semantic_report_sha256(path, raw, value)
+    # Missing-blob fallbacks and failed decoding/projection never enter this
+    # cache. Retain only the digest, not the potentially large parsed report.
+    if projections is not None and key is not None and len(projections) < _MAX_SEMANTIC_PROJECTIONS:
+        projections[key] = projected
+    return projected
 
 
 def _semantic_receipts_match(
@@ -1148,7 +1262,7 @@ def _semantic_receipts_match(
                 right["blobs"][path],
                 repository=repository,
             )
-            for path in (_PROGRAM_PATH, _ORACLE_PATH, _FRONTIER_PATH)
+            for path in _SEMANTIC_REPORT_PATHS
         )
     except (KeyError, TypeError):
         return False
@@ -1405,16 +1519,23 @@ def _validate_content_entry(
     return dict(entry)
 
 
+def _read_tracked_history(repository: Path) -> Mapping[str, Any]:
+    try:
+        value = json.loads((repository / _HISTORY_PATH).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return {}
+    if not isinstance(value, dict):
+        raise HarvestOutcomeHistoryError("Tracked harvest outcome history must be an object")
+    return value
+
+
 def _tracked_content_entries(
     repository: Path,
     *,
     legacy_entries: Sequence[Mapping[str, Any]],
+    history: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    path = repository / "coverage" / "harvest-outcome-history.json"
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return []
+    value = _read_tracked_history(repository) if history is None else history
     if value.get("schema_version") != HARVEST_HISTORY_SCHEMA_VERSION:
         return []
     rows = value.get("entries")
@@ -1503,6 +1624,7 @@ def _require_unused_transition_id(
         raise HarvestOutcomeHistoryError("Semantic transition identity has already been materialized")
 
 
+@_historical_semantic_projection_scope()
 def validate_semantic_transition_source_identity(
     declaration: Mapping[str, Any],
     materialized_history: Mapping[str, Any],
@@ -1591,23 +1713,9 @@ def _pending_matches_receipt(
     expected_hashes = {
         path: receipt["blobs"][path].get("semantic_sha256")
         or receipt["blobs"][path]["raw_sha256"]
-        for path in (_PROGRAM_PATH, _ORACLE_PATH, _FRONTIER_PATH)
+        for path in _SEMANTIC_REPORT_PATHS
     }
-    expected_counts = {
-        "oracle_exact_cards": receipt["oracle_status_counts"].get("exact", 0),
-        "trusted_card_programs": receipt["trusted_programs"],
-        "capability_closed_card_programs": receipt[
-            "capability_closed_programs"
-        ],
-        "oracle_material_residuals": receipt["oracle_material_residuals"],
-        "card_program_material_residuals": receipt[
-            "card_program_material_residuals"
-        ],
-        "card_program_ability_records": receipt[
-            "card_program_ability_records"
-        ],
-        "hard_construction_failures": receipt["hard_construction_failures"],
-    }
+    expected_counts = _receipt_support_counts(receipt)
     return bool(
         pending.get("compiler_version") == receipt.get("compiler_version")
         and dict(hashes) == expected_hashes
@@ -1619,12 +1727,9 @@ def _tracked_non_harvest_transitions(
     repository: Path,
     *,
     entries: Sequence[Mapping[str, Any]],
+    history: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    path = repository / "coverage" / "harvest-outcome-history.json"
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return []
+    value = _read_tracked_history(repository) if history is None else history
     rows = value.get("non_harvest_transitions", [])
     if not isinstance(rows, list):
         raise HarvestOutcomeHistoryError(
@@ -1897,12 +2002,10 @@ def _content_transition_is_landed(
 def _tracked_legacy_entries(
     repository: Path,
     provenance_rows: Sequence[Mapping[str, Any]],
+    *,
+    history: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    path = repository / "coverage" / "harvest-outcome-history.json"
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return []
+    value = _read_tracked_history(repository) if history is None else history
     if value.get("schema_version") != HARVEST_HISTORY_SCHEMA_VERSION:
         return []
     unsigned = dict(value)
@@ -1937,11 +2040,14 @@ def _tracked_legacy_entries(
     return result
 
 
+@_historical_semantic_projection_scope()
 def build_harvest_outcome_history(
     root: str | Path,
     provenance: Any,
     transition_declaration: Any = None,
     forecast_corrections: Any = None,
+    *,
+    base_bundle: Path | None = None,
 ) -> dict[str, Any]:
     repository = Path(root).resolve()
     expected = {
@@ -1961,9 +2067,18 @@ def build_harvest_outcome_history(
             receipt_cache[commit] = value
         return value
 
+    def durable_receipt() -> dict[str, Any]:
+        commit = _durable_main_tip(repository)
+        if commit not in receipt_cache:
+            receipt_cache[commit] = _durable_report_receipt(
+                repository, commit, base_bundle=base_bundle,
+            )
+        return receipt_cache[commit]
+
     provenance_rows = _provenance_rows(provenance)
+    tracked_history = _read_tracked_history(repository)
     cached_legacy_entries = _tracked_legacy_entries(
-        repository, provenance_rows
+        repository, provenance_rows, history=tracked_history,
     )
     entries: list[dict[str, Any]] = []
     for index, row in enumerate(provenance_rows):
@@ -2045,6 +2160,7 @@ def build_harvest_outcome_history(
         _tracked_content_entries(
             repository,
             legacy_entries=entries,
+            history=tracked_history,
         )
     )
     if len({str(row["bundle_id"]) for row in entries}) != len(entries):
@@ -2054,6 +2170,7 @@ def build_harvest_outcome_history(
     non_harvest_transitions = _tracked_non_harvest_transitions(
         repository,
         entries=entries,
+        history=tracked_history,
     )
     current_receipt = _worktree_receipt(repository)
     latest = _latest_semantic_receipt(
@@ -2093,7 +2210,7 @@ def build_harvest_outcome_history(
         reclassified = _reclassify_unlanded_content_entry(
             entries[-1],
             declaration=validated_declaration,
-            base=receipt(_durable_main_tip(repository)),
+            base=durable_receipt(),
             head=current_receipt,
             repository=repository,
         )
@@ -2128,7 +2245,7 @@ def build_harvest_outcome_history(
         replacement = _replace_unlanded_content_entry(
             entries[-1],
             declaration=validated_declaration,
-            base=receipt(_durable_main_tip(repository)),
+            base=durable_receipt(),
             head=current_receipt,
             repository=repository,
             measurement_receipt=_transition_measurement_receipt(
@@ -2202,7 +2319,7 @@ def build_harvest_outcome_history(
             raise HarvestOutcomeHistoryError(
                 "Semantic transition compiler version does not match its receipt"
             )
-        base = receipt(_durable_main_tip(repository))
+        base = durable_receipt()
         if not _semantic_receipts_match(
             latest,
             base,
@@ -2237,7 +2354,7 @@ def build_harvest_outcome_history(
         # Authenticate and remove only the superseded, unlanded proposal
         # before checking uniqueness. The same PR retains its transition ID.
         base = _non_harvest_transition_base(repository, latest=latest,
-            durable=receipt(_durable_main_tip(repository)), rows=non_harvest_transitions)
+            durable=durable_receipt(), rows=non_harvest_transitions)
         _require_unused_transition_id(validated_declaration["transition_id"], (*entries, *non_harvest_transitions))
         non_harvest_transitions.append(
             _non_harvest_content_entry(
@@ -2248,7 +2365,7 @@ def build_harvest_outcome_history(
         )
         latest = non_harvest_transitions[-1]["head_receipt"]
     else:
-        current = _worktree_semantic_state(repository)
+        current = _worktree_semantic_state(repository, receipt=current_receipt)
         semantic_outcome_status, pending = _semantic_outcome_state(
             latest,
             current,

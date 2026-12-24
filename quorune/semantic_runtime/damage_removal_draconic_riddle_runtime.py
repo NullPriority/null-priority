@@ -72,6 +72,7 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6
 
 
 def _player_state(host_or_query: Any, seat: str) -> Any | None:
@@ -81,15 +82,7 @@ def _player_state(host_or_query: Any, seat: str) -> Any | None:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+    return shared_ensure_stats_list_789c30e6(pstate, key)
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref

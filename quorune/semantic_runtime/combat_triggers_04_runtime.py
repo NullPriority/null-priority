@@ -59,20 +59,7 @@ P2_B2_31_OPS: frozenset[str] = frozenset({
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-def _require_resolving_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = next(
-        (
-            entry
-            for entry in reversed(sink.state.stack)
-            if entry.ref == stack_ref
-            and entry.controller == actor
-            and entry.context.get("currently_resolving") is True
-        ),
-        None,
-    )
-    if item is None:
-        raise SemanticNodeError(f"{label} requires its current resolving stack item")
-    return item
+from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
 
 
 def _effective_type_parts_safe(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:

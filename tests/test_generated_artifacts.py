@@ -645,6 +645,7 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
             str((Path(raw) / "local/cloud-download/bundle").resolve()),
             sha,
             write_receipt=False,
+            database=None,
         )
 
     def test_tracked_target_effect_assurance_is_corpus_derived_and_nonempty(self):

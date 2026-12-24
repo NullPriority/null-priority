@@ -290,13 +290,17 @@ def primary_matrix(manifest: Mapping) -> dict:
     }
 
 
-def functional_shards(manifest: Mapping) -> tuple[str, ...]:
-    validate_partition(manifest)
+def _functional_shard_names(manifest: Mapping) -> tuple[str, ...]:
     return tuple(
         name
         for name in manifest["execution_order"]
         if name != GENERATED_VALIDATION_SHARD
     )
+
+
+def functional_shards(manifest: Mapping) -> tuple[str, ...]:
+    validate_partition(manifest)
+    return _functional_shard_names(manifest)
 
 
 def load_observed_module_timings(root: Path) -> dict[str, float]:
@@ -396,6 +400,41 @@ def _predicted_worker_loads(
     return tuple(sorted(loads, reverse=True))
 
 
+def _pack_functional_shards(
+    modules: Iterable[str],
+    timings: Mapping[str, float],
+    shard_count: int,
+) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[float, ...]]]:
+    """Return assignments in shard-number order and loads in slow-first order."""
+    shard_names = tuple(
+        f"{BALANCED_FUNCTIONAL_SHARD_PREFIX}{index:02d}"
+        for index in range(1, shard_count + 1)
+    )
+    buckets: dict[str, list[str]] = {name: [] for name in shard_names}
+    for module in sorted(modules, key=lambda item: (-timings[item], item)):
+        selected = min(
+            shard_names,
+            key=lambda name: (
+                max(_predicted_worker_loads((*buckets[name], module), timings)),
+                sum(timings[item] for item in buckets[name]),
+                len(buckets[name]),
+                name,
+            ),
+        )
+        buckets[selected].append(module)
+
+    predicted = {
+        name: _predicted_worker_loads(buckets[name], timings)
+        for name in shard_names
+    }
+    assignments = {name: tuple(sorted(modules)) for name, modules in buckets.items()}
+    ordered_loads = dict(sorted(
+        predicted.items(),
+        key=lambda shard: (-max(shard[1]), -sum(shard[1]), shard[0]),
+    ))
+    return assignments, ordered_loads
+
+
 def rebalance_primary_shards(
     manifest: Mapping,
     observed_timings: Mapping[str, float],
@@ -405,7 +444,7 @@ def rebalance_primary_shards(
     """Build neutral primary shards while preserving semantic impact suites."""
 
     validate_partition(manifest)
-    original_functional = functional_shards(manifest)
+    original_functional = _functional_shard_names(manifest)
     primary = manifest["primary_shards"]
     generated_modules = tuple(primary[GENERATED_VALIDATION_SHARD])
     functional_modules = tuple(
@@ -439,27 +478,9 @@ def rebalance_primary_shards(
             + json.dumps({"missing": missing, "unknown": unknown}, sort_keys=True)
         )
 
-    shard_names = tuple(
-        f"{BALANCED_FUNCTIONAL_SHARD_PREFIX}{index:02d}"
-        for index in range(1, len(original_functional) + 1)
+    assignments, ordered_loads = _pack_functional_shards(
+        functional_modules, timings, len(original_functional)
     )
-    buckets: dict[str, list[str]] = {name: [] for name in shard_names}
-    for module in sorted(functional_modules, key=lambda item: (-timings[item], item)):
-        selected = min(
-            shard_names,
-            key=lambda name: (
-                max(
-                    _predicted_worker_loads(
-                        (*buckets[name], module),
-                        timings,
-                    )
-                ),
-                sum(timings[item] for item in buckets[name]),
-                len(buckets[name]),
-                name,
-            ),
-        )
-        buckets[selected].append(module)
 
     overlays = {
         str(name): list(modules)
@@ -476,26 +497,13 @@ def rebalance_primary_shards(
                 )
             overlays[name] = list(primary[name])
 
-    predicted = {
-        name: _predicted_worker_loads(buckets[name], timings)
-        for name in shard_names
-    }
-    execution_order = sorted(
-        shard_names,
-        key=lambda name: (
-            -max(predicted[name]),
-            -sum(predicted[name]),
-            name,
-        ),
-    )
-    execution_order.insert(0, GENERATED_VALIDATION_SHARD)
     balanced = {
         "schema_version": manifest["schema_version"],
-        "execution_order": execution_order,
+        "execution_order": [GENERATED_VALIDATION_SHARD, *ordered_loads],
         "primary_shards": {
             **{
-                name: sorted(buckets[name])
-                for name in shard_names
+                name: list(modules)
+                for name, modules in assignments.items()
             },
             GENERATED_VALIDATION_SHARD: list(generated_modules),
         },
@@ -506,17 +514,16 @@ def rebalance_primary_shards(
     }
     validate_partition(balanced)
     summary = {
-        "functional_shards": len(shard_names),
+        "functional_shards": len(assignments),
         "functional_modules": len(functional_modules),
         "estimated_timings": sorted(estimates),
         "predicted_shards": {
             name: {
-                "modules": len(buckets[name]),
-                "worker_seconds": round(sum(predicted[name]), 3),
-                "makespan_seconds": round(max(predicted[name]), 3),
+                "modules": len(assignments[name]),
+                "worker_seconds": round(sum(loads), 3),
+                "makespan_seconds": round(max(loads), 3),
             }
-            for name in execution_order
-            if name != GENERATED_VALIDATION_SHARD
+            for name, loads in ordered_loads.items()
         },
     }
     return balanced, summary

@@ -17,6 +17,7 @@ from scripts.ci_policy_delta import additive_selection_authority_paths
 
 
 SELECTION_AUTHORITY_PATTERNS = (
+    ".github/actions/restore-generated-owner/action.yml",
     ".github/workflows/**",
     "platform/change-impact-policy.json",
     "platform/generated-artifacts.json",

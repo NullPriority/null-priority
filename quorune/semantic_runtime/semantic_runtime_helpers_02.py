@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7
 from .semantic_runtime_helpers_01 import shared_effective_card_data_08a00de1
 from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3
+from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6
 from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
@@ -47,15 +48,7 @@ def shared_ensure_stats_list_87463cd5(pstate: Any, key: str) -> list[dict[str, A
 
 
 def shared_ensure_stats_list_f601924e(player_state: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(player_state, "stats", stats)
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+    return shared_ensure_stats_list_789c30e6(player_state, key)
 
 
 def shared_get_player_stats_5cb5fe5f(state: Any, seat: str) -> dict[str, Any] | None:

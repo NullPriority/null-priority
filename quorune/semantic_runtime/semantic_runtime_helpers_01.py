@@ -929,16 +929,7 @@ def shared_ensure_stats_dict_a85c4446(player_state: Any, key: str) -> dict[str, 
     return bucket
 
 
-def shared_ensure_stats_list_1e099dcd(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+shared_ensure_stats_list_1e099dcd = shared_ensure_stats_list_789c30e6
 
 
 def shared_find_card_ac293d47(host: Any, ref: str | None) -> Any | None:

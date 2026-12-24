@@ -21313,17 +21313,26 @@
     {
       "id": "cloud-generated-owner-schedule-completeness",
       "patterns": [
+        ".github/actions/restore-generated-owner/action.yml",
         ".github/workflows/generated-artifacts.yml",
         "platform/generated-artifacts.json",
         "scripts/validate_cloud_generation.py",
         "scripts/generated_cache_identity.py",
         "scripts/quick_gate.py",
-        "tests/test_ci_pipeline.py"
+        "tests/test_ci_pipeline.py",
+        "scripts/cloud_generated_artifacts.py",
+        "scripts/finalize_generated.py",
+        "scripts/generated_owner_cache.py",
+        "scripts/refresh_generated_cache.py",
+        "tests/test_generated_execution.py",
+        "tests/test_generated_refresh.py"
       ],
       "test_modules": [
         "test_ci_pipeline",
         "test_generated_artifacts",
-        "test_generated_owner_cache"
+        "test_generated_owner_cache",
+        "test_generated_execution",
+        "test_generated_refresh"
       ]
     },
     {
@@ -41364,6 +41373,7 @@
     {
       "id": "merge-authority-sources",
       "patterns": [
+        ".github/actions/restore-generated-owner/action.yml",
         ".github/workflows/**",
         "platform/change-impact-policy.json",
         "platform/generated-artifacts.json",
@@ -41387,7 +41397,9 @@
         "scripts/verify_main_broad_ci.py",
         "scripts/verify_nightly_ci.py",
         "scripts/verify_windows_ci.py",
-        "scripts/pytest_shard_plugin.py"
+        "scripts/pytest_shard_plugin.py",
+        "scripts/cloud_generated_artifacts.py",
+        "scripts/refresh_generated_cache.py"
       ],
       "risk_class": "high_risk_source"
     },

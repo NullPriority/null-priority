@@ -48,7 +48,7 @@ class AuditTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "test fixture")
 
-    def run_audit(self, config=None, include_untracked=False):
+    def run_audit(self, config=None, include_untracked=False, paths=()):
         self.sequence += 1
         output = self.base / f"report-{self.sequence}"
         args = ["--root", str(self.root), "--output", str(output)]
@@ -58,6 +58,8 @@ class AuditTests(unittest.TestCase):
             args += ["--config", str(config_file)]
         if include_untracked:
             args.append("--include-untracked")
+        for path in paths:
+            args.extend(("--path", path))
         result = audit.main(args)
         census = json.loads((output / "census.json").read_text(encoding="utf-8"))
         structure = json.loads((output / "python-structure.json").read_text(encoding="utf-8"))
@@ -86,6 +88,8 @@ class AuditTests(unittest.TestCase):
         self.assertNotIn("target/tracked.rs", records)
         self.assertNotIn(".venv/tracked.py", records)
         self.assertEqual(census["excluded_source_files"], 2)
+        self.assertNotIn("path_scope", census)
+        self.assertNotIn("path_scope", structure)
         self.assertEqual(records["gen/schema.py"]["category"], "generated")
         self.assertEqual(records["maybe_generated.py"]["category"], "authored-production")
         self.assertTrue(records["maybe_generated.py"]["generated_marker_hint"])
@@ -105,6 +109,72 @@ class AuditTests(unittest.TestCase):
         records = {record["path"]: record for record in census["files"]}
         self.assertFalse(records["untracked.py"]["tracked"])
         self.assertNotIn("ignored.py", records)
+
+    def test_literal_file_and_directory_scopes_are_unioned_before_file_limit(self):
+        for path in ("app.py", "compiler/a.py", "compiler/deep/b.rs", "compiler/excluded.py",
+                     "compiler_extra/sibling.py", "extras/[literal].py", "extras/l.py", "target/excluded.rs"):
+            self.write(path, "VALUE = 1\n")
+        self.commit()
+        config = {"exclude": ["compiler/excluded.py"], "max_files": 3}
+        paths = ("extras/[literal].py", "compiler/deep", "compiler", "compiler/a.py", "compiler")
+
+        result, census, structure, summary = self.run_audit(config, paths=paths)
+
+        self.assertEqual(result, 0)
+        self.assertEqual([record["path"] for record in census["files"]],
+                         ["compiler/a.py", "compiler/deep/b.rs", "extras/[literal].py"])
+        for report in (census, structure):
+            self.assertEqual(report["path_scope"], sorted(set(paths)))
+            self.assertEqual(report["eligible_source_files"], 3)
+            self.assertEqual(report["selected_source_files"], 3)
+            self.assertEqual(report["out_of_scope_source_files"], 3)
+            self.assertEqual(report["repository_eligible_source_files"], 6)
+            self.assertEqual(report["excluded_source_files"], 2)
+        self.assertIn("Completeness applies to this scope", summary)
+        self.assertIn("Eligible outside scope: 3.", summary)
+        self.assertIn("Repository-wide exclusions: 2.", summary)
+
+        config["max_files"] = 2
+        result, census, _, _ = self.run_audit(config, paths=paths)
+        self.assertEqual(result, 2)
+        self.assertEqual(census["issues"]["items"], [{"code": "file_limit", "omitted": 1}])
+
+    def test_path_scope_respects_untracked_and_ignore_rules(self):
+        self.write(".gitignore", "scope/ignored.py\n")
+        self.write("scope/tracked.py", "VALUE = 1\n")
+        self.commit()
+        self.write("scope/untracked.py", "VALUE = 2\n")
+        self.write("scope/ignored.py", "VALUE = 3\n")
+
+        _, tracked, _, _ = self.run_audit(paths=("scope",))
+        self.assertEqual([(record["path"], record["tracked"]) for record in tracked["files"]],
+                         [("scope/tracked.py", True)])
+        _, with_untracked, _, _ = self.run_audit(include_untracked=True, paths=("scope",))
+        self.assertEqual([(record["path"], record["tracked"]) for record in with_untracked["files"]],
+                         [("scope/tracked.py", True), ("scope/untracked.py", False)])
+
+    def test_unsafe_or_unmatched_scope_fails_before_reserving_output(self):
+        self.write("src/app.py", "VALUE = 1\n")
+        self.write("target/excluded.rs", "pub fn excluded() {}\n")
+        self.write("README.md", "# Outside the eligible source set\n")
+        self.commit()
+        cases = [
+            ("", "unsafe --path"), ("/src", "unsafe --path"), ("../src", "unsafe --path"),
+            ("src/../src", "unsafe --path"), ("./src", "unsafe --path"),
+            ("src//app.py", "unsafe --path"), ("C:/src", "unsafe --path"),
+            ("src\\app.py", "unsafe --path"), ("src\napp.py", "unsafe --path"),
+            ("src/*.py", "matched no eligible source files"),
+            ("src/app", "matched no eligible source files"), ("target", "matched no eligible source files"),
+            ("README.md", "matched no eligible source files"), ("missing", "matched no eligible source files"),
+        ]
+        for scope, message in cases:
+            with self.subTest(scope=scope), mock.patch("sys.stderr") as stderr:
+                output = self.base / "unreserved"
+                result = audit.main(["--root", str(self.root), "--output", str(output),
+                                     "--path", "src", "--path", scope])
+                self.assertEqual(result, 1)
+                self.assertFalse(output.exists())
+                self.assertIn(message, "".join(call.args[0] for call in stderr.write.call_args_list))
 
     def test_ast_exact_renames_literals_calls_and_attributes(self):
         self.write("app.py", """def first(value):
@@ -258,11 +328,13 @@ def doc_b(value):
         (self.root / "nested/inside.py").unlink()
         (self.root / "nested").rmdir()
         (self.root / "nested").symlink_to(self.base, target_is_directory=True)
-        result, census, _, _ = self.run_audit()
-        self.assertEqual(result, 2)
-        self.assertEqual(census["issues"]["counts"]["source_read_or_decode"], 2)
-        self.assertTrue(all(r["read_status"] == "failed_or_limited" for r in census["files"]))
-        self.assertNotIn("PRIVATE_VALUE", json.dumps(census))
+        for paths in ((), ("linked.py", "nested")):
+            with self.subTest(paths=paths):
+                result, census, _, _ = self.run_audit(paths=paths)
+                self.assertEqual(result, 2)
+                self.assertEqual(census["issues"]["counts"]["source_read_or_decode"], 2)
+                self.assertTrue(all(r["read_status"] == "failed_or_limited" for r in census["files"]))
+                self.assertNotIn("PRIVATE_VALUE", json.dumps(census))
 
     def test_source_changed_during_audit_is_stopped_and_hashes_recorded(self):
         path = self.write("app.py", "VALUE = 1\n")
@@ -280,6 +352,26 @@ def doc_b(value):
         self.assertEqual(structure["status"], "stopped_source_changed")
         self.assertIn("source_changed_or_recheck_failed", census["issues"]["counts"])
         self.assertIn("Do not act", summary)
+
+    def test_scoped_scan_checks_repository_snapshot_outside_scope(self):
+        self.write("scope/app.py", "VALUE = 1\n")
+        outside = self.write("outside.py", "VALUE = 1\n")
+        self.commit()
+        consume = audit.PythonAudit.consume
+
+        def mutate_outside_scope(instance, record, data):
+            consume(instance, record, data)
+            outside.write_text("VALUE = 2\n", encoding="utf-8")
+
+        with mock.patch.object(audit.PythonAudit, "consume", mutate_outside_scope):
+            result, census, structure, _ = self.run_audit(paths=("scope",))
+
+        self.assertEqual(result, 2)
+        self.assertEqual([record["path"] for record in census["files"]], ["scope/app.py"])
+        self.assertEqual(census["status"], "stopped_source_changed")
+        self.assertEqual(structure["status"], "stopped_source_changed")
+        self.assertEqual(census["issues"]["counts"], {"repository_snapshot_changed": 1})
+        self.assertEqual(census["snapshot_after"]["dirty_source_paths"], [{"path": "outside.py", "status": " M"}])
 
     def test_limits_and_dropped_issues_are_visible(self):
         self.write("a.py", "VALUE = 1000\n")

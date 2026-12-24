@@ -1,9 +1,10 @@
 # Coordinate a bounded family
 
-Use this spoke for the hub. Reuse the throughput skill's
-[operations](../../null-priority-card-throughput/references/operations.md) and one
-applicable provider reference. Do not start a second scheduler, test hub,
-capability registry or acceptance process.
+Use this spoke for the hub. For a standalone goal, use the available capabilities
+and authorized workers. For a supported card campaign, use the
+[throughput skill](../../null-priority-card-throughput/SKILL.md) and only the
+selected host's reference as required by root `AGENTS.md`. Reuse the existing
+scheduler, test hub, capability registry and acceptance process.
 
 ## Keep ownership explicit
 

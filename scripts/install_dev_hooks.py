@@ -70,7 +70,7 @@ def install(root: Path = ROOT) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Install Quorune's repository-owned pre-push hooks"
+        description="Install Null Priority's repository-owned pre-push hooks"
     )
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
@@ -83,7 +83,7 @@ def main() -> int:
         print(str(exc), file=sys.stderr)
         return 1
     print(
-        "Quorune pre-push hooks are configured through "
+        "Null Priority pre-push hooks are configured through "
         "core.hooksPath=.githooks"
     )
     return 0

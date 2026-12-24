@@ -1,0 +1,416 @@
+"""Synthetic owner orchestration witnesses; no application or native runtime."""
+from __future__ import annotations
+
+from contextlib import ExitStack, contextmanager, redirect_stdout
+from dataclasses import replace
+from io import StringIO
+from pathlib import Path
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest import mock
+
+from scripts import cloud_generated_artifacts as cloud
+from scripts import finalize_generated as finalizer
+from scripts import generated_owner_cache as owner_cache
+from scripts.generated_artifacts import GeneratedArtifactInputGroups, GeneratorSpec
+from scripts.generated_owner_cache import GeneratedOwnerCacheError
+
+
+def spec(name, dependencies=(), *, storage="artifact", outputs=None):
+    return GeneratorSpec(id=name, depends_on=dependencies,
+        outputs=outputs or (f"coverage/{name}.txt",),
+        check=("producer.py", name, "--check"), write=("producer.py", name, "--write"),
+        write_with_database=None, write_policy="automatic", input_paths=("source.txt",),
+        implementation_inputs=("producer.py",), reuse_policy="safe", storage=storage)
+
+
+class GeneratedExecutionTests(unittest.TestCase):
+    @contextmanager
+    def repository(self, specs):
+        with TemporaryDirectory() as raw, ExitStack() as patches:
+            root = Path(raw) / "repository"
+            root.mkdir()
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            for key, value in (("user.name", "Fixture"), ("user.email", "fixture@example.invalid"), ("core.autocrlf", "false")):
+                subprocess.run(["git", "-C", str(root), "config", key, value], check=True)
+            (root / ".gitignore").write_text("local/\ncoverage/\n", encoding="utf-8")
+            (root / "source.txt").write_text("version one\n", encoding="utf-8")
+            (root / "producer.py").write_text("# synthetic owner\n", encoding="utf-8")
+            (root / "rules").mkdir()
+            (root / "rules/manifest.json").write_text("{}\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(root), "commit", "-qm", "fixture"], check=True)
+            groups = GeneratedArtifactInputGroups(groups=())
+            for module in (cloud, finalizer):
+                patches.enter_context(mock.patch.object(module, "ROOT", root))
+                patches.enter_context(mock.patch.object(module, "load_manifest", return_value=specs))
+            patches.enter_context(mock.patch.object(cloud, "_LOCAL_ROOT", root / "local"))
+            patches.enter_context(mock.patch.object(cloud, "load_input_groups", return_value=groups))
+            patches.enter_context(mock.patch.dict("os.environ", {"CLOUD_GENERATED_SOURCE_SHA": "", "GITHUB_SHA": "", "GITHUB_ACTIONS": "false"}))
+            calls = []
+            by_id = {item.id: item for item in specs}
+
+            def run(label, command, *, environment=None):
+                calls.append(label)
+                owner = label.removeprefix("check:")
+                item = by_id[owner]
+                current = cloud.ROOT
+                expected = (current / "source.txt").read_bytes()
+                if label.startswith("check:"):
+                    for relative in item.outputs:
+                        if not (current / relative).is_file() or (current / relative).read_bytes() != expected:
+                            raise cloud.CloudGeneratedArtifactError("Fixture output is stale")
+                    return
+                for relative in item.outputs:
+                    output = current / relative
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    output.write_bytes(expected)
+                if environment and "QUORUNE_SHARED_FRONTIER_PATH" in environment:
+                    destination = Path(environment["QUORUNE_SHARED_FRONTIER_PATH"])
+                    for relative in by_id["card-unlock-frontier"].outputs:
+                        (destination / Path(relative).name).write_bytes(expected)
+
+            patches.enter_context(mock.patch.object(cloud, "_run", side_effect=run))
+            yield root, calls
+
+    def test_local_finalizer_cold_then_warm_uses_same_owner_cache(self):
+        owners = (spec("first"), spec("second", ("first",)))
+        with self.repository(owners) as (root, calls):
+            options = dict(database=None, include_manual=False, max_passes=3, root=root,
+                           owner_runner=finalizer._run_local_owner)
+            first = finalizer.write_until_stable(owners, **options)
+            self.assertEqual(1, calls.count("first"))
+            self.assertEqual(1, calls.count("second"))
+            second = finalizer.write_until_stable(owners, **options)
+            self.assertEqual(1, calls.count("first"))
+            self.assertEqual(1, calls.count("second"))
+            self.assertTrue(all(row["cache_hit"] for row in second.owner_results))
+            self.assertEqual(set(cloud._owner_receipt_inventory(owners, required=True)), {"first", "second"})
+            self.assertGreater(first.passes, 1)
+
+    def test_matching_new_worktree_reuses_common_cache(self):
+        owners = (spec("first"),)
+        with self.repository(owners) as (root, calls):
+            cloud.run_owner("first", "local/stage/first", None)
+            linked = root.parent / "linked"
+            subprocess.run(["git", "-C", str(root), "worktree", "add", "--detach", "-q", str(linked)], check=True)
+            with mock.patch.object(cloud, "ROOT", linked), mock.patch.object(cloud, "_LOCAL_ROOT", linked / "local"):
+                receipt = cloud.run_owner("first", "local/stage/first", None)
+                self.assertTrue(receipt["cache_hit"])
+                self.assertEqual((root / "source.txt").read_bytes(), (linked / "coverage/first.txt").read_bytes())
+            self.assertEqual(1, calls.count("first"))
+
+    def test_forced_recompute_rejects_corrupted_immutable_payload(self):
+        with self.repository((spec("first"),)) as (_root, calls):
+            receipt = cloud.run_owner("first", "local/stage/first", None)
+            cached = Path(receipt["cache_path"]) / "coverage/first.txt"
+            cached.write_bytes(b"corrupted")
+            with self.assertRaisesRegex(GeneratedOwnerCacheError, "output is missing or corrupt"):
+                cloud.run_owner("first", "local/stage/first", None, force_reason="Verify determinism")
+            self.assertEqual(2, calls.count("first"))
+            self.assertEqual(b"corrupted", cached.read_bytes())
+
+    def test_ci_cache_root_preserves_existing_upload_location(self):
+        with self.repository((spec("first"),)) as (root, _calls):
+            expected = root / "local/generated-owner-cache"
+            with mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "true"}), mock.patch.object(
+                cloud, "_DEFAULT_CACHE_ROOT", expected,
+            ):
+                receipt = cloud.run_owner("first", "local/stage/first", None)
+            self.assertTrue(Path(receipt["cache_path"]).is_relative_to(expected))
+            self.assertFalse(Path(receipt["cache_path"]).is_relative_to(root / ".git"))
+
+    def test_assembly_rejects_same_head_dirty_source(self):
+        owners = (spec("first"),)
+        with self.repository(owners) as (root, _calls):
+            finalizer._run_local_owner(owners[0], None, {}, validate_only=False)
+            (root / "source.txt").write_text("new dirty source\n", encoding="utf-8")
+            with self.assertRaises(GeneratedOwnerCacheError):
+                cloud._owner_receipt_inventory(owners, required=True)
+
+    def test_stale_optional_write_envelope_runs_every_canonical_check(self):
+        owners = (spec("first"),)
+        with self.repository(owners) as (root, _calls):
+            finalizer._run_local_owner(owners[0], None, {}, validate_only=False)
+            (root / "source.txt").write_text("changed source\n", encoding="utf-8")
+            write = finalizer.StableWrite(1, ((),), ((),), None)
+            failure = ({"check": "fixture-current-source", "returncode": 29},)
+            with mock.patch("sys.argv", ["finalize_generated.py", "--write"]), mock.patch.object(
+                finalizer, "_database", return_value=None,
+            ), mock.patch.object(finalizer, "write_until_stable", return_value=write), mock.patch.object(
+                finalizer, "check_all", return_value=failure,
+            ) as canonical, mock.patch.object(finalizer, "check_assembled") as assembled, mock.patch.object(
+                finalizer, "write_finalization_receipt",
+            ) as acceptance, redirect_stdout(StringIO()):
+                self.assertEqual(1, finalizer.main())
+            canonical.assert_called_once()
+            assembled.assert_not_called()
+            acceptance.assert_not_called()
+
+    def test_noncacheable_only_resume_uses_full_canonical_checks(self):
+        owners = (replace(spec("first"), reuse_policy="noncacheable"),
+                  replace(spec("unrelated"), reuse_policy="noncacheable"))
+        with self.repository(owners), mock.patch("sys.argv", [
+            "finalize_generated.py", "--write", "--resume-from", "first",
+        ]), mock.patch.object(finalizer, "_database", return_value=None), mock.patch.object(
+            finalizer, "write_until_stable", return_value=finalizer.StableWrite(1, ((),), ((),), None),
+        ) as writer, mock.patch.object(finalizer, "check_all", return_value=["unrelated"]) as canonical, mock.patch.object(
+            finalizer, "check_assembled",
+        ) as assembled, mock.patch.object(finalizer, "write_finalization_receipt") as acceptance, redirect_stdout(StringIO()):
+            self.assertEqual(1, finalizer.main())
+            self.assertEqual(frozenset({"first"}), writer.call_args.kwargs["initial_selected_ids"])
+            canonical.assert_called_once_with(owners, compact_receipt=None, tracked_only=False)
+            assembled.assert_not_called()
+            acceptance.assert_not_called()
+
+    def test_stabilization_cache_miss_preserves_derived_command_and_database_identity(self):
+        owner = replace(spec("first"), database_identity="pinned-card-database",
+            write=("producer.py", "first", "--repack"),
+            write_with_database=("producer.py", "first", "--write", "--db", "{db}"))
+        owners = (owner,)
+        with self.repository(owners) as (root, _calls), mock.patch.object(
+            owner_cache, "pinned_database_identity", return_value="d" * 64,
+        ), mock.patch.object(cloud, "database_builder_input_fingerprint", return_value="b" * 64):
+            results = []
+            finalizer._write_pass(owners, database=None, include_manual=False, selected_ids=None,
+                runner=lambda *_args: 0, root=root, compact_receipt=None,
+                identity_database=root / "local/fixture.sqlite3", owner_runner=finalizer._run_local_owner,
+                owner_results=results)
+            writes = [call for call in cloud._run.call_args_list if call.args[0] == "first"]
+            self.assertEqual(1, len(writes))
+            self.assertIn("--repack", writes[0].args[1])
+            self.assertNotIn("--db", writes[0].args[1])
+            self.assertEqual("d" * 64, results[0]["artifact_receipt"]["database_fingerprint"])
+
+    def test_changed_inputs_during_writer_are_not_published_to_cache(self):
+        owners = (spec("first"),)
+        with self.repository(owners) as (root, _calls):
+            original = cloud._run.side_effect
+
+            def changing_writer(label, command, *, environment=None):
+                original(label, command, environment=environment)
+                if label == "check:first":
+                    (root / "source.txt").write_text("changed during generation\n", encoding="utf-8")
+
+            with mock.patch.object(cloud, "_run", side_effect=changing_writer):
+                with self.assertRaisesRegex(cloud.CloudGeneratedArtifactError, "inputs changed"):
+                    cloud.run_owner("first", "local/stage/first", None)
+            self.assertEqual([], list((root / ".git/generated-owner-cache").rglob("_owner_receipt.json")))
+
+    def test_warm_mode_validates_tracked_and_never_writes_manual_history(self):
+        tracked = spec("tracked", storage="tracked")
+        manual = replace(spec("harvest-outcome-history"), reuse_policy="never", write_policy="manual")
+        owners = (tracked, spec("consumer", ("tracked",)), manual,
+                  spec("blocked", ("harvest-outcome-history",)))
+        with self.repository(owners) as (root, calls):
+            output = root / tracked.outputs[0]
+            output.parent.mkdir(parents=True)
+            output.write_bytes((root / "source.txt").read_bytes())
+            result = finalizer.warm_cache(database=None)
+            self.assertFalse(result["ok"])
+            self.assertEqual("not_performed", result["acceptance"])
+            self.assertEqual({"harvest-outcome-history", "blocked"}, set(result["deferred"]))
+            self.assertNotIn("tracked", calls)
+            self.assertIn("check:tracked", calls)
+            self.assertNotIn("harvest-outcome-history", calls)
+            self.assertNotIn("check:harvest-outcome-history", calls)
+            self.assertEqual(1, calls.count("consumer"))
+            rows = {row["owner"]: row for row in result["owners"]}
+            self.assertIsInstance(rows["consumer"]["artifact_receipt"], dict)
+            self.assertFalse((root / "local/generated-finalization-receipt.json").exists())
+
+    def test_stale_tracked_prerequisite_defers_consumer_without_repairing_it(self):
+        owners = (spec("tracked", storage="tracked"), spec("consumer", ("tracked",)))
+        with self.repository(owners) as (root, calls):
+            output = root / owners[0].outputs[0]
+            output.parent.mkdir(parents=True)
+            output.write_text("stale\n", encoding="utf-8")
+            result = finalizer.warm_cache(database=None, owner_ids=("consumer",))
+            self.assertEqual({"tracked", "consumer"}, set(result["deferred"]))
+            self.assertEqual("stale\n", output.read_text(encoding="utf-8"))
+            self.assertEqual(["check:tracked"], calls)
+
+    def test_warm_budget_counts_generation_and_advances_on_next_invocation(self):
+        owners = (spec("first"), spec("second", ("first",)))
+        with self.repository(owners) as (_root, calls):
+            first = finalizer.warm_cache(database=None, max_owners=1)
+            self.assertEqual(["second"], first["deferred"])
+            self.assertEqual(1, first["generated_owners"])
+            second = finalizer.warm_cache(database=None, max_owners=1)
+            self.assertTrue(second["ok"])
+            self.assertEqual(1, second["generated_owners"])
+            self.assertEqual(1, calls.count("first"))
+            self.assertEqual(1, calls.count("second"))
+
+    def test_local_census_frontier_transfer_avoids_second_writer(self):
+        owners = (spec("compiler-corpus-coverage"),
+                  spec("card-unlock-frontier", ("compiler-corpus-coverage",)))
+        with self.repository(owners) as (_root, calls):
+            result = finalizer.warm_cache(database=None)
+            self.assertTrue(result["ok"])
+            self.assertEqual(1, calls.count("compiler-corpus-coverage"))
+            self.assertNotIn("card-unlock-frontier", calls)
+            self.assertIn("check:card-unlock-frontier", calls)
+            rows = {row["owner"]: row for row in result["owners"]}
+            self.assertEqual("validated_shared_census", rows["card-unlock-frontier"]["cache_reason"])
+
+    def test_local_frontier_rejects_tampered_transfer_before_installing(self):
+        owners = (spec("compiler-corpus-coverage"),
+                  spec("card-unlock-frontier", ("compiler-corpus-coverage",)))
+        with self.repository(owners) as (root, _calls):
+            producer = cloud.run_owner("compiler-corpus-coverage", "local/stage/corpus", None,
+                frontier_directory="local/shared-frontier")
+            transfer = producer["shared_frontier"]
+            (Path(transfer["directory"]) / "card-unlock-frontier.txt").write_text("tampered\n", encoding="utf-8")
+            with self.assertRaisesRegex(cloud.CloudGeneratedArtifactError, "bytes changed"):
+                cloud.run_owner("card-unlock-frontier", "local/stage/frontier", None,
+                    frontier_transfer=transfer)
+            self.assertFalse((root / owners[1].outputs[0]).exists())
+
+    def test_local_frontier_rejects_redirected_destination(self):
+        owners = (spec("compiler-corpus-coverage"),
+                  spec("card-unlock-frontier", ("compiler-corpus-coverage",)))
+        with self.repository(owners) as (root, _calls):
+            producer = cloud.run_owner("compiler-corpus-coverage", "local/stage/corpus", None,
+                frontier_directory="local/shared-frontier")
+            outside = root.parent / "outside.txt"
+            outside.write_text("preserve me\n", encoding="utf-8")
+            (root / owners[1].outputs[0]).symlink_to(outside)
+            with self.assertRaisesRegex(cloud.CloudGeneratedArtifactError, "destination is redirected"):
+                cloud.run_owner("card-unlock-frontier", "local/stage/frontier", None,
+                    frontier_transfer=producer["shared_frontier"])
+            self.assertEqual("preserve me\n", outside.read_text(encoding="utf-8"))
+
+    def test_verified_bundle_promotes_keys_without_running_generators(self):
+        owners = (spec("first"), spec("second", ("first",)))
+        with self.repository(owners) as (root, calls):
+            for owner in owners:
+                finalizer._run_local_owner(owner, None, {}, validate_only=False)
+            bundle = root / "local/bundle"
+            receipt = cloud.stage_bundle(str(bundle), require_owner_receipts=True)
+            shutil.rmtree(owner_cache.repository_owner_cache_root(root=root))
+            for owner in owners:
+                (root / owner.outputs[0]).unlink()
+            result = cloud.install_bundle(str(bundle), receipt["source_commit"])
+            self.assertEqual(["promoted", "promoted"], [row["status"] for row in result["cache_promotions"]])
+            for owner in owners:
+                warmed = cloud.run_owner(owner.id, "local/stage/" + owner.id, None)
+                self.assertTrue(warmed["cache_hit"])
+            self.assertEqual(1, calls.count("first"))
+            self.assertEqual(1, calls.count("second"))
+
+    def test_bundle_mismatched_key_is_not_promoted_and_no_receipt_mode_does_not_promote(self):
+        owners = (spec("first"),)
+        with self.repository(owners) as (root, _calls):
+            finalizer._run_local_owner(owners[0], None, {}, validate_only=False)
+            bundle = root / "local/bundle"
+            receipt = cloud.stage_bundle(str(bundle), require_owner_receipts=True)
+            shutil.rmtree(owner_cache.repository_owner_cache_root(root=root))
+            with mock.patch.object(cloud, "_promote_bundle_owners") as promote:
+                result = cloud.install_bundle(str(bundle), receipt["source_commit"], write_receipt=False)
+            promote.assert_not_called()
+            self.assertIsNone(result["finalization_receipt"])
+            receipt["owner_input_fingerprints"]["first"] = "0" * 64
+            cloud._write_json(bundle / "local/cloud-receipts/bundle.json", receipt)
+            result = cloud.install_bundle(str(bundle), receipt["source_commit"])
+            self.assertEqual("deferred", result["cache_promotions"][0]["status"])
+            self.assertIn("do_not_match", result["cache_promotions"][0]["reason"])
+            self.assertFalse(owner_cache.repository_owner_cache_root(root=root).exists())
+
+    def test_bundle_checks_every_payload_before_installing_any_output(self):
+        owners = (spec("first"), spec("second"))
+        with self.repository(owners) as (root, _calls):
+            for owner in owners:
+                finalizer._run_local_owner(owner, None, {}, validate_only=False)
+            bundle = root / "local/bundle"
+            receipt = cloud.stage_bundle(str(bundle), require_owner_receipts=True)
+            (root / "coverage/first.txt").write_text("local edit\n", encoding="utf-8")
+            (bundle / "coverage/second.txt").write_text("corrupt\n", encoding="utf-8")
+            with self.assertRaisesRegex(cloud.CloudGeneratedArtifactError, "missing or corrupt"):
+                cloud.install_bundle(str(bundle), receipt["source_commit"], write_receipt=False)
+            self.assertEqual("local edit\n", (root / "coverage/first.txt").read_text(encoding="utf-8"))
+
+    def test_bundle_database_promotion_requires_supplied_validated_identity(self):
+        owner = replace(spec("database-owner"), database_identity="pinned-card-database")
+        with self.repository((owner,)) as (root, _calls), mock.patch.object(
+            owner_cache, "pinned_database_identity", return_value="d" * 64,
+        ) as database_validator, mock.patch.object(
+            cloud, "database_builder_input_fingerprint", return_value="b" * 64,
+        ), mock.patch.object(owner_cache, "database_builder_input_fingerprint", return_value="b" * 64):
+            database = root / "local/fixture.sqlite3"
+            finalizer._run_local_owner(owner, database, {}, validate_only=False)
+            bundle = root / "local/bundle"
+            receipt = cloud.stage_bundle(str(bundle), require_owner_receipts=True)
+            shutil.rmtree(owner_cache.repository_owner_cache_root(root=root))
+            result = cloud.install_bundle(str(bundle), receipt["source_commit"])
+            self.assertEqual("pinned_database_required_for_owner_promotion", result["cache_promotions"][0]["reason"])
+            database_validator.return_value = "e" * 64
+            result = cloud.install_bundle(str(bundle), receipt["source_commit"], database=database)
+            self.assertEqual("current_inputs_do_not_match_bundle_owner_key", result["cache_promotions"][0]["reason"])
+            self.assertFalse(owner_cache.repository_owner_cache_root(root=root).exists())
+            database_validator.return_value = "d" * 64
+            database_validator.reset_mock()
+            result = cloud.install_bundle(str(bundle), receipt["source_commit"], database=database)
+            self.assertEqual("promoted", result["cache_promotions"][0]["status"])
+            self.assertGreater(database_validator.call_count, 0)
+
+    def test_bundle_corrupt_matching_cache_never_writes_acceptance_receipt(self):
+        owners = (spec("first"),)
+        with self.repository(owners) as (root, _calls):
+            owner_result = finalizer._run_local_owner(owners[0], None, {}, validate_only=False)
+            bundle = root / "local/bundle"
+            receipt = cloud.stage_bundle(str(bundle), require_owner_receipts=True)
+            cached = Path(owner_result["cache_path"]) / owners[0].outputs[0]
+            cached.write_text("corrupt\n", encoding="utf-8")
+            with mock.patch.object(cloud, "write_finalization_receipt") as acceptance:
+                with self.assertRaisesRegex(cloud.CloudGeneratedArtifactError, "cache promotion failed"):
+                    cloud.install_bundle(str(bundle), receipt["source_commit"])
+            acceptance.assert_not_called()
+
+    def test_bundle_publication_failure_never_writes_acceptance_receipt(self):
+        owners = (spec("first"),)
+        with self.repository(owners) as (root, _calls):
+            finalizer._run_local_owner(owners[0], None, {}, validate_only=False)
+            bundle = root / "local/bundle"
+            receipt = cloud.stage_bundle(str(bundle), require_owner_receipts=True)
+            shutil.rmtree(owner_cache.repository_owner_cache_root(root=root))
+            with mock.patch.object(cloud, "store_owner_artifact", side_effect=OSError("fixture store failure")), mock.patch.object(
+                cloud, "write_finalization_receipt",
+            ) as acceptance:
+                with self.assertRaisesRegex(cloud.CloudGeneratedArtifactError, "fixture store failure"):
+                    cloud.install_bundle(str(bundle), receipt["source_commit"])
+            acceptance.assert_not_called()
+
+    def test_bundle_dirty_source_is_rejected_before_any_output_changes(self):
+        owners = (spec("first"),)
+        with self.repository(owners) as (root, _calls):
+            finalizer._run_local_owner(owners[0], None, {}, validate_only=False)
+            bundle = root / "local/bundle"
+            receipt = cloud.stage_bundle(str(bundle), require_owner_receipts=True)
+            (root / "source.txt").write_text("dirty source\n", encoding="utf-8")
+            (root / owners[0].outputs[0]).write_text("preserve local output\n", encoding="utf-8")
+            with mock.patch.object(cloud, "write_finalization_receipt") as acceptance:
+                with self.assertRaisesRegex(cloud.CloudGeneratedArtifactError, "local source tree"):
+                    cloud.install_bundle(str(bundle), receipt["source_commit"])
+            acceptance.assert_not_called()
+            self.assertEqual("preserve local output\n", (root / owners[0].outputs[0]).read_text(encoding="utf-8"))
+
+    def test_bundle_can_repair_only_its_declared_generated_source(self):
+        owners = (spec("generated-source", storage="tracked", outputs=("generated.py",)),)
+        with self.repository(owners) as (root, _calls):
+            finalizer._run_local_owner(owners[0], None, {}, validate_only=False)
+            subprocess.run(["git", "-C", str(root), "add", "generated.py"], check=True)
+            subprocess.run(["git", "-C", str(root), "commit", "-qm", "generated source"], check=True)
+            finalizer._run_local_owner(owners[0], None, {}, validate_only=False)
+            bundle = root / "local/bundle"
+            receipt = cloud.stage_bundle(str(bundle), require_owner_receipts=True)
+            (root / "generated.py").write_text("stale generated source\n", encoding="utf-8")
+            result = cloud.install_bundle(str(bundle), receipt["source_commit"], write_receipt=False)
+            self.assertTrue(result["ok"])
+            self.assertEqual((root / "source.txt").read_bytes(), (root / "generated.py").read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

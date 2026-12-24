@@ -46,7 +46,6 @@ from ..semantic_runtime.damage_removal_sudden_tempt_runtime import (
     SuddenDemiseIntent,
     TemptWithImmortalityFinalizeOpponentsIntent,
     TemptWithImmortalityReanimateIntent,
-    _card_by_object_id_or_ref,
     _current_turn_sequence,
     legal_graveyard_creatures,
     normalize_color,
@@ -532,18 +531,7 @@ P2_B3_48_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b4_55_choices ===
-def _resolve_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, str]:
-    source_ref = str(effect.get("_source_ref") or "")
-    source_oid = str(effect.get("_source_object_id") or "")
-    if source_ref and not source_oid:
-        card = _card_by_object_id_or_ref(context, source_ref)
-        if card is not None:
-            source_oid = str(getattr(card, "object_id", "") or "")
-    elif source_oid and not source_ref:
-        card = _card_by_object_id_or_ref(context, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    return source_oid, source_ref
+from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
 
 
 def _extract_color(response: Any) -> str:

@@ -398,7 +398,7 @@ def inspect_worktree(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Verify a Quorune worktree's Python, hook, pinned database, "
+            "Verify a Null Priority worktree's Python, hook, pinned database, "
             "test shards, and generated-finalization readiness"
         )
     )

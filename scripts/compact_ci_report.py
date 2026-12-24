@@ -5,6 +5,7 @@ import gzip
 import hashlib
 from io import BytesIO
 import json
+import logging
 from pathlib import Path
 import tempfile
 from typing import Mapping
@@ -29,8 +30,11 @@ from scripts.generated_owner_cache import (
     OwnerInputIdentity,
     build_owner_receipt,
     owner_cache_directory,
+    owner_cache_lease,
     owner_input_identity,
+    legacy_owner_cache_root,
     read_owner_receipt,
+    repository_owner_cache_root,
     store_owner_artifact,
 )
 from scripts.source_tree_fingerprint import (
@@ -433,44 +437,45 @@ def store_dependency_artifact(
     """Publish the full audit using the existing generated-owner receipt."""
     _require_canonical_dependency_report(report, root=root)
     owner, identity = _dependency_artifact_owner(root)
-    store_owner_artifact(owner, identity, artifact_dir=artifact_dir, root=root)
+    with owner_cache_lease(artifact_dir):
+        store_owner_artifact(owner, identity, artifact_dir=artifact_dir, root=root)
 
 
 def remember_bundled_dependency_artifact(*, root: Path, input_fingerprint: str) -> None:
     """Store the compact report from an already verified cloud bundle."""
-    cache_root = root.resolve() / "local/generated-owner-cache"
     try:
+        cache_root = repository_owner_cache_root(root=root)
         owner, identity = _dependency_artifact_owner(root)
         if identity.fingerprint != input_fingerprint:
             return
         artifact_dir = owner_cache_directory(cache_root, identity)
-        if not artifact_dir.resolve().is_relative_to(cache_root) or artifact_dir.exists():
-            return
         report = load_dependency_report(root / COMPACT_CI_REPORT_PATH)
         _require_canonical_dependency_report(report, root=root)
-        artifact_dir.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=artifact_dir.parent) as directory:
-            staged = Path(directory) / "artifact"
-            store_owner_artifact(owner, identity, artifact_dir=staged, root=root)
-            staged.rename(artifact_dir)
-    except (OSError, ValueError, GeneratedOwnerCacheError):
-        # Cache storage is optional. Pre-push will perform the complete audit.
+        with owner_cache_lease(artifact_dir):
+            store_owner_artifact(owner, identity, artifact_dir=artifact_dir, root=root)
+    except (OSError, ValueError, GeneratedOwnerCacheError) as exc:
+        # The downloaded bundle remains verified even if optional cache storage fails.
+        logging.getLogger(__name__).warning("Compact cache was not stored: %s", exc)
         return
 
 
 def reuse_local_dependency_artifact(*, root: Path) -> dict[str, object] | None:
-    cache_root = root / "local/generated-owner-cache"
-    if not (cache_root / "compact-ci-card-dependencies").is_dir():
-        return None
     try:
+        cache_roots = (repository_owner_cache_root(root=root), legacy_owner_cache_root(root=root))
+        if not any((cache / "compact-ci-card-dependencies").is_dir() for cache in cache_roots):
+            return None
         report = load_dependency_report(root / COMPACT_CI_REPORT_PATH)
         _require_current_dependency_report(report, root=root)
         owner, identity = _dependency_artifact_owner(root)
-        artifact_dir = owner_cache_directory(cache_root, identity)
         current = build_owner_receipt(owner, identity, root=root)
-        return _verify_dependency_artifact(artifact_dir=artifact_dir, root=root, current=current)
-    except (OSError, ValueError, GeneratedOwnerCacheError):
+        for cache in cache_roots:
+            artifact_dir = owner_cache_directory(cache, identity)
+            if artifact_dir.exists() or artifact_dir.is_symlink():
+                return _verify_dependency_artifact(artifact_dir=artifact_dir, root=root, current=current)
+    except (OSError, ValueError, GeneratedOwnerCacheError) as exc:
+        logging.getLogger(__name__).warning("Compact cache cannot be reused; complete audit required: %s", exc)
         return None
+    return None
 
 
 def verify_dependency_artifact(

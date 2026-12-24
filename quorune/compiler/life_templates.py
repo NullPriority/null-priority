@@ -7,7 +7,7 @@ from . import regex_working_set as re
 from ..native_rules import native
 from typing import Any, Mapping
 
-from .descriptor_template_common import player_target_schema as _player_target_schema
+from .descriptor_template_common import descriptor_envelope, player_target_schema as _player_target_schema
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 
 
@@ -84,8 +84,10 @@ def static_all_life_gain_zero_handler(text: str) -> tuple[str, Mapping[str, Any]
 
     return (
         "life-gain-all-to-zero-static-v1",
-        {"handler_id": ALL_LIFE_GAIN_ZERO_HANDLER_ID, "schema_version": 1, "event": "life.change",
-         "condition": {"affected_player_relation": "any"}, "modification": {"multiplier": 0}},
+        descriptor_envelope(
+            ALL_LIFE_GAIN_ZERO_HANDLER_ID, "life.change",
+            condition={"affected_player_relation": "any"}, modification={"multiplier": 0},
+        ),
         "life.gain.replacement.static_multiplier",
     )
 
@@ -143,13 +145,11 @@ def static_life_handler(
 def _life_gain_multiplier_template(template_id, handler_id, capability):
     return (
         template_id,
-        {
-            "handler_id": handler_id,
-            "schema_version": 1,
-            "event": "life.change",
-            "condition": {"affected_player_relation": "source_controller"},
-            "modification": {"multiplier": 2},
-        },
+        descriptor_envelope(
+            handler_id, "life.change",
+            condition={"affected_player_relation": "source_controller"},
+            modification={"multiplier": 2},
+        ),
         capability,
     )
 

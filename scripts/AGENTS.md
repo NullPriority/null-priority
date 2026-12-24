@@ -19,3 +19,13 @@ quick-gate dry run to find affected checks. Preserve fail-closed artifact
 validation and exact-source evidence. Ordinary pushes do not require a
 separate generation branch or pre-push finalization receipt; CI builds and
 publishes `artifact` reports automatically.
+
+Local writes, background warming and CI use the same generated-owner runner.
+Use `finalize_generated.py --warm-cache --owner <id> --db <existing-pinned-db>`
+for local report needs; the manifest supplies prerequisites and invalidation.
+Warm mode validates tracked prerequisites without writing them, excludes manual
+history, and never grants finalization or certification. Use the controller
+refresh hook for a clean detached tracking checkout. Keep source, database,
+upstream output and payload checks; a file's presence or timestamp is not reuse
+evidence. Checkpoint after completed owners and resume through their cache keys.
+Keep cache diagnostics and operational state under ignored storage, never Git.

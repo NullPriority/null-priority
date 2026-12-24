@@ -533,6 +533,20 @@ runpy.run_path(path, run_name='__main__')
         )
         self.assertEqual(2, main_broad_concurrency_budget()["headroom"])
 
+    def test_generated_owner_restore_action_alone_selects_high_risk_and_cloud_evidence(self):
+        action = ".github/actions/restore-generated-owner/action.yml"
+        plan = classify_changes((action,))
+        self.assertEqual("high_risk_source", plan.risk_class)
+        self.assertEqual((f"path:{action}:merge-authority-sources",), plan.risk_reasons)
+        self.assertEqual(
+            (f"selection-authority:{action}",), requires_high_risk_gate((action,))
+        )
+        self.assertIn("cloud-generated-owner-schedule-completeness", plan.matched_rule_ids)
+        self.assertLessEqual(
+            {"test_ci_pipeline", "test_generated_artifacts", "test_generated_owner_cache"},
+            set(plan.test_modules),
+        )
+
     def test_main_red_workflow_proves_browser_artifacts_or_forces_high_risk(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(
             encoding="utf-8"
@@ -1235,7 +1249,15 @@ runpy.run_path(path, run_name='__main__')
         self.assertNotIn("edited", pr.split("jobs:", 1)[0])
         self.assertNotIn("ready_for_review", pr)
         self.assertIn("python scripts/validate_pr_body.py", pr)
-        self.assertIn("scripts/ci_risk_sentinel.py", pr)
+        sentinel = pr.split("\n      - id: risk_sentinel\n", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn(
+            "MTG_BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}", sentinel
+        )
+        self.assertIn(
+            'git show "${MTG_BASE_SHA}:scripts/ci_risk_sentinel.py" > scripts/.ci-risk-sentinel-base.py',
+            sentinel,
+        )
+        self.assertIn('python scripts/.ci-risk-sentinel-base.py --base "${MTG_BASE_SHA}"', sentinel)
         self.assertIn("scripts/main_health.py", pr)
         self.assertNotIn("certification_receipt.py can-reuse-pr", pr)
         self.assertIn("types: [edited]", metadata)
@@ -1511,6 +1533,125 @@ runpy.run_path(path, run_name='__main__')
         plan = build_plan([".github/workflows/generated-artifacts.yml"], phase="pre-corpus")
         names = [step.name for step in plan["steps"]]
         self.assertLess(names.index("cloud-owner-schedule"), names.index("generated-owner-plan"))
+
+    def test_cloud_generated_owner_restore_consumers_preserve_producers_and_uploads(self):
+        workflow = (ROOT / ".github/workflows/generated-artifacts.yml").read_text(encoding="utf-8")
+        job = workflow.split("\n  architecture_and_compact:\n", 1)[1].split("\n  bundle:\n", 1)[0]
+        steps = re.split(r"(?m)^      - ", job)[1:]
+        action = "uses: $/.github/actions/restore-generated-owner"
+        self.assertEqual(2, len(re.findall(rf"(?m)^        {re.escape(action)}$", workflow)))
+        restore_indices = [index for index, step in enumerate(steps) if action in step]
+        self.assertEqual(2, len(restore_indices))
+
+        owners = (
+            ("arch", "architecture-audit"),
+            ("compact", "compact-ci-card-dependencies"),
+        )
+        for (prefix, owner), index in zip(owners, restore_indices, strict=True):
+            with self.subTest(owner=owner):
+                key, cache = steps[index - 2:index]
+                restore, producer, upload = steps[index:index + 3]
+                key_outputs = f"steps.{prefix}-key.outputs"
+                self.assertTrue(key.startswith(f"id: {prefix}-key\n"))
+                self.assertEqual(
+                    f"python scripts/cloud_generated_artifacts.py owner-key --owner {owner}",
+                    " ".join(key.split("run: >-\n", 1)[1].split()),
+                )
+                self.assertTrue(cache.startswith(f"id: {prefix}-cache\n"))
+                self.assertIn("uses: actions/cache@v4", cache)
+                self.assertIn(f"path: ${{{{ {key_outputs}.cache_path }}}}", cache)
+                fingerprint = f"{owner}-${{{{ {key_outputs}.owner_fingerprint }}}}"
+                self.assertIn(f"key: generated-owner-v2-{fingerprint}", cache)
+                self.assertNotIn("restore-keys:", cache)
+                self.assertTrue(restore.startswith(f"id: {prefix}-restore\n"))
+                for marker in (
+                    f"artifact-name: generated-owner-cache-v2-{fingerprint}",
+                    f"cache-path: ${{{{ {key_outputs}.cache_path }}}}",
+                    f"cache-hit: ${{{{ steps.{prefix}-cache.outputs.cache-hit }}}}",
+                    "github-token: ${{ github.token }}",
+                ):
+                    self.assertIn(marker, restore)
+                self.assertNotIn("continue-on-error:", restore + producer)
+                self.assertNotIn("\n        if:", restore + producer)
+                stage = f"local/cloud-stage/{owner}"
+                command = " ".join(producer.replace("\\\n", " ").split())
+                self.assertIn(
+                    f"python scripts/cloud_generated_artifacts.py run-owner --owner {owner} "
+                    f"--stage-dir {stage} "
+                    "--affected-owners-json '${{ needs.plan.outputs.affected_owners }}'",
+                    command,
+                )
+                outputs = f"steps.{prefix}-restore.outputs"
+                self.assertTrue(upload.startswith(
+                    f"if: {outputs}.cache_hit != 'true' && {outputs}.remote_run_id == ''\n"
+                ))
+                for marker in (
+                    "uses: actions/upload-artifact@v4",
+                    f"name: ${{{{ {outputs}.artifact_name }}}}",
+                    f"path: ${{{{ {outputs}.cache_path }}}}",
+                    "if-no-files-found: error",
+                    "retention-days: 30",
+                ):
+                    self.assertIn(marker, upload)
+
+        architecture_producer_index = restore_indices[0] + 1
+        architecture_producer = steps[architecture_producer_index]
+        self.assertLess(architecture_producer_index, restore_indices[1] - 2)
+        self.assertLess(
+            architecture_producer.index("--owner architecture-audit"),
+            architecture_producer.index("cp -a local/cloud-stage/architecture-audit/. ."),
+        )
+        bundle_step = steps[restore_indices[1] + 3]
+        self.assertTrue(bundle_step.startswith("uses: actions/upload-artifact@v4\n"))
+        for marker in (
+            "name: cloud-owner-arch-compact-${{ github.run_id }}",
+            "local/cloud-stage/architecture-audit",
+            "local/cloud-stage/compact-ci-card-dependencies",
+            "if-no-files-found: error",
+            "retention-days: 7",
+        ):
+            self.assertIn(marker, bundle_step)
+
+    def test_cloud_generated_owner_restore_action_preserves_remote_transport(self):
+        action = (ROOT / ".github/actions/restore-generated-owner/action.yml").read_text(encoding="utf-8")
+        outputs, runs = action.split("\noutputs:\n", 1)[1].split("\nruns:\n", 1)
+        composite, lookup, download = re.split(r"(?m)^    - ", runs)
+        self.assertIn("using: composite", composite)
+        for name, value in (
+            ("cache_path", "inputs.cache-path"),
+            ("artifact_name", "inputs.artifact-name"),
+            ("cache_hit", "inputs.cache-hit"),
+            ("remote_run_id", "steps.owner-remote.outputs.run_id"),
+        ):
+            expression = re.escape(f"${{{{ {value} }}}}")
+            self.assertRegex(outputs, rf"(?m)^  {name}:\n(?:    [^\n]*\n)*    value: {expression}$")
+        lookup_lines = {line.strip() for line in lookup.splitlines()}
+        for marker in (
+            "id: owner-remote",
+            "if: inputs.cache-hit != 'true'",
+            "shell: bash",
+            "GH_TOKEN: ${{ inputs.github-token }}",
+            "ARTIFACT_NAME: ${{ inputs.artifact-name }}",
+        ):
+            self.assertIn(marker, lookup_lines)
+        self.assertEqual(
+            [
+                'run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")',
+                'echo "run_id=$run_id" >> "$GITHUB_OUTPUT"',
+            ],
+            [line.strip() for line in lookup.split("run: |\n", 1)[1].splitlines() if line.strip()],
+        )
+        download_lines = {line.strip() for line in download.splitlines()}
+        for marker in (
+            "if: steps.owner-remote.outputs.run_id != ''",
+            "uses: actions/download-artifact@v4",
+            "name: ${{ inputs.artifact-name }}",
+            "path: ${{ inputs.cache-path }}",
+            "github-token: ${{ inputs.github-token }}",
+            "run-id: ${{ steps.owner-remote.outputs.run_id }}",
+        ):
+            self.assertIn(marker, download_lines)
+        self.assertNotIn("continue-on-error:", runs)
 
     def test_cloud_generated_workflow_is_read_only_parallel_and_downloadable(self):
         cloud = (

@@ -341,14 +341,7 @@ def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozense
 from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
 
 
-def _player_state(host_or_query: Any, seat: str) -> Any:
-    state = _resolve_state(host_or_query)
-    if state is None or not seat:
-        return None
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
+from .semantic_runtime_helpers_01 import shared_player_state as _player_state
 
 
 def _record_stats(sink: Any, seat: str, key: str, entry: dict[str, Any]) -> None:

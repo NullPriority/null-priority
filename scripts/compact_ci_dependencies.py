@@ -556,6 +556,24 @@ def _function_inventory(tree: ast.AST) -> tuple[tuple[int, int, str], ...]:
     return tuple(sorted(inventory))
 
 
+def _database_builder_functions(
+    tree: ast.AST,
+    *,
+    syntax: SyntaxSnapshot | None = None,
+) -> tuple[ast.FunctionDef | ast.AsyncFunctionDef, ...]:
+    walk = ast.walk if syntax is None else syntax.walk
+    return tuple(
+        node
+        for node in walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and any(
+            isinstance(child, ast.Call)
+            and _call_name(child.func) in {"build_card_database", "build_fixture_database"}
+            for child in walk(node)
+        )
+    )
+
+
 class DependencySourceScope:
     """Reuse immutable source-local facts in one build; binding contexts stay per module."""
 
@@ -568,6 +586,7 @@ class DependencySourceScope:
         self._imports: dict[tuple[Path, Path], tuple[Path, ...]] = {}
         self._classes: dict[ast.AST, tuple[ast.ClassDef, ...]] = {}
         self._database_modes: dict[ast.AST, tuple[Mapping, Mapping]] = {}
+        self._builder_functions: dict[ast.AST, tuple[ast.FunctionDef | ast.AsyncFunctionDef, ...]] = {}
         self._environments: dict[tuple[ast.AST, Path], Mapping] = {}
         self._wrapper_classes: dict[ast.AST, tuple[str, ...]] = {}
         self._wrappers: dict[tuple[ast.AST, tuple[str | None, ...]], tuple[WrapperSpec, ...]] = {}
@@ -621,10 +640,20 @@ class DependencySourceScope:
             self._classes[tree] = tuple(node for node in syntax.walk() if isinstance(node, ast.ClassDef))
         return self._classes[tree]
 
+    def builder_functions(
+        self, tree: ast.AST, *, syntax: SyntaxSnapshot,
+    ) -> tuple[ast.FunctionDef | ast.AsyncFunctionDef, ...]:
+        if tree not in self._builder_functions:
+            self._builder_functions[tree] = _database_builder_functions(tree, syntax=syntax)
+        return self._builder_functions[tree]
+
     def database_modes(self, parsed) -> tuple[Mapping, Mapping]:
         tree = parsed.tree
         if tree not in self._database_modes:
-            modes = _database_modes(tree, syntax=parsed.syntax, functions=self.functions(tree))
+            modes = _database_modes(
+                tree, syntax=parsed.syntax, functions=self.functions(tree),
+                builder_functions=self.builder_functions(tree, syntax=parsed.syntax),
+            )
             self._database_modes[tree] = tuple(MappingProxyType(dict(part)) for part in modes)
         return self._database_modes[tree]
 
@@ -856,6 +885,7 @@ def _database_modes(
     *,
     syntax: SyntaxSnapshot | None = None,
     functions: tuple[tuple[int, int, str], ...] | None = None,
+    builder_functions: tuple[ast.FunctionDef | ast.AsyncFunctionDef, ...] | None = None,
 ) -> tuple[dict[str, str], dict[tuple[str, str], str]]:
     functions = _function_inventory(tree) if functions is None else functions
     walk = ast.walk if syntax is None else syntax.walk
@@ -865,23 +895,18 @@ def _database_modes(
     )
     fixture_pairs = set()
     local_builders: set[str] = set()
-    for node in walk(tree):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        if any(
-            isinstance(child, ast.Call)
-            and _call_name(child.func) in {"build_card_database", "build_fixture_database"}
-            for child in walk(node)
-        ):
-            if _returns_fixture_first(node):
-                fixture_pairs.add(_source_symbol(node, functions))
-            local_builders.add(node.name)
-            symbol = _source_symbol(node, functions)
-            class_name = _class_for_symbol(symbol)
-            if class_name:
-                local_builders.add(f"self.{node.name}")
-                local_builders.add(f"cls.{node.name}")
-                local_builders.add(f"{class_name}.{node.name}")
+    if builder_functions is None:
+        builder_functions = _database_builder_functions(tree, syntax=syntax)
+    for node in builder_functions:
+        symbol = _source_symbol(node, functions)
+        if _returns_fixture_first(node):
+            fixture_pairs.add(symbol)
+        local_builders.add(node.name)
+        class_name = _class_for_symbol(symbol)
+        if class_name:
+            local_builders.add(f"self.{node.name}")
+            local_builders.add(f"cls.{node.name}")
+            local_builders.add(f"{class_name}.{node.name}")
     frozen_local_builders = frozenset(local_builders)
     class_modes: dict[str, str] = {}
     name_modes: dict[tuple[str, str], str] = {}
@@ -1538,13 +1563,7 @@ def discover_module_requirements(
             ),
         }
         for value in parsed.values()
-        for node in value.syntax.walk(value.tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and any(
-            isinstance(child, ast.Call)
-            and _call_name(child.func) in {"build_card_database", "build_fixture_database"}
-            for child in value.syntax.walk(node)
-        )
+        for node in sources.builder_functions(value.tree, syntax=value.syntax)
     ))
     combined_class_modes = {
         name: mode

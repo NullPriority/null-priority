@@ -190,6 +190,15 @@ Follow the [compiler coverage workflow](docs/development/agent-workflow.md#local
 Readers must not reindex, change MCP settings or bypass SCIP guards.
 Use the impact plan and executable tests for verification.
 
+The controller may warm generated reports after a verified source refresh using
+the [generated cache hook](docs/development/agent-workflow.md#periodic-generated-cache-refresh).
+Keep its existing writer lock and hold checks active. The hook reuses immutable
+owner artifacts shared by linked worktrees; it does not update the graph,
+manually maintained history, or acceptance evidence. Ordinary implementation
+and consolidation loops request only the reports they need and reuse matching
+owner keys. Do not bootstrap the corpus or run complete finalization on every
+checkpoint, Markdown edit, or unchanged watcher attempt.
+
 ## Local checks
 
 Use a real worktree-local CPython 3.12 `.venv` and the repository's
